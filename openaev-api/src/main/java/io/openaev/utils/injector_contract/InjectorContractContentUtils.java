@@ -31,6 +31,14 @@ public class InjectorContractContentUtils {
   private final ExpectationPropertiesConfig expectationPropertiesConfig;
 
   public static final String OUTPUTS = "outputs";
+  public static final String CONTRACT_ELEMENT_CONTENT_ARGUMENT_TYPE = "argumentType";
+  private static final Set<PrimitiveType> HOST_ARGUMENT_TYPES =
+      Set.of(
+          PrimitiveType.Domain,
+          PrimitiveType.Host,
+          PrimitiveType.IPv4,
+          PrimitiveType.IPv6,
+          PrimitiveType.IpSubnet);
   public static final String FIELDS = "fields";
   public static final String MULTIPLE = "n";
 
@@ -400,6 +408,27 @@ public class InjectorContractContentUtils {
     } catch (JsonProcessingException e) {
       return null;
     }
+  }
+
+  /**
+   * The keys of the contract's text fields whose {@code argumentType} is a host (a domain, a host
+   * name, an IP or a subnet), in contract order.
+   */
+  public List<String> hostTextFieldKeys(InjectorContract injectorContract) {
+    List<String> keys = new ArrayList<>();
+    fields(injectorContract)
+        .forEach(
+            (key, field) -> {
+              if (ContractFieldType.Text.label.equals(
+                      field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText())
+                  && PrimitiveType.fromLabelOptional(
+                          field.path(CONTRACT_ELEMENT_CONTENT_ARGUMENT_TYPE).asText(""))
+                      .filter(HOST_ARGUMENT_TYPES::contains)
+                      .isPresent()) {
+                keys.add(key);
+              }
+            });
+    return keys;
   }
 
   /** The keys of the contract's fields of the given type, in contract order. */

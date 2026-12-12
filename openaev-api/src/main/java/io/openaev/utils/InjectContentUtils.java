@@ -83,14 +83,18 @@ public final class InjectContentUtils {
    * with the content order preserved.
    */
   public static List<String> contentManualTargets(ObjectNode content) {
-    return contentManualTarget(content)
-        .map(
-            raw ->
-                Arrays.stream(raw.split(","))
-                    .map(StringUtils::trimToNull)
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .toList())
-        .orElse(List.of());
+    return contentManualTarget(content).map(InjectContentUtils::splitTargets).orElse(List.of());
+  }
+
+  /** The trimmed, de-duplicated values of a comma-separated list; empty when it is null. */
+  public static List<String> splitTargets(String raw) {
+    if (raw == null) {
+      return List.of();
+    }
+    return Arrays.stream(raw.split(","))
+        .map(StringUtils::trimToNull)
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
   }
 }
