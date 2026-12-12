@@ -3,6 +3,8 @@ package io.openaev.jsonapi;
 import static java.time.format.DateTimeFormatter.ofPattern;
 
 import io.openaev.database.model.Base;
+import io.openaev.exception.ImportCapacityReachedException;
+import io.openaev.service.ArchiveImportLimiter;
 import io.openaev.service.ZipJsonService;
 import java.io.IOException;
 import java.time.ZonedDateTime;
@@ -27,6 +29,7 @@ public class ZipJsonApi<T extends Base> {
 
   private final GenericJsonApiExporter exporter;
   private final ZipJsonService<T> zipJsonService;
+  private final ArchiveImportLimiter importLimiter;
 
   // -- EXPORT --
 
@@ -68,11 +71,23 @@ public class ZipJsonApi<T extends Base> {
 
   // -- IMPORT --
 
-  /** The root type of the document that {@code handleImport} would import from this file. */
+  /**
+   * The root type of the document that {@code handleImport} would import from this file. Takes an
+   * archive import slot, held until the transaction ends; a later {@code handleImport} in the same
+   * transaction takes no second one.
+   *
+   * @throws ImportCapacityReachedException at once when every archive import slot is taken
+   */
   public String readRootType(MultipartFile file) throws IOException {
-    return this.zipJsonService.readRootType(file.getBytes());
+    importLimiter.admitImport();
+    return this.zipJsonService.readRootType(file.getInputStream());
   }
 
+  /**
+   * Imports the uploaded archive. Takes an archive import slot, held until the transaction ends.
+   *
+   * @throws ImportCapacityReachedException at once when every archive import slot is taken
+   */
   public ZipJsonService.ImportOutput<T> handleImport(
       MultipartFile file,
       String nameAttributeKey,
@@ -84,7 +99,11 @@ public class ZipJsonApi<T extends Base> {
         file, nameAttributeKey, includeOptions, sanityCheck, writeTenantId, ImportTypes.ANY);
   }
 
-  /** Same import, restricted to the given resource types. */
+  /**
+   * Same import, restricted to the given resource types; it takes the same slot.
+   *
+   * @throws ImportCapacityReachedException at once when every archive import slot is taken
+   */
   public ZipJsonService.ImportOutput<T> handleImport(
       MultipartFile file,
       String nameAttributeKey,
@@ -93,8 +112,9 @@ public class ZipJsonApi<T extends Base> {
       String writeTenantId,
       ImportTypes types)
       throws IOException {
+    importLimiter.admitImport();
     return this.zipJsonService.handleImport(
-        file.getBytes(),
+        file.getInputStream(),
         nameAttributeKey,
         includeOptions,
         sanityCheck,
