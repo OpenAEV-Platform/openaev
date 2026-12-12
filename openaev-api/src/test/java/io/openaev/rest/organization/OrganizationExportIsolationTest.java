@@ -4,6 +4,9 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.inject.InjectApi.INJECT_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
+import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.INJECTS_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -155,7 +158,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsByteArray();
-    return ZipUtils.getZipEntry(zip, entryName + ".json", ZipUtils::streamToString);
+    return ZipUtils.getZipEntry(zip, entryName, ZipUtils::streamToString);
   }
 
   /**
@@ -226,7 +229,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
               get(tenantUri(tenantA, EXERCISE_URI) + "/" + exercise.getId() + "/export")
                   .queryParam("isWithPlayers", "true")
                   .queryParam("isWithTeams", "true"),
-              exercise.getName());
+              EXERCISE_ENTRY);
 
       // Assert
       assertOnlyOwnOrganization(json, "exercise", fixture);
@@ -253,7 +256,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
               get(EXERCISE_URI + "/" + exercise.getId() + "/export")
                   .queryParam("isWithPlayers", "true")
                   .queryParam("isWithTeams", "true"),
-              exercise.getName());
+              EXERCISE_ENTRY);
 
       // Assert
       assertOnlyOwnOrganization(json, "exercise", fixture);
@@ -284,7 +287,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
               get(tenantUri(tenantA, SCENARIO_URI) + "/" + scenario.getId() + "/export")
                   .queryParam("isWithPlayers", "true")
                   .queryParam("isWithTeams", "true"),
-              scenario.getName());
+              SCENARIO_ENTRY);
 
       // Assert
       assertOnlyOwnOrganization(json, "scenario", fixture);
@@ -316,7 +319,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
                       "{\"options\":{\"with_players\":true,\"with_teams\":true,"
                           + "\"with_variable_values\":false}}")
                   .with(csrf()),
-              "injects");
+              INJECTS_ENTRY);
 
       // Assert
       assertOnlyOwnOrganization(json, "inject", fixture);

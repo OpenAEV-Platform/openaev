@@ -8,6 +8,11 @@ import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.rest.scenario.utils.ScenarioUtils.handleCustomFilter;
 import static io.openaev.service.ImportService.EXPORT_ENTRY_ATTACHMENT;
 import static io.openaev.service.ImportService.EXPORT_ENTRY_SCENARIO;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.buildAttachmentHeader;
+import static io.openaev.utils.ExportFileNameUtils.buildDocumentEntryNames;
+import static io.openaev.utils.ExportFileNameUtils.buildZipFileName;
+import static io.openaev.utils.ExportFileNameUtils.rewriteDocumentTargets;
 import static io.openaev.utils.StringUtils.duplicateString;
 import static io.openaev.utils.constants.Constants.ARTICLES;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
@@ -1230,45 +1235,50 @@ public class ScenarioService {
               + ")";
     }
 
-    String zipName = (scenario.getName() + "_" + now().toString()) + "_" + infos + ".zip";
-    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + zipName);
+    List<Document> documents =
+        documentIds.stream()
+            .distinct()
+            .map(docId -> this.documentRepository.findById(docId).orElseThrow())
+            .toList();
+    Map<String, String> entryNames =
+        buildDocumentEntryNames(documents.stream().map(Document::getTarget).toList());
+
+    String zipName = buildZipFileName(scenario.getName(), infos);
+    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, buildAttachmentHeader(zipName));
     response.addHeader(HttpHeaders.CONTENT_TYPE, "application/zip");
     response.setStatus(HttpServletResponse.SC_OK);
     ZipOutputStream zipExport = new ZipOutputStream(response.getOutputStream());
-    ZipEntry zipEntry = new ZipEntry(scenario.getName() + ".json");
+    ZipEntry zipEntry = new ZipEntry(SCENARIO_ENTRY);
     zipEntry.setComment(EXPORT_ENTRY_SCENARIO);
     zipExport.putNextEntry(zipEntry);
     ObjectNode exportNode = objectMapper.valueToTree(scenarioFileExport);
     FileExportBase.dropForeignOrganizationReferences(exportNode, "scenario");
     workflowExportInitializer.enrichWorkflowDataForExport(
         exportNode, "scenario_workflow", objectMapper, scenario.getTenant().getId());
+    rewriteDocumentTargets(exportNode, "scenario_documents", entryNames);
     zipExport.write(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(exportNode));
     zipExport.closeEntry();
     // Add the documents
-    documentIds.stream()
-        .distinct()
-        .forEach(
-            docId -> {
-              Document doc = this.documentRepository.findById(docId).orElseThrow();
-              // Include a document's bytes only when it belongs to the scenario's tenant: a
-              // document
-              // bound from another tenant is skipped, as if the object were missing.
-              Optional<InputStream> docStream =
-                  this.fileService.getFile(
-                      doc, scenario.getTenant() == null ? null : scenario.getTenant().getId());
-              if (docStream.isPresent()) {
-                try {
-                  ZipEntry zipDoc = new ZipEntry(doc.getTarget());
-                  zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
-                  byte[] data = docStream.get().readAllBytes();
-                  zipExport.putNextEntry(zipDoc);
-                  zipExport.write(data);
-                  zipExport.closeEntry();
-                } catch (IOException e) {
-                  log.error(e.getMessage(), e);
-                }
-              }
-            });
+    documents.forEach(
+        doc -> {
+          // Include a document's bytes only when it belongs to the scenario's tenant: a document
+          // bound from another tenant is skipped, as if the object were missing.
+          Optional<InputStream> docStream =
+              this.fileService.getFile(
+                  doc, scenario.getTenant() == null ? null : scenario.getTenant().getId());
+          if (docStream.isPresent()) {
+            try {
+              ZipEntry zipDoc = new ZipEntry(entryNames.get(doc.getTarget()));
+              zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
+              byte[] data = docStream.get().readAllBytes();
+              zipExport.putNextEntry(zipDoc);
+              zipExport.write(data);
+              zipExport.closeEntry();
+            } catch (IOException e) {
+              log.error(e.getMessage(), e);
+            }
+          }
+        });
     zipExport.finish();
     zipExport.close();
   }

@@ -7,6 +7,7 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.rest.exercise.ExerciseResponseHydrator.hydrateForResponse;
 import static io.openaev.rest.exercise.form.SimulationDetails.fromRawExercise;
+import static io.openaev.utils.ExportFileNameUtils.buildAttachmentHeader;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
 import static java.time.Instant.now;
 import static org.springframework.util.StringUtils.hasText;
@@ -1121,7 +1122,7 @@ public class ExerciseApi extends RestBehavior {
         exportService.getZipFileName(
             exercise, exportOptionsMask, isChaining, isWithScopeDefinition);
 
-    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + zipName);
+    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, buildAttachmentHeader(zipName));
     response.addHeader(HttpHeaders.CONTENT_TYPE, "application/zip");
     response.setStatus(HttpServletResponse.SC_OK);
     ServletOutputStream outputStream = response.getOutputStream();
