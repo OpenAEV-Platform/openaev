@@ -3,6 +3,8 @@ package io.openaev.export;
 import static io.openaev.injectors.email.EmailContract.EMAIL_DEFAULT;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
+import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -113,7 +115,7 @@ class WorkflowExportContractTenantTest extends IntegrationTest {
               .getContentAsByteArray();
 
       // -- ASSERT --
-      JsonNode export = mapper.readTree(exportJson(response, scenario.getName()));
+      JsonNode export = mapper.readTree(exportJson(response, SCENARIO_ENTRY));
       assertThat(embeddedContractLabel(export.get("scenario_workflow"))).isEqualTo(DEFAULT_LABEL);
     }
   }
@@ -148,7 +150,7 @@ class WorkflowExportContractTenantTest extends IntegrationTest {
               .getContentAsByteArray();
 
       // -- ASSERT --
-      JsonNode export = mapper.readTree(exportJson(response, exercise.getName()));
+      JsonNode export = mapper.readTree(exportJson(response, EXERCISE_ENTRY));
       assertThat(embeddedContractLabel(export.get("exercise_workflow"))).isEqualTo(DEFAULT_LABEL);
     }
   }
@@ -192,6 +194,6 @@ class WorkflowExportContractTenantTest extends IntegrationTest {
   }
 
   private static String exportJson(byte[] zip, String entryName) throws IOException {
-    return ZipUtils.getZipEntry(zip, "%s.json".formatted(entryName), ZipUtils::streamToString);
+    return ZipUtils.getZipEntry(zip, entryName, ZipUtils::streamToString);
   }
 }

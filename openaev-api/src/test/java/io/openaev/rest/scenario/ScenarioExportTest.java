@@ -2,6 +2,7 @@ package io.openaev.rest.scenario;
 
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.TENANT_THREAT_ARSENAL_URL;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -69,8 +70,8 @@ public class ScenarioExportTest extends IntegrationTest {
     documentComposer.reset();
   }
 
-  private String getJsonExportFromZip(byte[] zipBytes, String entryName) throws IOException {
-    return ZipUtils.getZipEntry(zipBytes, "%s.json".formatted(entryName), ZipUtils::streamToString);
+  private String getJsonExportFromZip(byte[] zipBytes) throws IOException {
+    return ZipUtils.getZipEntry(zipBytes, SCENARIO_ENTRY, ZipUtils::streamToString);
   }
 
   @Nested
@@ -109,7 +110,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
 
       // Assert — inject-attached document must appear in scenario_documents regardless of order
       String docId = docComposer.get().getId();
@@ -144,7 +145,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
       JsonNode scenarioInfo = mapper.readTree(actualJson).get("scenario_information");
       assertTrue(scenarioInfo.get("scenario_lessons_enabled").asBoolean());
       assertTrue(scenarioInfo.get("scenario_lessons_anonymized").asBoolean());
@@ -175,8 +176,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      JsonNode exportedScenario =
-          mapper.readTree(getJsonExportFromZip(response, scenario.getName()));
+      JsonNode exportedScenario = mapper.readTree(getJsonExportFromZip(response));
       assertFalse(
           exportedScenario.get("scenario_information").get("scenario_lessons_enabled").asBoolean());
       assertFalse(exportedScenario.has("scenario_objectives"));
@@ -284,7 +284,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
 
       objectMapper.addMixIn(Base.class, Mixins.Base.class);
       objectMapper.addMixIn(Tag.class, Mixins.Tag.class);
@@ -318,8 +318,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      Set<String> tagNames =
-          extractScenarioTagNames(getJsonExportFromZip(response, scenario.getName()));
+      Set<String> tagNames = extractScenarioTagNames(getJsonExportFromZip(response));
       assertTrue(
           tagNames.stream().anyMatch(name -> name.startsWith("injector-contract-tag-")),
           "scenario_tags must include injector_contract_tags");
@@ -348,7 +347,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
       Set<String> tagNames = extractScenarioTagNames(actualJson);
       assertTrue(
           tagNames.stream().anyMatch(name -> name.startsWith("injector-contract-tag-")),
@@ -391,7 +390,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .andReturn()
               .getResponse()
               .getContentAsByteArray();
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
 
       // Assert
       assertThatJson(actualJson).node("scenario_injects").isArray().isEqualTo("[]");
@@ -459,7 +458,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .andReturn()
               .getResponse()
               .getContentAsByteArray();
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
 
       // Assert
       assertThatJson(actualJson)
