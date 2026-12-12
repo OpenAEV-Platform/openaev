@@ -9,6 +9,8 @@ import io.openaev.database.model.User;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.PrivilegeGrantException;
 import jakarta.validation.constraints.NotNull;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -76,6 +78,19 @@ public final class PrivilegeEscalationValidator {
       throw new ForbiddenException("The roles of the group cannot all be read: " + group.getId());
     }
     return Role.capabilitiesOf(group.getRoles());
+  }
+
+  /**
+   * What a write of a group's roles or a role's capabilities changes: the elements it adds and the
+   * ones it removes. The caller of the write must hold each of them, so one that stays in place
+   * never blocks the rest of the write.
+   */
+  public static <T> Set<T> addedOrRemoved(
+      @NotNull final Collection<T> before, @NotNull final Collection<T> after) {
+    Set<T> changed = new HashSet<>(after);
+    changed.removeAll(before);
+    before.stream().filter(element -> !after.contains(element)).forEach(changed::add);
+    return changed;
   }
 
   public static void assertCanAssignCapabilities(

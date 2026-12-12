@@ -3,6 +3,7 @@ package io.openaev.service.platform.groups;
 import static io.openaev.database.model.CapabilityScope.PLATFORM;
 import static io.openaev.database.model.Role.capabilitiesOf;
 import static io.openaev.database.specification.GroupSpecification.platformScope;
+import static io.openaev.service.account.PrivilegeEscalationValidator.addedOrRemoved;
 import static io.openaev.service.account.PrivilegeEscalationValidator.assertCanAssignCapabilities;
 import static io.openaev.service.account.PrivilegeEscalationValidator.capabilitiesOfAllRoles;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
@@ -139,14 +140,28 @@ public class PlatformGroupService {
     return groupRepository.save(group);
   }
 
+  /**
+   * Replaces the roles of a platform group. The current user holds, at the platform level, every
+   * capability of the roles that join or leave the group. The row of the group stays locked until
+   * the transaction ends: two replacements of the roles of one group run one after the other, and
+   * the second one decides on the roles the first one committed.
+   */
   public Set<String> updateGroupRoles(@NotBlank final String groupId, List<String> roleIds) {
+    // Before the load: a group the session loaded earlier in the request fails the check of its
+    // links below when its roles changed since.
+    groupRepository.lockPlatformRow(groupId);
     Group group = findById(groupId);
     Set<String> uniqueRoleIds = new LinkedHashSet<>(roleIds);
     List<Role> roles = platformRoleService.findByIds(new ArrayList<>(uniqueRoleIds));
     if (roles.size() != uniqueRoleIds.size()) {
       throw new EntityNotFoundException("One or more Role not found in: " + uniqueRoleIds);
     }
-    assertCanAssignCapabilities(userService.currentUser(), capabilitiesOf(roles), PLATFORM);
+    // Refuses when a current role cannot be read, so the set of roles that leave is complete.
+    capabilitiesOfRolesOf(group);
+    assertCanAssignCapabilities(
+        userService.currentUser(),
+        capabilitiesOf(addedOrRemoved(group.getRoles(), roles)),
+        PLATFORM);
     group.setRoles(new ArrayList<>(roles));
     groupRepository.save(group);
     return groupRepository.findRoleIdsByGroupId(groupId);
@@ -171,8 +186,13 @@ public class PlatformGroupService {
 
   // -- DELETE --
 
+  /**
+   * Deletes a platform group. The current user holds, at the platform level, every capability of
+   * the roles of the group.
+   */
   public void delete(@NotBlank final String groupId) {
     Group group = findById(groupId);
+    assertCanAssignCapabilities(userService.currentUser(), capabilitiesOfRolesOf(group), PLATFORM);
     List<String> members = group.getUsers().stream().map(User::getId).toList();
     // User.groups is EAGER, so loading group.getUsers() above already pulled each member's own
     // groups collection into this session, a second mapping of the same join table owned from the

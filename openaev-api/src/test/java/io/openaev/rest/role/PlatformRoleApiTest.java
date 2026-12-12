@@ -304,8 +304,13 @@ public class PlatformRoleApiTest extends IntegrationTest {
   @DisplayName("Update")
   class Update {
 
+    // The caller holds the capability the role it writes carries.
     @Test
-    @WithMockUser(withCapabilities = {Capability.MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @WithMockUser(
+        withCapabilities = {
+          Capability.MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES,
+          Capability.ACCESS_PLATFORM_SETTINGS
+        })
     @DisplayName("Given MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES, should update a platform role")
     void given_managePlatform_should_updateRole() throws Exception {
       // -------- Arrange --------
@@ -413,9 +418,12 @@ public class PlatformRoleApiTest extends IntegrationTest {
         "Given MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES, should be forbidden to update with unowned capabilities")
     void given_managePlatform_should_forbidUpdateWithUnownedCapabilities() throws Exception {
       // -------- Arrange --------
+      // The update adds a capability the caller does not hold to a role it may write.
       Role role =
           platformRoleComposer
-              .forPlatformRole(PlatformRoleFixture.getPlatformRole("NotUpdatable"))
+              .forPlatformRole(
+                  PlatformRoleFixture.getPlatformRole(
+                      "NotUpdatable", Set.of(Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES)))
               .persist()
               .get();
 
@@ -437,9 +445,13 @@ public class PlatformRoleApiTest extends IntegrationTest {
   @DisplayName("Delete")
   class Delete {
 
+    // The caller holds the capability the role it writes carries.
     @Test
     @WithMockUser(
-        withCapabilities = {Capability.DELETE_PLATFORM_USERS_GROUPS_AND_ROLES},
+        withCapabilities = {
+          Capability.DELETE_PLATFORM_USERS_GROUPS_AND_ROLES,
+          Capability.ACCESS_PLATFORM_SETTINGS
+        },
         autoJoinDefaultTenant = true)
     @DisplayName("Given DELETE_PLATFORM_USERS_GROUPS_AND_ROLES, should delete a platform role")
     void given_deletePlatform_should_deleteRole() throws Exception {
@@ -465,9 +477,13 @@ public class PlatformRoleApiTest extends IntegrationTest {
           roleRepository.findById(role.getId()).filter(r -> r.getTenant() == null).isPresent());
     }
 
+    // The caller holds the capability the role it writes carries.
     @Test
     @WithMockUser(
-        withCapabilities = {Capability.DELETE_PLATFORM_USERS_GROUPS_AND_ROLES},
+        withCapabilities = {
+          Capability.DELETE_PLATFORM_USERS_GROUPS_AND_ROLES,
+          Capability.ACCESS_PLATFORM_SETTINGS
+        },
         autoJoinDefaultTenant = true)
     @DisplayName(
         "Given DELETE_PLATFORM_USERS_GROUPS_AND_ROLES, should delete a role still attached to a group")

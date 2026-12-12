@@ -1,6 +1,7 @@
 package io.openaev.service;
 
 import static io.openaev.database.specification.RoleSpecification.tenantScope;
+import static io.openaev.service.account.PrivilegeEscalationValidator.addedOrRemoved;
 import static io.openaev.service.account.PrivilegeEscalationValidator.assertCanAssignCapabilities;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
@@ -146,14 +147,10 @@ public class TenantRoleService {
     Set<Capability> scopedCapabilities = Capability.filterForTenantRole(capabilities);
     Role current = loadInTenants(roleId, List.of(tenantId));
     ReservedKeyValidator.validateRoleId(roleId, tenantId);
-    Set<Capability> before = storedCapabilitiesOf(current);
-    Set<Capability> after = Capability.resolveWithParents(scopedCapabilities);
-    Set<Capability> changed = new HashSet<>(after);
-    changed.removeAll(before);
-    Set<Capability> removed = new HashSet<>(before);
-    removed.removeAll(after);
-    changed.addAll(removed);
-    assertCanAssignInTenant(tenantId, changed);
+    assertCanAssignInTenant(
+        tenantId,
+        addedOrRemoved(
+            storedCapabilitiesOf(current), Capability.resolveWithParents(scopedCapabilities)));
     return updateRoleInternal(roleId, roleName, roleDescription, scopedCapabilities, tenantId);
   }
 

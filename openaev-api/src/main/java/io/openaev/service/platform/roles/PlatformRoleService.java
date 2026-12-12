@@ -1,6 +1,7 @@
 package io.openaev.service.platform.roles;
 
 import static io.openaev.database.specification.RoleSpecification.platformScope;
+import static io.openaev.service.account.PrivilegeEscalationValidator.addedOrRemoved;
 import static io.openaev.service.account.PrivilegeEscalationValidator.assertCanAssignCapabilities;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
@@ -98,15 +99,27 @@ public class PlatformRoleService {
 
   // -- UPDATE --
 
+  /**
+   * Updates a platform role. The current user holds, at the platform level, every capability the
+   * update adds or removes. The row of the role stays locked until the transaction ends: two
+   * updates of one role run one after the other, and the second one decides on the capabilities the
+   * first one committed.
+   */
   public Role updatePlatformRole(
       @NotBlank final String roleId,
       @NotBlank final String name,
       final String description,
       @NotNull final Set<Capability> capabilities) {
     Set<Capability> scopedCapabilities = Capability.filterForPlatformRole(capabilities);
-    assertCanAssignCapabilities(
-        userService.currentUser(), scopedCapabilities, CapabilityScope.PLATFORM);
+    roleRepository.lockPlatformRow(roleId);
     Role role = findById(roleId);
+    // Read under the lock: the session may hold a copy of the role loaded earlier in the request.
+    Set<Capability> stored =
+        Capability.filterForPlatformRole(roleRepository.findPlatformCapabilitiesById(roleId));
+    assertCanAssignCapabilities(
+        userService.currentUser(),
+        addedOrRemoved(stored, Capability.resolveWithParents(scopedCapabilities)),
+        CapabilityScope.PLATFORM);
     role.setName(name);
     role.setDescription(description);
     role.setCapabilities(scopedCapabilities);
@@ -115,9 +128,20 @@ public class PlatformRoleService {
 
   // -- DELETE --
 
+  /**
+   * Deletes a platform role and detaches it from its groups. The current user holds, at the
+   * platform level, every capability the role carries.
+   */
   public void delete(@NotBlank final String roleId) {
     Role role = findById(roleId);
+    assertCanAssignCapabilities(
+        userService.currentUser(), storedCapabilitiesOf(role), CapabilityScope.PLATFORM);
     groupRepository.findAllByRoles(role).forEach(group -> group.getRoles().remove(role));
     roleRepository.delete(role);
+  }
+
+  /** The platform-level capabilities a role stores, tenant-only ones left out. */
+  private static Set<Capability> storedCapabilitiesOf(Role role) {
+    return Capability.filterForPlatformRole(role.getCapabilities());
   }
 }
