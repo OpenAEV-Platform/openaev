@@ -51,6 +51,8 @@ Rules in `frontend.instructions.md`; severity per check:
 | **Mutable export** (also flag a new `eslint-disable` of `custom-rules/no-mutable-exports`) | [TypeScript](../instructions/frontend.instructions.md#typescript) | 🟡 MEDIUM |
 | **Missing `t()`, or a new string with no key in `en.json` / the other language files** (the author runs `yarn auto-translation:all`; an agent never writes those files) | [i18n](../instructions/frontend.instructions.md#i18n) | 🟡 MEDIUM |
 | **Arbitrary utility class, `sx` → `style` unit drift, local look-alike, inline styles on MUI** | [Design System & Layout](../instructions/frontend.instructions.md#design-system--layout) | 🟡 MEDIUM |
+| **Hardcoded radius, spacing or font size** | [Colours & tokens](../instructions/frontend.instructions.md#colours--tokens) | 🟡 MEDIUM |
+| **Comment longer than one line, or telling history** | [Comments](../instructions/frontend.instructions.md#comments) | 🟢 LOW |
 | **Hardcoded tokens** | [Colours & tokens](../instructions/frontend.instructions.md#colours--tokens) | 🟡 MEDIUM |
 | **Wrong control size, button convention** | [Library components](../instructions/frontend.instructions.md#library-components--rules-that-are-easy-to-get-wrong) | 🟡 MEDIUM |
 | **Main component export, props count** | [TypeScript](../instructions/frontend.instructions.md#typescript) | 🟢 LOW |

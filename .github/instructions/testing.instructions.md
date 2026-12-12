@@ -13,6 +13,7 @@ description: "Testing conventions: integration tests, unit tests, fixtures, comp
 - Test through the public API: no direct test of a private method, of framework behaviour (Spring Security
   config, Hibernate internals) or of exact error wording (assert the status and error structure)
 - Delete the tests of removed code in the same PR
+- A new test fails when the code it covers is removed: run it once without the change. An assertion that an earlier check, a mock or the setup already answers proves nothing
 
 ## Integration Tests (API)
 
@@ -108,7 +109,7 @@ For entities with nullable `tenant_id` (Settings, User, Role, Group):
 - Group related tests with nested `describe` blocks
 - Use `describe.each` for parameterised tests over similar inputs
 - **AAA pattern**: Arrange / Act / Assert (same as backend)
-- Clean up shared state in `beforeEach` / `afterEach` (e.g. `localStorage.clear()`, `vi.restoreAllMocks()`)
+- Clean up shared state in `beforeEach` / `afterEach` (e.g. `localStorage.clear()`). `vi.restoreAllMocks()` restores `vi.spyOn` spies only: clear or reset every shared `vi.fn()` yourself, or an assertion can pass on the previous test's calls
 
 ### Design system components in unit tests
 

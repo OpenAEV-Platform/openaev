@@ -23,14 +23,22 @@ Key checks: N+1 queries, `@Fetch(FetchMode.SUBSELECT)` on collections, `FetchTyp
 
 Key checks: layering (Controller → Service → Repository, never skip), JPA entities never returned from controllers (use DTOs), `@Transactional` self-call (Spring proxy bypass), no new code in `openaev-framework` (deprecated), no new code in `io.openaev.rest` (legacy — use `io.openaev.api` instead), backend EE-only behavior explicitly marked with `@AccessControl(..., isEnterpriseEdition = true)` so Enterprise Edition validation is enforced.
 
+No repetition: in production code, the same logic written twice that would change for the same reason is blocking; injector contract JSON is read in one place only.
+
 Check that the application architecture layers are respected. Flag infractions found in existing code that was not introduced in the reviewed patch, and advise to either fix or open an issue (search for an existing issue first where possible). 
+
+## Code Comments
+
+> Full rules: [backend.instructions.md › Code Comments](backend.instructions.md#code-comments)
+
+Key checks: read every comment the patch adds (Javadoc length, private methods, ticket numbers); the rules say what to flag.
 
 ## Multi-Tenancy
 
 > Full rules: [multi-tenancy.instructions.md](multi-tenancy.instructions.md)
 > Review skill: [review-multi-tenancy](../../.claude/skills/review-multi-tenancy/SKILL.md)
 
-Key checks: tenant-scoped entities extend `TenantBase` and declare no Hibernate `@Filter`, entrypoints reaching a gated tenant table carry a `TxCtx`, writes name their tenant explicitly, tenant resolved in API layer and passed as argument to services (services never resolve it themselves), native `@Query`: `WHERE tenant_id` on a self-isolated table, a shape the inspector accepts elsewhere, no `tenant_id` in API responses (`@JsonIgnore`), unique constraints are composite `(field, tenant_id)`, background jobs run in a transaction scoped to their tenant (`TenantScopedJobRunner`) and name the tenant of every row they write, caches include tenant key. **Dual-scope entities** (Settings, User, Role, Group): implement `DualScopeBase`, nullable `tenant_id`, repository extends `DualScopeRepository`, two services (`PlatformXxxService` / `TenantXxxService`), two APIs, no unscoped `findAll()`.
+Key checks: tenant-scoped entities extend `TenantBase` and declare no Hibernate `@Filter`, entrypoints reaching a gated tenant table carry a `TxCtx`, writes name their tenant explicitly, tenant resolved in API layer and passed as argument to services (services never resolve it themselves), tenant first in repository method names and parameters, native `@Query`: `WHERE tenant_id` on a self-isolated table, a shape the inspector accepts elsewhere, no `tenant_id` in API responses (`@JsonIgnore`), unique constraints are composite `(field, tenant_id)`, background jobs run in a transaction scoped to their tenant (`TenantScopedJobRunner`) and name the tenant of every row they write, caches include tenant key. **Dual-scope entities** (Settings, User, Role, Group): implement `DualScopeBase`, nullable `tenant_id`, repository extends `DualScopeRepository`, two services (`PlatformXxxService` / `TenantXxxService`), two APIs, no unscoped `findAll()`.
 
 ## Test Quality
 
@@ -43,7 +51,7 @@ Key checks: `@Nested` + `@DisplayName` grouping, `given_X_should_Y` naming, AAA 
 > Full rules: [frontend.instructions.md](frontend.instructions.md)
 > Agent: `frontend-reviewer`
 
-Key checks: Filigran Design System components wherever the library ships one (no new `@mui/*` import of a replaced component without `fds:keep-mui <reason>`, no local look-alike), no `alpha()` on token colours (use `tint()`), no MUI for layout (native HTML), `sx` on MUI / `style` on library components (no `makeStyles`), `t()` called early, auto-generated `api-types.d.ts` (no manual types), feature-flagged behavior uses the correct frontend flag check, and EE-only UI/actions are gated by frontend Enterprise Edition validation (typically `useEnterpriseEdition().isValidated`).
+Key checks: Filigran Design System components wherever the library ships one (no new `@mui/*` import of a replaced component without `fds:keep-mui <reason>`, no local look-alike), no `alpha()` on token colours (use `tint()`), no hardcoded colour, radius, spacing or font size (theme or tokens), no MUI for layout (native HTML), `sx` on MUI / `style` on library components (no `makeStyles`), `t()` called early, auto-generated `api-types.d.ts` (no manual types), feature-flagged behavior uses the correct frontend flag check, and EE-only UI/actions are gated by frontend Enterprise Edition validation (typically `useEnterpriseEdition().isValidated`).
 
 ## Chaining Engine
 
@@ -74,6 +82,10 @@ writer of what the refactoring removes.
 > Agent: `docs-reviewer`
 
 Key checks: a user-facing change (UI page, injector, collector or executor; changed default, field or workflow; new configuration parameter or CLI flag, new or changed environment variable) updates `docs/` in the same PR or links a follow-up doc issue. Refactors with no visible effect, tests, CI and dependency bumps need none. Endpoints are documented by Swagger only, never in `docs/`.
+
+## Follow-ups
+
+- A point a PR leaves for later has its own issue, linked in the thread; ask for the link when it is missing
 
 ## Review Style
 

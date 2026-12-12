@@ -5,6 +5,11 @@ description: "Frontend React/TypeScript conventions: components, Filigran Design
 
 # Frontend Conventions
 
+## Scope of a Pull Request
+
+- **Search before writing**: reuse the existing component, hook, helper or constant before adding one; when two
+  places need the same code, extract one shared version. The same logic written twice that would change for the same reason is blocking in review.
+
 ## File Structure
 
 - Use `snake_case` for folder names, one folder per feature, one file per behavior
@@ -41,7 +46,8 @@ Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-
 
 ### Colours & tokens
 
-- Colours come from the theme (`theme.palette.*`, wired to the token bridge) or from library tokens (`var(--…)`) — no hardcoded `#hex` / `rgba()`. Spacing, radius and typography too (a fixed `width` is fine)
+- Colours come from the theme (`theme.palette.*`, wired to the token bridge) or from library tokens (`var(--…)`) — no hardcoded `#hex` / `rgba()`
+- Radius, spacing and typography come from the theme or library tokens too: `borderRadius` is `var(--radius-*)` or `theme.shape.borderRadius` (never `'2px'`; `'50%'` for a circle is fine), gaps and padding use `theme.spacing()` or tokens, font sizes use `theme.typography` (a fixed `width` / `height` is fine)
 - **Never `alpha()` / `darken()` / `lighten()` on a value that may be a token** — MUI parses it in JS and throws on `var(--…)`, crashing the component. Use `tint(colour, percent)` from `utils/tint.ts` (CSS `color-mix`). `alpha()` stays fine on a value that is a hex by construction (theme palette entry, user branding colour). Guarded by `__tests__/utils/tokenColoursNotInAlpha.test.ts`
 - Token names: write to the per-layer **base** (`--token-layer-N`), read the **alias** (`--token`, scoped by `.layer-N`), never a diluted `-transparency-NN` variant. An unresolvable `var()` invalidates the whole declaration silently
 - Floating surfaces hosting forms (drawers, dialogs) use `fdsLayerClass(SURFACE_LAYER)` + `layerInputVars` from `utils/fdsLayer.ts` so library inputs stay visible on their background
@@ -64,6 +70,11 @@ Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-
 
 - One line per site, prose elsewhere: `// FDS-WORKAROUND: <summary> — remove when <condition> — see <upstream issue>`
 - Only for a real library gap with a removal condition; product behaviour that is nobody's debt gets a plain factual comment
+
+## Comments
+
+- One short line, only where the code cannot explain itself: say why, not what
+- No history: no ticket number, no mention of a removed tool or library, no story of the change (it goes in the PR description)
 
 ## Forms
 
