@@ -592,12 +592,21 @@ public class MarkingDefinitionService {
   }
 
   /**
-   * Whether another definition of the type already holds the order in the tenant: two of them would
-   * be the same clearance level under two names. Always false while the MARKING preview feature is
-   * off.
+   * Whether an import at this order of the type should be reported a conflict, as {@link #create}
+   * would refuse it. False above the caller's clearance, where create refuses it without telling
+   * whether a hidden definition holds the order, and while the MARKING preview feature is off.
    */
   @Transactional(readOnly = true)
-  public boolean isOrderTaken(String type, int order, String tenantId, String ignoredId) {
+  public boolean isOrderTakenWithinClearance(
+      String type, int order, String tenantId, String userId) {
+    if (typeExists(tenantId, type) && !clearanceOf(tenantId, userId).allows(type, order)) {
+      return false;
+    }
+    return isOrderTaken(type, order, tenantId, null);
+  }
+
+  // Two definitions of one type at one order would be the same clearance level under two names.
+  private boolean isOrderTaken(String type, int order, String tenantId, String ignoredId) {
     return isUniqueOrderEnforced()
         && repository.existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId);
   }

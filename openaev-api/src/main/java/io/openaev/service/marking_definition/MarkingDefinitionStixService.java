@@ -148,7 +148,7 @@ public class MarkingDefinitionStixService {
     }
     int order = orderOf(object);
     // Reported rather than thrown by create, which would roll the whole bundle back.
-    if (markingDefinitionService.isOrderTaken(type, order, tenantId, null)) {
+    if (markingDefinitionService.isOrderTakenWithinClearance(type, order, tenantId, userId)) {
       return new ImportLine(stixId, type, definition, Outcome.CONFLICT);
     }
     MarkingDefinitionInput input =

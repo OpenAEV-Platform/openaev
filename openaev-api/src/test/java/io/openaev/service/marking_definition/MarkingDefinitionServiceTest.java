@@ -299,6 +299,49 @@ class MarkingDefinitionServiceTest {
     }
 
     @Test
+    @DisplayName("given_anOrderAboveOwnClearance_should_notReportItTakenWithoutLookingItUp")
+    void given_anOrderAboveOwnClearance_should_notReportItTakenWithoutLookingItUp() {
+      // Arrange - the caller's clearance tops out at order 2 on TLP: create refuses order 3 on its
+      // own, so the import must not tell whether a hidden definition holds it.
+      MarkingDefinition held = existingIn(TENANT_ID);
+      held.setOrder(2);
+      when(repository.exists(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
+          .thenReturn(true);
+      when(markingClearanceCacheManager.findClearance(USER_ID, TENANT_ID))
+          .thenReturn(MarkingCtx.forMarkings(List.of(held.getId())));
+      when(repository.findAll(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
+          .thenReturn(List.of(held));
+
+      // Act
+      boolean taken = service().isOrderTakenWithinClearance("TLP", 3, TENANT_ID, USER_ID);
+
+      // Assert
+      assertFalse(taken);
+      verify(repository, never())
+          .existsByTypeAndOrderAndTenantIdExcludingId(any(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("given_aTakenOrderWithinOwnClearance_should_reportItTaken")
+    void given_aTakenOrderWithinOwnClearance_should_reportItTaken() {
+      // Arrange
+      MarkingDefinition held = existingIn(TENANT_ID);
+      held.setOrder(3);
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+      when(repository.exists(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
+          .thenReturn(true);
+      when(markingClearanceCacheManager.findClearance(USER_ID, TENANT_ID))
+          .thenReturn(MarkingCtx.forMarkings(List.of(held.getId())));
+      when(repository.findAll(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
+          .thenReturn(List.of(held));
+      when(repository.existsByTypeAndOrderAndTenantIdExcludingId("TLP", 3, TENANT_ID, null))
+          .thenReturn(true);
+
+      // Act & Assert
+      assertTrue(service().isOrderTakenWithinClearance("TLP", 3, TENANT_ID, USER_ID));
+    }
+
+    @Test
     @DisplayName("given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder")
     void given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder() {
       // Arrange
