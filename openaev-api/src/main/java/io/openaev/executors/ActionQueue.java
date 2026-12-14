@@ -148,9 +148,7 @@ class ActionQueue<A> {
           .ifPresentOrElse(actionId -> waitUntilDone(task, actionId), () -> sendNext(task));
     } catch (ExecutorBusyException e) {
       notSent.add(task);
-      if (e.getReason() != null) {
-        busyReasons.put(task, e.getReason());
-      }
+      busyReasons.put(task, e.getReason());
       log.warn(
           "{} on device {}, retry in {}s",
           e.getMessage(),

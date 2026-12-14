@@ -312,8 +312,8 @@ public class MdeExecutorClient implements Closeable {
       String errorCode = errorCode(response.body());
       // MDE runs one Live Response session per device.
       if (ACTIVE_REQUEST_ALREADY_EXISTS.equals(errorCode)) {
-        throw new ExecutorBusyException(
-            failure, "another Live Response session is open on the device", MDE_EXECUTOR_NAME);
+        log.debug(failure);
+        throw ExecutorBusyException.sessionOpen(MDE_EXECUTOR_NAME);
       }
       failOnErrorStatus(response.status(), errorCode, failure, MDE_EXECUTOR_NAME);
     }

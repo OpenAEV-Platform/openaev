@@ -6,20 +6,23 @@ import lombok.Getter;
 @Getter
 public class ExecutorBusyException extends ExecutorException {
 
-  // Shown on the inject when the device stays busy. Never the EDR response.
+  private static final String RATE_LIMITED = "rate limited (HTTP 429)";
+  private static final String SESSION_OPEN = "another session is open on the device";
+
+  // Shown on the inject when the device stays busy: a fixed text, never the EDR response.
   private final String reason;
 
-  public ExecutorBusyException(String message, String executorName) {
-    this(message, null, executorName);
-  }
-
-  public ExecutorBusyException(String message, String reason, String executorName) {
-    super(message, executorName);
+  private ExecutorBusyException(String reason, String executorName) {
+    super(reason, executorName);
     this.reason = reason;
   }
 
   public static ExecutorBusyException rateLimited(String executorName) {
-    return new ExecutorBusyException(
-        "rate limited (HTTP 429)", "rate limited (HTTP 429)", executorName);
+    return new ExecutorBusyException(RATE_LIMITED, executorName);
+  }
+
+  /** The EDR runs one session at a time on the device, and another one is open. */
+  public static ExecutorBusyException sessionOpen(String executorName) {
+    return new ExecutorBusyException(SESSION_OPEN, executorName);
   }
 }
