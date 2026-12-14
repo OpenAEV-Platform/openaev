@@ -508,6 +508,81 @@ class ScenarioExecutionJobTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("With a scenario awaiting approval")
+  class WithAScenarioAwaitingApproval {
+
+    private Scenario createRecurringScenario(boolean awaitingApproval, Instant recurrenceEnd) {
+      ZonedDateTime now = ZonedDateTime.now(ZoneId.of("UTC"));
+      int minuteToStart = (now.getMinute() + 1) % 60;
+      int hourToStart = (now.getHour() + ((now.getMinute() + 1) / 60)) % 24;
+      Scenario scenario = ScenarioFixture.getScenario();
+      scenario.setRecurrence(
+          "0 " + minuteToStart + " " + hourToStart + " * * *"); // Every day now + 1 minute
+      scenario.setRecurrenceStart(Instant.now().minus(2, ChronoUnit.DAYS));
+      scenario.setRecurrenceEnd(recurrenceEnd);
+      scenario.setAwaitingApproval(awaitingApproval);
+      return scenarioService.createScenario(scenario);
+    }
+
+    private Scenario reload(Scenario scenario) {
+      return tenantTx.execute(
+          TxCtx.forTenant(scenario.getTenant().getId()),
+          () -> scenarioRepository.findById(scenario.getId()).orElseThrow());
+    }
+
+    private List<Exercise> simulationsOf(Scenario scenario) {
+      return allSimulations().stream()
+          .filter(exercise -> exercise.getScenario() != null)
+          .filter(exercise -> scenario.getId().equals(exercise.getScenario().getId()))
+          .toList();
+    }
+
+    @Test
+    @DisplayName("given a waiting scenario due now should not create a simulation")
+    void given_waitingScenarioDueNow_should_notCreateASimulation() throws JobExecutionException {
+      // Arrange
+      Scenario waiting = createRecurringScenario(true, null);
+
+      // Act
+      job.execute(null);
+
+      // Assert
+      assertThat(simulationsOf(waiting)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given a waiting scenario past its end should keep its schedule")
+    void given_waitingScenarioPastItsEnd_should_keepItsSchedule() throws JobExecutionException {
+      // Arrange
+      Instant end = Instant.now().minus(1, ChronoUnit.DAYS);
+      Scenario waiting = createRecurringScenario(true, end);
+
+      // Act
+      job.execute(null);
+
+      // Assert
+      Scenario reloaded = reload(waiting);
+      assertThat(reloaded.getRecurrence()).isEqualTo(waiting.getRecurrence());
+      assertThat(reloaded.getRecurrenceStart()).isNotNull();
+      assertThat(reloaded.getRecurrenceEnd()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("given a scenario not waiting past its end should clear its schedule")
+    void given_scenarioNotWaitingPastItsEnd_should_clearItsSchedule() throws JobExecutionException {
+      // Arrange
+      Instant end = Instant.now().minus(1, ChronoUnit.DAYS);
+      Scenario notWaiting = createRecurringScenario(false, end);
+
+      // Act
+      job.execute(null);
+
+      // Assert
+      assertThat(reload(notWaiting).getRecurrence()).isNull();
+    }
+  }
+
   @Test
   @DisplayName("When recurrence expression cannot be handled, do not create simulation")
   void whenRecurrenceExpressionCannotBeHandled_doNotCreateSimulation()
