@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -377,6 +378,8 @@ class InjectExpectationTraceServiceTest {
     collector.setType("collector-type");
     collector.setSecurityPlatform(securityPlatform);
     when(collectorRepository.findById(any())).thenReturn(Optional.of(collector));
+    when(injectExpectationService.findInjectExpectationIdsInScope(any()))
+        .thenReturn(Set.of(injectExpectationId));
 
     InjectExpectationTraceInput input = new InjectExpectationTraceInput();
     input.setInjectExpectationId(injectExpectationId);
