@@ -77,6 +77,25 @@ public class InjectVisibleStatusService {
             visibleTraces));
   }
 
+  /** Drops the injects whose every target is above the reader's clearance. */
+  public List<Inject> visibleInjects(List<Inject> injects) {
+    Map<String, StoredStatus> storedByInjectId = new HashMap<>();
+    injects.forEach(
+        inject ->
+            inject
+                .getStatus()
+                .filter(status -> status.getName() != null)
+                .ifPresent(
+                    status ->
+                        storedByInjectId.put(
+                            inject.getId(),
+                            new StoredStatus(status.getName(), status.getExpectedAgentCount()))));
+    Map<String, ExecutionStatus> visibleByInjectId = visibleStatuses(storedByInjectId);
+    return injects.stream()
+        .filter(inject -> visibleByInjectId.get(inject.getId()) != ExecutionStatus.NOT_VISIBLE)
+        .toList();
+  }
+
   /** Whether the inject is dispatched to agents ({@code injector_contract_needs_executor}). */
   public static boolean throughAgents(Inject inject) {
     return inject
