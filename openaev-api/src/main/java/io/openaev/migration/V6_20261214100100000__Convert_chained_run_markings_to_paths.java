@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
@@ -34,9 +35,14 @@ import org.springframework.stereotype.Component;
  *       takes its name: catalog changes only.
  * </ol>
  *
- * <p>Every lock request runs under a short {@code lock_timeout} with retry. Every step is
- * resumable: a table whose column is already {@code jsonb} is skipped, the fill only writes rows
- * still empty, and the swap is one transaction. Hence {@link #canExecuteInTransaction()}.
+ * <p>Every lock request runs under a short {@code lock_timeout} with retry, and so does a range
+ * that a concurrent writer deadlocks; a change of the table's definition waits {@value
+ * #DDL_LOCK_TIMEOUT} at most, as every later query of the table waits behind it, and the swap takes
+ * its lock with {@code NOWAIT}. Every step is resumable: a table whose column is already {@code
+ * jsonb} is skipped, the fill only writes rows still empty, and each change of definition is one
+ * transaction, rolled back whatever stops it. Hence {@link #canExecuteInTransaction()}. A run that
+ * fails on another error leaves a failed Flyway row, and the next start needs {@code flyway repair}
+ * (a hard kill resumes by itself).
  */
 @Slf4j
 @Component
@@ -60,7 +66,11 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
   static final long UNKNOWN_DENSITY_PAGES_PER_BATCH = 100;
   static final String LOCK_TIMEOUT = "5s";
   static final int LOCK_RETRY_MILLIS = 5_000;
-  private static final String LOCK_NOT_AVAILABLE = "55P03";
+  static final String DDL_LOCK_TIMEOUT = "500ms";
+  private static final Set<String> LOCK_CONFLICTS =
+      Set.of(
+          "55P03", // lock_not_available: NOWAIT, or lock_timeout expired
+          "40P01"); // deadlock_detected
   private static final Duration LOG_INTERVAL = Duration.ofMinutes(1);
 
   /** The single path of a flat marking, entries sorted and distinct; NULL when it holds none. */
@@ -174,71 +184,71 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
           $$;
           """);
     }
-    if (udtName(connection, marking.table(), marking.pathsColumn()) == null) {
-      withLockRetry(
-          marking,
-          "adding " + marking.pathsColumn(),
-          () -> {
-            try (Statement statement = connection.createStatement()) {
-              statement.execute(
-                  "ALTER TABLE "
-                      + marking.table()
-                      + " ADD COLUMN IF NOT EXISTS "
-                      + marking.pathsColumn()
-                      + " jsonb");
-            }
-            return 0L;
-          });
-    }
-    withLockRetry(
+    changeDefinition(
+        connection,
         marking,
-        "adding " + marking.trigger(),
-        () -> {
-          try (Statement statement = connection.createStatement()) {
-            statement.execute(
-                "DROP TRIGGER IF EXISTS "
-                    + marking.trigger()
-                    + " ON "
-                    + marking.table()
-                    + "; CREATE TRIGGER "
-                    + marking.trigger()
-                    + " BEFORE INSERT OR UPDATE OF "
-                    + marking.column()
-                    + " ON "
-                    + marking.table()
-                    + " FOR EACH ROW EXECUTE FUNCTION marking_array_to_paths_trigger('"
-                    + marking.column()
-                    + "', '"
-                    + marking.pathsColumn()
-                    + "')");
-          }
-          return 0L;
-        });
+        "adding " + marking.pathsColumn() + " and " + marking.trigger(),
+        "ALTER TABLE "
+            + marking.table()
+            + " ADD COLUMN IF NOT EXISTS "
+            + marking.pathsColumn()
+            + " jsonb",
+        "DROP TRIGGER IF EXISTS " + marking.trigger() + " ON " + marking.table(),
+        "CREATE TRIGGER "
+            + marking.trigger()
+            + " BEFORE INSERT OR UPDATE OF "
+            + marking.column()
+            + " ON "
+            + marking.table()
+            + " FOR EACH ROW EXECUTE FUNCTION marking_array_to_paths_trigger('"
+            + marking.column()
+            + "', '"
+            + marking.pathsColumn()
+            + "')");
   }
 
-  /** Drops the trigger and the old column, and gives the new one its name, in one transaction. */
-  private void swap(Connection connection, MarkingColumn marking) throws SQLException {
-    withLockRetry(
+  /** Drops the trigger and the old column, and gives the new one its name. */
+  void swap(Connection connection, MarkingColumn marking) throws SQLException {
+    changeDefinition(
+        connection,
         marking,
         "swapping " + marking.column(),
+        "LOCK TABLE " + marking.table() + " IN ACCESS EXCLUSIVE MODE NOWAIT",
+        "DROP TRIGGER IF EXISTS " + marking.trigger() + " ON " + marking.table(),
+        "ALTER TABLE " + marking.table() + " DROP COLUMN " + marking.column(),
+        "ALTER TABLE "
+            + marking.table()
+            + " RENAME COLUMN "
+            + marking.pathsColumn()
+            + " TO "
+            + marking.column());
+  }
+
+  /**
+   * Runs {@code statements} in one transaction waiting {@value #DDL_LOCK_TIMEOUT} at most for a
+   * lock, retried on a lock conflict. Rolled back whatever stops it: going back to autocommit would
+   * otherwise commit a half-done change.
+   */
+  private void changeDefinition(
+      Connection connection, MarkingColumn marking, String what, String... statements)
+      throws SQLException {
+    withLockRetry(
+        marking,
+        what,
         () -> {
           connection.setAutoCommit(false);
           try (Statement statement = connection.createStatement()) {
-            statement.execute("LOCK TABLE " + marking.table() + " IN ACCESS EXCLUSIVE MODE");
-            statement.execute(
-                "DROP TRIGGER IF EXISTS " + marking.trigger() + " ON " + marking.table());
-            statement.execute(
-                "ALTER TABLE " + marking.table() + " DROP COLUMN " + marking.column());
-            statement.execute(
-                "ALTER TABLE "
-                    + marking.table()
-                    + " RENAME COLUMN "
-                    + marking.pathsColumn()
-                    + " TO "
-                    + marking.column());
+            statement.execute("SET LOCAL lock_timeout = '" + DDL_LOCK_TIMEOUT + "'");
+            for (String sql : statements) {
+              statement.execute(sql);
+            }
             connection.commit();
-          } catch (SQLException e) {
-            connection.rollback();
+          } catch (Throwable e) {
+            try {
+              connection.rollback();
+            } catch (SQLException rollbackError) {
+              e.addSuppressed(rollbackError);
+            }
             throw e;
           } finally {
             connection.setAutoCommit(true);
@@ -316,19 +326,23 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
   }
 
   /**
-   * Runs {@code work} again each time it times out on a lock another transaction holds: a waiting
-   * lock request makes the next session on that table wait behind it.
+   * Runs {@code work} again each time it times out on a lock another transaction holds, or a
+   * concurrent writer deadlocks it: a waiting lock request makes the next session on that table
+   * wait behind it.
    */
   private long withLockRetry(MarkingColumn marking, String what, SqlWork work) throws SQLException {
     while (true) {
       try {
         return work.run();
       } catch (SQLException e) {
-        if (!LOCK_NOT_AVAILABLE.equals(e.getSQLState())) {
+        if (e.getSQLState() == null || !LOCK_CONFLICTS.contains(e.getSQLState())) {
           throw e;
         }
         log.info(
-            "{}: {} waits for a lock another transaction holds, retrying", marking.table(), what);
+            "{}: {} conflicts with a lock another transaction holds ({}), retrying",
+            marking.table(),
+            what,
+            e.getSQLState());
         sleep(lockRetryMillis);
       }
     }
