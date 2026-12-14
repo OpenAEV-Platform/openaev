@@ -32,7 +32,7 @@ import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.MarkingDefinitionRepository;
-import io.openaev.rest.exception.BadRequestException;
+import io.openaev.exception.ProtectedEntityException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.settings.PreviewFeature;
@@ -392,7 +392,7 @@ class MarkingDefinitionServiceTest {
 
       // Act & Assert
       assertThrows(
-          BadRequestException.class,
+          ProtectedEntityException.class,
           () -> service().delete(TxCtx.forTenant(TENANT_ID), existing.getId(), User.ADMIN_UUID));
       verify(repository, never()).delete(any(MarkingDefinition.class));
       verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));

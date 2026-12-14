@@ -27,7 +27,7 @@ import org.hibernate.annotations.FetchMode;
 @Table(name = "groups")
 @EntityListeners({ModelBaseListener.class})
 @AuditDiffTracked
-public class Group implements DualScopeBase {
+public class Group implements DualScopeBase, Protectable {
 
   @Id
   @ControlledUuidGeneration
@@ -66,6 +66,18 @@ public class Group implements DualScopeBase {
   @Column(name = "group_protected")
   @JsonProperty("group_protected")
   private boolean protectedGroup;
+
+  @Override
+  @JsonIgnore
+  public boolean isProtectedEntity() {
+    return protectedGroup;
+  }
+
+  @Override
+  @JsonIgnore
+  public String protectedEntityLabel() {
+    return "The administrators group";
+  }
 
   @OneToMany(
       mappedBy = "group",

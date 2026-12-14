@@ -13,12 +13,12 @@ import static java.util.stream.Collectors.toSet;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Protectable;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.GroupRepository.RoleLink;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.service.TenantGroupService;
 import io.openaev.service.UserService;
 import io.openaev.service.platform.roles.PlatformRoleService;
 import io.openaev.utils.ReferenceResolver;
@@ -258,7 +258,7 @@ public class PlatformGroupService {
     // Before the load, as in updateGroupRoles.
     groupRepository.lockPlatformRows(List.of(groupId));
     Group group = findById(groupId);
-    TenantGroupService.assertDeletable(group);
+    Protectable.assertNotProtected(group, "deleted");
     Set<String> storedRoleIds = storedRoleIdsOf(group);
     platformRoleService.lockPlatformRoles(storedRoleIds);
     Set<Capability> capabilities = platformRoleService.findStoredCapabilities(storedRoleIds);

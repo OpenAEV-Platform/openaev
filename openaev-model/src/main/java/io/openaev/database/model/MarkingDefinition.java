@@ -31,7 +31,7 @@ import lombok.Setter;
 @Table(name = "marking_definitions")
 @EntityListeners({ModelBaseListener.class, AuditableListener.class})
 // marking_definitions is scoped by the statement inspector (can_access_tenant).
-public class MarkingDefinition implements TenantBase, Auditable {
+public class MarkingDefinition implements TenantBase, Auditable, Protectable {
 
   public static final String TYPE_TLP = "TLP";
   public static final String TYPE_PAP = "PAP";
@@ -88,6 +88,18 @@ public class MarkingDefinition implements TenantBase, Auditable {
   @JsonProperty("marking_definition_protected")
   @NotNull
   private Boolean protectedDefinition = false;
+
+  @Override
+  @JsonIgnore
+  public boolean isProtectedEntity() {
+    return Boolean.TRUE.equals(protectedDefinition);
+  }
+
+  @Override
+  @JsonIgnore
+  public String protectedEntityLabel() {
+    return "The marking definition " + definition;
+  }
 
   @ManyToOne
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)
