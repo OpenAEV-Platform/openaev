@@ -313,6 +313,14 @@ public class Scenario extends ModelBehaviour
   @Schema(implementation = String.class)
   private User scheduledBy;
 
+  /**
+   * Set only by the OpenCTI import when the SOC approval rule applies, cleared only by the Launch:
+   * nothing starts the scenario on its own while it is true. Never read from client JSON.
+   */
+  @Column(name = "scenario_awaiting_approval")
+  @JsonIgnore
+  private boolean awaitingApproval = false;
+
   // -- AUTHOR --
 
   @Embedded
