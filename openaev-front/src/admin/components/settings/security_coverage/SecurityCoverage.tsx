@@ -1,4 +1,4 @@
-import { Alert, Paper, Switch, Text } from '@filigran/design-system';
+import { Alert, Button, Paper, Switch, Text } from '@filigran/design-system';
 import { useEffect, useState } from 'react';
 
 import { fetchSecurityCoverageSettings, updateSecurityCoverageSettings } from '../../../../actions/settings/tenant-settings-action';
@@ -18,24 +18,24 @@ const SecurityCoverage = () => {
   const { isValidated: isEnterpriseEdition } = useEnterpriseEdition();
   const canManage = ability.can(ACTIONS.MANAGE, SUBJECTS.TENANT_SETTINGS);
 
+  const [savedRequireSocApproval, setSavedRequireSocApproval] = useState(false);
   const [requireSocApproval, setRequireSocApproval] = useState(false);
   const [saving, setSaving] = useState(false);
+  const editable = isEnterpriseEdition && canManage;
+
+  const applySettings = (settings: SecurityCoverageSettingsOutput) => {
+    setSavedRequireSocApproval(settings.security_coverage_require_soc_approval);
+    setRequireSocApproval(settings.security_coverage_require_soc_approval);
+  };
 
   useEffect(() => {
-    fetchSecurityCoverageSettings().then((response: { data: SecurityCoverageSettingsOutput }) => {
-      setRequireSocApproval(response.data.security_coverage_require_soc_approval);
-    });
+    fetchSecurityCoverageSettings().then((response: { data: SecurityCoverageSettingsOutput }) => applySettings(response.data));
   }, []);
 
-  const toggle = (checked: boolean) => {
-    const previous = requireSocApproval;
-    setRequireSocApproval(checked);
+  const save = () => {
     setSaving(true);
-    updateSecurityCoverageSettings({ security_coverage_require_soc_approval: checked })
-      .then((response: { data: SecurityCoverageSettingsOutput }) => {
-        setRequireSocApproval(response.data.security_coverage_require_soc_approval);
-      })
-      .catch(() => setRequireSocApproval(previous))
+    updateSecurityCoverageSettings({ security_coverage_require_soc_approval: requireSocApproval })
+      .then((response: { data: SecurityCoverageSettingsOutput }) => applySettings(response.data))
       .finally(() => setSaving(false));
   };
 
@@ -90,16 +90,31 @@ const SecurityCoverage = () => {
               </div>
               <Switch
                 checked={isEnterpriseEdition && requireSocApproval}
-                disabled={!isEnterpriseEdition || !canManage || saving}
-                onCheckedChange={checked => toggle(checked === true)}
+                disabled={!editable || saving}
+                onCheckedChange={checked => setRequireSocApproval(checked === true)}
                 aria-label={t('Require SOC approval for scenarios from OpenCTI Security Coverages')}
               />
             </div>
-            <Text variant="content-compact" className="text-default-secondary">
-              {t('Enterprise Edition. If the license expires, the rule no longer applies: new scenarios start automatically, waiting ones stay waiting, and this page becomes read-only.')}
-            </Text>
+            <Alert
+              severity="warning"
+              title={t('Enterprise Edition. If the license expires, the rule no longer applies: new scenarios start automatically, waiting ones stay waiting, and this page becomes read-only.')}
+            />
           </div>
         </Paper>
+        {editable && (
+          <div style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+          }}
+          >
+            <Button
+              onClick={save}
+              disabled={saving || requireSocApproval === savedRequireSocApproval}
+            >
+              {t('Save')}
+            </Button>
+          </div>
+        )}
       </div>
       <CustomizationMenu />
     </div>
