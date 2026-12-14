@@ -2,20 +2,18 @@ import { TooltipProvider } from '@filigran/design-system';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { groupNameWithDangerZone } from '../../../../../admin/components/settings/groups/protectedGroup';
+import nameWithDangerZone from '../../../../components/common/tag/nameWithDangerZone';
 
-vi.mock('../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
+vi.mock('../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
 
-const t = (value: string) => value;
-
-describe('groupNameWithDangerZone', () => {
+describe('nameWithDangerZone', () => {
   afterEach(() => {
     cleanup();
   });
 
-  it('given_protected_group_should_render_name_and_danger_zone_chip', () => {
+  it('given_protected_entity_should_render_name_and_danger_zone_chip', () => {
     // Arrange
-    const cell = groupNameWithDangerZone('Admin', true, t);
+    const cell = nameWithDangerZone('Admin', true, 'It cannot be deleted.');
 
     // Act
     render(<TooltipProvider>{cell}</TooltipProvider>);
@@ -27,7 +25,7 @@ describe('groupNameWithDangerZone', () => {
 
   it.each([false, undefined])('given_protected_%s_should_render_name_only', (isProtected) => {
     // Act
-    const cell = groupNameWithDangerZone('Observers', isProtected, t);
+    const cell = nameWithDangerZone('Observers', isProtected, 'It cannot be deleted.');
 
     // Assert
     expect(cell).toBe('Observers');
