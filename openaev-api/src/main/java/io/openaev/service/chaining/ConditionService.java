@@ -722,22 +722,38 @@ public class ConditionService {
 
     return withFilterMarkings(
         prepareInputsForStepExecution(nextStepTemplateToExecute, workflowRun, mapperConditions),
-        filterMarkings);
+        filterMarkings,
+        workflowRun);
   }
 
-  /** The batches, each holding {@code filterMarkings} too; unchanged when there are none. */
-  private static List<ExecutionBatch> withFilterMarkings(
-      List<ExecutionBatch> batches, MarkingPaths filterMarkings) {
-    if (filterMarkings.isUnmarked()) {
+  /**
+   * The batches, each holding {@code filterMarkings} too, without the paths another path of the
+   * same batch makes redundant: joining the markings of several values repeats their paths.
+   */
+  private List<ExecutionBatch> withFilterMarkings(
+      List<ExecutionBatch> batches, MarkingPaths filterMarkings, Workflow workflowRun) {
+    List<MarkingPaths> markings =
+        batches.stream()
+            .map(batch -> ChainingMarkings.fromJson(batch.inputString()).and(filterMarkings))
+            .toList();
+    List<String> ids = ChainingMarkings.union(markings.stream().map(MarkingPaths::ids).toList());
+    if (ids.isEmpty()) {
       return batches;
     }
-    return batches.stream()
-        .map(
-            batch ->
-                new ExecutionBatch(
-                    ChainingMarkings.addToJson(batch.inputString(), filterMarkings),
-                    batch.usedMappers(),
-                    batch.hash()))
+    Map<String, MarkingDefinition> definitions =
+        markingDefinitionService.findAllByIds(ids, workflowRun.getTenant().getId()).stream()
+            .collect(Collectors.toMap(MarkingDefinition::getId, definition -> definition));
+    return IntStream.range(0, batches.size())
+        .mapToObj(
+            index -> {
+              ExecutionBatch batch = batches.get(index);
+              return new ExecutionBatch(
+                  ChainingMarkings.replaceInJson(
+                      batch.inputString(),
+                      ChainingMarkings.reduce(definitions, markings.get(index))),
+                  batch.usedMappers(),
+                  batch.hash());
+            })
         .toList();
   }
 

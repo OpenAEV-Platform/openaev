@@ -492,7 +492,8 @@ public class ConditionServiceTest {
     }
 
     @Test
-    void given_valueLoweredButStillInARedTuple_should_markOnlyTheBatchesTakingTheTuple() {
+    void given_valueLoweredButStillInARedTuple_should_markOnlyTheBatchesTakingTheTuple()
+        throws ChainingException {
       // -------- Arrange --------
       // Port 445 was found in a RED tuple, then again by a GREEN producer: its input entry is
       // GREEN, the tuple stays RED. The host was found by the RED producer only.
@@ -520,13 +521,17 @@ public class ConditionServiceTest {
       // -------- Act --------
       List<ConditionService.ExecutionBatch> portBatches =
           conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, portOnly);
-      List<ConditionService.ExecutionBatch> tupleBatches =
-          conditionService.prepareInputsForStepExecution(
-              stepTemplate,
-              workflowRun,
+      String stepId = UUID.randomUUID().toString();
+      when(stepTemplate.getId()).thenReturn(stepId);
+      when(workflowRun.getTenant()).thenReturn(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+      doReturn(
               List.of(
                   mapper(MappingType.GLOBAL, PrimitiveType.Host, null),
-                  mapper(MappingType.GLOBAL, PrimitiveType.Port, null)));
+                  mapper(MappingType.GLOBAL, PrimitiveType.Port, null)))
+          .when(conditionService)
+          .findAllConditionsByStepId(stepId);
+      List<ConditionService.ExecutionBatch> tupleBatches =
+          conditionService.checkCondition(stepTemplate, workflowRun, "{}");
 
       // -------- Assert --------
       assertEquals(1, portBatches.size());
@@ -535,10 +540,10 @@ public class ConditionServiceTest {
           ChainingMarkings.fromJson(portBatches.get(0).inputString()).paths(),
           "a port-only consumer reads the lowered input entry");
       assertEquals(1, tupleBatches.size());
-      assertTrue(
-          ChainingMarkings.fromJson(tupleBatches.get(0).inputString()).paths().stream()
-              .allMatch(path -> path.contains("red")),
-          "a consumer of the host never drops the marking of its only producer");
+      assertEquals(
+          List.of(List.of("red")),
+          ChainingMarkings.fromJson(tupleBatches.get(0).inputString()).paths(),
+          "a consumer of the host keeps the marking of its only producer, once");
     }
 
     @Test
