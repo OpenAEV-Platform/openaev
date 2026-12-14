@@ -96,10 +96,12 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
    * is added, a higher one changes nothing, so a row only ever becomes more visible. A stored NULL
    * is unmarked, already the least restrictive; a NULL {@code :markingPaths} unmarks the row. The
    * rows are locked in id order, so concurrent merges cannot deadlock, and only the rows rewritten
-   * are locked.
+   * are locked. A row already holding {@code :markingPaths}, the usual case of a value found again,
+   * is skipped before the merge is computed.
    */
   String MERGED_ROWS =
       " AND e.chaining_marking_ids IS NOT NULL"
+          + " AND e.chaining_marking_ids IS DISTINCT FROM CAST(:markingPaths AS jsonb)"
           + " AND marking_paths_merge(e.chaining_marking_ids, CAST(:markingPaths AS jsonb))"
           + " IS DISTINCT FROM e.chaining_marking_ids"
           + " ORDER BY e.id FOR UPDATE OF e)";
