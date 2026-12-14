@@ -7821,6 +7821,7 @@ export interface InjectExpectationTrace {
   /** @minLength 1 */
   inject_expectation_trace_id: string;
   inject_expectation_trace_match_type?: "MARKER" | "SOURCE_IP" | "TARGET_IP";
+  inject_expectation_trace_metadata?: Record<string, any>;
   inject_expectation_trace_source_id?: string;
   /** @format date-time */
   inject_expectation_trace_updated_at: string;
@@ -7841,6 +7842,7 @@ export interface InjectExpectationTraceInput {
   /** @minLength 1 */
   inject_expectation_trace_expectation: string;
   inject_expectation_trace_match_type?: "marker" | "source_ip" | "target_ip";
+  inject_expectation_trace_metadata?: Record<string, any>;
   /** @minLength 1 */
   inject_expectation_trace_source_id: string;
 }
@@ -11736,7 +11738,6 @@ export interface PlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -12151,7 +12152,6 @@ export interface PublicPlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;
