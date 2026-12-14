@@ -97,7 +97,7 @@ public class InjectExecutionCallbackService {
       return;
     }
     tenantTx.withSystemClearanceOnCurrentScope(
-        () -> {
+        cleared -> {
           work.run();
           return null;
         });

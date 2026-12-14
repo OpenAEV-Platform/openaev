@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -232,7 +233,7 @@ public class TenantScopedTransaction {
               + " by the caller.");
     }
     TxCtx resolved = intentionResolver.resolve(ctx);
-    if (tenants(resolved.toGuc()).equals(tenants(currentScope()))) {
+    if (idsOf(resolved.toGuc()).equals(idsOf(currentScope()))) {
       setScope(resolved.toGuc());
       return;
     }
@@ -373,7 +374,7 @@ public class TenantScopedTransaction {
     }
     TxCtx resolved = intentionResolver.resolve(ctx);
     String currentTenants = currentScope();
-    if (!tenants(resolved.toGuc()).equals(tenants(currentTenants))) {
+    if (!idsOf(resolved.toGuc()).equals(idsOf(currentTenants))) {
       throw new IllegalStateException(
           "withSystemClearance() never changes the tenant scope: the transaction carries '"
               + currentTenants
@@ -388,21 +389,28 @@ public class TenantScopedTransaction {
    * Like {@link #withSystemClearance}, on the tenant scope the transaction already carries. With
    * nothing to widen (no transaction, no scope, or already the system clearance), {@code work} runs
    * as is and the persistence context is left alone.
+   *
+   * @param work receives whether the persistence context was just cleared (what it held before is
+   *     detached)
+   * @return the result of {@code work}, and whether the persistence context was cleared around it
    */
-  public <T> T withSystemClearanceOnCurrentScope(Supplier<T> work) {
+  public <T> Widened<T> withSystemClearanceOnCurrentScope(Function<Boolean, T> work) {
     if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-      return work.get();
+      return new Widened<>(work.apply(false), false);
     }
-    Set<String> currentTenants = tenants(currentScope());
-    if (currentTenants.isEmpty()) {
-      return work.get();
+    String scope = currentScope();
+    if (scope.isEmpty()) {
+      return new Widened<>(work.apply(false), false);
     }
-    MarkingCtx system = systemClearance(TxCtx.forTenants(currentTenants));
-    if (tenants(system.toGuc()).equals(tenants(currentMarkingScope()))) {
-      return work.get();
+    MarkingCtx system = systemClearance(TxCtx.forTenants(idsOf(scope)));
+    if (idsOf(system.toGuc()).equals(idsOf(currentMarkingScope()))) {
+      return new Widened<>(work.apply(false), false);
     }
-    return atSystemClearance(system, work);
+    return new Widened<>(atSystemClearance(system, () -> work.apply(true)), true);
   }
+
+  /** The result of work run by {@link #withSystemClearanceOnCurrentScope}. */
+  public record Widened<T>(T result, boolean cleared) {}
 
   private <T> T atSystemClearance(MarkingCtx system, Supplier<T> work) {
     String previousClearance = currentMarkingScope();
@@ -466,7 +474,7 @@ public class TenantScopedTransaction {
           "TenantScopedTransaction.requireScopeCovers() has no scope to check: no transaction is"
               + " active.");
     }
-    Set<String> scoped = tenants(currentScope());
+    Set<String> scoped = idsOf(currentScope());
     if (!scoped.containsAll(tenantIds)) {
       throw new IllegalStateException(
           "The transaction's tenant scope '%s' does not hold every tenant of %s"
@@ -653,7 +661,7 @@ public class TenantScopedTransaction {
     return currentSetting("app.current_markings");
   }
 
-  private static Set<String> tenants(String guc) {
+  private static Set<String> idsOf(String guc) {
     // A scope may list a tenant twice (TxCtx.forTenants accepts duplicates): Set.of would throw
     return guc.isEmpty()
         ? Set.of()

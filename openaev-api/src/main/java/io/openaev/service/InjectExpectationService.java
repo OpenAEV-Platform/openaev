@@ -53,7 +53,6 @@ import java.util.function.BiFunction;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -186,20 +185,19 @@ public class InjectExpectationService {
             updatedLeaves.addAll(updateLeaves.apply(behavior, expectationsOfBehavior)));
     injectExpectationRepository.saveAll(updatedLeaves);
 
-    Map<ExpectationBehavior<BaseInjectExpectation>, List<String>> idsByBehavior =
-        new LinkedHashMap<>();
-    expectationsByBehavior.forEach(
-        (behavior, expectationsOfBehavior) ->
-            idsByBehavior.put(
-                behavior,
-                expectationsOfBehavior.stream().map(BaseInjectExpectation::getId).toList()));
-    List<String> updatedLeafIds = updatedLeaves.stream().map(BaseInjectExpectation::getId).toList();
-    List<String> recomputedParentIds = recomputeParents(idsByBehavior);
+    RecomputedParents recomputed = recomputeParents(expectationsByBehavior);
 
-    // The recompute may have cleared the persistence context: nothing held before is used again
-    List<BaseInjectExpectation> reloadedLeaves = reload(updatedLeafIds);
+    List<? extends BaseInjectExpectation> touched = expectations;
+    List<BaseInjectExpectation> leaves = updatedLeaves;
+    List<BaseInjectExpectation> parents = recomputed.parents();
+    if (recomputed.cleared()) {
+      // Nothing held before the clear is used again
+      leaves = reload(updatedLeaves.stream().map(BaseInjectExpectation::getId).toList());
+      parents = reload(parents.stream().map(BaseInjectExpectation::getId).toList());
+      touched = leaves;
+    }
     List<Exercise> exercises =
-        reloadedLeaves.stream()
+        touched.stream()
             .map(expectation -> expectation.getInject().getExercise())
             .filter(Objects::nonNull)
             .distinct()
@@ -207,33 +205,49 @@ public class InjectExpectationService {
     if (!exercises.isEmpty()) {
       securityCoverageSendJobService.createOrUpdateCoverageSendJobForSimulationsIfReady(exercises);
     }
-    return new UpdatedExpectations(reloadedLeaves, reload(recomputedParentIds));
+    return new UpdatedExpectations(leaves, parents);
   }
 
   /**
    * Parents rolled up from marked children are recomputed with every marking: only ids come out.
    */
-  private List<String> recomputeParents(
-      Map<ExpectationBehavior<BaseInjectExpectation>, List<String>> idsByBehavior) {
-    List<String> parentIds = new ArrayList<>();
-    idsByBehavior.forEach(
-        (behavior, ids) -> {
-          Supplier<List<String>> recompute = () -> recomputeParentsOf(behavior, ids);
-          parentIds.addAll(
-              behavior.recomputesFromMarkedChildren()
-                      && previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
-                  ? tenantTx.withSystemClearanceOnCurrentScope(recompute)
-                  : recompute.get());
+  private RecomputedParents recomputeParents(
+      Map<ExpectationBehavior<BaseInjectExpectation>, List<BaseInjectExpectation>>
+          expectationsByBehavior) {
+    List<BaseInjectExpectation> parents = new ArrayList<>();
+    boolean[] cleared = {false};
+    expectationsByBehavior.forEach(
+        (behavior, expectations) -> {
+          Function<Boolean, List<BaseInjectExpectation>> recompute =
+              reloaded -> recomputeParentsOf(behavior, expectations, reloaded);
+          if (behavior.recomputesFromMarkedChildren()
+              && previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+            TenantScopedTransaction.Widened<List<BaseInjectExpectation>> widened =
+                tenantTx.withSystemClearanceOnCurrentScope(recompute);
+            parents.addAll(widened.result());
+            cleared[0] |= widened.cleared();
+          } else {
+            parents.addAll(recompute.apply(false));
+          }
         });
-    return parentIds;
+    return new RecomputedParents(parents, cleared[0]);
   }
 
-  private List<String> recomputeParentsOf(
-      ExpectationBehavior<BaseInjectExpectation> behavior, List<String> expectationIds) {
-    List<? extends BaseInjectExpectation> parents =
-        behavior.recomputeParentScores(reload(expectationIds));
+  /** The parents are only usable when {@code cleared} is false: otherwise reload them by id. */
+  private record RecomputedParents(List<BaseInjectExpectation> parents, boolean cleared) {}
+
+  private List<BaseInjectExpectation> recomputeParentsOf(
+      ExpectationBehavior<BaseInjectExpectation> behavior,
+      List<BaseInjectExpectation> expectations,
+      boolean reloaded) {
+    List<BaseInjectExpectation> parents =
+        List.copyOf(
+            behavior.recomputeParentScores(
+                reloaded
+                    ? reload(expectations.stream().map(BaseInjectExpectation::getId).toList())
+                    : expectations));
     injectExpectationRepository.saveAll(parents);
-    return parents.stream().map(BaseInjectExpectation::getId).toList();
+    return parents;
   }
 
   private List<BaseInjectExpectation> reload(Collection<String> expectationIds) {
