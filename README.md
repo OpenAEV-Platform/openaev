@@ -165,19 +165,19 @@ OpenAEV is one of the five products of the [XTM Platform](https://filigran.io), 
 
 ## Quick start
 
-Requirements: Docker with Docker Compose.
+Requirements: Docker with Docker Compose (Podman with `podman compose` also works), and the [prerequisites](https://github.com/FiligranHQ/xtm-docker#quick-start) of the XTM stack.
 
 ```bash
-git clone https://github.com/OpenAEV-Platform/docker.git openaev-docker && cd openaev-docker
-cp .env.sample .env      # set the admin credentials, tokens and passwords
-docker compose -p openaev -f docker-compose.yml up -d
+git clone https://github.com/FiligranHQ/xtm-docker.git && cd xtm-docker
+docker compose -f init.yml run --rm init   # creates .env with random passwords, keys and tokens
+docker compose up -d
 ```
 
-Open the URL set by `OPENAEV_HOST` and `OPENAEV_PORT` in `.env`, install an agent on a test endpoint and launch your first atomic test. The stack also starts XTM One next to OpenAEV.
+Open OpenAEV at the URL printed by the init step, install an agent on a test endpoint and launch your first atomic test. The stack also starts XTM One, OpenCTI and OpenCRQ next to OpenAEV.
 
 - **Docker**: [`openaev/platform`](https://hub.docker.com/r/openaev/platform), one tag per [release](https://github.com/OpenAEV-Platform/openaev/releases).
 - **Helm**: the [Kubernetes topologies](https://filigran.io/docs/deploy/plan/topologies/#kubernetes).
-- **The whole XTM Platform**: [FiligranHQ/xtm-docker](https://github.com/FiligranHQ/xtm-docker).
+- **Compose**: [FiligranHQ/xtm-docker](https://github.com/FiligranHQ/xtm-docker), the whole XTM Platform on one machine.
 
 ## Editions
 

@@ -168,13 +168,6 @@
             commitMessagePrefix: '[DANGER]', // patched dependencies: [DANGER] prefix to flag PRs that need manual patch verification
             commitMessageSuffix: '(react-apexcharts has a yarn patch)',
         },
-        {
-            description: 'selectolax >= 1.0.1 makes mkdocs-glightbox drop every doc image (#8602), until blueswen/mkdocs-glightbox#75 is released',
-            matchDepNames: [
-                'selectolax',
-            ],
-            allowedVersions: '<1.0.1',
-        },
         // docker.elastic.co publishes no release timestamp, and with minimumReleaseAge set Renovate holds
         // a release without one as pending for good (minimumReleaseAgeBehaviour: timestamp-required).
         // No elasticsearch or kibana image PR was opened from 2026-06-03, when minimumReleaseAge came in,
