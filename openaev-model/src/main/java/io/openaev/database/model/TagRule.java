@@ -21,7 +21,7 @@ import org.hibernate.annotations.UuidGenerator;
 @Entity
 @Table(name = "tag_rules")
 @EntityListeners(ModelBaseListener.class)
-public class TagRule implements TenantBase {
+public class TagRule implements TenantBase, Protectable {
   public static Set<String> RESERVED_TAG_NAMES =
       Set.of(
           OPENCTI_TAG_NAME,
@@ -48,6 +48,18 @@ public class TagRule implements TenantBase {
   @JsonProperty("tag_rule_protected")
   @Column(name = "tag_rule_protected")
   private boolean isProtected;
+
+  @Override
+  @JsonIgnore
+  public boolean isProtectedEntity() {
+    return isProtected;
+  }
+
+  @Override
+  @JsonIgnore
+  public String protectedEntityLabel() {
+    return "The rule of the tag " + (tag == null ? "" : tag.getName());
+  }
 
   @ManyToMany(fetch = FetchType.LAZY)
   @JoinTable(

@@ -19,6 +19,7 @@ import io.openaev.context.MarkingScopeSupplier;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.MarkingDefinitionStixIds;
+import io.openaev.database.model.Protectable;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.MarkingDefinitionRepository;
 import io.openaev.rest.exception.BadRequestException;
@@ -433,9 +434,7 @@ public class MarkingDefinitionService {
     MarkingDefinition existing = findByIdOrThrow(ctx, markingDefinitionId);
     String tenantId = existing.getTenant().getId();
     assertClearedOrThrow(existing, markingClearanceCacheManager.findClearance(userId, tenantId));
-    if (Boolean.TRUE.equals(existing.getProtectedDefinition())) {
-      throw new BadRequestException("Protected marking definitions cannot be updated");
-    }
+    Protectable.assertNotProtected(existing, "updated");
     String type = normalize(input.type());
     String definition = normalize(input.definition());
     if (!Objects.equals(existing.getType(), type)) {
@@ -499,9 +498,7 @@ public class MarkingDefinitionService {
     MarkingDefinition existing = findByIdOrThrow(ctx, markingDefinitionId);
     assertClearedOrThrow(
         existing, markingClearanceCacheManager.findClearance(userId, existing.getTenant().getId()));
-    if (Boolean.TRUE.equals(existing.getProtectedDefinition())) {
-      throw new BadRequestException("Protected marking definitions cannot be deleted");
-    }
+    Protectable.assertNotProtected(existing, "deleted");
     tenantGroupService.revokeFromEveryGroup(existing);
     repository.delete(existing);
     scrubMarkingIds(markingDefinitionId);

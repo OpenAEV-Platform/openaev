@@ -10,11 +10,11 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Protectable;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.service.TenantGroupService;
 import io.openaev.service.UserService;
 import io.openaev.service.platform.roles.PlatformRoleService;
 import io.openaev.utils.ReferenceResolver;
@@ -176,7 +176,7 @@ public class PlatformGroupService {
 
   public void delete(@NotBlank final String groupId) {
     Group group = findById(groupId);
-    TenantGroupService.assertDeletable(group);
+    Protectable.assertNotProtected(group, "deleted");
     List<String> members = group.getUsers().stream().map(User::getId).toList();
     // User.groups is EAGER, so loading group.getUsers() above already pulled each member's own
     // groups collection into this session, a second mapping of the same join table owned from the

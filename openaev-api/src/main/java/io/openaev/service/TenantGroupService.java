@@ -16,6 +16,7 @@ import io.openaev.database.model.CapabilityScope;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.Protectable;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
@@ -24,7 +25,6 @@ import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.MarkingDefinitionRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.processor.datapack.PresetTenantData;
-import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.group.form.GroupGrantInput;
@@ -539,21 +539,10 @@ public class TenantGroupService {
 
   // -- DELETE --
 
-  static final String PROTECTED_GROUP_DELETE_MESSAGE =
-      "The administrators group is protected (Danger Zone) and cannot be deleted";
-
-  /**
-   * A protected group, the administrators group of the platform or of a tenant, is never deleted.
-   */
-  public static void assertDeletable(@NotNull final Group group) {
-    if (group.isProtectedGroup()) {
-      throw new BadRequestException(PROTECTED_GROUP_DELETE_MESSAGE);
-    }
-  }
-
   public void delete(@NotBlank final String tenantId, @NotBlank final String groupId) {
     Group group = this.findByIdAndTenantForWrite(groupId, tenantId);
-    assertDeletable(group);
+    // The administrators group is never deleted, whatever the caller may do
+    Protectable.assertNotProtected(group, "deleted");
     assertCanAssignInTenant(tenantId, capabilitiesOfRolesOf(group));
     assertHoldsGroupGrants(tenantId, group);
     List<String> members = group.getUsers().stream().map(User::getId).toList();
