@@ -147,6 +147,13 @@ public final class EngineSecurityRegistry {
           .flatMap(security -> security.linkedAssetFields().stream())
           .collect(Collectors.toUnmodifiableSet());
 
+  /** The types whose documents without any grant key are only readable through the bypass. */
+  public static final Set<String> PARENT_REQUIRED_ENTITIES =
+      ENTITIES.entrySet().stream()
+          .filter(entry -> entry.getValue().parentRequired())
+          .map(Map.Entry::getKey)
+          .collect(Collectors.toUnmodifiableSet());
+
   private EngineSecurityRegistry() {}
 
   private static Map<String, EntitySecurity> buildEntities() {

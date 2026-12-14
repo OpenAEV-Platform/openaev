@@ -32,9 +32,8 @@ import java.util.stream.Collectors;
  *     system read): no filter at all
  * @param tenantRules per tenant id, what the reader may read in that tenant
  * @param legacyGrantUser the reader as {@code RawUserAuth}, for the former grant-only filter of the
- *     snapshot export: applied by every engine on an unrestricted scope (the {@code MARKING}
- *     preview feature is off), and by the engines not ported yet (es9, OpenSearch) on any scope;
- *     {@code null} when that export skips it
+ *     snapshot export with the {@code MARKING} preview feature off: applied by every engine on an
+ *     unrestricted scope only; {@code null} when that export skips it
  */
 public record EngineReadScope(
     boolean unrestricted,
@@ -54,18 +53,23 @@ public record EngineReadScope(
    *   <li>{@code hiddenAssetIds}: the assets of this tenant outside the reader's clearance.
    *       Documents about them are excluded, and their ids are removed from aggregations and from
    *       returned documents.
+   *   <li>{@code parentRequiredEntities}: the grant-filtered entities whose documents without any
+   *       grant key match no grant. Those of any other grant-filtered entity are linked to nothing
+   *       grantable, so they are kept.
    * </ul>
    *
    * @param unrestricted every type is readable, without grant filter (hidden assets still apply)
    * @param readableEntities {@code base_entity} values the reader may read
    * @param grantFilters per entity, the grant keys a document must match (OR)
    * @param hiddenAssetIds assets of this tenant outside the reader's clearance
+   * @param parentRequiredEntities entities whose documents need a grant key to be granted
    */
   public record TenantRules(
       boolean unrestricted,
       Set<String> readableEntities,
       Map<String, List<GrantKey>> grantFilters,
-      Set<String> hiddenAssetIds) {
+      Set<String> hiddenAssetIds,
+      Set<String> parentRequiredEntities) {
 
     /** Every type readable, no grant filter, no hidden asset. */
     public static final TenantRules ALL = new TenantRules(true, Set.of(), Map.of(), Set.of());
@@ -74,6 +78,21 @@ public record EngineReadScope(
       readableEntities = Set.copyOf(readableEntities);
       grantFilters = Map.copyOf(grantFilters);
       hiddenAssetIds = Set.copyOf(hiddenAssetIds);
+      parentRequiredEntities = Set.copyOf(parentRequiredEntities);
+    }
+
+    /** Rules that need a grant key on the types the registry marks {@code parentRequired}. */
+    public TenantRules(
+        boolean unrestricted,
+        Set<String> readableEntities,
+        Map<String, List<GrantKey>> grantFilters,
+        Set<String> hiddenAssetIds) {
+      this(
+          unrestricted,
+          readableEntities,
+          grantFilters,
+          hiddenAssetIds,
+          EngineSecurityRegistry.PARENT_REQUIRED_ENTITIES);
     }
 
     /** Nothing to filter in this tenant. */

@@ -5,13 +5,9 @@ import io.openaev.config.MarkedTables;
 import io.openaev.context.MarkingCtx;
 import io.openaev.context.MarkingScopeSupplier;
 import io.openaev.context.TxCtx;
-import io.openaev.database.model.Action;
 import io.openaev.database.model.Grant;
-import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.User;
-import io.openaev.database.raw.RawGrant;
-import io.openaev.database.raw.RawUserAuth;
-import io.openaev.database.repository.UserRepository;
+import io.openaev.engine.model.EsBase;
 import io.openaev.engine.security.EngineReadScope;
 import io.openaev.engine.security.EngineSecurityRegistry;
 import io.openaev.engine.security.EngineSecurityRegistry.EntitySecurity;
@@ -20,7 +16,6 @@ import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PermissionService;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.UserService;
-import io.openaev.utils.mapper.RawUserAuthMapper;
 import java.sql.Array;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -69,8 +64,6 @@ public class EngineReadScopeResolver {
 
   private final PermissionService permissionService;
   private final UserService userService;
-  private final UserRepository userRepository;
-  private final RawUserAuthMapper rawUserAuthMapper;
   private final MarkingScopeSupplier markingScopeSupplier;
   private final MarkedTables markedTables;
   private final JdbcTemplate jdbcTemplate;
@@ -84,16 +77,12 @@ public class EngineReadScopeResolver {
   public EngineReadScopeResolver(
       @Lazy PermissionService permissionService,
       @Lazy UserService userService,
-      UserRepository userRepository,
-      RawUserAuthMapper rawUserAuthMapper,
       MarkingScopeSupplier markingScopeSupplier,
       MarkedTables markedTables,
       JdbcTemplate jdbcTemplate,
       @Lazy PreviewFeatureService previewFeatureService) {
     this.permissionService = permissionService;
     this.userService = userService;
-    this.userRepository = userRepository;
-    this.rawUserAuthMapper = rawUserAuthMapper;
     this.markingScopeSupplier = markingScopeSupplier;
     this.markedTables = markedTables;
     this.jdbcTemplate = jdbcTemplate;
@@ -112,8 +101,6 @@ public class EngineReadScopeResolver {
       return EngineReadScope.unrestricted(null);
     }
     User user = userService.currentUser();
-    RawUserAuth auth =
-        rawUserAuthMapper.toRawUserAuth(userRepository.getUserWithAuth(user.getId()));
     if (user.isAdmin()) {
       return EngineReadScope.unrestricted(null);
     }
@@ -122,29 +109,80 @@ public class EngineReadScopeResolver {
     // from the user's rights in that tenant, never from the ambient one. A scope not restricted to
     // tenants (no HTTP reader has one) gets no tenant rules: it fails closed.
     if (!(ctx instanceof TxCtx.Restricted restricted)) {
-      return new EngineReadScope(false, Map.of(), auth);
+      return new EngineReadScope(false, Map.of(), null);
     }
-    Map<Grant.GRANT_RESOURCE_TYPE, Set<String>> grantedIds = grantedIdsByType(auth);
     Map<String, Set<String>> hiddenAssetIds = hiddenAssetIdsByTenant(restricted);
     Map<String, EngineReadScope.TenantRules> tenantRules = new HashMap<>();
     boolean seesEverything = true;
-    boolean seesEverySimulation = true;
     for (String tenantId : restricted.tenantIds()) {
       EngineReadScope.TenantRules rules =
-          rulesIn(user, tenantId, grantedIds, hiddenAssetIds.getOrDefault(tenantId, Set.of()));
+          rulesIn(
+              user,
+              tenantId,
+              grantedIdsIn(user, tenantId),
+              hiddenAssetIds.getOrDefault(tenantId, Set.of()));
       tenantRules.put(tenantId, rules);
       seesEverything &= rules.seesEverything();
-      seesEverySimulation &=
-          holds(user, tenantId, new ResourceAccess(ResourceType.SIMULATION, Action.READ));
     }
-
-    // The snapshot export of the engines not ported yet still applies the former grant filter,
-    // skipped when the reader sees every scenario and simulation (same rule as before).
-    RawUserAuth legacyGrantUser = seesEverySimulation ? null : auth;
     if (seesEverything) {
-      return EngineReadScope.unrestricted(legacyGrantUser);
+      return EngineReadScope.unrestricted(null);
     }
-    return new EngineReadScope(false, tenantRules, legacyGrantUser);
+    return new EngineReadScope(false, tenantRules, null);
+  }
+
+  /**
+   * The scope of the current user for the dashboard global search. With {@link
+   * PreviewFeature#MARKING} on, the same scope as every other read ({@link #resolve}). With it off,
+   * the search keeps its former grant scope, while the other reads are unrestricted: in each tenant
+   * where the user does not read every scenario and simulation, a scenario or a simulation needs a
+   * grant on its own id, a document tied to them follows its simulation, else its scenario, else is
+   * kept, and every other type is kept. No capability per type, no marking.
+   *
+   * @param ctx the tenant scope of the request
+   * @return what the reader may find through the search
+   */
+  public EngineReadScope resolveForSearch(TxCtx ctx) {
+    if (previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      return resolve(ctx);
+    }
+    if (!(ctx instanceof TxCtx.Restricted restricted)) {
+      return new EngineReadScope(false, Map.of(), null);
+    }
+    User user = userService.currentUser();
+    PermissionService.TenantDecision readsEverything =
+        permissionService.decideInEachTenant(
+            ctx, user, permissionService::readsEveryScenarioAndSimulation);
+    if (readsEverything.everywhere()) {
+      return EngineReadScope.unrestricted(null);
+    }
+    Map<String, EngineReadScope.TenantRules> tenantRules = new HashMap<>();
+    for (String tenantId : restricted.tenantIds()) {
+      tenantRules.put(
+          tenantId,
+          readsEverything.holdsIn(tenantId)
+              ? EngineReadScope.TenantRules.ALL
+              : searchGrantRules(grantedIdsIn(user, tenantId)));
+    }
+    return new EngineReadScope(false, tenantRules, null);
+  }
+
+  private static EngineReadScope.TenantRules searchGrantRules(
+      Map<Grant.GRANT_RESOURCE_TYPE, Set<String>> grantedIds) {
+    Set<String> scenarios = grantedIds.getOrDefault(Grant.GRANT_RESOURCE_TYPE.SCENARIO, Set.of());
+    Set<String> simulations =
+        grantedIds.getOrDefault(Grant.GRANT_RESOURCE_TYPE.SIMULATION, Set.of());
+    Map<String, List<EngineReadScope.GrantKey>> grantFilters = new HashMap<>();
+    grantFilters.put(
+        EsBase.SCENARIO_ENTITY, List.of(new EngineReadScope.GrantKey("base_id", scenarios)));
+    grantFilters.put(
+        EsBase.SIMULATION_ENTITY, List.of(new EngineReadScope.GrantKey("base_id", simulations)));
+    List<EngineReadScope.GrantKey> tiedKeys =
+        List.of(
+            new EngineReadScope.GrantKey("base_simulation_side", simulations),
+            new EngineReadScope.GrantKey("base_scenario_side", scenarios));
+    EsBase.TIED_ENTITIES.forEach(entity -> grantFilters.put(entity, tiedKeys));
+    return new EngineReadScope.TenantRules(
+        false, EngineSecurityRegistry.entities().keySet(), grantFilters, Set.of(), Set.of());
   }
 
   /** What the user may read in one tenant, from their rights and that tenant's hidden assets. */
@@ -220,16 +258,15 @@ public class EngineReadScopeResolver {
         user, tenantId, access.resourceType(), access.action());
   }
 
-  private static Map<Grant.GRANT_RESOURCE_TYPE, Set<String>> grantedIdsByType(RawUserAuth auth) {
-    if (auth == null || auth.getUser_grants() == null) {
-      return Map.of();
-    }
-    return auth.getUser_grants().stream()
-        .filter(
-            grant -> grant.getGrant_resource_type() != null && grant.getGrant_resource() != null)
+  /**
+   * The ids the user holds a grant on, by resource type, through the groups of {@code tenantId} and
+   * the platform groups: a grant counts in the tenant of the group that holds it.
+   */
+  private Map<Grant.GRANT_RESOURCE_TYPE, Set<String>> grantedIdsIn(User user, String tenantId) {
+    return permissionService.rightsIn(user, tenantId).getResourceGrants().entrySet().stream()
         .collect(
             Collectors.groupingBy(
-                RawGrant::getGrant_resource_type,
-                Collectors.mapping(RawGrant::getGrant_resource, Collectors.toSet())));
+                entry -> entry.getValue().type(),
+                Collectors.mapping(Map.Entry::getKey, Collectors.toSet())));
   }
 }

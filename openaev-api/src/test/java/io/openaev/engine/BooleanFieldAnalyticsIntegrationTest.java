@@ -57,7 +57,6 @@ class BooleanFieldAnalyticsIntegrationTest extends IntegrationTest {
   @Autowired private EngineContext engineContext;
   @Autowired private EndpointComposer endpointComposer;
 
-
   private static final EngineReadScope ADMIN_USER = EngineReadScope.unrestricted(null);
 
   @BeforeEach
