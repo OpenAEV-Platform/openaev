@@ -28,16 +28,20 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.SecurityCoverageRepository;
+import io.openaev.database.repository.SettingRepository;
 import io.openaev.database.repository.TagRepository;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.stix.SecurityCoverageService;
 import io.openaev.stix.objects.constants.CommonProperties;
+import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.constants.StixConstants;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -102,6 +106,9 @@ class StixApiTest extends IntegrationTest {
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private InjectorContractFixture injectorContractFixture;
   @MockitoSpyBean private SecurityCoverageService securityCoverageService;
+  @MockitoSpyBean private LicenseCacheManager licenseCacheManager;
+  @Autowired private SettingRepository settingRepository;
+  @Autowired private TenantIsolationTestHelper tenantIsolationTestHelper;
 
   private JsonNode stixSecurityCoverage;
   private JsonNode stixSecurityCoverageTwoCoverages;
@@ -125,6 +132,9 @@ class StixApiTest extends IntegrationTest {
         tenantKey + ".url", () -> String.format("http://localhost:%d/", mockServer.getLocalPort()));
     registry.add(tenantKey + ".enable", () -> "true");
     registry.add(tenantKey + ".token", () -> "test-token");
+    registry.add(
+        "openaev.enabled-dev-features",
+        () -> PreviewFeature.MARKING + "," + PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS);
     registry.add(
         "openaev.test.connector.url",
         () -> String.format("http://localhost:%d/", mockServer.getLocalPort()));
@@ -1201,6 +1211,163 @@ class StixApiTest extends IntegrationTest {
       // VERIFY
       assertThat(scenarioRepository.findById(scenarioId)).isPresent();
       assertThat(injectRepository.findByScenarioId(scenarioId)).isNotEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("SOC approval of imported scenarios")
+  class SocApprovalOfImportedScenarios {
+
+    private void givenLicense(boolean license) {
+      doReturn(license).when(licenseCacheManager).isEnterpriseEditionActive();
+    }
+
+    private void givenRuleTurnedOnIn(String tenantId) {
+      Setting setting =
+          new Setting(TenantSettingKeys.SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(), "true");
+      setting.setTenant(new Tenant(tenantId));
+      settingRepository.save(setting);
+    }
+
+    private String requestTenantId() {
+      return tenantUri("{tenantId}");
+    }
+
+    private JsonNode withAutoEnrichmentDisable(JsonNode rootNode, boolean disabled)
+        throws JsonProcessingException {
+      JsonNode stixTextNode = rootNode.path("event").path("stix_objects");
+      ObjectNode stixNode = (ObjectNode) mapper.readTree(stixTextNode.asText());
+      ((ObjectNode) stixNode.path("objects").get(0))
+          .put(CommonProperties.AUTO_ENRICHMENT_DISABLE.toString(), disabled);
+      ((ObjectNode) rootNode.path("event"))
+          .put("stix_objects", mapper.writeValueAsString(stixNode));
+      return rootNode;
+    }
+
+    private Scenario importScenario(JsonNode bundle) throws Exception {
+      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(bundle));
+      entityManager.flush();
+      entityManager.clear();
+      return scenarioRepository.findById(scenarioId).orElseThrow();
+    }
+
+    @Test
+    @DisplayName("given the rule on and an automatic coverage should create the scenario waiting")
+    void given_ruleOnAndAutomaticCoverage_should_createTheScenarioWaiting() throws Exception {
+      // Arrange
+      givenLicense(true);
+      givenRuleTurnedOnIn(requestTenantId());
+
+      // Act
+      Scenario scenario = importScenario(stixSecurityCoverage);
+
+      // Assert
+      assertThat(scenario.isAwaitingApproval()).isTrue();
+      assertThat(scenario.getRecurrence()).isNotNull();
+      assertThat(scenario.getRecurrenceStart()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("given the rule never turned on should create the scenario not waiting")
+    void given_ruleNeverTurnedOn_should_createTheScenarioNotWaiting() throws Exception {
+      // Arrange
+      givenLicense(true);
+
+      // Act
+      Scenario scenario = importScenario(stixSecurityCoverage);
+
+      // Assert
+      assertThat(scenario.isAwaitingApproval()).isFalse();
+    }
+
+    @Test
+    @DisplayName("given the rule on and a manual coverage should create the scenario not waiting")
+    void given_ruleOnAndManualCoverage_should_createTheScenarioNotWaiting() throws Exception {
+      // Arrange
+      givenLicense(true);
+      givenRuleTurnedOnIn(requestTenantId());
+
+      // Act
+      Scenario scenario = importScenario(withAutoEnrichmentDisable(stixSecurityCoverage, true));
+
+      // Assert
+      assertThat(scenario.isAwaitingApproval()).isFalse();
+    }
+
+    @Test
+    @DisplayName(
+        "given the rule on and auto enrichment explicitly enabled should create the scenario"
+            + " waiting")
+    void given_ruleOnAndAutoEnrichmentEnabled_should_createTheScenarioWaiting() throws Exception {
+      // Arrange
+      givenLicense(true);
+      givenRuleTurnedOnIn(requestTenantId());
+
+      // Act
+      Scenario scenario = importScenario(withAutoEnrichmentDisable(stixSecurityCoverage, false));
+
+      // Assert
+      assertThat(scenario.isAwaitingApproval()).isTrue();
+    }
+
+    @Test
+    @DisplayName("given the rule on without license should create the scenario not waiting")
+    void given_ruleOnWithoutLicense_should_createTheScenarioNotWaiting() throws Exception {
+      // Arrange
+      givenLicense(false);
+      givenRuleTurnedOnIn(requestTenantId());
+
+      // Act
+      Scenario scenario = importScenario(stixSecurityCoverage);
+
+      // Assert
+      assertThat(scenario.isAwaitingApproval()).isFalse();
+    }
+
+    @Test
+    @DisplayName(
+        "given an OpenCTI update of a waiting scenario should keep it waiting with its schedule")
+    void given_openCtiUpdateOfWaitingScenario_should_keepItWaitingWithItsSchedule()
+        throws Exception {
+      // Arrange
+      givenLicense(true);
+      givenRuleTurnedOnIn(requestTenantId());
+      Scenario waiting = importScenario(stixSecurityCoverage);
+      givenLicense(false);
+      JsonNode newerCoverage =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Act
+      Scenario updated = importScenario(newerCoverage);
+
+      // Assert
+      assertThat(updated.getId()).isEqualTo(waiting.getId());
+      assertThat(updated.isAwaitingApproval()).isTrue();
+      assertThat(updated.getRecurrence()).isEqualTo(waiting.getRecurrence());
+      assertThat(updated.getRecurrenceStart()).isEqualTo(waiting.getRecurrenceStart());
+      assertThat(updated.getRecurrenceEnd()).isEqualTo(waiting.getRecurrenceEnd());
+    }
+
+    @Test
+    @DisplayName("given the rule on in another tenant only should create the scenario not waiting")
+    void given_ruleOnInAnotherTenantOnly_should_createTheScenarioNotWaiting() throws Exception {
+      // Arrange
+      givenLicense(true);
+      String requestTenantId = requestTenantId();
+      Tenant otherTenant = tenantIsolationTestHelper.createTenant("soc-approval-other");
+      givenRuleTurnedOnIn(otherTenant.getId());
+
+      // Act
+      Scenario scenario = importScenario(stixSecurityCoverage);
+
+      // Assert
+      assertThat(scenario.getTenant().getId()).isEqualTo(requestTenantId);
+      assertThat(scenario.isAwaitingApproval()).isFalse();
     }
   }
 
