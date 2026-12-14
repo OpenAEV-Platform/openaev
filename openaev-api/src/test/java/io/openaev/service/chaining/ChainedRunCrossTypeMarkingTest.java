@@ -6,15 +6,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import io.openaev.database.model.ChainingMappedType;
+import io.openaev.database.model.Condition;
+import io.openaev.database.model.ConditionType;
 import io.openaev.database.model.Endpoint;
+import io.openaev.database.model.MappingType;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.MarkingPaths;
 import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.User;
 import io.openaev.database.model.Workflow;
+import io.openaev.database.repository.StepRepository;
+import io.openaev.rest.exception.ChainingException;
+import io.openaev.service.chaining.StepService.ReadySteps;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
+import io.openaev.utils.fixtures.StepFixture;
+import io.openaev.utils.fixtures.composers.StepComposer;
 import io.openaev.utils.fixtures.composers.TenantGroupComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.ArrayList;
@@ -43,6 +52,8 @@ import org.springframework.context.annotation.Import;
 class ChainedRunCrossTypeMarkingTest extends ChainedRunMarkingScenario {
 
   @Autowired private MarkingDefinitionService markingDefinitionService;
+  @Autowired private StepService stepService;
+  @Autowired private StepRepository stepRepository;
 
   private String papPurple;
   private Endpoint purple;
@@ -123,6 +134,45 @@ class ChainedRunCrossTypeMarkingTest extends ChainedRunMarkingScenario {
     assertThat(merged.paths())
         .containsExactlyInAnyOrder(path(tlpRed, tlpGreen), path(papPurple, tlpGreen));
     assertThat(ChainingMarkings.fromJson(found.consumer().getData())).isEqualTo(merged);
+    assertThat(inRequestOf(greenPurpleReader, () -> detailOf(row))).isNotNull();
+    assertThat(inRequestOf(redReader, () -> detailOf(row))).isNotNull();
+  }
+
+  @Test
+  @DisplayName(
+      "A1 through the engine: the evaluation that finds the PURPLE port again runs nothing and"
+          + " gives the executed consumer the PURPLE path")
+  void given_portFoundAgainThroughTheEngine_should_mergeThePurplePathIntoTheExecutedConsumer() {
+    // Arrange
+    Endpoint target = targetMarked(tlpGreen);
+    Step template =
+        inTenant(
+            () -> {
+              Workflow run = workflow();
+              syncPortUnder(ready(run, "red-discovery", red, List.of(noInput())), run);
+              return templateConsumingAPort(run);
+            });
+    Step consumer = inTenant(() -> readyOn(readySteps(template).steps(), target));
+    String row = inTenant(() -> record(consumer, target));
+    assertThat(inRequestOf(greenPurpleReader, () -> detailOf(row))).isNull();
+    inTenant(
+        () -> {
+          Workflow run = workflow();
+          syncPortUnder(ready(run, "purple-discovery", purple, List.of(noInput())), run);
+          return null;
+        });
+
+    // Act
+    ReadySteps again = inTenant(() -> readySteps(template));
+
+    // Assert
+    assertThat(again.steps())
+        .as("same combination: nothing runs again on the target")
+        .noneMatch(step -> target.getId().equals(assetTargetOf(step)));
+    assertThat(again.markingLowered()).isTrue();
+    String data = inTenant(() -> stepRepository.findById(consumer.getId()).orElseThrow().getData());
+    assertThat(ChainingMarkings.fromJson(data).paths())
+        .containsExactlyInAnyOrder(path(tlpRed, tlpGreen), path(papPurple, tlpGreen));
     assertThat(inRequestOf(greenPurpleReader, () -> detailOf(row))).isNotNull();
     assertThat(inRequestOf(redReader, () -> detailOf(row))).isNotNull();
   }
@@ -323,6 +373,44 @@ class ChainedRunCrossTypeMarkingTest extends ChainedRunMarkingScenario {
               after.getFirst().hash(),
               ChainingMarkings.fromJson(afterInput));
         });
+  }
+
+  /** A persisted step template that consumes a port from the global state through a mapper. */
+  private Step templateConsumingAPort(Workflow run) {
+    Step template = StepFixture.getDefaultStepTemplate();
+    template.setWorkflow(run);
+    StepComposer.Composer composed = stepComposer.forStep(template).persist();
+    Condition portMapper = new Condition();
+    portMapper.setType(ConditionType.MAPPER);
+    portMapper.setMappingType(MappingType.GLOBAL);
+    portMapper.setKeyTypes(List.of(PrimitiveType.Port));
+    portMapper.setWorkflowId(run.getId());
+    conditionComposer.forCondition(portMapper).withStep(composed).persist();
+    return composed.get();
+  }
+
+  private ReadySteps readySteps(Step template) {
+    try {
+      return stepService.readySteps(template, workflow(), "{}");
+    } catch (ChainingException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static Step readyOn(List<Step> steps, Endpoint target) {
+    return steps.stream()
+        .filter(step -> target.getId().equals(assetTargetOf(step)))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  /** The asset a READY step targets, or null when it targets a raw IP. */
+  private static String assetTargetOf(Step step) {
+    JsonObject target =
+        JsonParser.parseString(step.getData()).getAsJsonObject().getAsJsonObject("_target");
+    return target != null && "ASSET".equals(target.get("type").getAsString())
+        ? target.get("assetId").getAsString()
+        : null;
   }
 
   private List<List<String>> portMarking() {

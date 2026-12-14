@@ -81,16 +81,21 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
       "UPDATE %1$s SET %2$s = marking_array_to_paths(%3$s)"
           + " WHERE %4$s AND %2$s IS NULL AND cardinality(%3$s) > 0";
 
+  private final List<MarkingColumn> columns;
   private final Long pagesPerBatchOverride;
   private final String lockTimeout;
   private final int lockRetryMillis;
 
   public V6_20261214100100000__Convert_chained_run_markings_to_paths() {
-    this(null, LOCK_TIMEOUT, LOCK_RETRY_MILLIS);
+    this(COLUMNS, null, LOCK_TIMEOUT, LOCK_RETRY_MILLIS);
   }
 
   V6_20261214100100000__Convert_chained_run_markings_to_paths(
-      Long pagesPerBatchOverride, String lockTimeout, int lockRetryMillis) {
+      List<MarkingColumn> columns,
+      Long pagesPerBatchOverride,
+      String lockTimeout,
+      int lockRetryMillis) {
+    this.columns = columns;
     this.pagesPerBatchOverride = pagesPerBatchOverride;
     this.lockTimeout = lockTimeout;
     this.lockRetryMillis = lockRetryMillis;
@@ -115,7 +120,7 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
       statement.execute(TO_PATHS_FUNCTION);
     }
     try {
-      for (MarkingColumn marking : COLUMNS) {
+      for (MarkingColumn marking : columns) {
         if ("jsonb".equals(udtName(connection, marking.table(), marking.column()))) {
           continue; // converted by an earlier run
         }
