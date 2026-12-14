@@ -64,7 +64,6 @@ public class AttackPathExecutionIngestionService {
   private final AttackPathVersionService versionService;
   private final AttackPathMarkingLevels markingLevels;
   private final ObjectMapper objectMapper;
-  private final InjectorContractContentUtils injectorContractContentUtils;
 
   /**
    * Argument types that can name an endpoint, so a Command payload carrying exactly one of them
@@ -178,8 +177,7 @@ public class AttackPathExecutionIngestionService {
         return null;
       }
       List<ObjectNode> fields =
-          injectorContractContentUtils
-              .fields(injectorContract.getConvertedContent())
+          InjectorContractContentUtils.fields(injectorContract.getConvertedContent())
               .values()
               .stream()
               .map(ObjectNode.class::cast)

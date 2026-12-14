@@ -108,7 +108,6 @@ public class InjectorContractService implements DependenciesManager {
   @Resource private ObjectMapper mapper;
 
   private final InjectorContractRepository injectorContractRepository;
-  private final InjectorContractContentUtils injectorContractContentUtils;
   private final AttackPatternService attackPatternService;
   private final VulnerabilityService vulnerabilityService;
   private final DomainService domainService;
@@ -727,7 +726,7 @@ public class InjectorContractService implements DependenciesManager {
   public boolean checkTargetSupport(InjectorContract injectorContract, TargetType targetType) {
     Set<TargetType> supportedTargetTypes = new HashSet<>();
     for (JsonNode field :
-        injectorContractContentUtils.fields(injectorContract.getConvertedContent()).values()) {
+        InjectorContractContentUtils.fields(injectorContract.getConvertedContent()).values()) {
       String type = field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText();
       switch (type) {
         case CONTRACT_ELEMENT_CONTENT_TYPE_ASSET_GROUP ->
