@@ -23,6 +23,8 @@ export interface ExpectationInput {
   expectation_is_multi_selectable?: boolean;
   // Security platform types expected to fulfil this expectation (empty = any platform).
   expectation_expected_security_platform_types?: string[];
+  // Teams evaluated on a human expectation (empty = every team of the inject).
+  expectation_team_ids?: string[];
   expectation_is_predefined: boolean;
   // Display order within the inject, declared by the injector contract (e.g. phishing orders its
   // steps email -> link -> submission). Not user-editable: carried through edits so the results
@@ -41,6 +43,12 @@ export interface ExpectationInputForm extends Omit<ExpectationInput, 'expectatio
   expiration_time_hours: number;
   expiration_time_minutes: number;
 }
+
+// The three phishing steps are predefined MANUAL expectations ordered by the contract. They always
+// share one team selection.
+export const isPhishingStep = (expectation: Pick<ExpectationInput, 'expectation_type' | 'expectation_is_predefined' | 'expectation_order'>) => expectation.expectation_type === 'MANUAL'
+  && !!expectation.expectation_is_predefined
+  && expectation.expectation_order != null;
 
 export const ExpectationType = {
   PREVENTION: 'PREVENTION',

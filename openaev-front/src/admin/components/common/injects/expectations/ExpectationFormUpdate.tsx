@@ -11,8 +11,9 @@ import ScaleBar from '../../../../../components/scalebar/ScaleBar';
 import { splitDuration } from '../../../../../utils/Time';
 import { type ExpectationInput, type ExpectationInputForm, SECURITY_PLATFORM_TYPES } from './Expectation';
 import { formProps, infoMessage } from './ExpectationFormUtils';
-import { isTechnicalExpectation } from './ExpectationUtils';
+import { isManualExpectation, isTechnicalExpectation } from './ExpectationUtils';
 import ExpectationGroupField from './field/ExpectationGroupField';
+import ExpectationTeamsField from './field/ExpectationTeamsField';
 
 const useStyles = makeStyles()(theme => ({
   marginTop_2: { marginTop: theme.spacing(2) },
@@ -43,12 +44,14 @@ interface Props {
   onSubmit: SubmitHandler<ExpectationInputForm>;
   handleClose: () => void;
   initialValues: ExpectationInput;
+  phishingStepNames?: string[];
 }
 
 const ExpectationFormUpdate: FunctionComponent<Props> = ({
   onSubmit,
   handleClose,
   initialValues,
+  phishingStepNames = [],
 }) => {
   const { t } = useFormatter();
   const { classes } = useStyles();
@@ -201,6 +204,13 @@ const ExpectationFormUpdate: FunctionComponent<Props> = ({
             )}
           />
         </div>
+      )}
+      {isManualExpectation(getValues().expectation_type) && (
+        <ExpectationTeamsField
+          control={control}
+          currentName={getValues().expectation_name}
+          phishingStepNames={phishingStepNames}
+        />
       )}
       <ExpectationGroupField isTechnicalExpectation={isTechnicalExpectation(getValues().expectation_type)} control={control} />
       <div className={classes.buttons}>

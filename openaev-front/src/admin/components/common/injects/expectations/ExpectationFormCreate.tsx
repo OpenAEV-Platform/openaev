@@ -14,8 +14,9 @@ import { type PlatformSettings } from '../../../../../utils/api-types';
 import { splitDuration } from '../../../../../utils/Time';
 import { type ExpectationInput, type ExpectationInputForm, SECURITY_PLATFORM_TYPES } from './Expectation';
 import { formProps, infoMessage } from './ExpectationFormUtils';
-import { hasSeveralDefinitions, isTechnicalExpectation } from './ExpectationUtils';
+import { hasSeveralDefinitions, isManualExpectation, isTechnicalExpectation } from './ExpectationUtils';
 import ExpectationGroupField from './field/ExpectationGroupField';
+import ExpectationTeamsField from './field/ExpectationTeamsField';
 import useExpectationExpirationTime from './useExpectationExpirationTime';
 
 const useStyles = makeStyles()(theme => ({
@@ -45,6 +46,8 @@ const useStyles = makeStyles()(theme => ({
 
 interface Props {
   availableExpectations: ExpectationInput[];
+  // Names of the phishing steps of the inject: they share one team selection.
+  phishingStepNames?: string[];
   // The whole contract list: tells whether it declares a type several times, even when one of them is left to add.
   contractExpectations: ExpectationInput[];
   onSubmit: SubmitHandler<ExpectationInputForm>;
@@ -53,6 +56,7 @@ interface Props {
 
 const ExpectationFormCreate: FunctionComponent<Props> = ({
   availableExpectations = [],
+  phishingStepNames = [],
   contractExpectations,
   onSubmit,
   handleClose,
@@ -100,6 +104,7 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
         expectation_expectation_group: expectationDefinition.expectation_expectation_group ?? false,
         expectation_expected_security_platform_types:
           expectationDefinition.expectation_expected_security_platform_types ?? [],
+        expectation_team_ids: expectationDefinition.expectation_team_ids ?? [],
         expiration_time_days: Number.parseInt(expirationTime.days, 10),
         expiration_time_hours: Number.parseInt(expirationTime.hours, 10),
         expiration_time_minutes: Number.parseInt(expirationTime.minutes, 10),
@@ -114,6 +119,7 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
       expectation_score: getExpectationDefaultScoreByType(initialType),
       expectation_expectation_group: false,
       expectation_expected_security_platform_types: [],
+      expectation_team_ids: [],
       expiration_time_days: Number.parseInt(expirationTime.days, 10),
       expiration_time_hours: Number.parseInt(expirationTime.hours, 10),
       expiration_time_minutes: Number.parseInt(expirationTime.minutes, 10),
@@ -286,6 +292,13 @@ const ExpectationFormCreate: FunctionComponent<Props> = ({
             )}
           />
         </div>
+      )}
+      {isManualExpectation(watchType) && (
+        <ExpectationTeamsField
+          control={control}
+          currentName={watch('expectation_name')}
+          phishingStepNames={phishingStepNames}
+        />
       )}
       {(watchType !== 'VULNERABILITY') && (
         <ExpectationGroupField isTechnicalExpectation={isTechnicalExpectation(watchType)} control={control} />

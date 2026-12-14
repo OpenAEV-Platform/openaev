@@ -25,6 +25,7 @@ export const formProps = (initialValues: ExpectationInputForm, t: (key: string) 
     expectation_expectation_group: z.boolean(),
     expectation_is_predefined: z.boolean(),
     expectation_expected_security_platform_types: z.array(z.string()).optional(),
+    expectation_team_ids: z.array(z.string()).optional(),
     expiration_time_days: z.number().min(0),
     expiration_time_hours: z.number().min(0),
     expiration_time_minutes: z.number().min(0),

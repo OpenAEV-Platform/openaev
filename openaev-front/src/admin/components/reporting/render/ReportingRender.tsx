@@ -8,6 +8,7 @@ import Loader from '../../../../components/Loader';
 import { simpleCall } from '../../../../utils/Action';
 import { type Reporting } from '../../../../utils/api-types';
 import { useQueryParameter } from '../../../../utils/Environment';
+import ReportingRenderLanguage from './ReportingRenderLanguage';
 import ReportingRenderPage from './ReportingRenderPage';
 import ReportingRenderTheme from './ReportingRenderTheme';
 import { retryWithBackoff } from './useReportingRenderData';
@@ -93,7 +94,9 @@ const ReportingRender = () => {
 
   return (
     <ReportingRenderTheme branding={reporting.reporting_branding}>
-      <ReportingRenderPage reporting={reporting} token={token} />
+      <ReportingRenderLanguage language={reporting.reporting_branding?.language}>
+        <ReportingRenderPage reporting={reporting} token={token} />
+      </ReportingRenderLanguage>
     </ReportingRenderTheme>
   );
 };

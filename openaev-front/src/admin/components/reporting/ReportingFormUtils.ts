@@ -116,6 +116,22 @@ export const SCHEDULE_PERIOD_LABELS: Record<(typeof REPORTING_SCHEDULE_PERIODS)[
 /** ISO day-of-week i18n labels, index 0 = ISO day 1 (Monday). */
 export const WEEKDAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
+// Report languages, named in their own language (a report reader may not read the platform's).
+export const REPORT_LANGUAGES: Record<string, string> = {
+  de: 'Deutsch',
+  en: 'English',
+  es: 'Español',
+  fr: 'Français',
+  it: 'Italiano',
+  ja: '日本語',
+  ko: '한국어',
+  ru: 'Русский',
+  zh: '中文',
+};
+
+// Value of the language select when the report follows the language of the user who opens it.
+export const FOLLOW_USER_LANGUAGE = 'user';
+
 // -- BRANDING SEED ------------------------------------------------------------
 
 export interface BrandingColorSeed {

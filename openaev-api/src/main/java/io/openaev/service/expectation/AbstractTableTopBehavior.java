@@ -67,9 +67,17 @@ public abstract class AbstractTableTopBehavior
     // testing
     boolean isChaining = executableInject.isChainingExecution() && inject.getExercise() != null;
 
-    List<Team> teams = resolveTargetTeams(executableInject, inject, isChaining);
+    List<Team> teams =
+        restrictToEvaluatedTeams(
+            resolveTargetTeams(executableInject, inject, isChaining),
+            expectationTemplate.getEvaluatedTeamIds());
     // A chaining audience made of players placed in the workflow scope has no target team
-    boolean hasDirectRecipients = isChaining && !executableInject.getUsers().isEmpty();
+    // Players with no team cannot be selected: a team selection leaves them out
+    boolean hasDirectRecipients =
+        isChaining
+            && !executableInject.getUsers().isEmpty()
+            && (expectationTemplate.getEvaluatedTeamIds() == null
+                || expectationTemplate.getEvaluatedTeamIds().isEmpty());
     if (teams.isEmpty() && !hasDirectRecipients) {
       return;
     }
@@ -94,6 +102,19 @@ public abstract class AbstractTableTopBehavior
     allExpectations.forEach(this::initializeResults);
     recomputeScores(expectationTemplate.getInject(), allExpectations);
     injectExpectationRepository.saveAll(allExpectations);
+  }
+
+  /**
+   * Keeps the teams evaluated on the expectation. An empty selection means every team of the
+   * inject; a selection none of whose teams is targeted evaluates nobody, it never widens to all
+   * the teams.
+   */
+  private static List<Team> restrictToEvaluatedTeams(
+      List<Team> teams, @Nullable List<String> evaluatedTeamIds) {
+    if (evaluatedTeamIds == null || evaluatedTeamIds.isEmpty()) {
+      return teams;
+    }
+    return teams.stream().filter(team -> evaluatedTeamIds.contains(team.getId())).toList();
   }
 
   /**
@@ -259,6 +280,9 @@ public abstract class AbstractTableTopBehavior
       allExpectations.addAll(playerExpectations);
     }
 
+    if (template.getEvaluatedTeamIds() != null && !template.getEvaluatedTeamIds().isEmpty()) {
+      return;
+    }
     recipientIds.stream()
         .filter(userId -> !coveredByTeamIds.contains(userId))
         .map(userId -> referenceResolver.resolve(userId, User.class))

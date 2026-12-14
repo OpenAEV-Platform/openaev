@@ -41,6 +41,10 @@ public class ReportingBranding implements Serializable {
   @JsonProperty("text_color")
   private String textColor;
 
+  /** Language code of the report labels and generated text; null follows the user language. */
+  @JsonProperty("language")
+  private String language;
+
   /** {@link Document} id overriding the platform logo; null means platform logo. */
   @JsonProperty("logo_document_id")
   private String logoDocumentId;

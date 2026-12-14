@@ -18,6 +18,7 @@ interface ExpectationPopoverProps {
   index: number;
   expectation: ExpectationInput;
   injectId?: string;
+  phishingStepNames?: string[];
   handleUpdate: (data: ExpectationInput, idx: number) => void;
   handleDelete: (idx: number) => void;
 }
@@ -26,6 +27,7 @@ const ExpectationPopover: FunctionComponent<ExpectationPopoverProps> = ({
   index,
   expectation,
   injectId,
+  phishingStepNames = [],
   handleUpdate,
   handleDelete,
 }) => {
@@ -64,6 +66,7 @@ const ExpectationPopover: FunctionComponent<ExpectationPopoverProps> = ({
     // Carry the existing expected security platforms so the update form pre-fills them instead of
     // showing "Any security platform" - omitting them here also wiped the selection on save.
     expectation_expected_security_platform_types: expectation.expectation_expected_security_platform_types ?? [],
+    expectation_team_ids: expectation.expectation_team_ids ?? [],
   };
 
   // Edition
@@ -125,6 +128,7 @@ const ExpectationPopover: FunctionComponent<ExpectationPopoverProps> = ({
       >
         <ExpectationFormUpdate
           initialValues={initialValues}
+          phishingStepNames={phishingStepNames}
           onSubmit={onSubmitEdit}
           handleClose={handleCloseEdit}
         />

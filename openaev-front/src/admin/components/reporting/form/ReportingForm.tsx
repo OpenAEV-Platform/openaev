@@ -1,12 +1,13 @@
-import { Button, IconButton, Paper as FdsPaper, Radio, RadioGroup, Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { Button, IconButton, Paper as FdsPaper, Radio, RadioGroup, Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
 import { DragDropContext, Draggable, Droppable, type DropResult } from '@hello-pangea/dnd';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CodeOutlined, DeleteOutlined, DragIndicatorOutlined, PictureAsPdfOutlined, RestartAltOutlined } from '@mui/icons-material';
 // fds:keep-mui the text-labelled ToggleButtonGroup stays on MUI: the library ButtonGroup items are icon-only (LIBRARY-FEEDBACK #57)
-import { Box, ButtonBase, FormHelperText, Step, StepLabel, Stepper, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, ButtonBase, FormHelperText, Step, StepLabel, Stepper, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, useEffect, useMemo, useState } from 'react';
 import { Controller, FormProvider, type SubmitHandler, useFieldArray, useForm, useFormContext } from 'react-hook-form';
+import { Link } from 'react-router';
 import { z } from 'zod';
 
 import { type LoggedHelper } from '../../../../actions/helper';
@@ -41,8 +42,10 @@ import { REPORTING_CONTEXT_ICONS, REPORTING_CONTEXT_LABELS } from '../ReportingC
 import {
   type BrandingColorSeed,
   DEFAULT_MODULE_TYPES,
+  FOLLOW_USER_LANGUAGE,
   MODULE_TYPE_DESCRIPTIONS,
   platformBrandingSeed,
+  REPORT_LANGUAGES,
   REPORTING_CONTEXT_TYPES,
   REPORTING_FORMATS,
   REPORTING_MODULE_TYPES,
@@ -77,6 +80,8 @@ export interface ReportingFormValues extends ReportingScheduleFieldsValues {
   reporting_default_format: ReportingFormat;
   modules: ReportingModuleFormEntry[];
   branding_theme_mode: ReportingThemeMode;
+  // PLATFORM: no colour is saved, the report reads the platform theme when generated.
+  branding_colour_source: 'PLATFORM' | 'CUSTOM';
   branding_primary_color: string;
   branding_secondary_color: string;
   branding_accent_color: string;
@@ -84,7 +89,17 @@ export interface ReportingFormValues extends ReportingScheduleFieldsValues {
   branding_paper_color: string;
   branding_text_color: string;
   branding_logo_document_id: string;
+  branding_language: string;
 }
+
+const hasSavedColours = (branding?: Reporting['reporting_branding']) => !!branding && [
+  branding.primary_color,
+  branding.secondary_color,
+  branding.accent_color,
+  branding.background_color,
+  branding.paper_color,
+  branding.text_color,
+].some(Boolean);
 
 const buildDefaultValues = (
   reporting: Reporting | undefined,
@@ -119,6 +134,9 @@ const buildDefaultValues = (
           kill_chains: [],
         })),
     branding_theme_mode: mode,
+    // A new report follows the platform theme. A report saved before this choice always carries its
+    // colours: it opens in custom colours so nothing changes until the user switches it.
+    branding_colour_source: hasSavedColours(branding) ? 'CUSTOM' : 'PLATFORM',
     branding_primary_color: branding?.primary_color ?? seed.primary_color,
     branding_secondary_color: branding?.secondary_color ?? seed.secondary_color,
     branding_accent_color: branding?.accent_color ?? seed.accent_color,
@@ -126,6 +144,7 @@ const buildDefaultValues = (
     branding_paper_color: branding?.paper_color ?? seed.paper_color,
     branding_text_color: branding?.text_color ?? seed.text_color,
     branding_logo_document_id: branding?.logo_document_id ?? '',
+    branding_language: branding?.language ?? FOLLOW_USER_LANGUAGE,
     ...scheduleValuesFromSchedule(),
     schedule_enabled: false,
   };
@@ -240,6 +259,7 @@ const ReportingForm: FunctionComponent<Props> = ({
         kill_chains: z.array(z.string()),
       })).min(1, { message: t('Select at least one module') }),
       branding_theme_mode: z.enum(['LIGHT', 'DARK']),
+      branding_colour_source: z.enum(['PLATFORM', 'CUSTOM']),
       branding_primary_color: z.string(),
       branding_secondary_color: z.string(),
       branding_accent_color: z.string(),
@@ -247,6 +267,7 @@ const ReportingForm: FunctionComponent<Props> = ({
       branding_paper_color: z.string(),
       branding_text_color: z.string(),
       branding_logo_document_id: z.string(),
+      branding_language: z.string(),
       ...buildScheduleFieldsSchema(),
     }).superRefine((values, ctx) => {
       if (values.reporting_context_type !== 'PLATFORM' && !values.reporting_context_id) {
@@ -290,8 +311,8 @@ const ReportingForm: FunctionComponent<Props> = ({
   // 'Report subject', not the legacy 'Subject' key: that one translates to
   // "Email subject" (email inject forms).
   const stepLabels = editing
-    ? ['Report subject', 'Modules', 'Branding']
-    : ['Report subject', 'Modules', 'Branding', 'Schedule'];
+    ? ['Report subject', 'Modules', 'Customization']
+    : ['Report subject', 'Modules', 'Customization', 'Schedule'];
   const [activeStep, setActiveStep] = useState(0);
   const isLastStep = activeStep === stepLabels.length - 1;
 
@@ -386,6 +407,23 @@ const ReportingForm: FunctionComponent<Props> = ({
     setValue('branding_text_color', seed.text_color, { shouldDirty: true });
   };
 
+  const colourSource = watch('branding_colour_source');
+  const followsPlatform = colourSource === 'PLATFORM';
+  const platformTheme = themeConfigFor(brandingMode);
+  const platformHasCustomColours = !!platformTheme && [
+    platformTheme.primary_color,
+    platformTheme.secondary_color,
+    platformTheme.accent_color,
+    platformTheme.background_color,
+    platformTheme.paper_color,
+  ].some(Boolean);
+  const savedColoursWillBeReplaced = editing && followsPlatform && hasSavedColours(initialValues?.reporting_branding);
+
+  // Following the platform theme: the pickers are a read-only preview of the platform colours.
+  useEffect(() => {
+    if (followsPlatform) resetBrandingColors(brandingMode);
+  }, [followsPlatform, brandingMode, platformTheme]);
+
   // -- Submit -------------------------------------------------------------------
 
   const submit: SubmitHandler<ReportingFormValues> = async (values) => {
@@ -413,13 +451,17 @@ const ReportingForm: FunctionComponent<Props> = ({
       }),
       reporting_branding: {
         theme_mode: values.branding_theme_mode,
-        primary_color: values.branding_primary_color || undefined,
-        secondary_color: values.branding_secondary_color || undefined,
-        accent_color: values.branding_accent_color || undefined,
-        background_color: values.branding_background_color || undefined,
-        paper_color: values.branding_paper_color || undefined,
-        text_color: values.branding_text_color || undefined,
+        // Following the platform theme saves no colour: they are read from the platform at generation.
+        ...(values.branding_colour_source === 'CUSTOM' && {
+          primary_color: values.branding_primary_color || undefined,
+          secondary_color: values.branding_secondary_color || undefined,
+          accent_color: values.branding_accent_color || undefined,
+          background_color: values.branding_background_color || undefined,
+          paper_color: values.branding_paper_color || undefined,
+          text_color: values.branding_text_color || undefined,
+        }),
         logo_document_id: values.branding_logo_document_id || undefined,
+        language: values.branding_language === FOLLOW_USER_LANGUAGE ? undefined : values.branding_language,
       },
     };
     const schedule = !editing && values.schedule_enabled
@@ -758,84 +800,175 @@ const ReportingForm: FunctionComponent<Props> = ({
     </Box>
   );
 
+  const sectionStyle = {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+  } as const;
+
   const renderBrandingStep = () => (
     <Box sx={{
       display: 'flex',
       flexDirection: 'column',
-      gap: 2,
+      gap: 4,
     }}
     >
-      <Controller
-        control={control}
-        name="branding_theme_mode"
-        render={({ field }) => (
-          <div>
-            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-              {t('Theme')}
-            </Typography>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <ToggleButtonGroup
-                  exclusive
-                  size="small"
-                  color="primary"
-                  value={field.value}
-                  onChange={(_, value: ReportingThemeMode | null) => {
-                    if (!value || value === field.value) return;
-                    field.onChange(value);
-                    // The palettes are theme-specific: carrying dark colors into
-                    // light mode (or vice versa) would produce unreadable reports.
-                    resetBrandingColors(value);
-                  }}
-                  sx={{ display: 'flex' }}
+      <Box sx={sectionStyle}>
+        <Typography variant="h3" sx={{ margin: 0 }}>{t('Language')}</Typography>
+        <Controller
+          control={control}
+          name="branding_language"
+          render={({ field }) => (
+            <div>
+              <Select value={field.value} onValueChange={field.onChange}>
+                <SelectLabel>{t('Report language')}</SelectLabel>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent aria-label={t('Report language')}>
+                  <SelectItem value={FOLLOW_USER_LANGUAGE}>{t('Follow the language of the user')}</SelectItem>
+                  {Object.entries(REPORT_LANGUAGES).map(([code, name]) => (
+                    <SelectItem key={code} value={code}>{name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormHelperText>{t('Applies to the labels and generated texts of the report, not to the content you wrote.')}</FormHelperText>
+            </div>
+          )}
+        />
+      </Box>
+      <Box sx={sectionStyle}>
+        <Typography variant="h3" sx={{ margin: 0 }}>{t('Colours')}</Typography>
+        <Controller
+          control={control}
+          name="branding_theme_mode"
+          render={({ field }) => (
+            <div>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                {t('Theme')}
+              </Typography>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <ToggleButtonGroup
+                    exclusive
+                    size="small"
+                    color="primary"
+                    value={field.value}
+                    onChange={(_, value: ReportingThemeMode | null) => {
+                      if (!value || value === field.value) return;
+                      field.onChange(value);
+                      // The palettes are theme-specific: carrying dark colors into
+                      // light mode (or vice versa) would produce unreadable reports.
+                      resetBrandingColors(value);
+                    }}
+                    sx={{ display: 'flex' }}
+                  >
+                    <ToggleButton value="LIGHT" sx={{ flex: 1 }}>{t('Light')}</ToggleButton>
+                    <ToggleButton value="DARK" sx={{ flex: 1 }}>{t('Dark')}</ToggleButton>
+                  </ToggleButtonGroup>
+                </TooltipTrigger>
+                <TooltipContent>{t('Switching the theme resets the colors to the platform defaults of that theme.')}</TooltipContent>
+              </Tooltip>
+            </div>
+          )}
+        />
+        <Controller
+          control={control}
+          name="branding_colour_source"
+          render={({ field }) => (
+            <RadioGroup
+              aria-label={t('Colours')}
+              value={field.value}
+              onValueChange={next => field.onChange(next)}
+            >
+              <Box sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 0.5,
+              }}
+              >
+                <Radio value="PLATFORM" label={t('Follow the platform theme')} />
+                <FormHelperText sx={{
+                  margin: 0,
+                  paddingLeft: 4,
+                }}
                 >
-                  <ToggleButton value="LIGHT" sx={{ flex: 1 }}>{t('Light')}</ToggleButton>
-                  <ToggleButton value="DARK" sx={{ flex: 1 }}>{t('Dark')}</ToggleButton>
-                </ToggleButtonGroup>
-              </TooltipTrigger>
-              <TooltipContent>{t('Switching the theme resets the colors to the platform defaults of that theme.')}</TooltipContent>
-            </Tooltip>
-          </div>
+                  {t('The report uses the colours of Settings > Theme. If they change, the next report follows.')}
+                </FormHelperText>
+              </Box>
+              <Box sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 0.5,
+                marginTop: 1.5,
+              }}
+              >
+                <Radio value="CUSTOM" label={t('Custom colours')} />
+                <FormHelperText sx={{
+                  margin: 0,
+                  paddingLeft: 4,
+                }}
+                >
+                  {t('Choose colours for this report only.')}
+                </FormHelperText>
+              </Box>
+            </RadioGroup>
+          )}
+        />
+        {followsPlatform && !platformHasCustomColours && (
+          <Alert severity="warning">
+            {brandingMode === 'LIGHT'
+              ? t('The platform has no custom colours for the light theme. The report uses the default colours.')
+              : t('The platform has no custom colours for the dark theme. The report uses the default colours.')}
+            {' '}
+            <Link to="/admin/settings/parameters">{t('Open the platform theme settings')}</Link>
+          </Alert>
         )}
-      />
-      <Box sx={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-      }}
-      >
-        <Typography variant="h3" sx={{ margin: 0 }}>{t('Colors')}</Typography>
-        <Button type="button" priority="tertiary" size="sm" startIcon={<RestartAltOutlined fontSize="small" />} onClick={() => resetBrandingColors()}>
-          {t('Reset to platform defaults')}
-        </Button>
-      </Box>
-      <Box sx={{
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-        gap: 2,
-      }}
-      >
-        <ColorPickerField label={t('Primary color')} control={control} name="branding_primary_color" />
-        <ColorPickerField label={t('Secondary color')} control={control} name="branding_secondary_color" />
-        <ColorPickerField label={t('Accent color')} control={control} name="branding_accent_color" />
-        <ColorPickerField label={t('Background color')} control={control} name="branding_background_color" />
-        <ColorPickerField label={t('Paper color')} control={control} name="branding_paper_color" />
-        <ColorPickerField label={t('Text color')} control={control} name="branding_text_color" />
-      </Box>
-      <Controller
-        control={control}
-        name="branding_logo_document_id"
-        render={({ field, fieldState: { error } }) => (
-          <DocumentField
-            label={t('Logo (defaults to the platform logo)')}
-            fieldValue={field.value}
-            fieldOnChange={field.onChange}
-            error={error}
-            style={{}}
-            extensions={LOGO_EXTENSIONS}
-          />
+        {savedColoursWillBeReplaced && (
+          <Alert severity="info">{t('The custom colours of this report will be replaced by the platform theme when you save.')}</Alert>
         )}
-      />
+        <Box sx={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gap: 2,
+        }}
+        >
+          <ColorPickerField label={t('Primary color')} control={control} name="branding_primary_color" disabled={followsPlatform} />
+          <ColorPickerField label={t('Secondary color')} control={control} name="branding_secondary_color" disabled={followsPlatform} />
+          <ColorPickerField label={t('Accent color')} control={control} name="branding_accent_color" disabled={followsPlatform} />
+          <ColorPickerField label={t('Background color')} control={control} name="branding_background_color" disabled={followsPlatform} />
+          <ColorPickerField label={t('Paper color')} control={control} name="branding_paper_color" disabled={followsPlatform} />
+          <ColorPickerField label={t('Text color')} control={control} name="branding_text_color" disabled={followsPlatform} />
+        </Box>
+        {!followsPlatform && (
+          <Box sx={{
+            display: 'flex',
+            justifyContent: 'flex-start',
+          }}
+          >
+            <Button type="button" priority="tertiary" size="sm" startIcon={<RestartAltOutlined fontSize="small" />} onClick={() => resetBrandingColors()}>
+              {t('Reset to platform defaults')}
+            </Button>
+          </Box>
+        )}
+      </Box>
+      <Box sx={sectionStyle}>
+        <Typography variant="h3" sx={{ margin: 0 }}>{t('Logo')}</Typography>
+        <Controller
+          control={control}
+          name="branding_logo_document_id"
+          render={({ field, fieldState: { error } }) => (
+            <DocumentField
+              label={t('Logo (defaults to the platform logo)')}
+              fieldValue={field.value}
+              fieldOnChange={field.onChange}
+              error={error}
+              style={{}}
+              extensions={LOGO_EXTENSIONS}
+            />
+          )}
+        />
+      </Box>
     </Box>
   );
 

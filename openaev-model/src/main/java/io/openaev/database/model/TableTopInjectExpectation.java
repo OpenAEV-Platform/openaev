@@ -8,6 +8,10 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Transient;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -29,6 +33,13 @@ public abstract class TableTopInjectExpectation extends BaseInjectExpectation {
   @JsonProperty("inject_expectation_team")
   @Schema(implementation = String.class)
   private Team team;
+
+  /**
+   * Ids of the teams evaluated on this expectation, read from the form expectation when the
+   * template is built. Only used while the expectations of an inject are created, never persisted.
+   * Empty means every team of the inject.
+   */
+  @Transient @JsonIgnore private List<String> evaluatedTeamIds = new ArrayList<>();
 
   public boolean isUserHasAccess(User user) {
     if (getExercise() != null) {

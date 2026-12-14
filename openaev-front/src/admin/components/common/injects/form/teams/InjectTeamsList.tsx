@@ -1,6 +1,6 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
 import { GroupsOutlined } from '@mui/icons-material';
-import { FormHelperText, List, ListItem, ListItemIcon, ListItemText, Typography } from '@mui/material';
+import { Alert, FormHelperText, List, ListItem, ListItemIcon, ListItemText, Typography } from '@mui/material';
 import { type FunctionComponent, useContext, useEffect, useState } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { makeStyles } from 'tss-react/mui';
@@ -13,6 +13,7 @@ import { Can } from '../../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../../utils/permissions/types';
 import TeamPopover from '../../../../components/teams/TeamPopover';
 import { TeamContext } from '../../../Context';
+import { type ExpectationInput } from '../../expectations/Expectation';
 import InjectAddTeams from './InjectAddTeams';
 
 const useStyles = makeStyles()(theme => ({
@@ -33,7 +34,8 @@ const InjectTeamsList: FunctionComponent<Props> = ({ readOnly = false, hideEnabl
   // Standard hooks
   const { classes } = useStyles();
   const { t } = useFormatter();
-  const { control, setValue } = useFormContext();
+  const { control, setValue, getValues } = useFormContext();
+  const [blockedRemoval, setBlockedRemoval] = useState<string | null>(null);
   const { computeTeamUsersEnabled, allUsersNumber, allUsersEnabledNumber } = useContext(TeamContext);
 
   // -- TEAMS VALUES --
@@ -60,6 +62,25 @@ const InjectTeamsList: FunctionComponent<Props> = ({ readOnly = false, hideEnabl
   const onTeamsChange = (teamIds: string[]) => setValue('inject_teams', teamIds, { shouldValidate: true });
 
   const onRemoveTeam = (teamId: string) => {
+    // A team that is the only one evaluated on an expectation cannot leave the inject: the expectation
+    // would be left without team. Any other selection simply drops the team.
+    const expectations = (getValues('inject_content.expectations') ?? []) as ExpectationInput[];
+    const onlyTeamOf = expectations.filter(e => (e.expectation_team_ids ?? []).length === 1 && e.expectation_team_ids?.[0] === teamId);
+    if (onlyTeamOf.length > 0) {
+      const teamName = teams.find(team => team.team_id === teamId)?.team_name ?? teamId;
+      setBlockedRemoval(t('{team} is the only team evaluated on: {expectations}. Choose another team or delete this expectation before you remove {team} from the inject', {
+        team: teamName,
+        expectations: onlyTeamOf.map(e => `"${e.expectation_name}"`).join(', '),
+      }));
+      return;
+    }
+    setBlockedRemoval(null);
+    if (expectations.some(e => e.expectation_team_ids?.includes(teamId))) {
+      setValue('inject_content.expectations', expectations.map(e => ({
+        ...e,
+        expectation_team_ids: e.expectation_team_ids?.filter(id => id !== teamId),
+      })));
+    }
     const updatedTeamIds = injectTeamIds.filter((id: string) => id !== teamId);
     setValue('inject_teams', updatedTeamIds, { shouldValidate: true });
   };
@@ -127,6 +148,7 @@ const InjectTeamsList: FunctionComponent<Props> = ({ readOnly = false, hideEnabl
           team_updated_at: '',
         }, allUsersEnabledNumber ?? 0)}
       </List>
+      {blockedRemoval && <Alert severity="warning" sx={{ mb: 1 }}>{blockedRemoval}</Alert>}
       {!allTeams
         && (
           <Can I={ACTIONS.MANAGE} a={SUBJECTS.TEAMS_AND_PLAYERS}>

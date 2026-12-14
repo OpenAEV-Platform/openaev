@@ -81,4 +81,12 @@ public class Expectation {
   @JsonProperty("expectation_expected_security_platform_types")
   private List<SecurityPlatform.SECURITY_PLATFORM_TYPE> expectedSecurityPlatformTypes =
       new ArrayList<>();
+
+  /**
+   * Ids of the teams evaluated on this (human) expectation. Empty means every team of the inject,
+   * as before. All the teams of the inject still receive the inject: the selection only decides
+   * which teams get an expectation. Ignored by technical expectations.
+   */
+  @JsonProperty("expectation_team_ids")
+  private List<String> teamIds = new ArrayList<>();
 }

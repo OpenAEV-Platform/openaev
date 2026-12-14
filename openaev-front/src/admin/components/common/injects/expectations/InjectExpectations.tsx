@@ -1,3 +1,4 @@
+import { Chip } from '@filigran/design-system';
 import {
   List,
   ListItem,
@@ -14,9 +15,10 @@ import { useAbility } from '../../../../../utils/permissions/permissionsContext'
 import { ACTIONS, INHERITED_CONTEXT, SUBJECTS } from '../../../../../utils/permissions/types';
 import { truncate } from '../../../../../utils/String';
 import { PermissionsContext } from '../../Context';
-import { type ExpectationInput } from './Expectation';
+import { type ExpectationInput, isPhishingStep } from './Expectation';
 import ExpectationPopover from './ExpectationPopover';
 import { hasSeveralDefinitions, isAutomatic, isSameDefinition, isTechnicalExpectation, typeIcon } from './ExpectationUtils';
+import useInjectTeams from './field/useInjectTeams';
 import InjectAddExpectation from './InjectAddExpectation';
 
 const useStyles = makeStyles()(theme => ({
@@ -54,6 +56,10 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
   const userCanAddExpectations = permissions.canManage || ability.can(ACTIONS.MANAGE, SUBJECTS.ASSESSMENT)
     || (inherited_context === INHERITED_CONTEXT.NONE && ability.can(ACTIONS.MANAGE, SUBJECTS.RESOURCE, injectId));
 
+  const injectTeams = useInjectTeams();
+  const teamName = (teamId: string) => injectTeams.find(team => team.team_id === teamId)?.team_name ?? teamId;
+  const phishingStepNames = availableExpectations.filter(isPhishingStep).map(step => step.expectation_name);
+
   const [sortedExpectations, setSortedExpectations] = useState<ExpectationInput[]>([]);
   const [sortBy] = useState<keyof ExpectationInput>('expectation_name');
   const [sortAsc] = useState(true);
@@ -89,14 +95,35 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
 
   // -- ACTIONS --
 
+  // The 3 phishing steps always share one team selection: a change on one applies to all of them,
+  // and a step added back takes the selection of the others.
+  const alignPhishingSteps = (expectations: ExpectationInput[], changed: ExpectationInput): ExpectationInput[] => {
+    if (!isPhishingStep(changed)) {
+      return expectations;
+    }
+    return expectations.map(item => (isPhishingStep(item)
+      ? {
+          ...item,
+          expectation_team_ids: changed.expectation_team_ids ?? [],
+        }
+      : item));
+  };
+
   const handleAddExpectation = (expectation: ExpectationInput) => {
-    const values = [...sortedExpectations, expectation];
+    const sibling = sortedExpectations.find(isPhishingStep);
+    const added = isPhishingStep(expectation) && sibling
+      ? {
+          ...expectation,
+          expectation_team_ids: sibling.expectation_team_ids ?? [],
+        }
+      : expectation;
+    const values = [...sortedExpectations, added];
     setSortedExpectations(sortExpectations(values));
     handleExpectations(values);
   };
 
   const handleUpdateExpectation = (expectation: ExpectationInput, idx: number) => {
-    const values = sortedExpectations.map((item, i) => (i === idx ? expectation : item));
+    const values = alignPhishingSteps(sortedExpectations.map((item, i) => (i === idx ? expectation : item)), expectation);
     setSortedExpectations(sortExpectations(values));
     handleExpectations(values);
   };
@@ -156,6 +183,7 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
                     index={idx}
                     expectation={expectation}
                     injectId={injectId}
+                    phishingStepNames={phishingStepNames}
                     handleUpdate={handleUpdateExpectation}
                     handleDelete={handleRemoveExpectation}
                   />
@@ -188,7 +216,15 @@ const InjectExpectations: FunctionComponent<InjectExpectationsProps> = ({
                     {(() => {
                       const expectedTypes = expectation.expectation_expected_security_platform_types ?? [];
                       if (!isTechnicalExpectation(expectation.expectation_type)) {
-                        return null;
+                        const teamIds = expectation.expectation_team_ids ?? [];
+                        if (teamIds.length === 0) {
+                          return (
+                            <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                              {t('All teams of the inject')}
+                            </Typography>
+                          );
+                        }
+                        return teamIds.map(teamId => <Chip key={teamId} size="sm" severity="info" label={teamName(teamId)} />);
                       }
                       if (expectedTypes.length === 0) {
                         return (

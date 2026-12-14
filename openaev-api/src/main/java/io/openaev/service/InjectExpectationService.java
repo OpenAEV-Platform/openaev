@@ -46,6 +46,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.BinaryOperator;
@@ -131,6 +132,10 @@ public class InjectExpectationService {
                   expectationBehaviorResolver.resolveForForm(entry, inject);
               BaseInjectExpectation template =
                   behavior.convertFormExpectationToBaseInjectExpectation(entry, exercise, inject);
+              if (template instanceof TableTopInjectExpectation tableTop
+                  && entry.getTeamIds() != null) {
+                tableTop.setEvaluatedTeamIds(new ArrayList<>(entry.getTeamIds()));
+              }
               behavior.initializeAndSaveInjectExpectationsFromExecutableInject(
                   executableInject, template, implantType);
             });

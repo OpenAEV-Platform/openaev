@@ -6,7 +6,7 @@ import { makeStyles } from 'tss-react/mui';
 
 import Dialog from '../../../../../components/common/dialog/Dialog';
 import { useFormatter } from '../../../../../components/i18n';
-import { type ExpectationInput, type ExpectationInputForm } from './Expectation';
+import { type ExpectationInput, type ExpectationInputForm, isPhishingStep } from './Expectation';
 import ExpectationFormCreate from './ExpectationFormCreate';
 import { isSameDefinition } from './ExpectationUtils';
 
@@ -89,6 +89,7 @@ const InjectAddExpectation: FunctionComponent<InjectAddExpectationProps> = ({
         <ExpectationFormCreate
           availableExpectations={availableExpectations}
           contractExpectations={contractExpectations}
+          phishingStepNames={contractExpectations.filter(isPhishingStep).map(step => step.expectation_name)}
           onSubmit={onSubmit}
           handleClose={handleClose}
         />

@@ -3,7 +3,10 @@ package io.openaev.service;
 import static io.openaev.database.model.Grant.GRANT_RESOURCE_TYPE.SIMULATION;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -290,6 +293,9 @@ public class ScenarioToExerciseService {
                 .getTeams()
                 .forEach(team -> teams.add(computeTeam(team, contextualTeams)));
             exerciseInject.setTeams(teams);
+            // The teams evaluated on an expectation follow the copy of their contextual team
+            exerciseInject.setContent(
+                translateExpectationTeamIds(exerciseInject.getContent(), contextualTeams));
 
             // Assets & Asset Groups
             exerciseInject.setAssets(
@@ -373,6 +379,30 @@ public class ScenarioToExerciseService {
           }
         });
     return destDocuments;
+  }
+
+  /**
+   * Replaces, in the expectations of an inject content, the ids of the contextual teams of the
+   * scenario by the ids of their copy in the simulation. The content is copied, never modified.
+   */
+  static ObjectNode translateExpectationTeamIds(
+      ObjectNode content, @NotNull final Map<String, Team> contextualTeams) {
+    if (content == null || contextualTeams.isEmpty() || !content.has("expectations")) {
+      return content;
+    }
+    ObjectNode copy = content.deepCopy();
+    for (JsonNode expectation : copy.get("expectations")) {
+      JsonNode teamIds = expectation.get("expectation_team_ids");
+      if (teamIds instanceof ArrayNode ids) {
+        for (int i = 0; i < ids.size(); i++) {
+          Team copied = contextualTeams.get(ids.get(i).asText());
+          if (copied != null) {
+            ids.set(i, copied.getId());
+          }
+        }
+      }
+    }
+    return copy;
   }
 
   private Team computeTeam(

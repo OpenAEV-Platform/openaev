@@ -12373,6 +12373,8 @@ export interface Reporting {
 export interface ReportingBranding {
   accent_color?: string;
   background_color?: string;
+  /** Language code of the report labels and generated text; null follows the user language. */
+  language?: string;
   logo_document_id?: string;
   paper_color?: string;
   primary_color?: string;
