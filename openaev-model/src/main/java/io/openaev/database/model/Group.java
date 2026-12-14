@@ -59,6 +59,14 @@ public class Group implements DualScopeBase {
   @JsonProperty("group_auto_new_marking")
   private boolean autoNewMarking;
 
+  /**
+   * The administrators group of the platform or of a tenant: shown as a Danger Zone, it can be
+   * updated but never deleted. Set by {@code AdminPrivilegeService} only, never from an input.
+   */
+  @Column(name = "group_protected")
+  @JsonProperty("group_protected")
+  private boolean protectedGroup;
+
   @OneToMany(
       mappedBy = "group",
       fetch = FetchType.EAGER,

@@ -14,4 +14,11 @@ public class PlatformGroupFixture {
     group.setTenant(null);
     return group;
   }
+
+  /** A protected group, like the platform administrators group: it cannot be deleted. */
+  public static Group getProtectedPlatformGroup(String name) {
+    Group group = getPlatformGroup(name);
+    group.setProtectedGroup(true);
+    return group;
+  }
 }

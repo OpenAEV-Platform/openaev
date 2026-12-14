@@ -19,6 +19,7 @@ public class TenantGroupMapper {
         group.getDescription(),
         group.isDefaultUserAssignation(),
         group.isAutoNewMarking(),
+        group.isProtectedGroup(),
         group.getGrants().stream().map(TenantGroupMapper::toGrantOutput).toList(),
         group.getUsers().stream().map(User::getId).toList(),
         group.getRoles().stream().map(Role::getId).toList(),
