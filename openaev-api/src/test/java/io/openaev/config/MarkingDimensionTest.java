@@ -79,8 +79,9 @@ class MarkingDimensionTest {
                   Map.of("results", new MarkedTable("results", MarkedTable.LEVEL_COLUMN))));
       String predicate = levels.readPredicate("results", "r");
       assertEquals(
-          "marking_level_paths_allowed(r.marking_levels, (SELECT marking_allowed_levels()),"
-              + " (SELECT marking_denied_levels()), r.tenant_id)",
+          "(r.marking_levels IS NULL OR marking_level_paths_allowed(r.marking_levels,"
+              + " (SELECT marking_allowed_levels()), (SELECT marking_denied_levels()),"
+              + " r.tenant_id))",
           predicate);
       String reread = CCJSqlParserUtil.parseCondExpression(predicate).toString();
       assertTrue(reread.contains("marking_level_paths_allowed(r.marking_levels"), reread);

@@ -169,14 +169,17 @@ public final class MarkingDimension implements ScopeDimension {
    * unmarked or when one of its paths is covered. The two lists are uncorrelated sub-selects, run
    * once per statement, so a path whose levels all still exist is decided by an array comparison;
    * only a path holding a level in neither list asks {@code is_marking_level_set_allowed}, which
-   * stays the reference.
+   * stays the reference. An unmarked row, the most common, is decided before the function is
+   * called.
    */
   private static String levelsPredicate(String levels, String tenantId) {
-    return "marking_level_paths_allowed("
+    return "("
+        + levels
+        + " IS NULL OR marking_level_paths_allowed("
         + levels
         + ", (SELECT marking_allowed_levels()), (SELECT marking_denied_levels()), "
         + tenantId
-        + ")";
+        + "))";
   }
 
   /**
