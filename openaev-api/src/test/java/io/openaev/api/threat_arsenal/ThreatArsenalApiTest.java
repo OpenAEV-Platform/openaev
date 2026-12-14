@@ -232,7 +232,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               null, // action_attack_patterns omitted from the JSON payload
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       String response =
           mvc.perform(
@@ -283,7 +284,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               List.of(),
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       mvc.perform(
               post(THREAT_ARSENAL_URI)
@@ -321,7 +323,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               List.of(),
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       mvc.perform(
               post(THREAT_ARSENAL_URI)
@@ -485,7 +488,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               Collections.emptyList(),
               null,
               Set.of(malformedParser),
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       mvc.perform(
               post(THREAT_ARSENAL_URI)
@@ -524,7 +528,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               Collections.emptyList(),
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       String response =
           mvc.perform(
@@ -583,7 +588,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               List.of(attackPattern.getId()),
               Collections.emptyList(),
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       String response =
           mvc.perform(
@@ -1514,7 +1520,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               Collections.emptyList(),
               null,
               null,
-              List.of(newDomain.getId()));
+              List.of(newDomain.getId()),
+              null);
 
       // Act
       String updateResponse =
@@ -1588,7 +1595,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               Collections.emptyList(),
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       mvc.perform(
               put(THREAT_ARSENAL_URI + "/" + actionId)
@@ -1641,7 +1649,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               Collections.emptyList(),
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       mvc.perform(
               put(THREAT_ARSENAL_URI + "/" + actionId)
@@ -1696,7 +1705,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               null, // action_attack_patterns omitted from the JSON payload
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       mvc.perform(
               put(THREAT_ARSENAL_URI + "/" + actionId)
@@ -1747,7 +1757,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               List.of(attackPattern.getId()),
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       // Act & Assert
       mvc.perform(
@@ -1817,7 +1828,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               Collections.emptyList(),
               null,
               null,
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
 
       // Act & Assert
       mvc.perform(
@@ -1909,7 +1921,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
           Collections.emptyList(),
           null,
           null,
-          List.of(domain.getId()));
+          List.of(domain.getId()),
+          null);
     }
   }
 
@@ -2047,7 +2060,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               Collections.emptyList(),
               null,
               Set.of(parser),
-              List.of(domain.getId()));
+              List.of(domain.getId()),
+              null);
       mvc.perform(
               put(THREAT_ARSENAL_URI + "/" + actionId)
                   .with(csrf())
@@ -2222,7 +2236,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               Collections.emptyList(),
               null,
               null,
-              List.of(newDomain.getId()));
+              List.of(newDomain.getId()),
+              null);
 
       mvc.perform(
               put(THREAT_ARSENAL_URI + "/" + originalActionId)

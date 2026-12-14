@@ -1,10 +1,13 @@
 package io.openaev.utils.mapper;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.openaev.api.threat_arsenal.ThreatArsenalRemediationMapper;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalAction;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionFullOutput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalExpectationDetail;
+import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationOutput;
 import io.openaev.database.model.*;
+import io.openaev.database.model.remediation.ThreatArsenalRemediation;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.NotNull;
@@ -109,7 +112,7 @@ public class ThreatArsenalMapper {
   }
 
   public ThreatArsenalActionFullOutput toThreatArsenalActionFullOutput(
-      InjectorContract injectorContract) {
+      InjectorContract injectorContract, ThreatArsenalRemediation remediation) {
     return new ThreatArsenalActionFullOutput(
         injectorContract.getId(),
         injectorContract.getInjectorType(),
@@ -140,7 +143,8 @@ public class ThreatArsenalMapper {
         injectorContract.getCreatedAt(),
         injectorContract.getUpdatedAt(),
         injectorContract.getProviding(),
-        toExpectationDetails(injectorContract));
+        toExpectationDetails(injectorContract),
+        toRemediationOutput(remediation));
   }
 
   /**
@@ -205,6 +209,7 @@ public class ThreatArsenalMapper {
    * @param attackPatternIds attack-pattern IDs linked through the injector contract
    * @param domainIds domain IDs linked through the injector contract
    * @param tagIds tag IDs linked through the injector contract
+   * @param remediation the remediation of the action, or null when it has none
    * @return the fully populated action output DTO
    */
   public ThreatArsenalActionFullOutput toThreatArsenalActionFullOutput(
@@ -213,7 +218,8 @@ public class ThreatArsenalMapper {
       @NotNull Map<String, String> labels,
       List<String> attackPatternIds,
       List<String> domainIds,
-      List<String> tagIds) {
+      List<String> tagIds,
+      ThreatArsenalRemediation remediation) {
 
     String commandExecutor = null;
     String commandContent = null;
@@ -275,6 +281,12 @@ public class ThreatArsenalMapper {
         providing,
         // Payloads declare expectations by type only (no per-expectation name/description/order),
         // so there are no details to expose - readers fall back to action_expectations.
-        null);
+        null,
+        toRemediationOutput(remediation));
+  }
+
+  private static ThreatArsenalRemediationOutput toRemediationOutput(
+      ThreatArsenalRemediation remediation) {
+    return remediation == null ? null : ThreatArsenalRemediationMapper.toOutput(remediation);
   }
 }
