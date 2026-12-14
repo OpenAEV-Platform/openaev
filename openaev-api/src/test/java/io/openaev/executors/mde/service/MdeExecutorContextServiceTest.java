@@ -9,11 +9,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.executors.ActionState;
 import io.openaev.executors.ExecutorService;
+import io.openaev.executors.OpenAction;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeMachineAction;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -49,14 +52,12 @@ class MdeExecutorContextServiceTest {
                       "action-2", "Pending", "2026-12-11T06:00:00Z", "Analyst investigation")));
 
       // Act & Assert
-      // The record type is protected in another package: compared through its text.
       assertThat(service.openActions("device-1"))
-          .extracting(Object::toString)
           .containsExactly(
-              "OpenAction[id=action-1, state=RUNNING, createdAt=2026-12-11T05:09:00Z,"
-                  + " startedByOpenAev=true]",
-              "OpenAction[id=action-2, state=PENDING, createdAt=2026-12-11T06:00:00Z,"
-                  + " startedByOpenAev=false]");
+              new OpenAction(
+                  "action-1", ActionState.RUNNING, Instant.parse("2026-12-11T05:09:00Z"), true),
+              new OpenAction(
+                  "action-2", ActionState.PENDING, Instant.parse("2026-12-11T06:00:00Z"), false));
     }
 
     static Stream<Arguments> requestors() {
@@ -81,10 +82,9 @@ class MdeExecutorContextServiceTest {
 
       // Act & Assert
       assertThat(service.openActions("device-1"))
-          .extracting(Object::toString)
           .singleElement()
-          .asString()
-          .contains("startedByOpenAev=" + startedByOpenAev);
+          .extracting(OpenAction::startedByOpenAev)
+          .isEqualTo(startedByOpenAev);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -99,10 +99,9 @@ class MdeExecutorContextServiceTest {
 
       // Act & Assert
       assertThat(service.openActions("device-1"))
-          .extracting(Object::toString)
           .singleElement()
-          .asString()
-          .contains("createdAt=null");
+          .extracting(OpenAction::createdAt)
+          .isNull();
     }
 
     @Test

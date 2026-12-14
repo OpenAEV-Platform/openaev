@@ -1,6 +1,5 @@
 package io.openaev.executors;
 
-import io.openaev.executors.BatchExecutorContextService.OpenAction;
 import java.time.Instant;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;

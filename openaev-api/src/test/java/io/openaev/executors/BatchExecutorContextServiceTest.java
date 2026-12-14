@@ -18,8 +18,6 @@ import io.openaev.database.model.Agent;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
-import io.openaev.executors.BatchExecutorContextService.ActionState;
-import io.openaev.executors.BatchExecutorContextService.OpenAction;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
@@ -211,7 +209,7 @@ class BatchExecutorContextServiceTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("openActionsOnDevice")
-  @DisplayName("Cancels only the stale actions left open on the device, then sends")
+  @DisplayName("Cancels only the stale actions left open on the device, before the send")
   void given_openActionOnDevice_should_cancelOnlyStaleOnes(
       String description, ActionState state, int ageMinutes, boolean ours, boolean stale) {
     // Arrange
@@ -226,7 +224,7 @@ class BatchExecutorContextServiceTest {
 
     // Assert
     await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
-    assertThat(executor.cancelled.contains("old-action")).isEqualTo(stale);
+    assertThat(executor.cancelledAtSend.get("device-1").contains("old-action")).isEqualTo(stale);
   }
 
   @Test
@@ -619,6 +617,8 @@ class BatchExecutorContextServiceTest {
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
     private final Map<String, RuntimeException> failures = new ConcurrentHashMap<>();
     private final Queue<String> sent = new ConcurrentLinkedQueue<>();
+    // What was cancelled when each device got its action.
+    private final Map<String, Set<String>> cancelledAtSend = new ConcurrentHashMap<>();
     private final ExecutorService executorService = mock(ExecutorService.class);
 
     FakeExecutor() {
@@ -662,6 +662,7 @@ class BatchExecutorContextServiceTest {
         throw ExecutorBusyException.sessionOpen("fake");
       }
       sent.add(device);
+      cancelledAtSend.put(device, Set.copyOf(cancelled));
       return followActions ? Optional.of(device) : Optional.empty();
     }
 

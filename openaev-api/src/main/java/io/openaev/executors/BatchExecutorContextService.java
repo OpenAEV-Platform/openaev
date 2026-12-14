@@ -107,16 +107,6 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** Sends one action. Returns its EDR id when the device must finish it before the next one. */
   protected abstract Optional<String> send(A action);
 
-  /** Where an action stands on its device. */
-  protected enum ActionState {
-    RUNNING,
-    // The device has not picked it up: the payload never ran, so it is safe to cancel.
-    PENDING,
-    // Whether or not the payload ran: the implant report decides.
-    ENDED,
-    NOT_RUN
-  }
-
   /** The state of an action, with the EDR status it was read from. */
   protected record ActionStatus(ActionState state, String edrStatus) {
 
@@ -146,22 +136,6 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   protected abstract String deviceId(A action);
 
   // -- CLEAN: actions an earlier send left open on a device --
-
-  /** An action the EDR still holds on a device, and whether OpenAEV started it. */
-  public record OpenAction(
-      String id, ActionState state, Instant createdAt, boolean startedByOpenAev) {
-
-    /**
-     * Opened before {@code staleBefore} and safe to cut: a pending action never ran, whoever
-     * started it; a running one only when OpenAEV started it, never the session of an analyst.
-     */
-    boolean isStale(Instant staleBefore) {
-      if (createdAt == null || !createdAt.isBefore(staleBefore)) {
-        return false;
-      }
-      return state == ActionState.PENDING || (state == ActionState.RUNNING && startedByOpenAev);
-    }
-  }
 
   /**
    * The actions the EDR still holds on the device, read before each send: an EDR that runs one

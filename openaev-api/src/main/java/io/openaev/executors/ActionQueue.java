@@ -209,7 +209,7 @@ class ActionQueue<A> {
       // A cleanup is never cancelled: it would leave payloads on the device.
       if (task.injectAgent().isPresent()
           && status != null
-          && status.state() == BatchExecutorContextService.ActionState.PENDING) {
+          && status.state() == ActionState.PENDING) {
         log.warn("EDR action {} on device {} not started at the deadline", actionId, deviceId);
         writeErrorTrace(task, edr.executorName() + NOT_STARTED);
         cancel(actionId, deviceId, true);
