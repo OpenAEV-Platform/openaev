@@ -1,0 +1,31 @@
+{
+  "ready": false,
+  "inject_id": "<uuid>",
+  "inject_title": "Test email inject",
+  "inject_description": null,
+  "inject_content": null,
+  "inject_type": null,
+  "injects_tags": [],
+  "injects_documents": [],
+  "inject_injector_contract": null,
+  "inject_status": {
+    "status_id": null,
+    "status_name": "DRAFT",
+    "tracking_sent_date": null,
+    "tracking_end_date": null
+  },
+  "inject_expectations": [],
+  "inject_kill_chain_phases": [],
+  "inject_tags": [],
+  "inject_ready": false,
+  "inject_updated_at": "<instant>",
+  "inject_recurrence": null,
+  "inject_recurrence_start": null,
+  "inject_recurrence_end": null,
+  "inject_launched_by_user": null,
+  "inject_scheduled_by_user": null,
+  "inject_missing_mandatory_fields": [
+    "injector_contract"
+  ],
+  "inject_expectation_results": []
+}

@@ -1,0 +1,72 @@
+[{
+  "id" : "<uuid>",
+  "timestamp" : "<instant>",
+  "entity_type" : "Activity",
+  "created_at" : "<instant>",
+  "event_type" : "mutation",
+  "event_status" : "success",
+  "event_access" : "administration",
+  "event_scope" : "create",
+  "user_id" : "<uuid>",
+  "tenant_id" : "<uuid>",
+  "user_metadata" : {
+    "ip" : "127.0.0.1",
+    "user_email" : null,
+    "user_agent" : null,
+    "x_forwarded_for" : null,
+    "session_id" : null
+  },
+  "request_metadata" : {
+    "url" : "http://localhost/api/roles"
+  },
+  "context_data" : {
+    "input" : {
+      "role_name" : "reference-audit-role",
+      "role_description" : "role of the audit log reference",
+      "role_capabilities" : [ "ACCESS_ASSESSMENT" ]
+    },
+    "output" : {
+      "role_id" : "<uuid>",
+      "role_name" : "reference-audit-role",
+      "role_description" : "role of the audit log reference",
+      "role_capabilities" : [ "ACCESS_ASSESSMENT" ]
+    },
+    "message" : "creates Group Role `reference-audit-role`",
+    "entity_type" : "Group Role",
+    "resource_id" : "",
+    "entity_diffs" : [ {
+      "id" : "<uuid>",
+      "entity_type" : "Role",
+      "operation" : "create",
+      "changes" : [ {
+        "field" : "capabilities",
+        "old_value" : null,
+        "new_value" : [ "ACCESS_ASSESSMENT" ]
+      }, {
+        "field" : "listened",
+        "old_value" : null,
+        "new_value" : true
+      }, {
+        "field" : "role_id",
+        "old_value" : null,
+        "new_value" : "<uuid>"
+      }, {
+        "field" : "role_name",
+        "old_value" : null,
+        "new_value" : "reference-audit-role"
+      }, {
+        "field" : "role_description",
+        "old_value" : null,
+        "new_value" : "role of the audit log reference"
+      }, {
+        "field" : "role_created_at",
+        "old_value" : null,
+        "new_value" : "<instant>"
+      }, {
+        "field" : "role_updated_at",
+        "old_value" : null,
+        "new_value" : "<instant>"
+      } ]
+    } ]
+  }
+}]
