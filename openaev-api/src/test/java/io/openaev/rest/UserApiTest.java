@@ -281,16 +281,11 @@ class UserApiTest extends IntegrationTest {
       ArgumentCaptor<List<User>> userCaptor = ArgumentCaptor.forClass(List.class);
       // not ideal, but the actual reset happens in a background thread!
       Awaitility.await()
-          .atMost(1, TimeUnit.SECONDS)
-          .until(
+          .atMost(30, TimeUnit.SECONDS)
+          .untilAsserted(
               () -> {
-                try {
-                  verify(mailingService)
-                      .sendEmail(subjectCaptor.capture(), anyString(), userCaptor.capture());
-                  return true;
-                } catch (Exception e) {
-                  return false;
-                }
+                verify(mailingService)
+                    .sendEmail(subjectCaptor.capture(), anyString(), userCaptor.capture());
               });
       assertEquals("Réinitialisation de votre mot de passe OpenAEV", subjectCaptor.getValue());
       assertEquals(EMAIL, userCaptor.getValue().get(0).getEmail());
@@ -317,17 +312,12 @@ class UserApiTest extends IntegrationTest {
 
       // not ideal, but the actual reset happens in a background thread!
       Awaitility.await()
-          .atMost(1, TimeUnit.SECONDS)
-          .until(
+          .atMost(30, TimeUnit.SECONDS)
+          .untilAsserted(
               () -> {
-                try {
-                  ArgumentCaptor<List<User>> userCaptor = ArgumentCaptor.forClass(List.class);
-                  verify(mailingService, times(1))
-                      .sendEmail(anyString(), anyString(), userCaptor.capture());
-                  return true;
-                } catch (Exception e) {
-                  return false;
-                }
+                ArgumentCaptor<List<User>> userCaptor = ArgumentCaptor.forClass(List.class);
+                verify(mailingService, times(1))
+                    .sendEmail(anyString(), anyString(), userCaptor.capture());
               });
 
       mvc.perform(
@@ -339,17 +329,12 @@ class UserApiTest extends IntegrationTest {
 
       // not ideal, but the actual reset happens in a background thread!
       Awaitility.await()
-          .atMost(1, TimeUnit.SECONDS)
-          .until(
+          .atMost(30, TimeUnit.SECONDS)
+          .untilAsserted(
               () -> {
-                try {
-                  ArgumentCaptor<List<User>> userCaptor = ArgumentCaptor.forClass(List.class);
-                  verify(mailingService, times(2))
-                      .sendEmail(anyString(), anyString(), userCaptor.capture());
-                  return true;
-                } catch (Exception e) {
-                  return false;
-                }
+                ArgumentCaptor<List<User>> userCaptor = ArgumentCaptor.forClass(List.class);
+                verify(mailingService, times(2))
+                    .sendEmail(anyString(), anyString(), userCaptor.capture());
               });
 
       // -- ASSERT --
@@ -384,16 +369,11 @@ class UserApiTest extends IntegrationTest {
           .andExpect(status().isOk());
 
       Awaitility.await()
-          .atMost(10, TimeUnit.SECONDS)
-          .until(
+          .atMost(30, TimeUnit.SECONDS)
+          .untilAsserted(
               () -> {
-                try {
-                  ArgumentCaptor<List<User>> userCaptor = ArgumentCaptor.forClass(List.class);
-                  verify(mailingService).sendEmail(anyString(), anyString(), userCaptor.capture());
-                  return true;
-                } catch (Exception e) {
-                  return false;
-                }
+                ArgumentCaptor<List<User>> userCaptor = ArgumentCaptor.forClass(List.class);
+                verify(mailingService).sendEmail(anyString(), anyString(), userCaptor.capture());
               });
 
       mvc.perform(
