@@ -8,6 +8,10 @@ public class PlatformGroupMapper {
 
   public static PlatformGroupOutput toOutput(Group group) {
     return new PlatformGroupOutput(
-        group.getId(), group.getName(), group.getDescription(), group.isDefaultUserAssignation());
+        group.getId(),
+        group.getName(),
+        group.getDescription(),
+        group.isDefaultUserAssignation(),
+        group.isProtectedGroup());
   }
 }

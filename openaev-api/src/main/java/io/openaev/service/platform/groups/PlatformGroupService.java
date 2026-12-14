@@ -18,6 +18,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.GroupRepository.RoleLink;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.service.TenantGroupService;
 import io.openaev.service.UserService;
 import io.openaev.service.platform.roles.PlatformRoleService;
 import io.openaev.utils.ReferenceResolver;
@@ -67,9 +68,10 @@ public class PlatformGroupService {
   /**
    * Idempotently creates or updates a system-managed platform group (with the given roles) using a
    * deterministic id (used by the bootstrap to seed the platform administrators group). Keeps the
-   * group platform-scoped (no tenant) and does not touch its membership. Fails fast if a group
-   * already exists under the id but is tenant-scoped, since {@code tenant_id} is {@code
-   * updatable=false} and silently reusing it would corrupt the platform scope invariant.
+   * group platform-scoped (no tenant), protected (it cannot be deleted) and does not touch its
+   * membership. Fails fast if a group already exists under the id but is tenant-scoped, since
+   * {@code tenant_id} is {@code updatable=false} and silently reusing it would corrupt the platform
+   * scope invariant.
    */
   public Group ensureInternalPlatformGroupWithRoles(
       @NotBlank final String id,
@@ -85,6 +87,7 @@ public class PlatformGroupService {
     group.setName(name);
     group.setDescription(description);
     group.setDefaultUserAssignation(false);
+    group.setProtectedGroup(true);
     group.setRoles(new ArrayList<>(roles));
     return groupRepository.save(group);
   }
@@ -255,6 +258,7 @@ public class PlatformGroupService {
     // Before the load, as in updateGroupRoles.
     groupRepository.lockPlatformRows(List.of(groupId));
     Group group = findById(groupId);
+    TenantGroupService.assertDeletable(group);
     Set<String> storedRoleIds = storedRoleIdsOf(group);
     platformRoleService.lockPlatformRoles(storedRoleIds);
     Set<Capability> capabilities = platformRoleService.findStoredCapabilities(storedRoleIds);

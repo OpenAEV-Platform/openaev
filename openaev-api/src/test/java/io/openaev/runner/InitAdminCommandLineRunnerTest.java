@@ -180,6 +180,7 @@ public class InitAdminCommandLineRunnerTest extends IntegrationTest {
     assertThat(platformAdminGroups).hasSize(1);
     Group platformAdminGroup = platformAdminGroups.getFirst();
     assertThat(platformAdminGroup.getTenant()).isNull();
+    assertThat(platformAdminGroup.isProtectedGroup()).isTrue();
     assertThat(platformAdminGroup.getRoles())
         .anyMatch(role -> role.getCapabilities().contains(Capability.BYPASS));
     assertThat(adminUser.hasPlatformBypass()).isTrue();

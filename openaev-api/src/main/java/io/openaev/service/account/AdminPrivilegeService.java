@@ -122,8 +122,7 @@ public class AdminPrivilegeService extends AbstractPrivilegeService {
    */
   @Transactional
   public Group ensureAdminGroup(TxCtx ctx, String tenantId, User adminUser) {
-    Group group = resolveAdminGroup(writeScopeResolver.tenantForWrite(ctx, tenantId));
-    tenantGroupService.receiveEveryMarking(tenantId, group);
+    Group group = protectAdminGroup(writeScopeResolver.tenantForWrite(ctx, tenantId));
     if (userGroupMembershipService.addMembership(adminUser.getId(), group.getId())) {
       log.info(
           "Enrolled admin user {} into the '{}' group for tenant {}",
@@ -135,6 +134,30 @@ public class AdminPrivilegeService extends AbstractPrivilegeService {
     // owns the group, so the self-heal also covers installs whose users_tenants row is missing. The
     // call is idempotent and clears the persistence context, so it runs after the group enrollment.
     tenantUserService.attachToTenant(adminUser.getId(), tenantId);
+    return group;
+  }
+
+  /**
+   * Idempotently ensures the given tenant owns its administrators group, protected (shown as a
+   * Danger Zone, never deletable) and receiving every marking of the tenant. The group is resolved
+   * as {@link #ensureAdminGroup} does: an existing Admin group holding a BYPASS role is adopted,
+   * else a new one is created on the Admin role (found or created). A recreated group has no
+   * member: the members of a deleted group cannot be recovered.
+   *
+   * @param ctx the scope the work runs under; it must contain {@code tenantId}
+   * @param tenantId the tenant the group belongs to
+   * @return the (created or existing) protected admin group
+   */
+  @Transactional
+  public Group ensureProtectedAdminGroup(TxCtx ctx, String tenantId) {
+    return protectAdminGroup(writeScopeResolver.tenantForWrite(ctx, tenantId));
+  }
+
+  private Group protectAdminGroup(String tenantId) {
+    Group group = resolveAdminGroup(tenantId);
+    group.setProtectedGroup(true);
+    // Saves the group, its protection included
+    tenantGroupService.receiveEveryMarking(tenantId, group);
     return group;
   }
 
