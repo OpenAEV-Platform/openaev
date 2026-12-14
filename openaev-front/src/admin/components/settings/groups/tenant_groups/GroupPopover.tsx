@@ -1,15 +1,16 @@
 import { Button } from '@filigran/design-system';
 import { Dialog, DialogActions, DialogContent, DialogContentText } from '@mui/material';
-import * as PropTypes from 'prop-types';
-import { Component } from 'react';
+import { Component, type ComponentType } from 'react';
 import { connect } from 'react-redux';
 
 import { deleteGroup, fetchGroup, updateGroupInformation, updateGroupMarkings, updateGroupRoles, updateGroupUsers } from '../../../../../actions/Group';
-import ButtonPopover from '../../../../../components/common/ButtonPopover';
+import ButtonPopover, { type VariantButtonPopover } from '../../../../../components/common/ButtonPopover';
 import Drawer from '../../../../../components/common/Drawer';
 import Transition from '../../../../../components/common/Transition';
 import inject18n from '../../../../../components/i18n';
+import type { TenantGroupOutput } from '../../../../../utils/api-types';
 import { pick } from '../../../../../utils/object';
+import type { AppAbility } from '../../../../../utils/permissions/ability';
 import { withAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, PERMISSION_REQUIRED, SUBJECTS } from '../../../../../utils/permissions/types';
 import RoleScopeProvider from '../../roles/RoleScopeProvider';
@@ -17,11 +18,62 @@ import GroupManageMarkings from '../GroupManageMarkings';
 import GroupManageRoles from '../GroupManageRoles';
 import GroupManageUsers from '../GroupManageUsers';
 import { PROTECTED_GROUP_MESSAGE } from '../protectedGroup';
-import GroupManageGrants from './grants/GroupManageGrants.tsx';
-import GroupForm from './GroupForm';
+import GroupManageGrants from './grants/GroupManageGrants';
+import GroupForm, { type TenantGroupFormInput } from './GroupForm';
 
-class GroupPopoverComponent extends Component {
-  constructor(props) {
+// The group actions are untyped thunks of actions/Group.js: each resolves to the normalized result
+interface NormalizedGroupResult {
+  result?: string;
+  entities: { groups: Record<string, TenantGroupOutput> };
+}
+
+type GroupAction<A extends unknown[]> = (...args: A) => Promise<NormalizedGroupResult>;
+
+interface OwnProps {
+  /** `toggle` in a detail header — the 36px kebab that lines up with the header controls. */
+  variant?: VariantButtonPopover;
+  group: TenantGroupOutput;
+  groupUsersIds: string[];
+  groupRolesIds: string[];
+  groupMarkingIds: string[];
+  markingEnabled?: boolean;
+  onUpdate?: (group: TenantGroupOutput) => void;
+  onDelete?: (groupId: string) => void;
+}
+
+interface DispatchProps {
+  fetchGroup: GroupAction<[string]>;
+  updateGroupInformation: GroupAction<[string, TenantGroupFormInput]>;
+  updateGroupUsers: GroupAction<[string, { group_users: string[] }]>;
+  updateGroupRoles: GroupAction<[string, { group_roles: string[] }]>;
+  updateGroupMarkings: GroupAction<[string, {
+    group_markings: string[];
+    group_auto_new_marking: boolean;
+  }]>;
+  deleteGroup: GroupAction<[string]>;
+}
+
+type Props = OwnProps & DispatchProps & {
+  t: (key: string) => string;
+  ability: AppAbility;
+};
+
+interface State {
+  openDelete: boolean;
+  openEdit: boolean;
+  openUsers: boolean;
+  openGrants: boolean;
+  openRoles?: boolean;
+  openMarkings: boolean;
+  keyword: string;
+  tags: string[];
+  usersIds: string[];
+  rolesIds: string[];
+  markingIds: string[];
+}
+
+class GroupPopoverComponent extends Component<Props, State> {
+  constructor(props: Props) {
     super(props);
     this.state = {
       openDelete: false,
@@ -45,7 +97,7 @@ class GroupPopoverComponent extends Component {
     this.setState({ openEdit: false });
   }
 
-  async onSubmitEdit(data) {
+  async onSubmitEdit(data: TenantGroupFormInput) {
     return this.props
       .updateGroupInformation(this.props.group.group_id, data)
       .then((result) => {
@@ -64,7 +116,7 @@ class GroupPopoverComponent extends Component {
     });
   }
 
-  handleAddTag(value) {
+  handleAddTag(value: string) {
     if (value) {
       this.setState({ tags: [value] });
     }
@@ -77,7 +129,7 @@ class GroupPopoverComponent extends Component {
     });
   }
 
-  submitUpdateUsers(userIds) {
+  submitUpdateUsers(userIds: string[]) {
     this.props.updateGroupUsers(this.props.group.group_id, { group_users: userIds }).then(this.fetchAndUpdateGroup.bind(this));
     this.handleCloseUsers();
   }
@@ -97,7 +149,7 @@ class GroupPopoverComponent extends Component {
     });
   }
 
-  submitUpdateRoles(roleIds) {
+  submitUpdateRoles(roleIds: string[]) {
     this.props.updateGroupRoles(this.props.group.group_id, { group_roles: roleIds }).then(this.fetchAndUpdateGroup.bind(this));
     this.handleCloseRoles();
   }
@@ -113,7 +165,7 @@ class GroupPopoverComponent extends Component {
     });
   }
 
-  submitUpdateMarkings(markingIds, autoNewMarking) {
+  submitUpdateMarkings(markingIds: string[], autoNewMarking: boolean) {
     this.props.updateGroupMarkings(this.props.group.group_id, {
       group_markings: markingIds,
       group_auto_new_marking: autoNewMarking,
@@ -253,7 +305,7 @@ class GroupPopoverComponent extends Component {
           <GroupManageRoles
             initialState={this.state.rolesIds}
             groupName={group.group_name}
-            open={this.state.openRoles}
+            open={!!this.state.openRoles}
             onClose={this.handleCloseRoles.bind(this)}
             onSubmit={this.submitUpdateRoles.bind(this)}
           />
@@ -279,24 +331,6 @@ class GroupPopoverComponent extends Component {
   }
 }
 
-GroupPopoverComponent.propTypes = {
-  ability: PropTypes.object,
-  t: PropTypes.func,
-  /** `toggle` in a detail header — the 36px kebab that lines up with the header controls. */
-  variant: PropTypes.string,
-  group: PropTypes.object,
-  fetchGroup: PropTypes.func,
-  updateGroupUsers: PropTypes.func,
-  updateGroupRoles: PropTypes.func,
-  updateGroupMarkings: PropTypes.func,
-  updateGroupInformation: PropTypes.func,
-  deleteGroup: PropTypes.func,
-  groupUsersIds: PropTypes.array,
-  groupRolesIds: PropTypes.array,
-  groupMarkingIds: PropTypes.array,
-  markingEnabled: PropTypes.bool,
-};
-
 const select = () => {
   return {};
 };
@@ -310,4 +344,4 @@ const GroupPopover = connect(select, {
   deleteGroup,
 })(inject18n(withAbility(GroupPopoverComponent)));
 
-export default GroupPopover;
+export default GroupPopover as unknown as ComponentType<OwnProps>;
