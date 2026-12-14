@@ -1,0 +1,31 @@
+{
+  "finding_field": "text_field",
+  "finding_asset_groups": [],
+  "finding_assets": [
+    "<uuid>"
+  ],
+  "finding_teams": [],
+  "finding_users": [],
+  "finding_id": "<uuid>",
+  "finding_type": "text",
+  "finding_value": "text_value",
+  "finding_name": "Text",
+  "finding_tags": [
+    "<uuid>"
+  ],
+  "finding_inject_id": "<uuid>",
+  "finding_created_at": "<instant>",
+  "finding_updated_at": "<instant>",
+  "finding_first_seen": "<instant>",
+  "finding_last_seen": "<instant>",
+  "finding_observation": "ACTIVE",
+  "finding_status": "OPEN",
+  "finding_occurrences_count": 1,
+  "finding_location": {
+    "target_id": "<uuid>",
+    "target_name": "reference-host",
+    "target_type": "ASSETS",
+    "target_category": "HOST",
+    "target_subtype": "Windows"
+  }
+}

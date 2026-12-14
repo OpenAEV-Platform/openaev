@@ -1,0 +1,52 @@
+{
+  "export_version": 1,
+  "exercise_information": {
+    "exercise_id": "<uuid>",
+    "exercise_name": "reference-simulation",
+    "exercise_description": "A default test exercise",
+    "exercise_subtitle": "Default test exercise",
+    "exercise_category": "crisis-communication",
+    "exercise_main_focus": null,
+    "exercise_severity": null,
+    "exercise_default_kill_chain": null,
+    "exercise_message_header": "SIMULATION HEADER",
+    "exercise_message_footer": "SIMULATION FOOTER",
+    "exercise_lessons_anonymized": false,
+    "exercise_lessons_enabled": false,
+    "exercise_tags": [
+      "<uuid>"
+    ],
+    "exercise_documents": []
+  },
+  "exercise_teams": [],
+  "exercise_injects": [
+    {
+      "inject_id": "<uuid>",
+      "inject_title": "Test email inject",
+      "inject_description": null,
+      "inject_country": null,
+      "inject_city": null,
+      "inject_enabled": true,
+      "inject_content": null,
+      "inject_all_teams": false,
+      "inject_depends_on": [],
+      "inject_depends_duration": 0,
+      "inject_injector_contract": null,
+      "inject_tags": [],
+      "inject_teams": [],
+      "inject_documents": []
+    }
+  ],
+  "exercise_tags": [
+    {
+      "tag_id": "<uuid>",
+      "tag_name": "reference-simulation-tag",
+      "tag_color": "#ffffff"
+    }
+  ],
+  "exercise_documents": [],
+  "exercise_channels": [],
+  "exercise_articles": [],
+  "exercise_challenges": [],
+  "exercise_variables": []
+}
