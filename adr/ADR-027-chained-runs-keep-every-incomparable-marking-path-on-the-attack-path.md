@@ -93,6 +93,8 @@ order (driver 3), with one predicate per row (driver 4).
   grows with the chain.
 - The filter costs 3 to 5 times today's on the attack path, a few milliseconds per page.
 - A paced migration of three growing tables, though it only rewrites the rows that hold a marking.
+- During a rolling upgrade, a trigger converts what a node of the previous release writes until the swap. After
+  it, that node fails on these columns (an error, never a wrong marking) until it is upgraded.
 
 ### Neutral
 
