@@ -3,6 +3,7 @@ package io.openaev.service;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Asset;
@@ -371,6 +372,47 @@ class InjectExpectationTraceServiceTest {
             isNull(),
             any(),
             any());
+  }
+
+  @Test
+  void given_traceWithEmptyMetadata_should_insertNullMetadata() {
+    // Arrange
+    InjectExpectationTraceInput input = buildTraceInput();
+    input.setMetadata(Map.of());
+
+    // Act
+    injectExpectationTraceService.bulkInsertInjectExpectationTraces(List.of(input), "any-tenant");
+
+    // Assert
+    verify(injectExpectationTraceRepository)
+        .insertIfNotExists(
+            anyString(),
+            eq(injectExpectationId),
+            eq(securityPlatformId),
+            anyString(),
+            anyString(),
+            any(),
+            isNull(),
+            isNull(),
+            any(),
+            any());
+  }
+
+  @Test
+  void given_metadataThatCannotBeSerialized_should_throwIllegalArgument() throws Exception {
+    // Arrange
+    InjectExpectationTraceInput input = buildTraceInput();
+    input.setMetadata(Map.of("event_id", "01JABC"));
+    doThrow(new JsonProcessingException("boom") {}).when(objectMapper).writeValueAsString(any());
+
+    // Act & Assert
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            injectExpectationTraceService.bulkInsertInjectExpectationTraces(
+                List.of(input), "any-tenant"));
+    verify(injectExpectationTraceRepository, never())
+        .insertIfNotExists(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   private InjectExpectationTraceInput buildTraceInput() {
