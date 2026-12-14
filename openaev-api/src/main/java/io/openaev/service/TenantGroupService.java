@@ -180,6 +180,17 @@ public class TenantGroupService {
   }
 
   /**
+   * The tenant capabilities the roles of the group hand out: what a caller holds to change the
+   * members of the group.
+   *
+   * @throws ForbiddenException when a role linked to the group cannot be read in the request scope
+   */
+  @Transactional(readOnly = true)
+  public Set<Capability> getCapabilitiesOfRoles(@NotNull final Group group) {
+    return capabilitiesOfRolesOf(group);
+  }
+
+  /**
    * Resolves a group for mutation in the tenant resolved by the API, plus the reserved-id check
    * that forbids touching system groups.
    */

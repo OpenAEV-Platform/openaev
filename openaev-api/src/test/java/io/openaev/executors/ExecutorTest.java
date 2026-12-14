@@ -313,7 +313,7 @@ class ExecutorTest {
   }
 
   @Nested
-  @DisplayName("execute - not targeted trace for assets outside the launcher's clearance")
+  @DisplayName("execute - targets traced at dispatch to an injector")
   class AssetsWithoutClearanceTraces {
 
     private void givenStartedExternalInjector() {
@@ -333,8 +333,8 @@ class ExecutorTest {
 
     @Test
     @DisplayName(
-        "Given an injector without agent routing, execute should trace the restricted targets as"
-            + " not targeted")
+        "Given an injector without agent routing, execute should count and trace the targets sent"
+            + " to it, and the restricted ones")
     void given_injectorWithoutAgentRouting_should_traceRestrictedTargets() throws Exception {
       // -------- Arrange --------
       givenStartedExternalInjector();
@@ -354,14 +354,14 @@ class ExecutorTest {
       // -------- Assert --------
       verify(injectService, times(1)).resolveAssetsToExecuteByClearance(inject);
       verify(executableInject).cacheAssetsToExecute(resolved);
-      verify(executionExecutorService).saveAssetsWithoutClearanceTraces(Set.of(assetRed), status);
+      verify(executionExecutorService).saveInjectorTargetsTraces(resolved, status);
       verify(executionExecutorService, never()).launchExecutorContext(any(), any());
     }
 
     @Test
     @DisplayName(
-        "Given targets already resolved by the caller, execute should trace the cached restricted"
-            + " targets without resolving them again")
+        "Given targets already resolved by the caller, execute should trace the cached targets"
+            + " without resolving them again")
     void given_targetsAlreadyResolved_should_traceCachedRestrictedTargets() throws Exception {
       // -------- Arrange --------
       givenStartedExternalInjector();
@@ -370,15 +370,15 @@ class ExecutorTest {
           .thenReturn(status);
       Asset assetRed = new Asset();
       assetRed.setId("asset-red");
-      when(executableInject.getResolvedAssetsToExecute())
-          .thenReturn(new ResolvedAssetsToExecute(List.of(), Set.of(assetRed)));
+      ResolvedAssetsToExecute cached = new ResolvedAssetsToExecute(List.of(), Set.of(assetRed));
+      when(executableInject.getResolvedAssetsToExecute()).thenReturn(cached);
 
       // -------- Act --------
       executor.execute(executableInject);
 
       // -------- Assert --------
       verify(injectService, never()).resolveAssetsToExecuteByClearance(inject);
-      verify(executionExecutorService).saveAssetsWithoutClearanceTraces(Set.of(assetRed), status);
+      verify(executionExecutorService).saveInjectorTargetsTraces(cached, status);
     }
 
     @Test
@@ -402,7 +402,7 @@ class ExecutorTest {
 
       // -------- Assert --------
       verify(executionExecutorService).launchExecutorContext(inject, cached);
-      verify(executionExecutorService, never()).saveAssetsWithoutClearanceTraces(any(), any());
+      verify(executionExecutorService, never()).saveInjectorTargetsTraces(any(), any());
       verify(injectService, never()).resolveAssetsToExecuteByClearance(inject);
     }
 

@@ -2,13 +2,23 @@ package io.openaev.rest.inject.service;
 
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
+import io.openaev.database.model.Endpoint;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import org.hibernate.Hibernate;
 
 public record AssetToExecute(
     Asset asset, boolean isDirectlyLinkedToInject, List<AssetGroup> assetGroups) {
 
   public AssetToExecute(final Asset asset) {
     this(asset, true, new ArrayList<>());
+  }
+
+  /** The asset as an endpoint, the only kind of asset sent to an injector. */
+  public Optional<Endpoint> endpoint() {
+    return Hibernate.unproxy(asset) instanceof Endpoint endpoint
+        ? Optional.of(endpoint)
+        : Optional.empty();
   }
 }

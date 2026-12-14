@@ -4,6 +4,8 @@ import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.database.specification.UserSpecification.fromIds;
 import static io.openaev.database.specification.UserSpecification.inTenant;
 import static io.openaev.database.specification.UserSpecification.organizationsInTenant;
+import static io.openaev.service.account.PrivilegeEscalationValidator.assertNoneUnheld;
+import static io.openaev.service.account.PrivilegeEscalationValidator.getUnheldCapabilities;
 import static io.openaev.utils.pagination.CriteriaBuilderPagination.paginate;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
 
@@ -14,6 +16,8 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.TenantMembershipCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.model.Capability;
+import io.openaev.database.model.CapabilityScope;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -27,6 +31,7 @@ import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.TenantMembershipRequiredException;
 import io.openaev.rest.exception.TenantWriteScopeException;
 import io.openaev.service.PermissionService;
+import io.openaev.service.TenantGroupService;
 import io.openaev.service.UserCreationScope;
 import io.openaev.service.UserService;
 import io.openaev.service.account.PrivilegeEscalationValidator;
@@ -35,10 +40,12 @@ import io.openaev.service.organization.OrganizationService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utils.users.UserQueryHelper;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -64,6 +71,7 @@ public class TenantUserService implements DependenciesManager {
   // Resolved on use, to break the cycle PermissionService -> AutonomousRunService -> FindingService
   // -> FindingRecordingService -> TenantUserService.
   private final ObjectProvider<PermissionService> permissionServiceProvider;
+  private final TenantGroupService tenantGroupService;
   @PersistenceContext private EntityManager entityManager;
 
   // -- CREATE --
@@ -120,13 +128,29 @@ public class TenantUserService implements DependenciesManager {
     return toOutputs(userRepository.findAll(inTenant(tenantId).and(fromIds(userIds))), tenantId);
   }
 
-  /** The users among these ids that are members of the tenant. */
+  /**
+   * The users among these ids that are members of the tenant: an id that is not a member is
+   * dropped. Blank ids are ignored and a repeated id counts once.
+   */
   @Transactional(readOnly = true)
   public List<User> findMembers(@NotBlank String tenantId, @NotNull List<String> userIds) {
-    if (userIds.isEmpty()) {
-      return List.of();
+    return findMembersAmong(tenantId, userIds);
+  }
+
+  /**
+   * Same as {@link #findMembers}, for a caller that needs at least one of the ids it names. A null
+   * list names no id.
+   *
+   * @throws ElementNotFoundException when ids are named and none of them is a member of the tenant
+   */
+  @Transactional(readOnly = true)
+  public List<User> findMembersOrThrow(@NotBlank String tenantId, @Nullable List<String> userIds) {
+    List<String> namedIds = userIds == null ? List.of() : userIds;
+    List<User> members = findMembersAmong(tenantId, namedIds);
+    if (members.isEmpty() && namedIds.stream().anyMatch(StringUtils::hasText)) {
+      throw new ElementNotFoundException("No member of this tenant among the user ids");
     }
-    return userRepository.findAllByIdInAndTenantId(userIds, tenantId);
+    return members;
   }
 
   /** Returns all users belonging to the tenant of the request. */
@@ -228,24 +252,134 @@ public class TenantUserService implements DependenciesManager {
   // -- DELETE --
 
   /**
-   * Detaches a user from the tenant of the request's write scope without deleting the user.
+   * What one request reads once: the capabilities each group of the tenant asks for, and the rights
+   * of the caller. A request creates one and passes it to every check it makes, on its own thread.
+   */
+  public static final class DetachScope {
+    private final Map<String, Set<Capability>> requiredByGroup = new HashMap<>();
+    private User caller;
+  }
+
+  /**
+   * Detaches a user from the tenant of the request's write scope without deleting the user, after
+   * checking that the caller may.
    *
    * @param caller the user who asks for the detach
    */
   public void detach(TxCtx ctx, User caller, String userId) {
+    detach(ctx, caller, userId, new DetachScope());
+  }
+
+  /**
+   * Same as {@link #detach(TxCtx, User, String)}, with the reads of {@code scope} shared by the
+   * other checks of the request.
+   *
+   * @param caller the user who asks for the detach
+   */
+  public void detach(TxCtx ctx, User caller, String userId, DetachScope scope) {
+    assertCanDetach(ctx, caller, userId, scope);
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     User user = userService.user(userId);
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
-    // A user who is not a member of the write tenant has nothing to detach: the answer is the same
-    // for every target.
-    if (tenantRepository.existsByUserIdAndTenantId(userId, tenantId)) {
-      assertCallerMayWrite(caller, user);
-    }
     // Before the membership row goes away, so the groups it granted go with it.
     userService.revokeTenantGroups(userId, List.of(tenantId));
     userService.removeTenantPlayerLinks(userId, List.of(tenantId));
     tenantRepository.removeUserFromTenant(userId, tenantId);
     tenantMembershipCacheManager.evict(userId, tenantId);
+  }
+
+  /**
+   * The groups the user leaves are the groups of the tenant: the caller holds the capabilities of
+   * their roles in that tenant, or is an administrator or holds the all-rights capability on the
+   * platform or in the tenant. The platform-wide holder is let through here, which is wider than
+   * the group members route, where the rights are read in the tenant. Callers run it before the
+   * first write of a removal, so a refused request has written nothing.
+   *
+   * <p>The capabilities a group asks for and the rights of the caller are read once into {@code
+   * scope}, which the caller owns for the length of one request; the groups of the user are read at
+   * each call.
+   *
+   * <p>The rule of {@link #assertCallerMayWrite} on a member of the tenant comes first.
+   *
+   * @param caller the user who asks for the detach
+   * @throws ForbiddenException when the user is a platform administrator and the caller is not
+   * @throws io.openaev.rest.exception.PrivilegeGrantException when a group asks for a capability
+   *     the caller does not hold
+   */
+  public void assertCanDetach(TxCtx ctx, User caller, String userId, DetachScope scope) {
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    // A user who is not a member of the write tenant has nothing to detach: the answer is the same
+    // for every target.
+    if (tenantRepository.existsByUserIdAndTenantId(userId, tenantId)) {
+      assertCallerMayWrite(caller, userService.user(userId));
+    }
+    assertHoldsCapabilitiesOfGroups(ctx, caller, userId, scope);
+  }
+
+  /**
+   * The capability rule of {@link #assertCanDetach} alone, for a caller whose query has left out
+   * the platform administrators: the rule of {@link #assertCallerMayWrite} holds for every user it
+   * asks about.
+   *
+   * @param caller the user who asks for the detach
+   * @throws io.openaev.rest.exception.PrivilegeGrantException when a group asks for a capability
+   *     the caller does not hold
+   */
+  public void assertHoldsCapabilitiesOfGroups(
+      TxCtx ctx, User caller, String userId, DetachScope scope) {
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    assertNoneUnheld(
+        getUnheldCapabilitiesOfGroups(tenantId, caller, userId, scope), CapabilityScope.TENANT);
+  }
+
+  /**
+   * The capability rule of {@link #assertCanDetach}, answered as a boolean. A select-all skips the
+   * platform administrators before it asks.
+   *
+   * @param caller the user who asks for the detach
+   */
+  public boolean isDetachAllowed(TxCtx ctx, User caller, String userId, DetachScope scope) {
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    return getUnheldCapabilitiesOfGroups(tenantId, caller, userId, scope).isEmpty();
+  }
+
+  /** The capabilities of the first group of the user in the tenant the caller does not hold. */
+  private Set<Capability> getUnheldCapabilitiesOfGroups(
+      String tenantId, User caller, String userId, DetachScope scope) {
+    List<Set<Capability>> required = getRequiredCapabilitiesOfGroups(tenantId, userId, scope);
+    if (required.isEmpty()) {
+      return Set.of();
+    }
+    User callerRights = resolveCallerRights(caller, tenantId, scope);
+    // The holder of the all-rights capability on the platform detaches from every group.
+    if (callerRights.hasPlatformBypass()) {
+      return Set.of();
+    }
+    return required.stream()
+        .map(
+            capabilities ->
+                getUnheldCapabilities(callerRights, capabilities, CapabilityScope.TENANT))
+        .filter(unheld -> !unheld.isEmpty())
+        .findFirst()
+        .orElse(Set.of());
+  }
+
+  private List<Set<Capability>> getRequiredCapabilitiesOfGroups(
+      String tenantId, String userId, DetachScope scope) {
+    return userService.user(userId).getUnscopedGroups().stream()
+        .filter(group -> group.getTenant() != null && tenantId.equals(group.getTenant().getId()))
+        .map(
+            group ->
+                scope.requiredByGroup.computeIfAbsent(
+                    group.getId(), id -> tenantGroupService.getCapabilitiesOfRoles(group)))
+        .toList();
+  }
+
+  private User resolveCallerRights(User caller, String tenantId, DetachScope scope) {
+    if (scope.caller == null) {
+      scope.caller = permissionServiceProvider.getObject().rightsIn(caller, tenantId);
+    }
+    return scope.caller;
   }
 
   // -- DEPENDENCIES MANAGER --
@@ -264,6 +398,15 @@ public class TenantUserService implements DependenciesManager {
   }
 
   // -- INTERNAL --
+
+  // Shared by the two @Transactional entry points: an intra-class call skips the Spring proxy.
+  private List<User> findMembersAmong(String tenantId, List<String> userIds) {
+    List<String> distinctIds = userIds.stream().filter(StringUtils::hasText).distinct().toList();
+    if (distinctIds.isEmpty()) {
+      return List.of();
+    }
+    return userRepository.findAllByIdInAndTenantId(distinctIds, tenantId);
+  }
 
   /**
    * The tenant a read answers for: the one the request's scope pins. A scope of several tenants has

@@ -6,9 +6,10 @@ missing or awkward library capability is reported, never forked or worked
 around with a local approximation.
 
 Each entry states what the product needed, what the library offers today, and
-what the product had to do instead. Carry these upstream (the library's
-`process/AI-BACKLOG.md` / `ROADMAP.json`) — this file is the product-side
-record, not the upstream tracker.
+what the product had to do instead. This file is not where a gap is reported:
+report each gap through a *Component gap* issue on the design-system repository
+(label `consumer:gap`), one gap per issue. This file is the ledger of the
+workarounds the code carries (`FDS-WORKAROUND #N`): a new entry links its issue.
 
 Raised during: the navigation pilot (replacing the legacy left menu with
 `Navbar`), library pin `ad108751b6611c0a4f613bd0f1dcc15358821c81`.

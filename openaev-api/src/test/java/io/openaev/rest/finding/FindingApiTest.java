@@ -10,6 +10,7 @@ import static io.openaev.utils.fixtures.FindingFixture.createDefaultTextFindingW
 import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -30,6 +31,7 @@ import io.openaev.rest.finding.form.FindingOutputDeprecatedAttribute;
 import io.openaev.rest.finding.form.FindingSearchInput;
 import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.rest.finding.form.FindingSimpleDeprecatedAttribute;
+import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -75,6 +77,7 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
 
   @Autowired private FindingComposer findingComposer;
+  @Autowired private FindingOccurrenceComposer findingOccurrenceComposer;
   @Autowired private AssetGroupComposer assetGroupComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private InjectComposer injectComposer;
@@ -88,6 +91,7 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private FindingRepository findingRepository;
   @Autowired private FindingMapper findingMapper;
+  @Autowired private FindingOccurrenceService findingOccurrenceService;
   @Autowired private EntityManager entityManager;
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
   @Autowired private TenantScopedTransaction tenantTx;
@@ -124,6 +128,11 @@ class FindingApiTest extends IntegrationTest {
     return marking;
   }
 
+  private FindingSimple toFindingSimple(Finding finding) {
+    return findingMapper.toFindingSimple(
+        finding, findingOccurrenceService.sourcesByFindingIds(List.of(finding.getId())));
+  }
+
   @BeforeEach
   void setUp() {
     // @WithMockUser builds a user with no users_tenants row, so every scope its requests resolve is
@@ -140,6 +149,7 @@ class FindingApiTest extends IntegrationTest {
     userComposer.reset();
     agentComposer.reset();
     findingComposer.reset();
+    findingOccurrenceComposer.reset();
     endpointComposer.reset();
     assetGroupComposer.reset();
     injectorContractComposer.reset();
@@ -277,7 +287,7 @@ class FindingApiTest extends IntegrationTest {
         // every finding is visible, whatever the simulation it comes from
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAll()).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -349,7 +359,7 @@ class FindingApiTest extends IntegrationTest {
         // every finding is visible, including those of the running simulations
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAll()).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -411,7 +421,7 @@ class FindingApiTest extends IntegrationTest {
 
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -472,7 +482,7 @@ class FindingApiTest extends IntegrationTest {
                 .sorted(
                     Comparator.comparing(Finding::getCreationDate)
                         .thenComparing(Finding::getValueDisplay))
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .limit(input.getSize())
                 .toList();
 
@@ -526,7 +536,7 @@ class FindingApiTest extends IntegrationTest {
                     findingRepository.findAllById(
                         findingsOf(inject).stream().map(Finding::getId).toList()))
                 .stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .limit(input.getSize())
                 .toList();
 
@@ -620,7 +630,7 @@ class FindingApiTest extends IntegrationTest {
 
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -700,7 +710,7 @@ class FindingApiTest extends IntegrationTest {
 
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -804,7 +814,7 @@ class FindingApiTest extends IntegrationTest {
 
         List<FindingSimple> expectedFindings =
             fromIterable(findingRepository.findAllById(expectedFindingIds)).stream()
-                .map(findingMapper::toFindingSimple)
+                .map(FindingApiTest.this::toFindingSimple)
                 .toList();
 
         // The expectation is read through the SAME transaction the request just scoped: the aspect
@@ -1611,6 +1621,200 @@ class FindingApiTest extends IntegrationTest {
                     .param("included_attribute_values", "finding_unknown")
                     .with(csrf()))
             .andExpect(status().isBadRequest());
+      }
+    }
+
+    @Nested
+    @DisplayName("Sources: the injectors that detected a finding")
+    class Sources {
+
+      private Injector implantInjector;
+      private Injector emailInjector;
+
+      @BeforeEach
+      void setUpInjectors() {
+        implantInjector = injectorFixture.getWellKnownOaevImplantInjector();
+        emailInjector = injectorFixture.getWellKnownEmailInjector(false);
+        // The composer only wires the injector contract: the injector the finding is attributed to
+        // is the one stored on the inject itself.
+        injectWrapper.get().setInjector(implantInjector);
+        injectWrapper2.get().setInjector(emailInjector);
+      }
+
+      @Test
+      @DisplayName("Should list the injector of the occurrence on each finding of a search")
+      void given_findingsDetectedByTwoInjectors_should_listEachSource() throws Exception {
+        // Arrange
+        Finding detectedByImplant =
+            findingComposer
+                .forFinding(FindingFixture.createDefaultTextFinding())
+                .withInject(injectWrapper)
+                .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+                .persist()
+                .get();
+        findingComposer
+            .forFinding(FindingFixture.createDefaultIPV6Finding())
+            .withInject(injectWrapper2)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+        entityManager.flush();
+        entityManager.clear();
+
+        // Act
+        String response =
+            performCallbackRequest(FINDING_URI + "/search", new SearchPaginationInput())
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        // Assert
+        List<String> implantSources =
+            JsonPath.read(
+                response,
+                "$.content[?(@.finding_id=='"
+                    + detectedByImplant.getId()
+                    + "')].finding_sources[*].injector_id");
+        assertThat(implantSources).containsExactly(implantInjector.getId());
+        List<String> emailSources =
+            JsonPath.read(
+                response,
+                "$.content[?(@.finding_id!='"
+                    + detectedByImplant.getId()
+                    + "')].finding_sources[*].injector_id");
+        assertThat(emailSources).containsExactly(emailInjector.getId());
+      }
+
+      @Test
+      @DisplayName("Should list the sources in the order of their first detection")
+      void given_anInjectorThatDetectedTheFindingFirst_should_listItFirst() throws Exception {
+        // Arrange
+        Finding finding =
+            findingComposer
+                .forFinding(FindingFixture.createDefaultTextFinding())
+                .withInject(injectWrapper)
+                .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+                .persist()
+                .get();
+        findingOccurrenceComposer
+            .forOccurrence(
+                createOccurrence(
+                    finding,
+                    injectWrapper2.persist().get(),
+                    Instant.now().minus(1, ChronoUnit.DAYS),
+                    null))
+            .persist();
+        entityManager.flush();
+        entityManager.clear();
+
+        // Act & Assert
+        performCallbackRequest(FINDING_URI + "/search", new SearchPaginationInput())
+            .andExpect(status().isOk())
+            .andExpect(
+                jsonPath("$.content.[0].finding_sources[*].injector_id")
+                    .value(contains(emailInjector.getId(), implantInjector.getId())));
+      }
+
+      @Test
+      @DisplayName("Should read the sources of a page in the same statements, whatever its size")
+      void given_moreFindingsOnThePage_should_notRunMoreStatements() throws Exception {
+        // Arrange
+        findingComposer
+            .forFinding(FindingFixture.createDefaultTextFinding())
+            .withInject(injectWrapper)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+        long statementsForOneFinding = statementsToSearch();
+        findingComposer
+            .forFinding(FindingFixture.createDefaultIPV6Finding())
+            .withInject(injectWrapper2)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+        findingComposer
+            .forFinding(FindingFixture.createDefaultKerberoastableAccountFinding())
+            .withInject(injectWrapper)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+
+        // Act
+        long statementsForThreeFindings = statementsToSearch();
+
+        // Assert
+        assertThat(statementsForThreeFindings).isEqualTo(statementsForOneFinding);
+      }
+
+      private long statementsToSearch() throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        Statistics stats =
+            entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        FindingSearchInput input = new FindingSearchInput();
+        input.setIncludedAttributeValues(Set.of());
+        performCallbackRequest(FINDING_URI + "/search", input).andExpect(status().isOk());
+        return stats.getPrepareStatementCount();
+      }
+
+      @Test
+      @DisplayName("Should return no source when the inject has no injector")
+      void given_anInjectWithoutInjector_should_returnNoSource() throws Exception {
+        // Arrange
+        injectWrapper.get().setInjector(null);
+        findingComposer
+            .forFinding(FindingFixture.createDefaultTextFinding())
+            .withInject(injectWrapper)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+        entityManager.flush();
+        entityManager.clear();
+
+        // Act & Assert
+        performCallbackRequest(FINDING_URI + "/search", new SearchPaginationInput())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.content.[0].finding_sources").isEmpty());
+      }
+
+      @Test
+      @DisplayName("Should keep only the findings detected by the injector of the filter")
+      void given_aSourcesFilter_should_keepOnlyFindingsDetectedByThatInjector() throws Exception {
+        // Arrange
+        findingComposer
+            .forFinding(FindingFixture.createDefaultTextFinding())
+            .withInject(injectWrapper)
+            .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+            .persist();
+        Finding detectedByEmail =
+            findingComposer
+                .forFinding(FindingFixture.createDefaultIPV6Finding())
+                .withInject(injectWrapper2)
+                .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+                .persist()
+                .get();
+        entityManager.flush();
+        entityManager.clear();
+
+        SearchPaginationInput input = new SearchPaginationInput();
+        Filters.FilterGroup group = new Filters.FilterGroup();
+        group.setMode(Filters.FilterMode.and);
+        group.setFilters(
+            List.of(
+                buildFilter(
+                    "finding_sources",
+                    Filters.FilterOperator.contains,
+                    List.of(emailInjector.getId()))));
+        input.setFilterGroup(group);
+
+        // Act & Assert
+        performCallbackRequest(FINDING_URI + "/search?distinct=true", input)
+            .andExpect(jsonPath("$.totalElements").value(1))
+            .andExpect(jsonPath("$.content.[0].finding_id").value(detectedByEmail.getId()))
+            .andExpect(
+                jsonPath("$.content.[0].finding_sources.[0].injector_id")
+                    .value(emailInjector.getId()))
+            .andExpect(
+                jsonPath("$.content.[0].finding_sources.[0].injector_type")
+                    .value(emailInjector.getType()));
       }
     }
 

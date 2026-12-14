@@ -9,6 +9,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.raw.RawFindingSource;
 import io.openaev.database.specification.FindingSpecification;
 import io.openaev.rest.finding.form.ExternalFindingCloseInput;
 import io.openaev.rest.finding.form.ExternalFindingIngestInput;
@@ -36,6 +37,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -208,9 +210,12 @@ public class FindingApi extends RestBehavior {
   }
 
   private Page<FindingSimple> search(Specification<Finding> scope, FindingSearchInput searchInput) {
+    Page<Finding> page = this.findingService.searchFindings(scope, searchInput);
+    Map<String, List<RawFindingSource>> sourcesMap =
+        findingOccurrenceService.sourcesByFindingIds(
+            page.getContent().stream().map(Finding::getId).toList());
     return this.findingMapper.toFindingSimplePage(
-        this.findingService.searchFindings(scope, searchInput),
-        searchInput.getIncludedAttributeValues());
+        page, searchInput.getIncludedAttributeValues(), sourcesMap);
   }
 
   // -- EXTERNAL SOURCES --

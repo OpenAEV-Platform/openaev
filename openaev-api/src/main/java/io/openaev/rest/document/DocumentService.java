@@ -73,6 +73,11 @@ public class DocumentService {
         .orElseThrow(() -> new ElementNotFoundException("Document not found"));
   }
 
+  /** The first document of {@code tenantId}, by id, whose file is stored under {@code target}. */
+  public Optional<Document> findInTenantByTarget(String target, String tenantId) {
+    return documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(target, tenantId);
+  }
+
   /**
    * Upsert a document
    *
@@ -100,8 +105,7 @@ public class DocumentService {
     String fileTarget = fingerprint.storageName();
     // Both duplicate lookups name the write tenant: the same bytes or name in another tenant of the
     // request scope is another document.
-    Optional<Document> targetDocument =
-        documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(fileTarget, tenantId);
+    Optional<Document> targetDocument = findInTenantByTarget(fileTarget, tenantId);
     // Document already exists by hash
     if (targetDocument.isPresent()) {
       Document document = targetDocument.get();

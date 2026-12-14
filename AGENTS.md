@@ -89,6 +89,28 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | **Findings Refactoring** (temporary: target model of epic #7848, what is being removed) | [findings-refactoring.instructions.md](.github/instructions/findings-refactoring.instructions.md) | `**/finding/**`, `**/findings/**`, `Finding*` entities, repositories and migrations |
 
 
+Report a gap by opening a *Component gap* issue on the design-system
+repository (label `consumer:gap`), one gap per issue.
+`fds-migration/LIBRARY-FEEDBACK.md` is not a reporting channel: it is the
+ledger of the workarounds the code carries (`FDS-WORKAROUND #N`). When your
+change adds one, add its ledger entry and link the gap issue from it.
+
+<!-- filigran-design-system:begin (managed by install-skills) -->
+## Filigran Design System — usage
+
+Before building or changing UI that uses `@filigran/design-system`, read and follow the
+consumer skill shipped in the package. Path from the repository root:
+
+- UI under `openaev-front/`: `openaev-front/node_modules/@filigran/design-system/skills/consumer/fds-code/SKILL.md`
+
+The file exists once the dependencies are installed.
+If it is missing, install them; do not work from memory. `node_modules` is
+ignored by git, so a search may skip it: open this exact path.
+
+Read it before adding a component, styling with tokens, migrating a MUI
+element, rendering an icon, or laying out the application shell.
+<!-- filigran-design-system:end -->
+
 ## Skills (step-by-step procedures)
 
 | Skill | Use when... |

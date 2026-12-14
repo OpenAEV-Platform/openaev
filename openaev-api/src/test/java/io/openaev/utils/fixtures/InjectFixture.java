@@ -6,10 +6,12 @@ import static io.openaev.injectors.email.EmailContract.EMAIL_DEFAULT;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.*;
 import io.openaev.injectors.challenge.model.ChallengeContent;
 import io.openaev.rest.atomic_testing.form.AtomicTestingInput;
+import io.openaev.rest.inject.form.DirectInjectInput;
 import io.openaev.rest.inject.form.InjectDocumentInput;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,16 @@ public class InjectFixture {
       documentInput.setAttached(true);
       input.setDocuments(List.of(documentInput));
     }
+    return input;
+  }
+
+  public static DirectInjectInput createDirectInjectInput(
+      String injectorContractId, List<String> userIds) {
+    DirectInjectInput input = new DirectInjectInput();
+    input.setTitle("Direct inject");
+    input.setInjectorContract(injectorContractId);
+    input.setContent(JsonNodeFactory.instance.objectNode());
+    input.setUserIds(userIds);
     return input;
   }
 

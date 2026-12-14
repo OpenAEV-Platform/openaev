@@ -12,9 +12,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawAttackPatternIndexing;
 import io.openaev.database.repository.AttackPatternRepository;
-import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.KillChainPhaseRepository;
-import io.openaev.database.specification.InjectorContractSpecification;
 import io.openaev.rest.attack_pattern.form.AttackPatternCreateInput;
 import io.openaev.rest.attack_pattern.form.AttackPatternUpdateInput;
 import io.openaev.rest.attack_pattern.form.AttackPatternUpsertInput;
@@ -23,8 +21,10 @@ import io.openaev.rest.attack_pattern.service.AttackPatternService;
 import io.openaev.rest.attack_pattern.service.AttackPatternUpsertService;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.rest.kill_chain_phase.service.KillChainPhaseService;
 import io.openaev.rest.payload.contract_output_element.ContractOutputElementInitializer;
+import io.openaev.service.UserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -54,7 +54,8 @@ public class AttackPatternApi extends RestBehavior {
   private final AttackPatternUpsertService attackPatternUpsertService;
 
   private final AttackPatternRepository attackPatternRepository;
-  private final InjectorContractRepository injectorContractRepository;
+  private final InjectorContractService injectorContractService;
+  private final UserService userService;
   private final KillChainPhaseRepository killChainPhaseRepository;
   private final KillChainPhaseService killChainPhaseService;
   private final TenantWriteScopeResolver writeScopeResolver;
@@ -141,10 +142,9 @@ public class AttackPatternApi extends RestBehavior {
       resourceType = ResourceType.ATTACK_PATTERN)
   public Iterable<InjectorContract> injectorContracts(
       TxCtx ctx, @PathVariable String attackPatternId) {
-    attackPatternRepository.findById(attackPatternId).orElseThrow(ElementNotFoundException::new);
     Iterable<InjectorContract> contracts =
-        injectorContractRepository.findAll(
-            InjectorContractSpecification.fromAttackPattern(attackPatternId));
+        injectorContractService.findAllOfAttackPatternVisibleTo(
+            userService.currentUser(), attackPatternId);
     // See AttackPatternInitializer and ContractOutputElementInitializer: the contracts' attack
     // patterns and output element tags are serialized after this transaction closed, so they are
     // hydrated while the scope is set.

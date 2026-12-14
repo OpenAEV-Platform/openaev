@@ -7,7 +7,7 @@ import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
-import io.openaev.utils.InjectStatusUtils.CompleteTrace;
+import io.openaev.utils.InjectStatusUtils.TargetTrace;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -64,8 +64,15 @@ class InjectStatusUtilsTest {
     private static final String RED_AGENT = "red-agent";
     private static final String GREEN_AGENT = "green-agent";
 
-    private static CompleteTrace of(String agentId, ExecutionTraceStatus status) {
-      return new CompleteTrace(status, agentId);
+    private static final String GREEN_ASSET = "green-asset";
+    private static final String RED_ASSET = "red-asset";
+
+    private static TargetTrace of(String targetId, ExecutionTraceStatus status) {
+      return new TargetTrace(ExecutionTraceAction.COMPLETE, status, targetId);
+    }
+
+    private static TargetTrace sentToInjector(String assetId) {
+      return new TargetTrace(ExecutionTraceAction.START, INFO, assetId);
     }
 
     @Test
@@ -117,17 +124,17 @@ class InjectStatusUtilsTest {
 
     @Test
     @DisplayName(
-        "Given a platform error trace and a hidden success should return the visible ERROR, not"
-            + " the stored PARTIAL")
-    void given_platformErrorAndHiddenSuccess_should_returnVisibleError() {
+        "Given a global verdict and every target hidden should return NOT_VISIBLE, not the"
+            + " verdict")
+    void given_globalVerdictAndHiddenTarget_should_returnNotVisible() {
       // -- ACT --
-      // Stored PARTIAL counts the hidden RED agent's success with the platform's error
+      // A global COMPLETE can be an injector's verdict over the hidden target too
       ExecutionStatus result =
           InjectStatusUtils.visibleStatus(
               ExecutionStatus.PARTIAL, 1, List.of(of(null, INTERRUPTED)));
 
       // -- ASSERT --
-      assertThat(result).isEqualTo(ExecutionStatus.ERROR);
+      assertThat(result).isEqualTo(ExecutionStatus.NOT_VISIBLE);
     }
 
     @Test
@@ -168,6 +175,41 @@ class InjectStatusUtilsTest {
 
       // -- ASSERT --
       assertThat(result).isEqualTo(ExecutionStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName("Given every asset sent to an injector visible should return the stored status")
+    void given_everyInjectorTargetVisible_should_returnStored() {
+      // -- ACT --
+      ExecutionStatus result =
+          InjectStatusUtils.visibleStatus(
+              ExecutionStatus.PARTIAL,
+              2,
+              List.of(
+                  sentToInjector(GREEN_ASSET),
+                  of(GREEN_ASSET, EXECUTED),
+                  sentToInjector(RED_ASSET),
+                  of(RED_ASSET, ERROR)));
+
+      // -- ASSERT --
+      assertThat(result).isEqualTo(ExecutionStatus.PARTIAL);
+    }
+
+    @Test
+    @DisplayName(
+        "Given one asset sent to an injector hidden should recompute from the visible asset, as"
+            + " for agents")
+    void given_oneInjectorTargetHidden_should_recompute() {
+      // -- ACT --
+      // The RED asset's ERROR is hidden
+      ExecutionStatus result =
+          InjectStatusUtils.visibleStatus(
+              ExecutionStatus.PARTIAL,
+              2,
+              List.of(sentToInjector(GREEN_ASSET), of(GREEN_ASSET, EXECUTED)));
+
+      // -- ASSERT --
+      assertThat(result).isEqualTo(ExecutionStatus.EXECUTED);
     }
   }
 }
