@@ -794,7 +794,7 @@ public class InjectApi extends RestBehavior {
     @ApiResponse(responseCode = "404", description = "Document not found")
   })
   @PostMapping(TENANT_INJECT_URI + "/{injectId}/attachment/document")
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  @Transactional(propagation = Propagation.SUPPORTS)
   @AccessControl(
       resourceId = "#injectId",
       actionPerformed = Action.RESOLVE,
