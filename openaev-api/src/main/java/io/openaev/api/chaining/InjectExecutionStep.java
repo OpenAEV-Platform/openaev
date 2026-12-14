@@ -1107,12 +1107,19 @@ public class InjectExecutionStep implements ActionStep {
                         : List.of())
                 : List.of();
         String hash = perTargetHash(keptInputs, asset.getId());
+        // Before the endpoint existed, the step targeted the values it stands for as raw values:
+        // one of them already run is this target already run.
+        Set<String> aliasHashes =
+            manualTargets.valuesByEndpointId().getOrDefault(asset.getId(), List.of()).stream()
+                .map(value -> perTargetHash(keptInputs, value))
+                .collect(Collectors.toSet());
         expanded.putIfAbsent(
             hash,
             new ConditionService.ExecutionBatch(
                 addTargetToInput(batch.inputString(), target, assetMarkings),
                 batch.usedMappers(),
-                hash));
+                hash,
+                aliasHashes));
       }
 
       // One batch per manual data

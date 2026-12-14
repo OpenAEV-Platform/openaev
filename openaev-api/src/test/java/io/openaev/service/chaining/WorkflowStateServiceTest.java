@@ -525,6 +525,32 @@ class WorkflowStateServiceTest {
     }
 
     @Test
+    @DisplayName("a step waiting for the producer that listens to an event keeps its filter")
+    void given_dependentStepWithEvent_should_getOnlyTheValuesTheEventMatches() {
+      // Arrange
+      captureGlobalAppends(workflowRun);
+      WorkflowStateEntries dependentLocal = captureLocalAppends(dependent, workflowRun);
+      when(primitiveValidationContextBuilder.build(anyMap(), eq(workflowRun)))
+          .thenReturn(emptyValidationContext());
+      givenEventOnIpv4(dependent);
+      givenDependents(dependent);
+      when(conditionUtils.matchesAnyLeafCondition(eq("10.0.0.1"), any(), any())).thenReturn(true);
+      JsonObject output =
+          JsonParser.parseString(
+                  """
+                  {"hosts": ["10.0.0.1", "10.0.0.9"], "cves": ["CVE-2024-0001"]}
+                  """)
+              .getAsJsonObject();
+
+      // Act
+      workflowStateService.syncStepOutput(output, mappings, stepRun(), null);
+
+      // Assert
+      assertEquals(Set.of("10.0.0.1"), dependentLocal.getInputByKey("IPv4").getValues());
+      assertEquals(Set.of("CVE-2024-0001"), dependentLocal.getInputByKey("CVE").getValues());
+    }
+
+    @Test
     @DisplayName("a step running after the producer through another step gets its values too")
     void given_dependOnChain_should_feedEveryStepAfterTheProducer() {
       // Arrange

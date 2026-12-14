@@ -329,9 +329,12 @@ public class ScopeService {
    *
    * @param endpoints in-scope endpoints that some manual value or pool host value matches
    * @param values the manual values no in-scope endpoint matches
+   * @param valuesByEndpointId the manual values each endpoint stands for: before the endpoint
+   *     existed, the step targeted them as raw values
    */
-  public record ManualTargets(List<Endpoint> endpoints, List<String> values) {
-    public static final ManualTargets NONE = new ManualTargets(List.of(), List.of());
+  public record ManualTargets(
+      List<Endpoint> endpoints, List<String> values, Map<String, List<String>> valuesByEndpointId) {
+    public static final ManualTargets NONE = new ManualTargets(List.of(), List.of(), Map.of());
   }
 
   /**
@@ -427,11 +430,18 @@ public class ScopeService {
     candidates.addAll(
         getLocalValues(workflowId, stepTemplateId, PrimitiveType.Domain, PrimitiveType.Host));
     List<Endpoint> endpoints = getInScopeEndpoints(allRules, candidates);
-    List<String> values =
-        validTargets.stream()
-            .filter(value -> endpoints.stream().noneMatch(e -> endpointMatchesValue(e, value)))
-            .toList();
-    return new ManualTargets(endpoints, values);
+    Map<String, List<String>> valuesByEndpointId = new HashMap<>();
+    List<String> values = new ArrayList<>();
+    for (String value : validTargets) {
+      List<Endpoint> matching =
+          endpoints.stream().filter(e -> endpointMatchesValue(e, value)).toList();
+      if (matching.isEmpty()) {
+        values.add(value);
+      }
+      matching.forEach(
+          e -> valuesByEndpointId.computeIfAbsent(e.getId(), id -> new ArrayList<>()).add(value));
+    }
+    return new ManualTargets(endpoints, values, valuesByEndpointId);
   }
 
   private Set<String> getLocalValues(
@@ -506,12 +516,12 @@ public class ScopeService {
     }
     if (endpoint.getIps() != null) {
       for (String ip : endpoint.getIps()) {
-        if (targetIp.equals(ip)) {
+        if (targetIp.equalsIgnoreCase(ip)) {
           return true;
         }
       }
     }
-    return targetIp.equals(endpoint.getSeenIp());
+    return targetIp.equalsIgnoreCase(endpoint.getSeenIp());
   }
 
   /**

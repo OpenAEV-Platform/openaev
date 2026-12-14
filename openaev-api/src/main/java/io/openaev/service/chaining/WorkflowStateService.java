@@ -151,7 +151,8 @@ public class WorkflowStateService {
    *
    * <p>With a {@code producer}, the step templates that run after it ({@code DEPEND_ON}, directly
    * or through other steps) get all its typed values and tuples, and the producer gets none: a step
-   * never runs on its own outputs.
+   * never runs on its own outputs. When such a step also listens to an event, the event still
+   * filters the values of the types it tests.
    *
    * @param ingestion the output of the ingestion phase for this sync call
    * @param workflowRun the running workflow execution
@@ -203,11 +204,20 @@ public class WorkflowStateService {
     Map<String, List<String>> typedValues = typedValues(ingestion.parsedByType(), outputKeyTypes);
 
     for (Step step : stepsById.values()) {
+      List<Condition> rootConditions = conditionsByStepId.get(step.getId());
       if (dependentIds.contains(step.getId())) {
         appendToLocalState(
-            step, typedValues, ingestion.newCorrelated(), workflowRun, markingIds, lowerOnly);
+            step,
+            rootConditions == null
+                ? typedValues
+                : narrowValuesByFilters(rootConditions, typedValues, ingestion.parsedByType()),
+            rootConditions == null
+                ? ingestion.newCorrelated()
+                : narrowCorrelatedByFilters(rootConditions, ingestion.newCorrelated()),
+            workflowRun,
+            markingIds,
+            lowerOnly);
       } else {
-        List<Condition> rootConditions = conditionsByStepId.get(step.getId());
         appendToLocalState(
             step,
             filterValuesMatchingConditions(rootConditions, ingestion.parsedByType()),
@@ -369,16 +379,7 @@ public class WorkflowStateService {
   private Map<String, List<String>> filterValuesMatchingConditions(
       List<Condition> rootConditions, Map<String, List<String>> parsedByType) {
 
-    // Collect the key types from child conditions of the roots
-    Set<String> interestedKeyTypes =
-        rootConditions.stream()
-            .flatMap(
-                root ->
-                    (root.getConditionChildren() != null
-                            ? root.getConditionChildren().stream()
-                            : java.util.stream.Stream.<Condition>empty())
-                        .flatMap(child -> getConditionKeyTypeNames(child).stream()))
-            .collect(Collectors.toSet());
+    Set<String> interestedKeyTypes = testedKeyTypes(rootConditions);
 
     // Filter output values: keep only those matching interested key types and relevant to the event
     Map<String, List<String>> valuesToPropagate = new HashMap<>();
@@ -401,6 +402,50 @@ public class WorkflowStateService {
       }
     }
     return valuesToPropagate;
+  }
+
+  /** The key types the child conditions of the roots test. */
+  private Set<String> testedKeyTypes(List<Condition> rootConditions) {
+    return rootConditions.stream()
+        .flatMap(
+            root ->
+                (root.getConditionChildren() != null
+                        ? root.getConditionChildren().stream()
+                        : java.util.stream.Stream.<Condition>empty())
+                    .flatMap(child -> getConditionKeyTypeNames(child).stream()))
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * The values a step running after the producer inherits when it also listens to an event: the
+   * values of a type the event tests only when they match it, the values of the other types whole.
+   */
+  private Map<String, List<String>> narrowValuesByFilters(
+      List<Condition> rootConditions,
+      Map<String, List<String>> typedValues,
+      Map<String, List<String>> parsedByType) {
+    Map<String, List<String>> narrowed = new HashMap<>(typedValues);
+    narrowed.keySet().removeAll(testedKeyTypes(rootConditions));
+    narrowed.putAll(filterValuesMatchingConditions(rootConditions, parsedByType));
+    return narrowed;
+  }
+
+  /**
+   * The tuples a step running after the producer inherits when it also listens to an event: a tuple
+   * holding a value of a type the event tests only when one of its values matches it.
+   */
+  private List<WorkflowStateEntries.Correlated> narrowCorrelatedByFilters(
+      List<Condition> rootConditions, List<WorkflowStateEntries.Correlated> newCorrelated) {
+    Set<String> tested = testedKeyTypes(rootConditions);
+    return newCorrelated.stream()
+        .filter(
+            tuple ->
+                tuple.getValues().stream().noneMatch(pair -> tested.contains(pair.key()))
+                    || tuple.getValues().stream()
+                        .anyMatch(
+                            pair ->
+                                matchesAnyRootCondition(pair.value(), pair.key(), rootConditions)))
+        .toList();
   }
 
   private boolean rootHasMatchingLeafKeyTypes(Condition root, Set<PrimitiveType> outputKeyTypes) {

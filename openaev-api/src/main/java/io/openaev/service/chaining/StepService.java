@@ -562,6 +562,7 @@ public class StepService {
       proceedingBatches.add(batch);
       if (batch.hash() != null) {
         hashesToCommit.add(batch.hash());
+        hashesToCommit.addAll(batch.aliasHashes());
       }
       localPending++;
     }
@@ -585,7 +586,9 @@ public class StepService {
   }
 
   private static boolean isCommitted(ConditionService.ExecutionBatch batch, Set<String> hashes) {
-    return batch.hash() != null && hashes.contains(batch.hash());
+    return batch.hash() != null
+        && (hashes.contains(batch.hash())
+            || batch.aliasHashes().stream().anyMatch(hashes::contains));
   }
 
   /**

@@ -42,6 +42,9 @@ class ScopeManualTargetEndpointTenantTest extends IntegrationTest {
   private static final String DOMAIN = "filigran.io";
   private static final String HOSTNAME = "www.filigran.io";
   private static final String IP = "10.20.30.40";
+  // Stored in upper case on the endpoint, delivered in lower case by a discovery
+  private static final String IPV6_STORED = "2001:DB8::40";
+  private static final String IPV6_DISCOVERED = "2001:db8::40";
 
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private ScopeService scopeService;
@@ -73,7 +76,8 @@ class ScopeManualTargetEndpointTenantTest extends IntegrationTest {
         .addAll(
             List.of(
                 allowRule(workflow, ScopeRuleValueType.DOMAIN, DOMAIN),
-                allowRule(workflow, ScopeRuleValueType.IP, IP)));
+                allowRule(workflow, ScopeRuleValueType.IP, IP),
+                allowRule(workflow, ScopeRuleValueType.IP, IPV6_DISCOVERED)));
     workflowComposer
         .forWorkflow(workflow)
         .withScenario(scenarioComposer.forScenario(scenario))
@@ -100,6 +104,24 @@ class ScopeManualTargetEndpointTenantTest extends IntegrationTest {
     assertThat(targets.values()).containsExactly(DOMAIN);
   }
 
+  @Test
+  @DisplayName(
+      "given an IPv6 stored in upper case when a value names it in lower case then the value"
+          + " stands for the endpoint")
+  void given_ipv6InAnotherCase_should_resolveTheEndpoint() {
+    // Arrange
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantA));
+
+    // Act
+    ScopeService.ManualTargets targets =
+        scopeService.getValidManualTargetsFromScopeAndLocalState(workflowId, "no-step");
+
+    // Assert
+    assertThat(targets.values()).doesNotContain(IPV6_DISCOVERED);
+    assertThat(targets.valuesByEndpointId().get(endpointInA))
+        .containsExactlyInAnyOrder(IP, IPV6_DISCOVERED);
+  }
+
   private String saveEndpoint(String tenantId, String name) {
     Endpoint endpoint =
         EndpointFixture.createEndpoint(
@@ -107,7 +129,7 @@ class ScopeManualTargetEndpointTenantTest extends IntegrationTest {
             Endpoint.PLATFORM_TYPE.Linux,
             Endpoint.PLATFORM_ARCH.x86_64,
             HOSTNAME,
-            new String[] {IP});
+            new String[] {IP, IPV6_STORED});
     endpoint.setTenant(new Tenant(tenantId));
     endpointComposer.forEndpoint(endpoint).persist();
     return endpoint.getId();

@@ -260,7 +260,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
     doReturn(
             new ScopeService.ManualTargets(
                 List.of(),
-                List.of("192.168.10.0/26", "192.168.10.1", "192.168.10.2", "example.org")))
+                List.of("192.168.10.0/26", "192.168.10.1", "192.168.10.2", "example.org"),
+                Map.of()))
         .when(scopeService)
         .getValidManualTargetsFromScopeAndLocalState(eq("workflow-1"), any());
 
@@ -310,7 +311,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
   private void scopeWithManualTargets(String... values) {
     doReturn(List.of()).when(scopeService).getValidAssets("workflow-1");
-    doReturn(new ScopeService.ManualTargets(List.of(), List.of(values)))
+    doReturn(new ScopeService.ManualTargets(List.of(), List.of(values), Map.of()))
         .when(scopeService)
         .getValidManualTargetsFromScopeAndLocalState(eq("workflow-1"), any());
   }
@@ -327,13 +328,13 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Workflow workflowRun = Workflow.builder().id("workflow-1").build();
     Step stepTemplate = new Step();
     doReturn(List.of()).when(scopeService).getValidAssets("workflow-1");
-    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1")))
+    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1"), Map.of()))
         .when(scopeService)
         .getValidManualTargetsFromScopeAndLocalState(eq("workflow-1"), any());
     List<ConditionService.ExecutionBatch> firstRound =
         injectExecutionStep.expandTargetBatches(
             List.of(mapperBatch("targets", "1.1.1.1")), workflowRun, stepTemplate);
-    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1", "10.0.0.2")))
+    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1", "10.0.0.2"), Map.of()))
         .when(scopeService)
         .getValidManualTargetsFromScopeAndLocalState(eq("workflow-1"), any());
 
@@ -355,7 +356,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // Arrange
     Workflow workflowRun = Workflow.builder().id("workflow-1").build();
     doReturn(List.of()).when(scopeService).getValidAssets("workflow-1");
-    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1")))
+    doReturn(new ScopeService.ManualTargets(List.of(), List.of("10.0.0.1"), Map.of()))
         .when(scopeService)
         .getValidManualTargetsFromScopeAndLocalState(eq("workflow-1"), any());
 
@@ -450,7 +451,11 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Endpoint resolved = new Endpoint();
     resolved.setId("endpoint-resolved");
     doReturn(List.of(scoped)).when(scopeService).getValidAssets("workflow-1");
-    doReturn(new ScopeService.ManualTargets(List.of(scoped, resolved), List.of("10.0.0.9")))
+    doReturn(
+            new ScopeService.ManualTargets(
+                List.of(scoped, resolved),
+                List.of("10.0.0.9"),
+                Map.of("endpoint-resolved", List.of("10.0.0.5"))))
         .when(scopeService)
         .getValidManualTargetsFromScopeAndLocalState(eq("workflow-1"), any());
 
@@ -476,6 +481,32 @@ public class InjectExecutionStepTest extends IntegrationTest {
             .toList();
     assertEquals(
         List.of("ASSET=endpoint-scoped", "ASSET=endpoint-resolved", "MANUAL=10.0.0.9"), targets);
+  }
+
+  @Test
+  void given_endpointStandingForRawValues_should_carryTheHashesOfThoseValues() {
+    // Arrange
+    Workflow workflowRun = Workflow.builder().id("workflow-1").build();
+    Endpoint late = new Endpoint();
+    late.setId("endpoint-late");
+    doReturn(List.of()).when(scopeService).getValidAssets("workflow-1");
+    doReturn(
+            new ScopeService.ManualTargets(
+                List.of(late), List.of(), Map.of("endpoint-late", List.of("10.0.0.9"))))
+        .when(scopeService)
+        .getValidManualTargetsFromScopeAndLocalState(eq("workflow-1"), any());
+
+    // Act
+    List<ConditionService.ExecutionBatch> expanded =
+        injectExecutionStep.expandTargetBatches(
+            List.of(new ConditionService.ExecutionBatch("{}", List.of(), null)),
+            workflowRun,
+            new Step());
+
+    // Assert
+    assertEquals(1, expanded.size());
+    assertEquals(":endpoint-late", expanded.getFirst().hash());
+    assertEquals(Set.of(":10.0.0.9"), expanded.getFirst().aliasHashes());
   }
 
   @Test

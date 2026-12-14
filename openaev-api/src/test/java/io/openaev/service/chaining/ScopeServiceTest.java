@@ -1,6 +1,7 @@
 package io.openaev.service.chaining;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -344,6 +345,8 @@ class ScopeServiceTest {
       // Assert
       assertThat(targets.endpoints()).containsExactly(byIp, byHostname);
       assertThat(targets.values()).containsExactlyInAnyOrder("filigran.io", "5.6.7.8");
+      // Only a raw target value counts: the pool host name was never a target by itself
+      assertThat(targets.valuesByEndpointId()).containsExactly(entry("by-ip", List.of("1.2.3.4")));
       assertThat(lookedUpValues())
           .containsExactlyInAnyOrder("filigran.io", "1.2.3.4", "5.6.7.8", "api.filigran.io");
     }

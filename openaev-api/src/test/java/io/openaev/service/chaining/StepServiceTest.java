@@ -632,6 +632,51 @@ class StepServiceTest {
                 eq(workflowRun),
                 eq(Set.of("combo:asset-2", "combo:asset-3")));
       }
+
+      @Test
+      void given_endpointWhoseRawValueAlreadyRan_should_notRunItAgain() throws Exception {
+        // Arrange
+        Step nextStepTemplateToExecute = mock(Step.class);
+        Step persistedTemplate = mock(Step.class);
+        Workflow workflowRun = mock(Workflow.class);
+        ActionStep localActionStep = mock(ActionStep.class);
+        String input = "{\"x\":1}";
+        String stepId = UUID.randomUUID().toString();
+        when(nextStepTemplateToExecute.getId()).thenReturn(stepId);
+        when(persistedTemplate.getId()).thenReturn(stepId);
+        when(persistedTemplate.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
+        when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, stepId))
+            .thenReturn(localActionStep);
+        when(stepRepository.findByIdAndStatus(stepId, StepStatus.TEMPLATE))
+            .thenReturn(Optional.of(persistedTemplate));
+        when(conditionService.checkCondition(persistedTemplate, workflowRun, input))
+            .thenReturn(List.of(new ConditionService.ExecutionBatch(input, List.of(), null)));
+        // The endpoint was created during the run: the step already ran on its IP as a raw value.
+        ConditionService.ExecutionBatch lateEndpointBatch =
+            new ConditionService.ExecutionBatch(
+                input, List.of(), ":endpoint-late", Set.of(":10.0.0.9"));
+        ConditionService.ExecutionBatch newEndpointBatch =
+            new ConditionService.ExecutionBatch(
+                input, List.of(), ":endpoint-new", Set.of(":10.0.0.20"));
+        when(injectExecutionStep.expandTargetBatches(any(), eq(workflowRun), eq(persistedTemplate)))
+            .thenReturn(List.of(lateEndpointBatch, newEndpointBatch));
+        when(conditionService.getCommittedHashes(persistedTemplate, workflowRun))
+            .thenReturn(Set.of(":10.0.0.9"));
+        Step stepReady = mock(Step.class);
+        when(localActionStep.ready(persistedTemplate, input, workflowRun))
+            .thenReturn(Optional.of(stepReady));
+        when(stepRepository.save(stepReady)).thenReturn(stepReady);
+
+        // Act
+        List<Step> result =
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input);
+
+        // Assert
+        assertEquals(List.of(stepReady), result);
+        verify(conditionService)
+            .commitHashes(
+                eq(persistedTemplate), eq(workflowRun), eq(Set.of(":endpoint-new", ":10.0.0.20")));
+      }
     }
 
     @Nested
