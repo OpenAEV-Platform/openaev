@@ -129,16 +129,5 @@ class MdeExecutorContextServiceTest {
       // Act & Assert
       assertThat(service.staleActionAge()).isEqualTo(Duration.ofMinutes(45));
     }
-
-    @Test
-    @DisplayName("Falls back to the default threshold when none is set")
-    void given_noThreshold_should_useTheDefault() {
-      // Arrange
-      when(config.getStalePendingThresholdMinutes()).thenReturn(null);
-
-      // Act & Assert
-      assertThat(service.staleActionAge())
-          .isEqualTo(Duration.ofMinutes(MdeExecutorConfig.DEFAULT_STALE_PENDING_THRESHOLD_MINUTES));
-    }
   }
 }

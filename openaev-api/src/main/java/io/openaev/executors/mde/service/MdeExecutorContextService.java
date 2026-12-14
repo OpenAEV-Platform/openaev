@@ -129,9 +129,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   @Override
   protected Duration staleActionAge() {
-    Integer minutes = config.getStalePendingThresholdMinutes();
-    return Duration.ofMinutes(
-        minutes != null ? minutes : MdeExecutorConfig.DEFAULT_STALE_PENDING_THRESHOLD_MINUTES);
+    return Duration.ofMinutes(config.getStalePendingThresholdMinutes());
   }
 
   @Override
