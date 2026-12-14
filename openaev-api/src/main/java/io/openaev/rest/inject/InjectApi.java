@@ -803,6 +803,7 @@ public class InjectApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable @NotBlank String injectId,
       @RequestBody @Valid InjectAttachmentInput input) {
+    requireInjectInScope(ctx, injectId);
     Document document = injectService.getInjectDocumentOrThrow(ctx, injectId, input);
     InputStream file = documentService.openFile(document, document.getTenant().getId());
     return DocumentDownloadResponse.of(document, file);
