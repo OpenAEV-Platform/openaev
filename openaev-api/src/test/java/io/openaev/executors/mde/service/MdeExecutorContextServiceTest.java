@@ -112,7 +112,7 @@ class MdeExecutorContextServiceTest {
       service.cancelStale("action-1");
 
       // Assert
-      verify(client).cancelStale("action-1");
+      verify(client).cancelAction("action-1", MdeExecutorClient.STALE_COMMENT);
     }
   }
 

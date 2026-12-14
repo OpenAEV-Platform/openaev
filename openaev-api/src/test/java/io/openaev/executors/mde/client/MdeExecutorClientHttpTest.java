@@ -121,7 +121,7 @@ class MdeExecutorClientHttpTest {
     givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
 
     // Act
-    client.cancelStale("action-1");
+    client.cancelAction("action-1", MdeExecutorClient.STALE_COMMENT);
 
     // Assert
     ArgumentCaptor<HttpUriRequestBase> requests = ArgumentCaptor.forClass(HttpUriRequestBase.class);
@@ -170,7 +170,8 @@ class MdeExecutorClientHttpTest {
         });
 
     // Act & Assert
-    assertThatThrownBy(() -> client.cancelStale("action-1")).isInstanceOf(ExecutorException.class);
+    assertThatThrownBy(() -> client.cancelAction("action-1", MdeExecutorClient.STALE_COMMENT))
+        .isInstanceOf(ExecutorException.class);
   }
 
   @Test
@@ -180,7 +181,7 @@ class MdeExecutorClientHttpTest {
     givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
 
     // Act
-    client.cancelAtThreshold("action-1");
+    client.cancelAction("action-1", MdeExecutorClient.THRESHOLD_COMMENT);
 
     // Assert
     assertThat(requestPaths()).endsWith("/api/machineactions/action-1/cancel");
@@ -194,7 +195,7 @@ class MdeExecutorClientHttpTest {
     givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
 
     // Act
-    client.cancelAtThreshold("action-1");
+    client.cancelAction("action-1", MdeExecutorClient.THRESHOLD_COMMENT);
 
     // Assert
     ArgumentCaptor<HttpUriRequestBase> requests = ArgumentCaptor.forClass(HttpUriRequestBase.class);
@@ -212,7 +213,7 @@ class MdeExecutorClientHttpTest {
     givenReplies(httpClient, AUTHENTICATED, reply(400, "{}"));
 
     // Act & Assert
-    assertRefused(() -> client.cancelAtThreshold("action-1"));
+    assertRefused(() -> client.cancelAction("action-1", MdeExecutorClient.THRESHOLD_COMMENT));
   }
 
   @Test
@@ -222,7 +223,7 @@ class MdeExecutorClientHttpTest {
     givenReplies(httpClient, AUTHENTICATED, reply(429, "{}"));
 
     // Act & Assert
-    assertThatThrownBy(() -> client.cancelAtThreshold("action-1"))
+    assertThatThrownBy(() -> client.cancelAction("action-1", MdeExecutorClient.THRESHOLD_COMMENT))
         .isInstanceOf(ExecutorBusyException.class);
   }
 
@@ -238,7 +239,7 @@ class MdeExecutorClientHttpTest {
         });
 
     // Act & Assert
-    assertNotRefused(() -> client.cancelAtThreshold("action-1"));
+    assertNotRefused(() -> client.cancelAction("action-1", MdeExecutorClient.THRESHOLD_COMMENT));
   }
 
   @Test
@@ -248,7 +249,7 @@ class MdeExecutorClientHttpTest {
     givenReplies(httpClient, AUTHENTICATED, reply(503, "{}"));
 
     // Act & Assert
-    assertNotRefused(() -> client.cancelAtThreshold("action-1"));
+    assertNotRefused(() -> client.cancelAction("action-1", MdeExecutorClient.THRESHOLD_COMMENT));
   }
 
   @Test

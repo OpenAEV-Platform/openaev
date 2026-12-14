@@ -59,8 +59,8 @@ public class MdeExecutorClient implements Closeable {
   private static final String MACHINE_ACTIONS_URI = "/machineactions";
   // Set on every session OpenAEV starts: tells them from the sessions of an analyst.
   public static final String PAYLOAD_EXECUTION_COMMENT = "OpenAEV payload execution";
-  private static final String STALE_COMMENT = "OpenAEV: cancel a stale Live Response session";
-  private static final String THRESHOLD_COMMENT = "OpenAEV: inject execution threshold reached";
+  public static final String STALE_COMMENT = "OpenAEV: cancel a stale Live Response session";
+  public static final String THRESHOLD_COMMENT = "OpenAEV: inject execution threshold reached";
   private static final String ADVANCED_QUERIES_URI = "/advancedqueries/run";
   private static final String ACTIVE_REQUEST_ALREADY_EXISTS = "ActiveRequestAlreadyExists";
   private static final Pattern ERROR_CODE_FORMAT = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
@@ -259,29 +259,18 @@ public class MdeExecutorClient implements Closeable {
     }
   }
 
-  /** Cancels a session left open on the device. Throws {@link ExecutorException} when refused. */
-  public void cancelStale(@NotBlank String actionId) {
-    try {
-      cancelMachineAction(actionId, STALE_COMMENT);
-    } catch (IOException e) {
-      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
-    }
-  }
-
-  /** Cancels an action OpenAEV started. Throws {@link ExecutorException} when MDE refuses. */
-  public void cancelAtThreshold(@NotBlank String actionId) {
-    try {
-      cancelMachineAction(actionId, THRESHOLD_COMMENT);
-    } catch (IOException e) {
-      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
-    }
-  }
-
-  private void cancelMachineAction(@NotBlank final String actionId, String comment)
-      throws IOException {
+  /**
+   * Cancels an action, with the comment MDE shows in Action center. Throws {@link
+   * ExecutorException} when MDE refuses.
+   */
+  public void cancelAction(@NotBlank String actionId, String comment) {
     Map<String, Object> body = new HashMap<>();
     body.put("Comment", comment);
-    post(MACHINE_ACTIONS_URI + "/" + actionId + "/cancel", body, EDR_SEND_TIMEOUT);
+    try {
+      post(MACHINE_ACTIONS_URI + "/" + actionId + "/cancel", body, EDR_SEND_TIMEOUT);
+    } catch (IOException e) {
+      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
+    }
     log.info("Cancelled MDE action {}: {}", actionId, comment);
   }
 

@@ -13,10 +13,9 @@ import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeAction;
 import io.openaev.executors.mde.model.MdeMachineAction;
+import io.openaev.executors.utils.EdrDates;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -86,7 +85,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   @Override
   protected void cancel(String actionId) {
-    client.cancelAtThreshold(actionId);
+    client.cancelAction(actionId, MdeExecutorClient.THRESHOLD_COMMENT);
   }
 
   @Override
@@ -105,7 +104,8 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
     return new OpenAction(
         action.getId(),
         ActionStatus.of(action.getStatus(), STATES).state(),
-        parseInstant(action.getCreationDateTimeUtc()),
+        // An unreadable date is never stale.
+        EdrDates.parse(action.getCreationDateTimeUtc()).orElse(null),
         isStartedByOpenAev(action));
   }
 
@@ -118,15 +118,6 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
     return requestor == null || requestor.isBlank() || requestor.equals(action.getRequestor());
   }
 
-  // An unreadable date is never stale.
-  private static Instant parseInstant(String value) {
-    try {
-      return value == null ? null : Instant.parse(value);
-    } catch (DateTimeParseException e) {
-      return null;
-    }
-  }
-
   @Override
   protected Duration staleActionAge() {
     return Duration.ofMinutes(config.getStalePendingThresholdMinutes());
@@ -134,7 +125,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   @Override
   protected void cancelStale(String actionId) {
-    client.cancelStale(actionId);
+    client.cancelAction(actionId, MdeExecutorClient.STALE_COMMENT);
   }
 
   // -- SETTINGS --
