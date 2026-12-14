@@ -5,9 +5,10 @@ every Asset in a Tenant, one page at a time. It is built for the OpenGRC connect
 (Governance, Risk and Compliance) integrations: instead of replaying every Simulation, the consumer
 polls these endpoints and syncs only what changed.
 
-!!! note "Preview feature"
-
-    The bulk snapshot export is a preview feature, off by default.
+> [!NOTE]
+> **Preview feature**
+>
+> The bulk snapshot export is a preview feature, behind the `BULK_SNAPSHOT_EXPORT` flag, off by default.
 
 ## Enable the feature
 
@@ -26,20 +27,21 @@ enabled.
 
 Create a dedicated, non-administrator user for the connector and grant it the
 `Access observation snapshots` capability. The connector authenticates with that user's API key. See
-[Users and RBAC](../../administration/users-and-rbac.md).
+[Users and RBAC](https://filigran.io/docs/openaev/concepts/access/).
 
-!!! warning "Decide what the account sees"
-
-    Observations follow the same access rules as their Scenario and Simulation:
-
-    - an administrator, or an account with `Bypass` or `Access assessment`, sees the observations
-      of **every** Scenario and Simulation of the Tenant;
-    - any other account only sees the observations of the Scenarios and Simulations it has a grant
-      on. Without any grant, the attack stream is **empty**, with no error.
-
-    Data that belongs to no Scenario or Simulation is visible to every holder of
-    `Access observation snapshots` in the Tenant. Grant this capability only to accounts meant to
-    see the whole Tenant inventory.
+> [!WARNING]
+> **Decide what the account sees**
+>
+> Observations follow the same access rules as their Scenario and Simulation:
+>
+> - an administrator, or an account with `Bypass` or `Access assessment`, sees the observations
+>   of **every** Scenario and Simulation of the Tenant;
+> - any other account only sees the observations of the Scenarios and Simulations it has a grant
+>   on. Without any grant, the attack stream is **empty**, with no error.
+>
+> Data that belongs to no Scenario or Simulation is visible to every holder of
+> `Access observation snapshots` in the Tenant. Grant this capability only to accounts meant to
+> see the whole Tenant inventory.
 
 ## Endpoints
 
@@ -53,5 +55,5 @@ The request and response fields are described in Swagger UI, under **Snapshot AP
 ## What's next?
 
 - [REST API](rest-api.md) -- Authentication and Swagger UI
-- [Users and RBAC](../../administration/users-and-rbac.md) -- Create the connector account and role
-- [Configuration](../deployment/configuration.md) -- Set platform properties
+- [Users and RBAC](https://filigran.io/docs/openaev/concepts/access/) -- Create the connector account and role
+- [Configuration](https://filigran.io/docs/reference/openaev/configuration/) -- Set platform properties

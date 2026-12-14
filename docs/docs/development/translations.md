@@ -14,9 +14,10 @@ The front-end translation files live in `openaev-front/src/utils/lang/`:
 
 A translation key is the English text itself: the component calls `t('Add tags')`, and every file maps `"Add tags"` to its translation. All nine files have the same keys.
 
-!!! note "Messages sent by the backend"
-
-    For `400` and `409` responses, the front-end displays the backend error through `t(error.message)`. The Java message must therefore match a key of `en.json` exactly, punctuation included. A message built by concatenation (`"Unknown scenario: " + id`) cannot be translated.
+> [!NOTE]
+> **Messages sent by the backend**
+>
+> For `400` and `409` responses, the front-end displays the backend error through `t(error.message)`. The Java message must therefore match a key of `en.json` exactly, punctuation included. A message built by concatenation (`"Unknown scenario: " + id`) cannot be translated.
 
 ## How to add or change a translation
 
@@ -110,5 +111,5 @@ When a value is legitimately identical to English (a loanword such as `Dashboard
 
 ## What's next?
 
-- [Building and running from source](build-from-source.md) -- Set up the front-end to run the translation scripts
-- [Platform](platform.md) -- Understand the architecture of the platform
+- [Building and running from source](https://filigran.io/docs/develop/contribute/build-from-source/) -- Set up the front-end to run the translation scripts
+- [Architecture](https://filigran.io/docs/openaev/concepts/architecture/) -- Understand the architecture of the platform

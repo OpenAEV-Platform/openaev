@@ -9,7 +9,7 @@ This folder contains configuration files for setting up a local development envi
 - Node.js >= 24.11.0 and Yarn (for frontend development)
 - IntelliJ IDEA (recommended IDE)
 
-On macOS, see the [macOS development guide](../docs/docs/development/environment-macos.md) for Homebrew, Java 21, Node.js >= 24.11.0, and Docker Desktop or Colima.
+On macOS, see the [macOS development guide](https://filigran.io/docs/develop/contribute/environment/macos/) for Homebrew, Java 21, Node.js >= 24.11.0, and Docker Desktop or Colima.
 
 ## Quick Start
 

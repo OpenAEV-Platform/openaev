@@ -68,9 +68,19 @@ export const APP_BASE_PATH = isEmptyPath || contextPath?.startsWith('/') ? conte
 export const fileUri = (fileImport: string): string => `${APP_BASE_PATH}${fileImport}`; // No slash here, will be replaced by the builder
 
 // Export
-const escape = (value: unknown): string | undefined => value?.toString()
-  .replaceAll('"', '""')
-  .replaceAll('\n', '\\n');
+// A spreadsheet runs a cell starting with one of these as a formula: a quote in front makes it text.
+// A value starting with quotes in front of one of them gets one more: the CSV imports of the backend
+// take one quote off such a value.
+export const neutraliseCsvFormula = (value: string): string => (/^'*[=+\-@\t\r\n]/.test(value) ? `'${value}` : value);
+
+// The text of a number holds no formula: it is written as it is.
+const escape = (value: unknown): string | undefined => {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  const text = typeof value === 'number' ? value.toString() : neutraliseCsvFormula(value.toString());
+  return text.replaceAll('"', '""').replaceAll('\n', '\\n');
+};
 
 type TagsMap = Record<string, { tag_name?: string } | undefined>;
 type OrganizationsMap = Record<string, { organization_name?: string } | undefined>;
