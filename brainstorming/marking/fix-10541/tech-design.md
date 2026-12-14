@@ -46,8 +46,8 @@ The definition, the color and the STIX id play no part.
 
 * New repository query `existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId)`, the
   same JPQL shape as `existsByTypeAndDefinitionAndTenantIdExcludingId` (`lower(type)`, `tenant.id`, excluded id).
-* New `isOrderTaken(type, order, tenantId, ignoredId)`: always false while the `MARKING` flag is off. The STIX
-  import calls it too.
+* New private `isOrderTaken(type, order, tenantId, ignoredId)`: always false while the `MARKING` flag is off.
+  It takes the order lock of the type (section 4) before looking the order up.
 * New private `validateUniqueOrderOrThrow(type, order, tenantId, ignoredId)`, called:
   * in `create`, right after the clearance check and next to `validateUniqueOrThrow`;
   * in `update`, **only when the order changes**. An admin can still recolor or rename one of two duplicates
@@ -71,12 +71,30 @@ The definition, the color and the STIX id play no part.
 
 * Check `(type, order)` before calling `create` and report `Outcome.CONFLICT`. Without that check the
   `BadRequestException` thrown by `create` would abort the whole bundle.
+* Through `MarkingDefinitionService#isOrderTakenWithinClearance`, which runs the clearance check of `create`
+  first: above the caller's clearance it reports nothing and `create` refuses, so the import never tells whether
+  a hidden definition holds the order.
 
-## 4. Database
+## 4. Concurrency and database
 
 No migration: a unique index cannot depend on a feature flag, so the rule lives in the service only. Markings
 that already share a type and order stay as they are; an admin gives one of them another order (an update that
 keeps the order is still accepted).
+
+Without an index, two transactions could both find an order free and both write it. While the `MARKING` flag is
+on, every check-then-write of an order takes a PostgreSQL transaction-scoped advisory lock keyed on the tenant
+and the type (`pg_advisory_xact_lock`, `MarkingDefinitionRepository#lockTypeOrders`, the pattern of
+`DomainRepository` and `EndpointRepository`). The lock is held until the transaction commits, so the second
+transaction waits, then sees the first one's definition and is refused.
+
+| Path | Lock taken |
+|---|---|
+| create, update of the order | the type, in `isOrderTaken`, before the lookup |
+| CSV import (markings and assets) | every type of the file, before the batch reads the tenant's markings |
+| STIX import | every type of the bundle, up front |
+
+Several types are locked once each, in ascending key order, so two writers cannot deadlock. A hash collision
+only makes two unrelated writes wait for each other.
 
 ## 5. API error
 
@@ -103,7 +121,9 @@ keeps the order is still accepted).
 | Service (`MarkingDefinitionServiceTest`) | flag on and taken order → 400, nothing saved; flag off → saved without the check |
 | API (`MarkingDefinitionApiTest`, flag on) | create with an existing type and order → 400; same order, other type → 201; same type and order in another tenant → 201; type in another case (`tlp`) → 400; update to a taken order → 400 |
 | CSV import (`MarkingImportBatchTest`) | row clashing with an existing order → `SKIPPED/CONFLICT` with `known_definition`; two rows of the file with the same order → second one `CONFLICT` with `earlier_row`; same order in another type → created; flag off → created |
-| Service (`MarkingDefinitionStixServiceTest`) | bundle with a taken order → that line `CONFLICT`, the others `CREATED` |
+| Service (`MarkingDefinitionStixServiceTest`) | bundle with a taken order → that line `CONFLICT`, the others `CREATED`; every type locked up front |
+| Service (`MarkingDefinitionServiceTest`) | order above the caller's clearance → not reported, not looked up; CSV import locks each type once, in key order, before reading |
+| Concurrency (`MarkingDefinitionOrderConcurrencyIntegrationTest`, real database) | two transactions creating one order: the second waits on the lock, then is refused; one row |
 | Front (vitest) | import report sentence for `known_definition` |
 
 # 📌 Side effect

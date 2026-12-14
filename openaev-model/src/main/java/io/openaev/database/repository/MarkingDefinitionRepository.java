@@ -69,4 +69,16 @@ public interface MarkingDefinitionRepository
       @Param("order") int order,
       @Param("tenantId") String tenantId,
       @Param("ignoredId") String ignoredId);
+
+  /**
+   * Takes a PostgreSQL transaction-scoped advisory lock keyed on {@code key} and returns once it is
+   * held. {@code MarkingDefinitionService} takes it before checking that an order of a type is free
+   * and writing it, so two transactions placing a definition at one order of one type in a tenant
+   * serialise and the second one finds the first one's definition. The lock auto-releases at commit
+   * or rollback and holds across API nodes. Must run inside a transaction. Native because JPQL
+   * cannot call {@code pg_advisory_xact_lock}; it reads and writes no row, so no session side
+   * effect is lost.
+   */
+  @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(:key)) AS locked", nativeQuery = true)
+  Integer lockTypeOrders(@Param("key") long key);
 }

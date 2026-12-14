@@ -342,6 +342,23 @@ class MarkingDefinitionServiceTest {
     }
 
     @Test
+    @DisplayName("given_aTypeNotInTenant_should_lookUpTheOrderWithoutResolvingClearance")
+    void given_aTypeNotInTenant_should_lookUpTheOrderWithoutResolvingClearance() {
+      // Arrange - repository.exists defaults to false: the tenant has no definition of this type.
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+
+      // Act
+      boolean taken = service().isOrderTakenWithinClearance("NEWTYPE", 3, TENANT_ID, USER_ID);
+
+      // Assert
+      assertFalse(taken);
+      verify(markingClearanceCacheManager, never()).findClearance(any(), any());
+      verify(repository)
+          .lockTypeOrders(MarkingDefinitionService.orderLockKey(TENANT_ID, "NEWTYPE"));
+      verify(repository).existsByTypeAndOrderAndTenantIdExcludingId("NEWTYPE", 3, TENANT_ID, null);
+    }
+
+    @Test
     @DisplayName("given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder")
     void given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder() {
       // Arrange
@@ -846,6 +863,32 @@ class MarkingDefinitionServiceTest {
       verify(markingClearanceCacheManager, times(1)).evictAll();
       verify(actionMetricCollector, times(1)).addMarkingDefinitionCreatedCount(2);
       verify(repository, never()).save(any(MarkingDefinition.class));
+    }
+
+    @Test
+    @DisplayName("given_theMarkingFlagOn_should_lockEachTypeOnceInKeyOrderBeforeReading")
+    void given_theMarkingFlagOn_should_lockEachTypeOnceInKeyOrderBeforeReading() {
+      // Arrange
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+      List<Long> keys =
+          java.util.stream.Stream.of("PAP", "TLP")
+              .map(type -> MarkingDefinitionService.orderLockKey(TENANT_ID, type))
+              .sorted()
+              .toList();
+
+      // Act
+      importAs(
+          User.ADMIN_UUID,
+          row(1, "TLP", "TLP:CUSTOM", "#ffffff", "7"),
+          row(2, "pap", "PAP:CUSTOM", "#ffffff", "7"),
+          row(3, "TLP", "TLP:OTHER", "#ffffff", "8"));
+
+      // Assert
+      org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(repository);
+      inOrder.verify(repository).lockTypeOrders(keys.get(0));
+      inOrder.verify(repository).lockTypeOrders(keys.get(1));
+      inOrder.verify(repository).findAllByTenantId(TENANT_ID);
+      verify(repository, times(2)).lockTypeOrders(org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test

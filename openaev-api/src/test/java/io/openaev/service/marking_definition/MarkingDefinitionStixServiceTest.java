@@ -192,6 +192,7 @@ class MarkingDefinitionStixServiceTest {
             new ImportLine(CUSTOM_ID, "PAP", "PAP:CUSTOM", Outcome.CREATED)),
         report);
     verify(markingDefinitionService, never()).create(any(), anyString(), anyString(), eq(AMBER_ID));
+    verify(markingDefinitionService).lockOrdersOf(TENANT_ID, List.of("TLP", "PAP"));
   }
 
   @Test
