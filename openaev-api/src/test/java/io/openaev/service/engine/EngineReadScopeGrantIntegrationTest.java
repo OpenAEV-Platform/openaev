@@ -45,7 +45,6 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,9 +63,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = false)
 @DisplayName("Engine read scope: grants of the most specific owner, no inheritance")
-// es8 only until the reader filter is ported to es9 and OpenSearch (implementation-plan-dashboard
-// steps 11-12): those engines ignore the scope, so the nightly would fail on them.
-@DisabledIfEnvironmentVariable(named = "ENGINE_ENGINESELECTOR", matches = "elk9|opensearch")
 class EngineReadScopeGrantIntegrationTest extends IntegrationTest {
 
   private static final TxCtx DEFAULT_CTX = TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
@@ -215,9 +211,15 @@ class EngineReadScopeGrantIntegrationTest extends IntegrationTest {
         .toList();
   }
 
+  /**
+   * Grants the way the product does: into the group's collection, so the user's groups already
+   * loaded by a previous read hold it, as a later request would load them.
+   */
   private Grant grant(String resourceId, Grant.GRANT_RESOURCE_TYPE type) {
+    Group group = groupRepository.findById(grantGroup.getId()).orElseThrow();
     Grant grant =
-        grantRepository.save(Grant.of(Grant.GRANT_TYPE.OBSERVER, grantGroup, resourceId, type));
+        grantRepository.save(Grant.of(Grant.GRANT_TYPE.OBSERVER, group, resourceId, type));
+    group.getGrants().add(grant);
     entityManager.flush();
     return grant;
   }

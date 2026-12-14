@@ -23,7 +23,6 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,9 +37,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = false)
 @DisplayName("dashboard reads apply the reader's rights per tenant")
-// es8 only until the reader filter is ported to es9 and OpenSearch (implementation-plan-dashboard
-// steps 11-12): those engines ignore the scope, so the nightly would fail on them.
-@DisabledIfEnvironmentVariable(named = "ENGINE_ENGINESELECTOR", matches = "elk9|opensearch")
 class DashboardMultiTenantReaderScopeTest extends IntegrationTest {
 
   private static final String SEARCH_URI = DASHBOARD_URI + "/search/{search}";
