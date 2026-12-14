@@ -12,7 +12,7 @@ import type { PlatformGroupOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
-import { PROTECTED_GROUP_MESSAGE } from '../protectedGroup';
+import PROTECTED_GROUP_MESSAGE from '../protectedGroupMessage';
 import PlatformGroupManageRoles from './PlatformGroupManageRoles';
 import PlatformGroupManageUsers from './PlatformGroupManageUsers';
 import PlatformGroupUpdate from './PlatformGroupUpdate';

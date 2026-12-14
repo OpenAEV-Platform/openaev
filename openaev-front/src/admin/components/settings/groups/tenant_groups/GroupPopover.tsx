@@ -17,7 +17,7 @@ import RoleScopeProvider from '../../roles/RoleScopeProvider';
 import GroupManageMarkings from '../GroupManageMarkings';
 import GroupManageRoles from '../GroupManageRoles';
 import GroupManageUsers from '../GroupManageUsers';
-import { PROTECTED_GROUP_MESSAGE } from '../protectedGroup';
+import PROTECTED_GROUP_MESSAGE from '../protectedGroupMessage';
 import GroupManageGrants from './grants/GroupManageGrants';
 import GroupForm, { type TenantGroupFormInput } from './GroupForm';
 

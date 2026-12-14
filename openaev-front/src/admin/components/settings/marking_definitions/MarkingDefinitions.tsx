@@ -18,7 +18,7 @@ import SortHeadersComponentV2 from '../../../../components/common/queryable/sort
 import useBodyItemsStyles from '../../../../components/common/queryable/style/style';
 import { useQueryableWithLocalStorage } from '../../../../components/common/queryable/useQueryableWithLocalStorage';
 import { type Header } from '../../../../components/common/SortHeadersList';
-import DangerZone from '../../../../components/common/tag/DangerZone';
+import nameWithDangerZone from '../../../../components/common/tag/nameWithDangerZone';
 import { useFormatter } from '../../../../components/i18n';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import {
@@ -86,21 +86,10 @@ const MarkingDefinitions = () => {
         field: 'marking_definition_type',
         label: 'Type',
         isSortable: true,
-        value: (item: MarkingDefinitionOutput) => (
-          <Box
-            sx={{
-              alignItems: 'center',
-              display: 'flex',
-              gap: 1,
-            }}
-          >
-            <span>{item.marking_definition_type.toUpperCase()}</span>
-            {item.marking_definition_protected ? (
-              <DangerZone
-                tooltip={t('This marking definition is protected. It cannot be updated or deleted.')}
-              />
-            ) : null}
-          </Box>
+        value: (item: MarkingDefinitionOutput) => nameWithDangerZone(
+          item.marking_definition_type.toUpperCase(),
+          item.marking_definition_protected,
+          t('This marking definition is protected. It cannot be updated or deleted.'),
         ),
       },
       {

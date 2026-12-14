@@ -4,8 +4,9 @@ import { createElement } from 'react';
 
 import { initSorting } from '../../../../../components/common/queryable/Page';
 import type { Header } from '../../../../../components/common/SortHeadersList';
+import nameWithDangerZone from '../../../../../components/common/tag/nameWithDangerZone';
 import type { PlatformGroupOutput, SortField } from '../../../../../utils/api-types';
-import { groupNameWithDangerZone } from '../protectedGroup';
+import PROTECTED_GROUP_MESSAGE from '../protectedGroupMessage';
 
 // Local Storage
 export const LOCAL_STORAGE_KEY_PLATFORM_GROUP = 'platform_groups';
@@ -31,7 +32,7 @@ export const getPlatformGroupHeaders: (t: (text: string) => string) => Header[] 
     field: FIELD_NAME,
     label: t('Name'),
     isSortable: true,
-    value: (group: PlatformGroupOutput) => groupNameWithDangerZone(group.platform_group_name, group.platform_group_protected, t),
+    value: (group: PlatformGroupOutput) => nameWithDangerZone(group.platform_group_name, group.platform_group_protected, t(PROTECTED_GROUP_MESSAGE)),
   },
   {
     field: FIELD_DESCRIPTION,
