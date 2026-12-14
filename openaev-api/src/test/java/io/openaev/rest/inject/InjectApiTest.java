@@ -47,7 +47,6 @@ import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.inject.form.*;
 import io.openaev.rest.inject.service.InjectExecutionCallbackService;
 import io.openaev.rest.inject.service.InjectStatusService;
-import io.openaev.scheduler.jobs.InjectsExecutionJob;
 import io.openaev.secrets.provider.SecretResolvedValue;
 import io.openaev.secrets.provider.SecretsProvider;
 import io.openaev.secrets.provider.SecretsProviderResolver;
@@ -758,8 +757,7 @@ class InjectApiTest extends IntegrationTest {
       Inject inject = persistInjectWithAttachedDocument(document);
 
       // -- ACT & ASSERT --
-      resolve(inject, document.get().getId(), AUTHORISATION_CODE)
-          .andExpect(status().isForbidden());
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isForbidden());
     }
 
     @Test
@@ -786,8 +784,7 @@ class InjectApiTest extends IntegrationTest {
       injectStatusRepository.save(injectStatus);
 
       // -- ACT & ASSERT --
-      resolve(inject, document.get().getId(), AUTHORISATION_CODE)
-          .andExpect(status().isForbidden());
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isForbidden());
     }
 
     @Test
