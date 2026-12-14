@@ -165,8 +165,8 @@ const ConnectorInstanceForm = ({
 
   // Threshold above which a STRING field renders as a multiline textarea instead of a single-line input
   const TEXTAREA_DEFAULT_LENGTH_THRESHOLD = 100;
-  // Query templates have no catalog default (the collector runs its built-in query when empty),
-  // so the default length cannot tell they are multiline
+  // Query templates always render as a textarea, whatever the length of the built-in query the
+  // catalog prefills them with: users edit them to match their own field names
   const TEXTAREA_KEY_SUFFIX = '_QUERY_TEMPLATE';
 
   const formatFieldType = (
