@@ -327,6 +327,11 @@ public abstract class AbstractTechnicalBehavior
 
   // -- RECOMPUTE PARENT SCORE --
 
+  @Override
+  public boolean recomputesFromMarkedChildren() {
+    return true;
+  }
+
   /**
    * The affected parents are the assets the expectations belong to (every row of an asset, one per
    * asset group it is targeted through), then the asset groups of those assets. A given asset group

@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -55,7 +56,8 @@ class InjectExecutionCallbackServiceTest {
             openAEVConfig,
             objectMapper,
             previewFeatureService,
-            tenantScopedJobRunner);
+            tenantScopedJobRunner,
+            mock(io.openaev.context.TenantScopedTransaction.class));
     service.setInjectTraceQueueService(injectTraceQueue);
   }
 

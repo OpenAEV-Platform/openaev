@@ -4,6 +4,7 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.context.TenantScopedTransaction;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.helper.queue.executor.BatchExecutionTraceExecutor;
 import io.openaev.rest.inject.form.InjectExecutionCallback;
@@ -41,6 +42,7 @@ public class InjectExecutionCallbackService {
   private final ObjectMapper objectMapper;
   private final PreviewFeatureService previewFeatureService;
   private final TenantScopedJobRunner tenantScopedJobRunner;
+  private final TenantScopedTransaction tenantTx;
 
   // For testing purpose, we add a setter
   @Getter @Setter private BatchQueueService<InjectExecutionCallback> injectTraceQueueService;
@@ -83,8 +85,22 @@ public class InjectExecutionCallbackService {
     if (isQueued()) {
       publish(injectId, agentId, input);
     } else {
-      injectExecutionService.handleInjectExecutionCallback(injectId, agentId, input);
+      // Like the queue consumer: the output is processed with every marking, whoever calls
+      atSystemClearanceWhenMarked(
+          () -> injectExecutionService.handleInjectExecutionCallback(injectId, agentId, input));
     }
+  }
+
+  private void atSystemClearanceWhenMarked(Runnable work) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
+      work.run();
+      return;
+    }
+    tenantTx.withSystemClearanceOnCurrentScope(
+        () -> {
+          work.run();
+          return null;
+        });
   }
 
   /**

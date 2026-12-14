@@ -353,13 +353,13 @@ public class TenantScopedTransaction {
    * touched: {@code ctx} must name exactly the tenants already in scope, so only the marking
    * dimension widens, and only for {@code work}.
    *
-   * <p>The HTTP-side use, through {@code FaithfulCopyTransaction} only: a copy (duplicate,
-   * relaunch, scenario launch) that must keep the targets the requester is not cleared for. It
-   * joins the request's transaction rather than opening one, so it sees what the request already
-   * wrote. Work that only needs committed data reaches system clearance through {@link #executeNew}
-   * instead (ADR-025). The persistence context is flushed and cleared on both sides of {@code
-   * work}: nothing loaded under one clearance is reused under the other, and the caller reloads
-   * what it needs.
+   * <p>The HTTP-side use, through {@code FaithfulCopyTransaction} (a copy that must keep the
+   * targets the requester is not cleared for) and the expectation-score recompute of {@code
+   * InjectExpectationService}. It joins the request's transaction rather than opening one, so it
+   * sees what the request already wrote. Work that only needs committed data reaches system
+   * clearance through {@link #executeNew} instead (ADR-025). The persistence context is flushed and
+   * cleared on both sides of {@code work}: nothing loaded under one clearance is reused under the
+   * other, and the caller reloads what it needs.
    *
    * <p>If {@code work} fails, the clearance is still restored when the transaction can run one more
    * statement. When it cannot (a failed statement aborted it), it can only roll back, and reads
@@ -381,10 +381,34 @@ public class TenantScopedTransaction {
               + resolved.toGuc()
               + "'.");
     }
+    return atSystemClearance(systemClearance(resolved), work);
+  }
+
+  /**
+   * Like {@link #withSystemClearance}, on the tenant scope the transaction already carries. With
+   * nothing to widen (no transaction, no scope, or already the system clearance), {@code work} runs
+   * as is and the persistence context is left alone.
+   */
+  public <T> T withSystemClearanceOnCurrentScope(Supplier<T> work) {
+    if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+      return work.get();
+    }
+    Set<String> currentTenants = tenants(currentScope());
+    if (currentTenants.isEmpty()) {
+      return work.get();
+    }
+    MarkingCtx system = systemClearance(TxCtx.forTenants(currentTenants));
+    if (tenants(system.toGuc()).equals(tenants(currentMarkingScope()))) {
+      return work.get();
+    }
+    return atSystemClearance(system, work);
+  }
+
+  private <T> T atSystemClearance(MarkingCtx system, Supplier<T> work) {
     String previousClearance = currentMarkingScope();
     entityManager.flush();
     entityManager.clear();
-    setMarkingScope(systemClearance(resolved).toGuc());
+    setMarkingScope(system.toGuc());
     boolean done = false;
     try {
       T result = work.get();

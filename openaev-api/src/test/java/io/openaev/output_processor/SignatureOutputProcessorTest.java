@@ -53,7 +53,8 @@ class SignatureOutputProcessorTest {
           injectorContractContentUtils,
           Optional.empty(),
           expectationBehaviorResolver,
-          previewFeatureService);
+          previewFeatureService,
+          mock(io.openaev.context.TenantScopedTransaction.class));
   private final SignatureOutputProcessor processor =
       new SignatureOutputProcessor(injectExpectationService);
   private final ObjectMapper objectMapper = new ObjectMapper();

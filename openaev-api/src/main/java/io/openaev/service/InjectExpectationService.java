@@ -3,6 +3,7 @@ package io.openaev.service;
 import static io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService.EXPIRED;
 import static io.openaev.collectors.expectations_vulnerability_manager.ExpectationsVulnerabilityManagerCollector.EXPECTATIONS_VULNERABILITY_COLLECTOR_ID;
 import static io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE.*;
+import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.ExpectationSignatureUtils.EXPECTATION_SIGNATURE_TYPE_END_DATE;
 import static io.openaev.utils.ExpectationSignatureUtils.EXPECTATION_SIGNATURE_TYPE_START_DATE;
 import static io.openaev.utils.ExpectationSignatureUtils.convertToInjectExpectationSignatures;
@@ -19,6 +20,7 @@ import io.openaev.aop.audit_log.AuditEventOrigin;
 import io.openaev.aop.audit_log.AuditEventScope;
 import io.openaev.aop.audit_log.AuditLogger;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
+import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.SecurityPlatformRepository;
@@ -51,6 +53,7 @@ import java.util.function.BiFunction;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -85,6 +88,7 @@ public class InjectExpectationService {
 
   private final ExpectationBehaviorResolver expectationBehaviorResolver;
   private final PreviewFeatureService previewFeatureService;
+  private final TenantScopedTransaction tenantTx;
 
   // -- BEHAVIOR-BASED EXPECTATION CREATION/UPDATE --
 
@@ -176,19 +180,26 @@ public class InjectExpectationService {
                         Collectors.toList()));
 
     List<BaseInjectExpectation> updatedLeaves = new ArrayList<>();
-    List<BaseInjectExpectation> recomputedParents = new ArrayList<>();
+    // Leaves first: the parents are recomputed from their final scores
     expectationsByBehavior.forEach(
-        (behavior, expectationsOfBehavior) -> {
-          // Leaves first: the parents are recomputed from their final scores
-          updatedLeaves.addAll(updateLeaves.apply(behavior, expectationsOfBehavior));
-          recomputedParents.addAll(behavior.recomputeParentScores(expectationsOfBehavior));
-        });
-    List<BaseInjectExpectation> allUpdated = new ArrayList<>(updatedLeaves);
-    allUpdated.addAll(recomputedParents);
-    injectExpectationRepository.saveAll(allUpdated);
+        (behavior, expectationsOfBehavior) ->
+            updatedLeaves.addAll(updateLeaves.apply(behavior, expectationsOfBehavior)));
+    injectExpectationRepository.saveAll(updatedLeaves);
 
+    Map<ExpectationBehavior<BaseInjectExpectation>, List<String>> idsByBehavior =
+        new LinkedHashMap<>();
+    expectationsByBehavior.forEach(
+        (behavior, expectationsOfBehavior) ->
+            idsByBehavior.put(
+                behavior,
+                expectationsOfBehavior.stream().map(BaseInjectExpectation::getId).toList()));
+    List<String> updatedLeafIds = updatedLeaves.stream().map(BaseInjectExpectation::getId).toList();
+    List<String> recomputedParentIds = recomputeParents(idsByBehavior);
+
+    // The recompute may have cleared the persistence context: nothing held before is used again
+    List<BaseInjectExpectation> reloadedLeaves = reload(updatedLeafIds);
     List<Exercise> exercises =
-        expectations.stream()
+        reloadedLeaves.stream()
             .map(expectation -> expectation.getInject().getExercise())
             .filter(Objects::nonNull)
             .distinct()
@@ -196,7 +207,37 @@ public class InjectExpectationService {
     if (!exercises.isEmpty()) {
       securityCoverageSendJobService.createOrUpdateCoverageSendJobForSimulationsIfReady(exercises);
     }
-    return new UpdatedExpectations(updatedLeaves, recomputedParents);
+    return new UpdatedExpectations(reloadedLeaves, reload(recomputedParentIds));
+  }
+
+  /**
+   * Parents rolled up from marked children are recomputed with every marking: only ids come out.
+   */
+  private List<String> recomputeParents(
+      Map<ExpectationBehavior<BaseInjectExpectation>, List<String>> idsByBehavior) {
+    List<String> parentIds = new ArrayList<>();
+    idsByBehavior.forEach(
+        (behavior, ids) -> {
+          Supplier<List<String>> recompute = () -> recomputeParentsOf(behavior, ids);
+          parentIds.addAll(
+              behavior.recomputesFromMarkedChildren()
+                      && previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+                  ? tenantTx.withSystemClearanceOnCurrentScope(recompute)
+                  : recompute.get());
+        });
+    return parentIds;
+  }
+
+  private List<String> recomputeParentsOf(
+      ExpectationBehavior<BaseInjectExpectation> behavior, List<String> expectationIds) {
+    List<? extends BaseInjectExpectation> parents =
+        behavior.recomputeParentScores(reload(expectationIds));
+    injectExpectationRepository.saveAll(parents);
+    return parents.stream().map(BaseInjectExpectation::getId).toList();
+  }
+
+  private List<BaseInjectExpectation> reload(Collection<String> expectationIds) {
+    return fromIterable(injectExpectationRepository.findAllById(expectationIds));
   }
 
   /** Expectations modified by {@link #updateLeavesThenRecomputeParents}. */
@@ -298,7 +339,7 @@ public class InjectExpectationService {
     updateLeavesThenRecomputeParents(
         List.of(injectExpectation),
         (behavior, expectations) -> behavior.applyResultToLeaves(injectExpectation, verdict));
-    return injectExpectation;
+    return findInjectExpectation(expectationId);
   }
 
   // -- DELETE RESULT FROM UI --
@@ -320,7 +361,7 @@ public class InjectExpectationService {
     updateLeavesThenRecomputeParents(
         List.of(injectExpectation),
         (behavior, expectations) -> behavior.deleteResultFromLeaves(injectExpectation, sourceId));
-    return injectExpectation;
+    return findInjectExpectation(expectationId);
   }
 
   // -- EXPIRATION --
@@ -420,17 +461,17 @@ public class InjectExpectationService {
   public BaseInjectExpectation updateInjectExpectationFromCollector(
       @NotBlank String expectationId,
       @Valid @NotNull InjectExpectationUpdateFromCollectorInput input) {
-    return writeCollectorVerdict(findTechnicalExpectation(expectationId), input);
+    writeCollectorVerdict(findTechnicalExpectation(expectationId), input);
+    return findInjectExpectation(expectationId);
   }
 
-  private TechnicalInjectExpectation writeCollectorVerdict(
+  private void writeCollectorVerdict(
       TechnicalInjectExpectation technicalExpectation,
       InjectExpectationUpdateFromCollectorInput input) {
     Collector collector = this.collectorService.collector(input.getCollectorId());
     updateInjectExpectationsFromExternalSource(
         List.of(technicalExpectation),
         answered -> ExpectationVerdict.fromCollector(collector, input, answered));
-    return technicalExpectation;
   }
 
   // -- UPDATE FROM EXTERNAL SOURCE : SECURITY PLATFORMS --
@@ -452,18 +493,18 @@ public class InjectExpectationService {
       @NotBlank String expectationId,
       boolean isSuccess,
       @NotNull SecurityPlatform securityPlatform) {
-    return writeSecurityPlatformVerdict(
+    writeSecurityPlatformVerdict(
         findTechnicalExpectation(expectationId), isSuccess, securityPlatform);
+    return findInjectExpectation(expectationId);
   }
 
-  private TechnicalInjectExpectation writeSecurityPlatformVerdict(
+  private void writeSecurityPlatformVerdict(
       TechnicalInjectExpectation technicalExpectation,
       boolean isSuccess,
       SecurityPlatform securityPlatform) {
     updateInjectExpectationsFromExternalSource(
         List.of(technicalExpectation),
         answered -> ExpectationVerdict.fromSecurityPlatform(securityPlatform, isSuccess, answered));
-    return technicalExpectation;
   }
 
   /**
@@ -522,7 +563,7 @@ public class InjectExpectationService {
    * @param verdictOf builds the verdict of the source for each answered expectation
    */
   private void updateInjectExpectationsFromExternalSource(
-      @NotNull final List<TechnicalInjectExpectation> expectations,
+      @NotNull final List<? extends TechnicalInjectExpectation> expectations,
       @NotNull final Function<BaseInjectExpectation, ExpectationVerdict> verdictOf) {
     Map<String, ExpectationVerdict> verdictsById =
         expectations.stream().collect(Collectors.toMap(BaseInjectExpectation::getId, verdictOf));
@@ -1406,8 +1447,7 @@ public class InjectExpectationService {
     if (agent != null) {
       // Implant execution: every fetched expectation is bound to this agent, hence to a single
       // asset — the global verdict IS this asset's verdict.
-      expectations.forEach(
-          expectation -> applyVulnerabilityVerdict(expectation, anyVulnerable, securityPlatform));
+      applyVulnerabilityVerdicts(expectations, expectation -> anyVulnerable, securityPlatform);
       stampVulnerabilityManagerRun(inject, securityPlatform);
       return;
     }
@@ -1430,9 +1470,7 @@ public class InjectExpectationService {
         expectation ->
             blanketVulnerable || vulnerableAssetIds.contains(expectation.getAsset().getId());
 
-    for (VulnerabilityInjectExpectation expectation : assetExpectations) {
-      applyVulnerabilityVerdict(expectation, isAssetVulnerable.test(expectation), securityPlatform);
-    }
+    applyVulnerabilityVerdicts(assetExpectations, isAssetVulnerable, securityPlatform);
     stampVulnerabilityManagerRun(inject, securityPlatform);
   }
 
@@ -1454,32 +1492,32 @@ public class InjectExpectationService {
   }
 
   /**
-   * Writes a vulnerability verdict on a single expectation, attributed either to the injector's
-   * security platform (assessment injectors such as Nuclei) or to the generic Expectations
-   * Vulnerability Manager collector: the verdict lands on the leaves of the expectation, then the
-   * parents are recomputed (see {@link #updateInjectExpectationsFromExternalSource}). The result
-   * label is derived from the success flag. No workflow update event is published from here: see
-   * {@link #matchesVulnerabilityExpectations}.
-   *
-   * @param expectation the vulnerability expectation to conclude, taken from the inject the caller
-   *     resolved in its scope
-   * @param vulnerable whether the target of this expectation was found vulnerable
-   * @param securityPlatform the injector's security platform, when one is declared
+   * Batch variant: one write, so the persistence context is cleared at most once. No workflow
+   * update event is published from here: see {@link #matchesVulnerabilityExpectations}.
    */
-  private void applyVulnerabilityVerdict(
-      VulnerabilityInjectExpectation expectation,
-      boolean vulnerable,
+  private void applyVulnerabilityVerdicts(
+      List<VulnerabilityInjectExpectation> expectations,
+      Predicate<VulnerabilityInjectExpectation> isVulnerable,
       Optional<SecurityPlatform> securityPlatform) {
-    if (securityPlatform.isPresent()) {
-      writeSecurityPlatformVerdict(expectation, !vulnerable, securityPlatform.get());
-    } else {
-      writeCollectorVerdict(
-          expectation,
-          InjectExpectationUpdateFromCollectorInput.builder()
-              .collectorId(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID)
-              .isSuccess(!vulnerable)
-              .build());
-    }
+    Collector collector =
+        securityPlatform.isEmpty()
+            ? collectorService.collector(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID)
+            : null;
+    updateInjectExpectationsFromExternalSource(
+        expectations,
+        expectation -> {
+          boolean isSuccess = !isVulnerable.test((VulnerabilityInjectExpectation) expectation);
+          return securityPlatform.isPresent()
+              ? ExpectationVerdict.fromSecurityPlatform(
+                  securityPlatform.get(), isSuccess, expectation)
+              : ExpectationVerdict.fromCollector(
+                  collector,
+                  InjectExpectationUpdateFromCollectorInput.builder()
+                      .collectorId(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID)
+                      .isSuccess(isSuccess)
+                      .build(),
+                  expectation);
+        });
   }
 
   /**
