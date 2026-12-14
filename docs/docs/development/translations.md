@@ -11,8 +11,9 @@ The front-end translation files live in `openaev-front/src/utils/lang/`:
 | `en.json` | English, the reference file |
 | `de.json`, `es.json`, `fr.json`, `it.json` | German, Spanish, French, Italian |
 | `ja.json`, `ko.json`, `ru.json`, `zh.json` | Japanese, Korean, Russian, Chinese |
+| `vi.json` | Vietnamese |
 
-A translation key is the English text itself: the component calls `t('Add tags')`, and every file maps `"Add tags"` to its translation. All nine files have the same keys.
+A translation key is the English text itself: the component calls `t('Add tags')`, and every file maps `"Add tags"` to its translation. All ten files have the same keys.
 
 !!! note "Messages sent by the backend"
 
@@ -39,7 +40,7 @@ A translation key is the English text itself: the component calls `t('Add tags')
 
     `yarn i18n-checker` (step 5) finds the first three cases.
 
-3. Translate the new keys into the eight other languages with DeepL:
+3. Translate the new keys into the nine other languages with DeepL:
 
     ```bash
     SUBSCRIPTION_KEY=<your DeepL key> yarn auto-translation:all

@@ -51,6 +51,10 @@ export const langItems = (t: (text: string) => string) => [
     label: t('Russian'),
   },
   {
+    value: 'vi',
+    label: t('Vietnamese'),
+  },
+  {
     value: 'zh',
     label: t('Chinese'),
   },
