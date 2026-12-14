@@ -23,7 +23,7 @@ vi.mock('../../../../components/common/menu/navbar/AppNavbar', () => ({
 vi.mock('../../../../admin/components/nav/LeftBarHeader', () => ({ default: () => null }));
 vi.mock('../../../../admin/components/nav/LeftBarTenantSwitcher', () => ({ default: () => null }));
 vi.mock('../../../../utils/hooks/useAuth', () => ({ default: () => ({ userTenants: [] }) }));
-vi.mock('../../../../utils/utils', () => ({ isFeatureEnabled: () => false }));
+vi.mock('../../../../utils/utils', () => ({ useIsFeatureEnabled: () => false }));
 
 describe('LeftBar Graph entry (the exploration graph, generally available)', () => {
   afterEach(cleanup);

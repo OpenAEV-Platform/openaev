@@ -188,7 +188,7 @@ const UserDetail = () => {
                       <SessionsTable
                         sessions={sessions}
                         canManage={canManageSessions}
-                        onKill={sessionId => killSession(sessionId).then(loadSessions)}
+                        onKill={sessionReference => killSession(sessionReference).then(loadSessions)}
                       />
                     )}
               </Section>

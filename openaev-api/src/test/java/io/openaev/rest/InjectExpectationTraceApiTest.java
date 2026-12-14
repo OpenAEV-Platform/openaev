@@ -221,7 +221,7 @@ class InjectExpectationTraceApiTest extends IntegrationTest {
   @DisplayName(
       "Count expectation traces for other source than a collector, with an ivalid sourceId given")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void countInjectExpectationTracesForOthers_0() throws Exception {
     // --EXECUTE--
     String response =
@@ -246,7 +246,7 @@ class InjectExpectationTraceApiTest extends IntegrationTest {
   @DisplayName(
       "Count expectation traces for other source than a collector, with a valid sourceId given")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void countInjectExpectationTracesForOthers() throws Exception {
     // --EXECUTE--
     String response =

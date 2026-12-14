@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import PayloadTrustLine from '../../../../../admin/components/threat_arsenal/versions/PayloadTrustLine';
 import { anAction, renderInApp } from '../threatArsenalTestUtils';
 
-vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: () => true }));
+vi.mock('../../../../../utils/utils', () => ({ useIsFeatureEnabled: () => true }));
 
 describe('PayloadTrustLine', () => {
   afterEach(cleanup);

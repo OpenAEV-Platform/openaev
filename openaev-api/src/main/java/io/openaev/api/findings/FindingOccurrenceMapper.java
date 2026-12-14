@@ -36,6 +36,12 @@ public class FindingOccurrenceMapper {
                 .map(Exercise::getScenario)
                 .map(scenario -> new FindingOccurrenceContext(scenario.getId(), scenario.getName()))
                 .orElse(null))
+        .observation(occurrence.getObservation())
+        .observedAt(occurrence.getObservedAt())
+        .source(occurrence.getSource())
+        .externalId(occurrence.getExternalId())
+        .origin(occurrence.getOrigin())
+        .closedAt(occurrence.getClosedAt())
         .build();
   }
 }

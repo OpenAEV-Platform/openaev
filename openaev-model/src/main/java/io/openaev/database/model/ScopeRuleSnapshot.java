@@ -78,6 +78,15 @@ public class ScopeRuleSnapshot {
     /** Distinct executor names of the asset's agents (no agent ids). */
     @JsonProperty("executors")
     private List<String> executors;
+
+    /**
+     * The asset's marking ids at launch, sorted; empty when unmarked. The marking a chained step
+     * inherits from its target is read here, so a marking changed during or after the run never
+     * applies to it. {@code null} in a photo taken before this field existed: the live marking of
+     * the asset applies. Kept out of the change status: a marking is not a change of the scope.
+     */
+    @JsonProperty("markingIds")
+    private List<String> markingIds;
   }
 
   @Getter

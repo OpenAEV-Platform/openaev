@@ -96,6 +96,15 @@ public final class MigrationTestHelper {
     }
   }
 
+  /**
+   * Rewrites the table without its dead rows, so autovacuum has no empty page to truncate at its
+   * end and rows inserted next are appended in order. Needs an autocommit connection: {@code
+   * VACUUM} cannot run inside a transaction.
+   */
+  static void compact(Connection connection, String table) throws SQLException {
+    execute(connection, "VACUUM FULL " + table);
+  }
+
   static int backendPid(Connection connection) throws SQLException {
     try (PreparedStatement statement = connection.prepareStatement("SELECT pg_backend_pid()");
         ResultSet resultSet = statement.executeQuery()) {

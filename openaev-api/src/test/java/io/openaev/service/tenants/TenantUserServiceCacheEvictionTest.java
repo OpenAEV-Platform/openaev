@@ -10,6 +10,8 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.service.PermissionService;
+import io.openaev.service.TenantGroupService;
 import io.openaev.service.UserService;
 import io.openaev.service.organization.OrganizationService;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 
 /**
  * The after-commit deferral itself is centralized in and tested by {@link
@@ -32,6 +35,8 @@ class TenantUserServiceCacheEvictionTest {
   @Mock private TenantRepository tenantRepository;
   @Mock private TenantMembershipCacheManager tenantMembershipCacheManager;
   @Mock private OrganizationService organizationService;
+  @Mock private ObjectProvider<PermissionService> permissionServiceProvider;
+  @Mock private TenantGroupService tenantGroupService;
 
   private TenantUserService newService() {
     return new TenantUserService(
@@ -40,7 +45,9 @@ class TenantUserServiceCacheEvictionTest {
         tenantRepository,
         tenantMembershipCacheManager,
         new TenantWriteScopeResolver(),
-        organizationService);
+        organizationService,
+        permissionServiceProvider,
+        tenantGroupService);
   }
 
   @Test
@@ -68,7 +75,7 @@ class TenantUserServiceCacheEvictionTest {
     when(userService.user(anyString())).thenReturn(user);
 
     // -- ACT --
-    tenantUserService.detach(TxCtx.forTenant("tenant-1"), "user-1");
+    tenantUserService.detach(TxCtx.forTenant("tenant-1"), new User(), "user-1");
 
     // -- ASSERT --
     verify(tenantRepository).removeUserFromTenant("user-1", "tenant-1");

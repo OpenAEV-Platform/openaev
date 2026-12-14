@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 
 import { fetchThreatArsenalOlderVersionsInUse } from '../../../../actions/threat_arsenals/threatArsenal-actions';
 import { type ThreatArsenalAction } from '../../../../utils/api-types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 
 const payloadActionIds = (actions: ThreatArsenalAction[]) => actions.filter(action => action.action_payload).map(action => action.injector_contract_id);
 
 /** How many injects still run an older version of each listed action: one call for the actions newly listed. */
 const useOlderVersionsInUse = (actions: ThreatArsenalAction[]) => {
-  const catalog = isFeatureEnabled('CATALOG');
+  const catalog = useIsFeatureEnabled('CATALOG');
   const [usages, setUsages] = useState<Record<string, number>>({});
   const listed = useRef<Set<string>>(new Set());
 

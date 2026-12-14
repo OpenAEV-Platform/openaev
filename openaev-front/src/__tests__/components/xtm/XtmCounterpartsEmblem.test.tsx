@@ -9,9 +9,9 @@ import XtmCounterpartsEmblem, { XtmCounterpartsEmblemView } from '../../../compo
 import { safeCounterpartUrl, visibleSections, XTM_PRODUCTS } from '../../../components/xtm/xtmCounterpartsModel';
 
 const can = vi.fn();
-const useCounterpartMock = vi.fn();
+const mockUseCounterpart = vi.fn();
 vi.mock('../../../components/xtm/useCounterpart', () => ({
-  default: (...args: unknown[]) => useCounterpartMock(...args),
+  default: (...args: unknown[]) => mockUseCounterpart(...args),
   OPENCTI_PRODUCT: 'opencti',
 }));
 vi.mock('../../../components/i18n', () => ({
@@ -49,7 +49,7 @@ const answer = (product: string, state: CounterpartAnswer['state'], url?: string
 describe('XtmCounterpartsEmblem (single XTM One emblem, parity with opencti #20153)', () => {
   beforeEach(() => {
     can.mockReturnValue(true);
-    useCounterpartMock.mockReset();
+    mockUseCounterpart.mockReset();
   });
   afterEach(cleanup);
 
@@ -132,7 +132,7 @@ describe('XtmCounterpartsEmblem (single XTM One emblem, parity with opencti #201
   });
 
   it('leaves XTM One out for a kind its inventory does not hold', () => {
-    useCounterpartMock.mockImplementation((_kind: string, _key: string, product: string) => answer(product, 'no_match'));
+    mockUseCounterpart.mockImplementation((_kind: string, _key: string, product: string) => answer(product, 'no_match'));
     renderView(<XtmCounterpartsEmblem kind="vulnerabilities" objectKey="CVE-2024-0001" />);
     fireEvent.click(screen.getByTestId('xtm-emblem'));
     expect(screen.queryByTestId('xtmone-section')).toBeNull();

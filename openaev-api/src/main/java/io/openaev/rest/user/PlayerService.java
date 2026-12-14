@@ -29,9 +29,11 @@ import io.openaev.database.repository.*;
 import io.openaev.database.specification.SpecificationUtils;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.user.form.player.PlayerBulkProcessingInput;
 import io.openaev.rest.user.form.player.PlayerInput;
 import io.openaev.rest.user.form.player.PlayerOutput;
+import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
 import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.tenants.TenantUserService;
@@ -76,6 +78,7 @@ public class PlayerService {
 
   private final UserRepository userRepository;
   private final UserService userService;
+  private final PermissionService permissionService;
   private final BulkDeleteExecutor bulkDeleteExecutor;
   private final ObjectMapper mapper;
   private final ApplicationEventPublisher eventPublisher;
@@ -101,8 +104,11 @@ public class PlayerService {
       throw new BadRequestException(
           "Either user_ids_to_process or search_pagination_input must be provided, and not both at the same time");
     }
-    String currentUserId = userService.currentUser().getId();
+    User caller = userService.currentUser();
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    boolean selectAll = input.getSearchPaginationInput() != null;
+    // The capabilities of a group and the rights of the caller are read once for the request.
+    TenantUserService.DetachScope detachScope = new TenantUserService.DetachScope();
     List<String> userIdsToDelete =
         bulkDeleteExecutor.resolveInTransaction(
             ctx,
@@ -127,21 +133,36 @@ public class PlayerService {
                 specification =
                     specification.and((root, query, cb) -> cb.not(root.get("id").in(idsToIgnore)));
               }
-              return userRepository.findAll(specification).stream()
-                  // Never delete yourself, admin accounts or reserved service accounts through a
-                  // bulk players deletion (the single delete has per-resource RBAC checks
-                  // instead).
-                  .filter(user -> !user.getId().equals(currentUserId))
-                  .filter(user -> !user.isAdmin())
-                  .filter(user -> !ReservedKeyValidator.isReservedUserEmail(user.getEmail()))
-                  .map(User::getId)
-                  .toList();
+              List<String> userIds =
+                  userRepository.findAll(specification).stream()
+                      // A bulk players deletion skips the current user, platform administrators and
+                      // reserved service accounts; the single delete applies the same rule.
+                      .filter(user -> !user.getId().equals(caller.getId()))
+                      .filter(user -> !permissionService.isPlatformAdministrator(user))
+                      .filter(user -> !ReservedKeyValidator.isReservedUserEmail(user.getEmail()))
+                      .map(User::getId)
+                      .toList();
+              // A select-all skips the users the caller may not detach, as it skips the
+              // administrators. A list of ids naming one fails before the first deletion, and each
+              // deletion checks the memberships of the user again. The query selects members of the
+              // tenant and the filters drop the platform administrators, so the capabilities of
+              // their groups are the one rule left to check here.
+              if (selectAll) {
+                return userIds.stream()
+                    .filter(id -> tenantUserService.isDetachAllowed(ctx, caller, id, detachScope))
+                    .toList();
+              }
+              userIds.forEach(
+                  id ->
+                      tenantUserService.assertHoldsCapabilitiesOfGroups(
+                          ctx, caller, id, detachScope));
+              return userIds;
             });
     return bulkDeleteExecutor.deleteInChunks(
         ctx,
         "players",
         userIdsToDelete,
-        chunk -> chunk.forEach(id -> deletePlayerOfTenant(ctx, id)));
+        chunk -> chunk.forEach(id -> deletePlayerOfTenant(ctx, caller, id, detachScope)));
   }
 
   public Page<PlayerOutput> playerPagination(
@@ -298,6 +319,26 @@ public class PlayerService {
   }
 
   /**
+   * Deletes a player from the tenant the request writes in, as {@link #deletePlayerOfTenant} does.
+   *
+   * @param caller the user who asks for the deletion
+   * @throws ForbiddenException when the player is a platform administrator or the caller itself
+   */
+  public void deletePlayer(TxCtx ctx, User caller, String userId) {
+    User user = findPlayerOfWriteTenant(ctx, userId);
+    // Mirror the bulk deletion guards: platform administrator accounts and the
+    // current user can never be removed through the players API.
+    if (permissionService.isPlatformAdministrator(user)) {
+      throw new ForbiddenException(
+          "Platform administrator accounts cannot be deleted through the players API");
+    }
+    if (user.getId().equals(caller.getId())) {
+      throw new ForbiddenException("You cannot delete your own account");
+    }
+    deletePlayerOfTenant(ctx, caller, userId);
+  }
+
+  /**
    * Deletes a player from the tenant the request writes in. Removed: the team memberships ({@code
    * users_teams}), the simulation and scenario team users ({@code exercises_teams_users}, {@code
    * scenarios_teams_users}), the tag links ({@code users_tags}) and the organization ({@code
@@ -311,7 +352,12 @@ public class PlayerService {
    * <p>A user event reaches the stream consumers of every tenant, so a removal is only published
    * for the account that is gone from every tenant.
    */
-  public void deletePlayerOfTenant(TxCtx ctx, String userId) {
+  public void deletePlayerOfTenant(TxCtx ctx, User caller, String userId) {
+    deletePlayerOfTenant(ctx, caller, userId, new TenantUserService.DetachScope());
+  }
+
+  private void deletePlayerOfTenant(
+      TxCtx ctx, User caller, String userId, TenantUserService.DetachScope detachScope) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     // The deletes of one player from its tenants queue on its row, so the check on the memberships
@@ -322,12 +368,11 @@ public class PlayerService {
     // groups as the last committed delete holds them, so revoking the groups of this tenant
     // rewrites the list from the committed groups.
     entityManager.refresh(userService.user(userId));
-    userRepository.removeTeamsOfTenant(userId, tenantId);
-    userRepository.removeSimulationTeamUsersOfTenant(userId, tenantId);
-    userRepository.removeScenarioTeamUsersOfTenant(userId, tenantId);
+    // Before the first remove: a refused request has written nothing.
+    tenantUserService.assertCanDetach(ctx, caller, userId, detachScope);
     userRepository.removeTagsOfTenant(userId, tenantId);
     userRepository.removeOrganizationsOfTenant(userId, tenantId);
-    tenantUserService.detach(ctx, userId);
+    tenantUserService.detach(ctx, caller, userId, detachScope);
     if (userRepository.findTenantIdsByUserId(userId).isEmpty()) {
       BaseEvent removal =
           new BaseEvent(ModelBaseListener.DATA_DELETE, userService.user(userId), mapper);
@@ -341,9 +386,15 @@ public class PlayerService {
    * assigned or cleared in that tenant only, the ones the player holds in other tenants stay. The
    * tags of the tenants out of the request's scope are left alone too.
    *
+   * @param caller the user who asks for the update
    * @return the saved player, as the response shows it
+   * @throws ElementNotFoundException when the player is not a member of that tenant
+   * @throws ForbiddenException when the player is a platform administrator and the caller is not
    */
-  public User updatePlayer(TxCtx ctx, User user, PlayerInput input) {
+  public User updatePlayer(TxCtx ctx, User caller, String userId, PlayerInput input) {
+    User user = findPlayerOfWriteTenant(ctx, userId);
+    ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
+    tenantUserService.assertCallerMayWrite(caller, user);
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     user.setFirstname(input.getFirstname());

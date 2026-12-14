@@ -1,6 +1,6 @@
 package io.openaev.api.marking_definition;
 
-import io.openaev.api.marking_definition.dto.MarkingDefinitionCsvRow;
+import io.openaev.api.marking_definition.dto.MarkingDefinitionExportImport;
 import io.openaev.api.marking_definition.form.MarkingDefinitionOutput;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Tenant;
@@ -36,8 +36,8 @@ public final class MarkingDefinitionMapper {
     return entity;
   }
 
-  public static MarkingDefinitionCsvRow toCsvRow(MarkingDefinition entity) {
-    MarkingDefinitionCsvRow row = new MarkingDefinitionCsvRow();
+  public static MarkingDefinitionExportImport toCsvExport(MarkingDefinition entity) {
+    MarkingDefinitionExportImport row = new MarkingDefinitionExportImport();
     row.setType(CsvInjectionUtils.neutralise(entity.getType()));
     row.setDefinition(CsvInjectionUtils.neutralise(entity.getDefinition()));
     row.setColor(entity.getColor());

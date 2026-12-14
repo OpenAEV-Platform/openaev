@@ -31,7 +31,7 @@ vi.mock('../../../utils/hooks', () => ({ useAppDispatch: () => mockDispatch }));
 // The feature flags are read from the store, which these tests do not mount.
 vi.mock(import('../../../utils/utils'), async importOriginal => ({
   ...await importOriginal(),
-  isFeatureEnabled: () => false,
+  useIsFeatureEnabled: () => false,
 }));
 
 vi.mock('../../../utils/hooks/useDataLoader', () => ({

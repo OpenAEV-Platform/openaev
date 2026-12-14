@@ -16,6 +16,7 @@ import io.openaev.database.repository.PayloadRevocationRepository;
 import io.openaev.healthcheck.dto.HealthCheck;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
 import io.openaev.rest.exercise.service.ExerciseService;
+import io.openaev.utils.StatementCounter;
 import io.openaev.utils.fixtures.ExecutionTraceFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectExpectationFixture;
@@ -35,8 +36,6 @@ import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.util.Collections;
 import java.util.List;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -75,11 +74,6 @@ class PayloadRevocationHealthCheckTest extends IntegrationTest {
     executionTraceComposer.reset();
     injectExpectationComposer.reset();
   }
-
-  private static final int STATISTICS_RUNS = 3;
-
-  /** What one run of the simulation checks reads from the database. */
-  private record Cost(long statements, long entities) {}
 
   @Nested
   @DisplayName("on an inject")
@@ -171,32 +165,6 @@ class PayloadRevocationHealthCheckTest extends IntegrationTest {
       return simulationId;
     }
 
-    /**
-     * The fewest statements and entity loads of a few runs of the checks: the statistics count
-     * every thread of the session factory, so a background job can land in one run, never in all.
-     */
-    private Cost cheapestRunOfChecks(String simulationId) {
-      Statistics stats =
-          entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-      // The statistics belong to the session factory shared by every test: put them back as found
-      boolean statisticsWereEnabled = stats.isStatisticsEnabled();
-      stats.setStatisticsEnabled(true);
-      long statements = Long.MAX_VALUE;
-      long entities = Long.MAX_VALUE;
-      try {
-        for (int run = 0; run < STATISTICS_RUNS; run++) {
-          entityManager.clear();
-          stats.clear();
-          exerciseService.runChecks(simulationId);
-          statements = Math.min(statements, stats.getPrepareStatementCount());
-          entities = Math.min(entities, stats.getEntityLoadCount());
-        }
-      } finally {
-        stats.setStatisticsEnabled(statisticsWereEnabled);
-      }
-      return new Cost(statements, entities);
-    }
-
     @ParameterizedTest(name = "revoked {0}, enabled {1}: {2} check")
     @CsvSource({"true, true, 1", "true, false, 0", "false, true, 0"})
     @DisplayName("a simulation raises the same check as its injects, without loading them")
@@ -210,7 +178,9 @@ class PayloadRevocationHealthCheckTest extends IntegrationTest {
 
       // Act
       List<HealthCheck> result = exerciseService.runChecks(simulationId);
-      Cost cost = cheapestRunOfChecks(simulationId);
+      StatementCounter.Cost cost =
+          StatementCounter.cheapestRun(
+              entityManager, entityManager::clear, () -> exerciseService.runChecks(simulationId));
 
       // Assert
       assertThat(result)
@@ -226,7 +196,7 @@ class PayloadRevocationHealthCheckTest extends IntegrationTest {
               fromInjects.stream()
                   .map(check -> tuple(check.getType(), check.getDetail(), check.getStatus()))
                   .toList());
-      assertThat(cost.entities()).as("entities loaded, the injects among them").isZero();
+      assertThat(cost.entityLoads()).as("entities loaded, the injects among them").isZero();
       // One statement for the revocation, one for the workflow template lookup
       assertThat(cost.statements()).isLessThanOrEqualTo(2);
     }

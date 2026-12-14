@@ -142,6 +142,24 @@ public interface StepRepository extends JpaRepository<Step, String> {
   List<Step> findAllByStepTemplateIdAndWorkflowId(String stepTemplateId, String idWorkflowRun);
 
   /**
+   * The marked steps of a template in a run created from one of {@code hashes} (the anti-replay
+   * hash kept in their data): the only ones whose marking a lower input provenance can replace. An
+   * unmarked step is already the least restrictive and is not read.
+   */
+  // Native: filters on keys of the step_data jsonb, which JPQL cannot express; read only.
+  @Query(
+      value =
+          "SELECT * FROM steps WHERE step_workflow_id = :idWorkflowRun"
+              + " AND step_template_id = :stepTemplateId"
+              + " AND step_data ->> '_chaining_hash' = ANY(CAST(:hashes AS text[]))"
+              + " AND step_data -> '_chaining_markings' IS NOT NULL",
+      nativeQuery = true)
+  List<Step> findMarkedByStepTemplateIdAndWorkflowIdAndHashes(
+      @Param("stepTemplateId") String stepTemplateId,
+      @Param("idWorkflowRun") String idWorkflowRun,
+      @Param("hashes") String[] hashes);
+
+  /**
    * Return the stepId associated to a given injectId if it exists.
    *
    * @param injectId the injectId for which we want the associated step

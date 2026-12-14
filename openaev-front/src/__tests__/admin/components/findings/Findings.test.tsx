@@ -29,7 +29,7 @@ vi.mock('../../../../admin/components/findings/components/FindingSidebar', () =>
 // The MARKING flag reads the store: off, the list has no Markings column.
 vi.mock('../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isFeatureEnabled: () => false,
+  useIsFeatureEnabled: () => false,
 }));
 // src/components holds an empty, tracked Empty.jsx that Vite resolves before Empty.tsx: stand in for the empty state.
 vi.mock('../../../../components/Empty', async () => {

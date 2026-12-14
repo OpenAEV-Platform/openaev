@@ -37,7 +37,7 @@ const MailDistributionOverTime: FunctionComponent<Props> = ({ exerciseId }) => {
     dispatch(fetchExerciseTeams(exerciseId));
   });
 
-  const teamsColors = getTeamsColors(teams);
+  const teamsColors = getTeamsColors(teams, theme.palette.mode);
   const communicationsByTeam = computeTeamsCommunications(teams, injects, communications);
   // the n-th mail of a team, by reception date, brings its total to n
   const teamsCommunications = (teams as Team[]).map((team: Team) => ({

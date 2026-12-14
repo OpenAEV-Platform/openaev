@@ -3,9 +3,12 @@ package io.openaev.service;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.BaseInjectExpectation;
+import io.openaev.database.model.Collector;
 import io.openaev.database.model.DetectionInjectExpectation;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectExpectationTrace;
@@ -14,16 +17,21 @@ import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectExpectationTraceRepository;
 import io.openaev.database.repository.SecurityPlatformRepository;
+import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceInput;
+import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,6 +41,9 @@ class InjectExpectationTraceServiceTest {
   @Mock private SecurityPlatformRepository securityPlatformRepository;
   @Mock private CollectorRepository collectorRepository;
   @Mock private InjectExpectationRepository injectExpectationRepository;
+  @Mock private ResultsMetricCollector resultsMetricCollector;
+  @Spy private ObjectMapper objectMapper = new ObjectMapper();
+  @Mock private InjectExpectationService injectExpectationService;
 
   @InjectMocks private InjectExpectationTraceService injectExpectationTraceService;
 
@@ -108,6 +119,7 @@ class InjectExpectationTraceServiceTest {
   @Test
   void getAlertLinksNumber_Success() {
     // Arrange
+    when(injectExpectationService.isInjectExpectationInScope(injectExpectationId)).thenReturn(true);
     when(injectExpectationRepository.findById(injectExpectationId)).thenReturn(Optional.empty());
     when(injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
             anyCollection(), anyString()))
@@ -128,6 +140,7 @@ class InjectExpectationTraceServiceTest {
   @Test
   void getAlertLinksNumber_ZeroCount() {
     // Arrange
+    when(injectExpectationService.isInjectExpectationInScope(injectExpectationId)).thenReturn(true);
     when(injectExpectationRepository.findById(injectExpectationId)).thenReturn(Optional.empty());
     when(injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
             anyCollection(), anyString()))
@@ -148,6 +161,7 @@ class InjectExpectationTraceServiceTest {
   void getAlertLinksNumber_CollectorSource_ResolvesSecurityPlatformFromExternalReference() {
     // Arrange: security-platform results carry the collector id; the service must resolve it
     // to the backing security platform before querying the traces
+    when(injectExpectationService.isInjectExpectationInScope(injectExpectationId)).thenReturn(true);
     String collectorId = UUID.randomUUID().toString();
     when(securityPlatformRepository.findByExternalReference(collectorId))
         .thenReturn(Optional.of(securityPlatform));
@@ -172,6 +186,7 @@ class InjectExpectationTraceServiceTest {
     // Arrange: an asset-level detection expectation (asset set, no agent) whose alerts live on
     // its two child agent expectations of the same type; both agents matched the same physical
     // alert, so the roll-up must count it once
+    when(injectExpectationService.isInjectExpectationInScope(injectExpectationId)).thenReturn(true);
     DetectionInjectExpectation assetExpectation = buildAssetLevelExpectation(injectExpectationId);
     when(injectExpectationRepository.findById(injectExpectationId))
         .thenReturn(Optional.of(assetExpectation));
@@ -235,6 +250,7 @@ class InjectExpectationTraceServiceTest {
   @Test
   void getAlertLinksNumber_AgentLevelExpectation_ResolvesToItself() {
     // Arrange: an agent-level expectation must never trigger the aggregation lookup
+    when(injectExpectationService.isInjectExpectationInScope(injectExpectationId)).thenReturn(true);
     DetectionInjectExpectation agentExpectation = buildAgentLevelExpectation(injectExpectationId);
     when(injectExpectationRepository.findById(injectExpectationId))
         .thenReturn(Optional.of(agentExpectation));
@@ -309,6 +325,111 @@ class InjectExpectationTraceServiceTest {
     trace.setAlertName(alertName);
     trace.setAlertLink(alertLink);
     return trace;
+  }
+
+  @Test
+  void given_traceWithMetadata_should_insertItAsJson() {
+    // Arrange
+    InjectExpectationTraceInput input = buildTraceInput();
+    input.setMetadata(Map.of("event_id", "01JABC"));
+
+    // Act
+    injectExpectationTraceService.bulkInsertInjectExpectationTraces(List.of(input), "any-tenant");
+
+    // Assert
+    verify(injectExpectationTraceRepository)
+        .insertIfNotExists(
+            anyString(),
+            eq(injectExpectationId),
+            eq(securityPlatformId),
+            eq("http://test-link.com"),
+            eq("Test Alert"),
+            any(),
+            isNull(),
+            eq("{\"event_id\":\"01JABC\"}"),
+            any(),
+            any());
+  }
+
+  @Test
+  void given_traceWithoutMetadata_should_insertNullMetadata() {
+    // Arrange
+    InjectExpectationTraceInput input = buildTraceInput();
+
+    // Act
+    injectExpectationTraceService.bulkInsertInjectExpectationTraces(List.of(input), "any-tenant");
+
+    // Assert
+    verify(injectExpectationTraceRepository)
+        .insertIfNotExists(
+            anyString(),
+            eq(injectExpectationId),
+            eq(securityPlatformId),
+            anyString(),
+            anyString(),
+            any(),
+            isNull(),
+            isNull(),
+            any(),
+            any());
+  }
+
+  @Test
+  void given_traceWithEmptyMetadata_should_insertNullMetadata() {
+    // Arrange
+    InjectExpectationTraceInput input = buildTraceInput();
+    input.setMetadata(Map.of());
+
+    // Act
+    injectExpectationTraceService.bulkInsertInjectExpectationTraces(List.of(input), "any-tenant");
+
+    // Assert
+    verify(injectExpectationTraceRepository)
+        .insertIfNotExists(
+            anyString(),
+            eq(injectExpectationId),
+            eq(securityPlatformId),
+            anyString(),
+            anyString(),
+            any(),
+            isNull(),
+            isNull(),
+            any(),
+            any());
+  }
+
+  @Test
+  void given_metadataThatCannotBeSerialized_should_throwIllegalArgument() throws Exception {
+    // Arrange
+    InjectExpectationTraceInput input = buildTraceInput();
+    input.setMetadata(Map.of("event_id", "01JABC"));
+    doThrow(new JsonProcessingException("boom") {}).when(objectMapper).writeValueAsString(any());
+
+    // Act & Assert
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            injectExpectationTraceService.bulkInsertInjectExpectationTraces(
+                List.of(input), "any-tenant"));
+    verify(injectExpectationTraceRepository, never())
+        .insertIfNotExists(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+  }
+
+  private InjectExpectationTraceInput buildTraceInput() {
+    Collector collector = new Collector();
+    collector.setType("collector-type");
+    collector.setSecurityPlatform(securityPlatform);
+    when(collectorRepository.findById(any())).thenReturn(Optional.of(collector));
+    when(injectExpectationService.findInjectExpectationIdsInScope(any()))
+        .thenReturn(Set.of(injectExpectationId));
+
+    InjectExpectationTraceInput input = new InjectExpectationTraceInput();
+    input.setInjectExpectationId(injectExpectationId);
+    input.setSourceId("collector-id");
+    input.setAlertName("Test Alert");
+    input.setAlertLink("http://test-link.com");
+    input.setAlertDate(Instant.now());
+    return input;
   }
 
   @Test

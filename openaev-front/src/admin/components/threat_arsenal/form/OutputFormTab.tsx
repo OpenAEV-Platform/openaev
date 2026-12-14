@@ -33,7 +33,7 @@ const OutputFormTab = () => {
         {t('Define structured outputs by parsing the raw output of your action.')}
         {' '}
         <Link
-          href="https://docs.openaev.io/latest/usage/build/threat-arsenals/output-parsers/"
+          href="https://filigran.io/docs/openaev/use/threat-arsenal/output-parsers/"
           target="_blank"
           rel="noreferrer"
           underline="always"

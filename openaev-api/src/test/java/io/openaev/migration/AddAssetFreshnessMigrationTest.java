@@ -1,5 +1,6 @@
 package io.openaev.migration;
 
+import static io.openaev.migration.MigrationTestHelper.compact;
 import static io.openaev.migration.MigrationTestHelper.execute;
 import static io.openaev.migration.MigrationTestHelper.migrate;
 import static io.openaev.migration.V6_20261121170000000__Add_asset_freshness.INDEX;
@@ -201,7 +202,8 @@ class AddAssetFreshnessMigrationTest extends IntegrationTest {
             + " final pass")
     void given_walk_should_awaitThePacerBeforeTheFirstRangeAfterEachRangeAndTheFinalPass()
         throws Exception {
-      // Arrange
+      // Arrange: compacted, so autovacuum cannot truncate pages before the walk counts them
+      compact(connection, "assets");
       String asset = seedAsset();
       seedAgent(asset, LATEST);
       long ranges = pagesOf("assets");

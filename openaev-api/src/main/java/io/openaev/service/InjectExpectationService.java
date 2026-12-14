@@ -222,6 +222,25 @@ public class InjectExpectationService {
   }
 
   /**
+   * Tells whether an inject expectation is found through its inject, in the scope of the
+   * transaction, without loading the expectation.
+   */
+  @Transactional(readOnly = true)
+  public boolean isInjectExpectationInScope(@NotBlank final String injectExpectationId) {
+    return this.injectExpectationRepository.findIdOfInjectInScope(injectExpectationId).isPresent();
+  }
+
+  /**
+   * Returns the ids, among the given ones, of the inject expectations found through their inject in
+   * the scope of the transaction, without loading the expectations.
+   */
+  @Transactional(readOnly = true)
+  public Set<String> findInjectExpectationIdsInScope(
+      final Collection<String> injectExpectationIds) {
+    return this.injectExpectationRepository.findIdsOfInjectInScope(injectExpectationIds);
+  }
+
+  /**
    * Finds a technical inject expectation by its ID: the only kind an external source (collector,
    * security platform) answers.
    *

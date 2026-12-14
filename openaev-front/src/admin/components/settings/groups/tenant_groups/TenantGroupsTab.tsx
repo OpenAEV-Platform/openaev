@@ -14,7 +14,7 @@ import { GROUP_BASE_URL } from '../../../../../constants/BaseUrls';
 import type { TenantGroupOutput } from '../../../../../utils/api-types';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, PERMISSION_REQUIRED, SUBJECTS } from '../../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../../utils/utils';
 import CreateTenantGroup from './CreateTenantGroup';
 import GroupPopover from './GroupPopover';
 import useTenantGroups from './hooks/useTenantGroups';
@@ -33,7 +33,7 @@ const TenantGroupsTab = () => {
   const canManage = ability.can(ACTIONS.MANAGE, SUBJECTS.TENANT_USERS_GROUPS_AND_ROLES);
   const { t } = useFormatter();
   const navigate = useNavigate();
-  const markingEnabled = isFeatureEnabled('MARKING');
+  const markingEnabled = useIsFeatureEnabled('MARKING');
 
   const {
     groups,

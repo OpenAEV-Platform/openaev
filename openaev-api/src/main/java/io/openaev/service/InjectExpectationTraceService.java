@@ -2,6 +2,8 @@ package io.openaev.service;
 
 import static io.openaev.service.InjectExpectationService.COLLECTOR;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Collector;
 import io.openaev.database.model.ConnectorCompositeId;
@@ -18,6 +20,7 @@ import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceInput
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -32,7 +35,9 @@ public class InjectExpectationTraceService {
   private final SecurityPlatformRepository securityPlatformRepository;
   private final CollectorRepository collectorRepository;
   private final InjectExpectationRepository injectExpectationRepository;
+  private final InjectExpectationService injectExpectationService;
   private final ResultsMetricCollector resultsMetricCollector;
+  private final ObjectMapper objectMapper;
 
   public List<InjectExpectationTrace> getInjectExpectationTracesFromCollector(
       @NotNull String injectExpectationId, @NotNull String sourceId) {
@@ -45,6 +50,10 @@ public class InjectExpectationTraceService {
       @NotNull String injectExpectationId,
       @NotNull String sourceId,
       String expectationResultSourceType) {
+    // An expectation outside the scope of the request answers like an unknown one: no alert.
+    if (!injectExpectationService.isInjectExpectationInScope(injectExpectationId)) {
+      return 0;
+    }
     String securityPlatformId;
     if (expectationResultSourceType.equalsIgnoreCase(COLLECTOR)) {
       securityPlatformId =
@@ -160,6 +169,7 @@ public class InjectExpectationTraceService {
             .findById(
                 ConnectorCompositeId.of(injectExpectationTraces.getFirst().getSourceId(), tenantId))
             .orElseThrow(() -> new ElementNotFoundException("Collector not found"));
+    requireExpectationsInScope(injectExpectationTraces);
     // Telemetry: expectation validation traces pushed by this collector - the
     // key prevention/detection value signal for EDR/SIEM integrations.
     resultsMetricCollector.recordExpectationValidations(
@@ -192,8 +202,37 @@ public class InjectExpectationTraceService {
           trace.getAlertName(),
           trace.getAlertDate(),
           trace.getMatchType() != null ? trace.getMatchType().name() : null,
+          toJson(trace.getMetadata()),
           trace.getCreatedAt(),
           trace.getUpdatedAt());
+    }
+  }
+
+  /** The native insert takes the metadata as JSON text; null when the collector sent none. */
+  private String toJson(Map<String, Object> metadata) {
+    if (metadata == null || metadata.isEmpty()) {
+      return null;
+    }
+    try {
+      return objectMapper.writeValueAsString(metadata);
+    } catch (JsonProcessingException e) {
+      throw new IllegalArgumentException("Invalid inject expectation trace metadata", e);
+    }
+  }
+
+  /**
+   * Every expectation named by the traces is found through its inject, in the scope of the
+   * transaction: one that is unknown or outside the scope refuses the whole write, before any trace
+   * is inserted.
+   */
+  private void requireExpectationsInScope(List<InjectExpectationTraceInput> inputs) {
+    Set<String> expectationIds =
+        inputs.stream()
+            .map(InjectExpectationTraceInput::getInjectExpectationId)
+            .collect(Collectors.toSet());
+    Set<String> inScope = injectExpectationService.findInjectExpectationIdsInScope(expectationIds);
+    if (!inScope.containsAll(expectationIds)) {
+      throw new ElementNotFoundException("Inject expectation not found");
     }
   }
 

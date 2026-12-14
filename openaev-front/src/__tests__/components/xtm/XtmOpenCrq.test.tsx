@@ -8,8 +8,8 @@ import { orderedFacts } from '../../../components/xtm/counterpartFacts';
 import { OpenCrqMatchPreview, OpenCrqPivotView, OpenCrqRowMark } from '../../../components/xtm/XtmOpenCrq';
 
 const can = vi.fn();
-const useCounterpartMock = vi.fn();
-vi.mock('../../../components/xtm/useCounterpart', () => ({ default: (...args: unknown[]) => useCounterpartMock(...args) }));
+const mockUseCounterpart = vi.fn();
+vi.mock('../../../components/xtm/useCounterpart', () => ({ default: (...args: unknown[]) => mockUseCounterpart(...args) }));
 vi.mock('../../../components/i18n', () => ({
   useFormatter: () => ({
     t: (s: string) => s,
@@ -153,22 +153,22 @@ describe('OpenCrqRowMark', () => {
   afterEach(cleanup);
 
   it('given a match should look the object up and draw the mark', () => {
-    useCounterpartMock.mockClear();
-    useCounterpartMock.mockReturnValue(MATCH);
+    mockUseCounterpart.mockClear();
+    mockUseCounterpart.mockReturnValue(MATCH);
     renderView(<OpenCrqRowMark kind="vulnerabilities" objectKey="CVE-2024-0001" reserveSlot />);
     expect(screen.getByTestId('xtm-crq-row-mark')).toBeTruthy();
-    expect(useCounterpartMock).toHaveBeenCalledWith('vulnerabilities', 'CVE-2024-0001', 'opencrq');
+    expect(mockUseCounterpart).toHaveBeenCalledWith('vulnerabilities', 'CVE-2024-0001', 'opencrq');
   });
 
   it('given a match should link the OpenCRQ mark to the object', () => {
-    useCounterpartMock.mockReturnValue(MATCH);
+    mockUseCounterpart.mockReturnValue(MATCH);
     renderView(<OpenCrqRowMark kind="vulnerabilities" objectKey="CVE-2024-0001" />);
     expect(screen.getByTestId('xtm-crq-row-mark').getAttribute('href')).toBe('https://ocrq.example/cve/CVE-2024-0001');
-    expect(useCounterpartMock).toHaveBeenCalledWith('vulnerabilities', 'CVE-2024-0001', 'opencrq');
+    expect(mockUseCounterpart).toHaveBeenCalledWith('vulnerabilities', 'CVE-2024-0001', 'opencrq');
   });
 
   it('given connected without a match should render nothing, not even a reserved slot', () => {
-    useCounterpartMock.mockReturnValue({
+    mockUseCounterpart.mockReturnValue({
       state: 'no_match',
       product: 'opencrq',
     });
@@ -179,7 +179,7 @@ describe('OpenCrqRowMark', () => {
   });
 
   it('given a loading answer with a reserved slot should keep an empty slot so the row does not shift', () => {
-    useCounterpartMock.mockReturnValue({
+    mockUseCounterpart.mockReturnValue({
       state: 'loading',
       product: 'opencrq',
     });
@@ -188,7 +188,7 @@ describe('OpenCrqRowMark', () => {
   });
 
   it('given not connected should render nothing, even with a reserved slot', () => {
-    useCounterpartMock.mockReturnValue({
+    mockUseCounterpart.mockReturnValue({
       state: 'not_connected',
       product: 'opencrq',
     });

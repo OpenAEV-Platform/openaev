@@ -1,5 +1,4 @@
-import { RichTextEditor } from '@filigran/rich-text-editor';
-import { FormHelperText, InputLabel } from '@mui/material';
+import { RichTextField as DsRichTextField } from '@filigran/design-system/rich-text-field';
 import { type CSSProperties } from 'react';
 import { type Control, Controller, type FieldPath, type FieldValues } from 'react-hook-form';
 
@@ -38,32 +37,20 @@ const RichTextField = <TFieldValues extends FieldValues = FieldValues>({
         rules={{ required: true }}
         render={({
           field: { onChange, onBlur, value },
-          fieldState: { invalid, error: fieldError },
+          fieldState: { error: fieldError },
         }) => (
           <>
-            <InputLabel
-              variant="standard"
-              shrink={true}
-              disabled={disabled}
-              required={required}
-              error={!!fieldError}
-            >
-              {label}
-            </InputLabel>
-            <RichTextEditor
-              variant="outlined"
-              data={value || ''}
-              onChange={(_, editor) => {
-                onChange(editor.getData());
-              }}
+            <DsRichTextField
+              label={label}
+              value={value || ''}
+              onValueChange={onChange}
               onBlur={onBlur}
               disabled={disabled}
+              required={required}
+              error={fieldError?.message}
+              pageBreak={false}
+              taskList={false}
             />
-            {(invalid) && (
-              <FormHelperText error>
-                {(fieldError?.message)}
-              </FormHelperText>
-            )}
             {askAi && (
               <TextFieldAskAI
                 currentValue={value ?? ''}

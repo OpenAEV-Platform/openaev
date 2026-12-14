@@ -37,14 +37,14 @@ const mocks = vi.hoisted(() => ({
   flowProps: { current: null as FlowProps | null },
   // Read by the useEnterpriseEdition mock below; a test flips it to exercise the unlicensed path.
   licenceValidated: true,
-  // Read by the isFeatureEnabled mock below: the LOGGING_EXPECTATION preview feature.
+  // Read by the useIsFeatureEnabled mock below: the LOGGING_EXPECTATION preview feature.
   loggingFeature: false,
 }));
 
 // The Logging preview feature is read from the settings store, absent here.
 vi.mock('../../../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isFeatureEnabled: () => mocks.loggingFeature,
+  useIsFeatureEnabled: () => mocks.loggingFeature,
 }));
 vi.mock('../../../../../../actions/attack-path/attack-path-actions', () => ({
   fetchAttackPathGraph: mocks.fetchAttackPathGraph,

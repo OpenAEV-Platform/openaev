@@ -10,15 +10,20 @@ import { vi } from 'vitest';
 import { type Page } from '../../../../components/common/queryable/Page';
 import { type QueryableHelpers } from '../../../../components/common/queryable/QueryableHelpers';
 import { type FindingSimple, type SearchPaginationInput } from '../../../../utils/api-types';
+import { defineAbility } from '../../../../utils/permissions/ability';
+import { AbilityProvider } from '../../../../utils/permissions/permissionsContext';
 
-// Real i18n (the keys are the English texts), router, theme and tooltip provider, as in the app.
-export const renderInApp = (ui: ReactElement) => render(
+// Real i18n (the keys are the English texts), router, theme, tooltip provider and permissions, as in the app.
+// The caller holds no capability unless the test names some.
+export const renderInApp = (ui: ReactElement, capabilities: string[] = []) => render(
   <MemoryRouter>
-    <ThemeProvider theme={createTheme()}>
-      <TooltipProvider>
-        <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>{ui}</IntlProvider>
-      </TooltipProvider>
-    </ThemeProvider>
+    <AbilityProvider value={defineAbility(capabilities, {}, false)}>
+      <ThemeProvider theme={createTheme()}>
+        <TooltipProvider>
+          <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>{ui}</IntlProvider>
+        </TooltipProvider>
+      </ThemeProvider>
+    </AbilityProvider>
   </MemoryRouter>,
 );
 

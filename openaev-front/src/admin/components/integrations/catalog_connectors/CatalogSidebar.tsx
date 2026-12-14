@@ -14,7 +14,7 @@ import { useMemo } from 'react';
 
 import { type FacetSection, FacetSidebar } from '../../../../components/common/facets/FacetFilters';
 import { useFormatter } from '../../../../components/i18n';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import {
   type CatalogFacetFilters,
   type ConnectorItem,
@@ -28,7 +28,7 @@ import {
   STATUS_COMMUNITY,
   STATUS_FILIGRAN,
 } from './catalog-facets';
-import useCaseIcon from './use-case-icons';
+import getUseCaseIcon from './use-case-icons';
 
 interface FacetGroup {
   id: FacetGroupId;
@@ -51,7 +51,7 @@ interface Props {
 
 const CatalogSidebar = ({ connectors, filters, keyword, onToggleFacet, onClearAll }: Props) => {
   const { t } = useFormatter();
-  const isCredentialAssetEnabled = isFeatureEnabled('CREDENTIAL_ASSET');
+  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
 
   const groups: FacetGroup[] = useMemo(() => {
     // Faceted-search count semantics: each group is counted against items
@@ -104,7 +104,7 @@ const CatalogSidebar = ({ connectors, filters, keyword, onToggleFacet, onClearAl
         rows: allUseCases.map(useCase => ({
           value: useCase,
           label: prettifyUseCase(useCase),
-          icon: useCaseIcon(useCase),
+          icon: getUseCaseIcon(useCase),
           count: countByPredicate(useCasesBase, c => c.useCases.includes(useCase)),
         })),
       },

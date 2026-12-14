@@ -10,7 +10,7 @@ import samplePosture from '../../../components/common/detail/samplePosture';
 import { useFormatter } from '../../../components/i18n';
 import Loader from '../../../components/Loader';
 import { type ExpectationResultsByType, type InjectExpectationResultsByAttackPattern } from '../../../utils/api-types';
-import { isFeatureEnabled } from '../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import MitreCoverageMatrix from '../common/matrix/MitreCoverageMatrix';
 import { CONTEXTUAL_POSTURE_WIDGET_ID, contextualResultsUrl } from '../workspaces/custom_dashboards/results/contextualWidgets';
 import SamplePreview from '../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
@@ -39,7 +39,7 @@ interface AutonomousOverviewProps {
  */
 const AutonomousOverview: FunctionComponent<AutonomousOverviewProps> = ({ run, sharedEvents }) => {
   const { t } = useFormatter();
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const navigate = useNavigate();
   const location = useLocation();
   const status = run.autonomous_run_status;

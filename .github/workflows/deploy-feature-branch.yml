@@ -21,6 +21,19 @@ name: "[Core] Deploy Feature Branch"
 #   - Same-repo PRs opened without the template get the Deployment section
 #     appended.
 #
+# The env block under the checkbox is the exact environment of the deployment
+# (rules in .github/scripts/feature-deploy-env.js):
+#   - Each deploy takes the block as it is at request time, validated, and
+#     stores it in the deployment payload. The deployment reads it from
+#     there, validates it again and deploys with it. A PR
+#     without a block gets the default one added on its first deploy.
+#   - Changing the block while the box is ticked redeploys.
+#   - An invalid block never deploys: the box is unticked.
+#   - The env-status job writes a line under the block saying whether these
+#     variables are live, being deployed, failed, or differ from the live ones.
+#     It runs after each request, on each deployment status the deployment automation
+#     posts, and when the build workflow reports a failure.
+#
 # Security:
 #   - Fork PRs are never deployed, since anyone can push to a fork: `/deploy`
 #     is ignored. Only branches of this repository, which need write access to
@@ -28,14 +41,21 @@ name: "[Core] Deploy Feature Branch"
 #     read-only, so the box could not be unticked): a box ticked on a fork PR
 #     does nothing.
 #   - Only users with write access to the repository can deploy. The API
-#     permission of whoever ticked the box, commented or pushed is checked; a
-#     box ticked by anyone else is unticked again, and so is the box of a PR
-#     that anyone else (bots included) pushes to. Bot edits are ignored.
-#   - Only an unticked -> ticked change deploys, so other description edits
-#     never trigger a build.
-#   - This workflow NEVER checks out PR code. It only does API calls.
-#     PR-controlled values (branch name, body) only reach scripts through env
-#     or the event payload.
+#     permission of whoever ticked the box, changed the env block, commented or
+#     pushed is checked; a box ticked by anyone else is unticked again, and so
+#     is the box of a PR that anyone else (bots included) pushes to or whose env
+#     block anyone else changes (bots and the deployment automation included). Other
+#     bot edits are ignored.
+#   - Only an unticked -> ticked change or an env block change deploys, so
+#     other description edits never trigger a build.
+#   - This workflow NEVER builds or runs PR code. It only checks out
+#     .github/scripts from the commit this workflow file comes from, and does
+#     API calls. PR-controlled values (branch name, body) only reach scripts
+#     through env or the event payload.
+#   - The env block is public: it must never hold a secret. Keys the staging
+#     platform sets are reserved, keys naming a secret (TOKEN, PASSWORD,
+#     SECRET) are rejected, and values cannot hold anything a template
+#     engine, a shell or an env file would interpret.
 #   - It runs on `pull_request`, not `pull_request_target`, which GitHub blocks
 #     by default on public repositories. Same-repo PRs get a write token from
 #     the permissions declared below. The trade-offs: the workflow file is the
@@ -45,6 +65,9 @@ name: "[Core] Deploy Feature Branch"
 #     conflict is solved: no redeploy, and the deployments of a conflicting PR
 #     closed unmerged stay active; a PR opened with a conflict gets no
 #     Deployment section. `/deploy` still works.
+#   - `deployment_status` runs take this file from the deployed commit, the PR
+#     head: a branch from before the env block gets no status line from them
+#     until it is updated with main.
 #
 # A newer deploy request for the same PR cancels the older dispatch here, and
 # the build workflow's own concurrency group cancels the older build.
@@ -54,6 +77,15 @@ on:
     types: [created]
   pull_request:
     types: [opened, reopened, edited, synchronize, closed]
+  # Statuses posted by the deployment automation (not by GITHUB_TOKEN, which starts no run)
+  deployment_status:
+  # Dispatched by the build workflow when it reports a failure
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR whose env status line to refresh"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -83,48 +115,39 @@ jobs:
         )
       )
     permissions:
-      pull-requests: write # tick, untick or append the Deployment checkbox
+      contents: read # check out .github/scripts
+      pull-requests: write # tick, untick or append the Deployment checkbox and env block
     runs-on: ubuntu-24.04
     outputs:
       deploy: ${{ steps.decide.outputs.deploy }}
+      refresh: ${{ steps.decide.outputs.refresh }}
+      pr_number: ${{ steps.decide.outputs.pr_number }}
       head_sha: ${{ steps.decide.outputs.head_sha }}
       head_ref: ${{ steps.decide.outputs.head_ref }}
+      env: ${{ steps.decide.outputs.env }}
+      env_id: ${{ steps.decide.outputs.env_id }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
       - name: Decide whether to deploy
         id: decide
         uses: actions/github-script@v9
         with:
           script: |
+            const fde = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/feature-deploy-env.js`);
             const { owner, repo } = context.repo;
             const prNumber = context.issue.number;
             const action = context.payload.action;
             const sender = context.payload.sender;
 
-            // Keep in sync with the Deployment section of .github/PULL_REQUEST_TEMPLATE.md
-            const BOX = /^([ \t]*[-*+][ \t]+\[)([ xX])(\][^\n]*<!--\s*feature-deploy\s*-->)/m;
-            const LABEL = '🚀 Deploy this branch to a staging environment <!-- feature-deploy -->';
-            const hasBox = body => BOX.test(body || '');
-            const isChecked = body => {
-              const m = (body || '').match(BOX);
-              return !!m && m[2].toLowerCase() === 'x';
-            };
-            const setBox = (body, checked) => hasBox(body)
-              ? body.replace(BOX, `$1${checked ? 'x' : ' '}$3`)
-              : `${(body || '').trimEnd()}\n\n### Deployment\n\n- [${checked ? 'x' : ' '}] ${LABEL}\n`;
-
-            // Re-read the body right before writing so a concurrent human edit is kept
-            async function updateBox(checked) {
-              const { data: fresh } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
-              const body = fresh.body || '';
-              const next = setBox(body, checked);
-              if (next !== body) {
-                await github.rest.pulls.update({ owner, repo, pull_number: prNumber, body: next });
-              }
-            }
+            const updateBox = checked =>
+              fde.updateBody(github, owner, repo, prNumber, body => fde.setBox(body, checked));
 
             // Write access is required; `permission` maps maintain to write and triage to read
             async function canDeploy(user) {
-              if (!user || user.type === 'Bot') return false;
+              if (fde.isAutomation(user)) return false;
               try {
                 const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
                   owner, repo, username: user.login
@@ -141,42 +164,61 @@ jobs:
             // Only branches of this repository are deployed: pushing to them needs write
             // access, while anyone can push to a fork. A deleted fork has no head repo.
             const isFork = pr.head.repo?.full_name !== `${owner}/${repo}`;
+            const parsed = fde.parseEnvBlock(pr.body);
 
             let deploy = false;
+            let refresh = false;
             if (isFork) {
               // Only `/deploy` reaches this point: the pull_request jobs skip fork PRs
               core.warning('Fork PRs cannot be deployed, /deploy ignored. Push the branch to this repository instead.');
             } else if (context.eventName === 'issue_comment') {
-              if (await canDeploy(sender)) {
+              if (!(await canDeploy(sender))) {
+                core.warning(`${sender.login} has no write access, /deploy ignored.`);
+              } else if (parsed.state === 'invalid') {
+                core.warning(`Invalid env block, /deploy ignored: ${parsed.errors.join('; ')}`);
+                refresh = true;
+              } else {
                 deploy = true;
                 await updateBox(true);
-              } else {
-                core.warning(`${sender.login} has no write access, /deploy ignored.`);
               }
             } else if (action === 'opened' || action === 'reopened') {
-              if (isChecked(pr.body)) {
+              if (fde.isChecked(pr.body)) {
                 if (await canDeploy(sender)) {
                   deploy = true;
                 } else {
                   core.warning(`${sender.login} has no write access, unticking the Deployment box.`);
                   await updateBox(false);
                 }
-              } else if (!hasBox(pr.body) && pr.user.type !== 'Bot') {
+              } else if (!fde.hasBox(pr.body) && !fde.isAutomation(pr.user)) {
                 await updateBox(false);
               }
             } else if (action === 'edited') {
               const change = context.payload.changes?.body;
-              if (!change || sender.type === 'Bot') {
-                core.info('No body change by a user, nothing to do.');
-              } else if (!isChecked(change.from) && isChecked(pr.body)) {
-                if (await canDeploy(sender)) {
-                  deploy = true;
-                } else {
-                  core.warning(`${sender.login} has no write access, unticking the Deployment box.`);
-                  await updateBox(false);
+              if (!change) {
+                core.info('No body change, nothing to do.');
+              } else {
+                const checked = fde.isChecked(pr.body);
+                const ticked = !fde.isChecked(change.from) && checked;
+                const envChanged = fde.envChanged(change.from, pr.body);
+                refresh = ticked || envChanged;
+                if (fde.isAutomation(sender)) {
+                  // Automation edits never deploy, and one that changes the env of a ticked box unticks it
+                  if (envChanged && checked) {
+                    core.warning(`${sender.login} changed the env block, unticking the Deployment box.`);
+                    await updateBox(false);
+                  } else {
+                    core.info('Bot edit, nothing to do.');
+                  }
+                } else if (ticked || (envChanged && checked)) {
+                  if (await canDeploy(sender)) {
+                    deploy = true;
+                  } else {
+                    core.warning(`${sender.login} has no write access, unticking the Deployment box.`);
+                    await updateBox(false);
+                  }
                 }
               }
-            } else if (action === 'synchronize' && isChecked(pr.body)) {
+            } else if (action === 'synchronize' && fde.isChecked(pr.body)) {
               // Only commits pushed by a user with write access are redeployed; a push by
               // anyone else (bots and apps included) waits for a maintainer to tick again.
               if (await canDeploy(sender)) {
@@ -187,11 +229,30 @@ jobs:
               }
             }
 
-            core.info(`deploy=${deploy} (event=${context.eventName}/${action}, fork=${isFork})`);
+            // Invalid variables never deploy: the box is ticked again once they are fixed
+            let env = parsed.env;
+            if (deploy && parsed.state === 'invalid') {
+              deploy = false;
+              refresh = true;
+              core.warning(`Invalid env block, unticking the Deployment box: ${parsed.errors.join('; ')}`);
+              await updateBox(false);
+            } else if (deploy && parsed.state === 'missing') {
+              env = fde.DEFAULT_ENV;
+              await fde.updateBody(github, owner, repo, prNumber, fde.ensureEnvBlock);
+            }
+            refresh = refresh || deploy;
+
+            core.info(`deploy=${deploy} refresh=${refresh} (event=${context.eventName}/${action}, fork=${isFork}, env=${parsed.state})`);
             core.setOutput('deploy', String(deploy));
+            core.setOutput('refresh', String(refresh));
+            core.setOutput('pr_number', String(prNumber));
             // Build the commit seen at request time, not whatever the head is later
             core.setOutput('head_sha', pr.head.sha);
             core.setOutput('head_ref', pr.head.ref);
+            if (deploy) {
+              core.setOutput('env', JSON.stringify(env));
+              core.setOutput('env_id', fde.envId(env));
+            }
 
   dispatch-build:
     name: "🚀 Dispatch feature build"
@@ -210,12 +271,14 @@ jobs:
         env:
           HEAD_SHA: ${{ needs.decide.outputs.head_sha }}
           HEAD_REF: ${{ needs.decide.outputs.head_ref }}
+          ENV_JSON: ${{ needs.decide.outputs.env }}
+          ENV_ID: ${{ needs.decide.outputs.env_id }}
         with:
           script: |
             const { owner, repo } = context.repo;
             const prNumber = context.issue.number;
             const environment = `feature-pr-${prNumber}`;
-            const { HEAD_SHA: headSha, HEAD_REF: headRef } = process.env;
+            const { HEAD_SHA: headSha, HEAD_REF: headRef, ENV_JSON: envJson, ENV_ID: envId } = process.env;
 
             const { data: deployment } = await github.rest.repos.createDeployment({
               owner, repo,
@@ -228,7 +291,8 @@ jobs:
               production_environment: false,
               auto_merge: false,
               required_contexts: [],
-              payload: { pr_number: prNumber, head_ref: headRef }
+              // env is the validated env block; the deployment reads it from here
+              payload: { pr_number: prNumber, head_ref: headRef, env: JSON.parse(envJson), env_id: envId }
             });
 
             const { data: run } = await github.rest.actions.createWorkflowDispatch({
@@ -255,9 +319,63 @@ jobs:
               deployment_id: deployment.id,
               state: 'pending',
               log_url: run.html_url,
-              description: `Building ${headSha.slice(0, 7)}`,
+              description: `Building ${headSha.slice(0, 7)} · env ${envId}`,
               auto_inactive: false
             });
+
+  env-status:
+    name: "📝 Show the state of the env block"
+    needs: [decide, dispatch-build]
+    if: >-
+      always() && (
+        needs.decide.outputs.refresh == 'true' ||
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'deployment_status' && startsWith(github.event.deployment.environment, 'feature-pr-'))
+      )
+    concurrency:
+      # The latest run reads the latest state, so an older one can be dropped
+      group: feature-deploy-env-status-${{ github.event.deployment.payload.pr_number || inputs.pr_number || github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read # check out .github/scripts
+      deployments: read # find the latest deployment and the env it ran with
+      pull-requests: write # write the status line under the env block
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Write the status line
+        uses: actions/github-script@v9
+        env:
+          PR_NUMBER: ${{ github.event.deployment.payload.pr_number || inputs.pr_number || needs.decide.outputs.pr_number }}
+          DEPLOYMENT_ENVIRONMENT: ${{ github.event.deployment.environment }}
+        with:
+          script: |
+            const fde = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/feature-deploy-env.js`);
+            const { owner, repo } = context.repo;
+            const prNumber = Number(process.env.PR_NUMBER);
+            if (!Number.isSafeInteger(prNumber) || prNumber <= 0) {
+              core.setFailed('Invalid PR number');
+              return;
+            }
+            if (context.eventName === 'deployment_status' &&
+                process.env.DEPLOYMENT_ENVIRONMENT !== `feature-pr-${prNumber}`) {
+              core.info('The deployment does not belong to its PR environment, nothing to do.');
+              return;
+            }
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+            if (pr.state !== 'open' || pr.head.repo?.full_name !== `${owner}/${repo}`) {
+              core.info(`PR #${prNumber} is closed or from a fork, nothing to do.`);
+              return;
+            }
+
+            const top = await fde.currentDeployment(github, owner, repo, prNumber);
+            core.info(`Latest deployment: ${top ? `${top.state} ${top.sha} env ${top.envId}` : 'none'}`);
+            await fde.updateBody(github, owner, repo, prNumber,
+              body => fde.setEnvStatus(body, fde.statusLines(fde.parseEnvBlock(body), top)));
 
   deactivate:
     name: "🧹 Deactivate feature deployments"

@@ -129,7 +129,7 @@ public class VariableApiTest extends IntegrationTest {
   @DisplayName("Retrieve variables for scenario")
   @Test
   @Order(2)
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void retrieveVariableForScenarioTest() throws Exception {
     // -- EXECUTE --
     String response =

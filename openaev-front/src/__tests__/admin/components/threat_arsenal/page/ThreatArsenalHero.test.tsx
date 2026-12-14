@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (key: string) => key }) }));
 vi.mock(import('../../../../../utils/utils'), async importOriginal => ({
   ...await importOriginal(),
-  isFeatureEnabled: () => true,
+  useIsFeatureEnabled: () => true,
 }));
 vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({ searchThreatArsenalActions: () => Promise.resolve({ data: { totalElements: 12 } }) }));
 vi.mock('../../../../../actions/catalog/payload-catalog-actions', () => ({ searchAvailableActions: () => Promise.resolve({ data: { totalElements: 4 } }) }));

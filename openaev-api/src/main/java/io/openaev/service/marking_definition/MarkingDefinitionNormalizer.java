@@ -3,7 +3,7 @@ package io.openaev.service.marking_definition;
 import java.util.Locale;
 
 /** What creating a marking definition by hand and importing one have in common. */
-final class MarkingDefinitionNormalizer {
+public final class MarkingDefinitionNormalizer {
 
   private MarkingDefinitionNormalizer() {}
 
@@ -12,7 +12,7 @@ final class MarkingDefinitionNormalizer {
    * {@link io.openaev.config.MarkingScopeResolver} groups a caller's clearance by {@code type} in a
    * plain {@code HashMap}.
    */
-  static String normalize(String value) {
+  public static String normalize(String value) {
     return value == null ? null : value.trim().toUpperCase(Locale.ROOT);
   }
 }

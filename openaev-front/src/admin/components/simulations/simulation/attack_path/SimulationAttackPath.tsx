@@ -41,7 +41,7 @@ import type {
 } from '../../../../../utils/api-types';
 import { MESSAGING$ } from '../../../../../utils/Environment';
 import useRemainingViewportHeight from '../../../../../utils/hooks/useRemainingViewportHeight';
-import { download, isFeatureEnabled } from '../../../../../utils/utils';
+import { download, useIsFeatureEnabled } from '../../../../../utils/utils';
 import ChainingUpdatedBanner from '../../../chaining/ChainingUpdatedBanner';
 import useSnapshotUpdated from '../../../chaining/useSnapshotUpdated';
 import useOpenLaunchedSimulation from '../../../scenarios/launch/useOpenLaunchedSimulation';
@@ -279,7 +279,7 @@ const SimulationAttackPath = ({ scenarioExerciseIds, scenarioId, hideLaunchCta =
   });
   // Logging verdicts are in play when the preview feature is on, or when the graph already holds a
   // logged-only verdict recorded while it was on: a yellow node then keeps its legend entry.
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const showsLogging = useMemo(
     () => isLoggingEnabled
       || (dto?.attackPathNodes ?? []).some(n => n.status === 'YELLOW')

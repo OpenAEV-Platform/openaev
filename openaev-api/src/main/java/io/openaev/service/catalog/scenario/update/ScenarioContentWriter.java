@@ -62,7 +62,7 @@ public class ScenarioContentWriter {
 
   private void writeVariables(Scenario scenario, JsonNode values) {
     Map<String, Variable> current =
-        variableService.variablesFromScenario(scenario.getId()).stream()
+        variableService.variablesOfScenario(scenario).stream()
             .collect(Collectors.toMap(Variable::getKey, Function.identity()));
     current.forEach(
         (key, variable) -> {

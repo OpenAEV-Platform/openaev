@@ -31,7 +31,11 @@ public class CVEOutputProcessor extends FindingCapableOutputProcessor {
             new ContractOutputField(ASSET_ID, ContractOutputTechnicalType.Text, false),
             new ContractOutputField(ID, ContractOutputTechnicalType.Text, true),
             new ContractOutputField(HOST, ContractOutputTechnicalType.Text, true),
-            new ContractOutputField(SEVERITY, ContractOutputTechnicalType.Text, true)),
+            new ContractOutputField(SEVERITY, ContractOutputTechnicalType.Text, true),
+            new ContractOutputField(
+                FindingService.OBSERVED_AT, ContractOutputTechnicalType.Text, false),
+            new ContractOutputField(
+                FindingService.OBSERVATION, ContractOutputTechnicalType.Text, false)),
         findingService);
     this.injectExpectationService = injectExpectationService;
   }

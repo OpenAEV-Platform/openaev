@@ -23,7 +23,7 @@ import { type InjectorContractConverted } from '../../../../../utils/api-types-c
 import { useAppDispatch } from '../../../../../utils/hooks';
 import useDataLoader from '../../../../../utils/hooks/useDataLoader';
 import computeAttackPatterns from '../../../../../utils/injector_contract/InjectorContractUtils';
-import { isEmptyField, isFeatureEnabled, isNotEmptyField } from '../../../../../utils/utils';
+import { isEmptyField, isNotEmptyField, useIsFeatureEnabled } from '../../../../../utils/utils';
 import { getContractFieldDefaultValue, parseContractFields } from '../../../chaining/logic/drawer/ConfigureActionDetail.utils';
 import PayloadContractVersionSelect from '../../../threat_arsenal/versions/PayloadContractVersionSelect';
 import { predefinedExpectations } from '../expectations/ExpectationUtils';
@@ -68,7 +68,7 @@ const InjectCreationConfig: FunctionComponent<Props> = ({
   variablesFromExerciseOrScenario = [],
 }) => {
   const { t, tPick } = useFormatter();
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const dispatch = useAppDispatch();
 
   // InjectForm always calls handleClose() after a successful submit. Here the

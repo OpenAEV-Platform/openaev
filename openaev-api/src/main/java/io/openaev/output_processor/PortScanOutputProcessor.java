@@ -27,7 +27,11 @@ public class PortScanOutputProcessor extends FindingCapableOutputProcessor {
             new ContractOutputField(ASSET_ID, ContractOutputTechnicalType.Text, false),
             new ContractOutputField(HOST, ContractOutputTechnicalType.Text, true),
             new ContractOutputField(PORT, ContractOutputTechnicalType.Text, true),
-            new ContractOutputField(SERVICE, ContractOutputTechnicalType.Text, true)),
+            new ContractOutputField(SERVICE, ContractOutputTechnicalType.Text, true),
+            new ContractOutputField(
+                FindingService.OBSERVED_AT, ContractOutputTechnicalType.Text, false),
+            new ContractOutputField(
+                FindingService.OBSERVATION, ContractOutputTechnicalType.Text, false)),
         findingService);
   }
 

@@ -118,6 +118,30 @@ public class ScopeService {
   }
 
   /**
+   * The marking of each asset of the run as frozen in the launch photos of its scope rules. An
+   * asset absent from them, or frozen before the photos carried markings, is left out: its live
+   * marking applies.
+   *
+   * @param workflowId the RUN workflow
+   * @return the sorted marking ids by asset id, empty for an asset unmarked at launch
+   */
+  public Map<String, List<String>> getLaunchMarkingsByAssetId(String workflowId) {
+    Map<String, List<String>> byAsset = new HashMap<>();
+    for (WorkflowScopeRule rule : workflowScopeRuleRepository.findAllByWorkflowId(workflowId)) {
+      ScopeRuleSnapshot launch = rule.getSnapshotStart();
+      if (launch == null || launch.getAssets() == null) {
+        continue;
+      }
+      for (ScopeRuleSnapshot.AssetSnapshot asset : launch.getAssets()) {
+        if (asset.getMarkingIds() != null) {
+          byAsset.putIfAbsent(asset.getId(), asset.getMarkingIds());
+        }
+      }
+    }
+    return byAsset;
+  }
+
+  /**
    * Returns the assets that are in scope for the given workflow and that are not denied by a value
    * in the denylist
    *

@@ -42,6 +42,8 @@ import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestExecutionListeners;
@@ -434,6 +436,57 @@ public class InjectorContractContentUtilsTest {
           .inPath("fields.[0].availableExpectations.[3].expectation_expiration_time")
           .asNumber()
           .isEqualTo(expectedVulnerabilityExpirationTime);
+    }
+  }
+
+  @Nested
+  @DisplayName("Set expectations")
+  class SetExpectations {
+
+    private InjectorContract contractWithPredefinedExpectations() {
+      ArrayNode predefinedExpectations = mapper.createArrayNode();
+      predefinedExpectations.add(createExpectation(PREVENTION));
+      predefinedExpectations.add(createExpectation(DETECTION));
+      return InjectorContractFixture.createInjectorContract(
+          createContentWithFieldExpectations(
+              CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS,
+              CONTRACT_ELEMENT_CONTENT_TYPE_EXPECTATION,
+              MULTIPLE,
+              predefinedExpectations));
+    }
+
+    @ParameterizedTest(name = "content: {0}")
+    @ValueSource(strings = {"{}", "{\"expectations\": null}"})
+    @DisplayName("Content without expectations takes the predefined ones of the contract")
+    void given_noExpectations_should_addPredefinedExpectations(String content)
+        throws JsonProcessingException {
+      // Arrange
+      InjectorContract contract = contractWithPredefinedExpectations();
+
+      // Act
+      ObjectNode result =
+          injectorContractContentUtils.setExpectations(
+              contract, (ObjectNode) mapper.readTree(content));
+
+      // Assert
+      assertThatJson(result)
+          .inPath("expectations[*].expectation_name")
+          .isArray()
+          .containsExactly(PREVENTION, DETECTION);
+    }
+
+    @Test
+    @DisplayName("Empty expectations stay empty")
+    void given_emptyExpectations_should_keepThemEmpty() throws JsonProcessingException {
+      // Arrange
+      InjectorContract contract = contractWithPredefinedExpectations();
+      ObjectNode content = (ObjectNode) mapper.readTree("{\"expectations\": []}");
+
+      // Act
+      ObjectNode result = injectorContractContentUtils.setExpectations(contract, content);
+
+      // Assert
+      assertThatJson(result).inPath(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS).isArray().isEmpty();
     }
   }
 

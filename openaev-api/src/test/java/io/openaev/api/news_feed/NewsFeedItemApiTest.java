@@ -4,7 +4,6 @@ import static io.openaev.api.news_feed.NewsFeedItemApi.TENANT_NEWS_FEED_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -19,8 +18,6 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.NewsFeedItemRepository;
 import io.openaev.database.repository.TenantXtmHubRegistrationRepository;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.UserService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.NewsFeedItemFixture;
@@ -38,7 +35,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,13 +55,10 @@ class NewsFeedItemApiTest extends IntegrationTest {
   @Autowired private UserRepository userRepository;
   @Autowired private UserService userService;
 
-  @MockitoBean private PreviewFeatureService previewFeatureService;
-
   private String tenantId;
 
   @BeforeEach
   void setUp() throws Exception {
-    when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED)).thenReturn(true);
     tenantId = tenantHelper.createTenantWithCurrentUser("news-feed-tenant").getId();
   }
 
@@ -391,23 +384,6 @@ class NewsFeedItemApiTest extends IntegrationTest {
       assertThatJson(response).node("totalElements").isEqualTo(1);
       assertThatJson(response).node("content[0].news_feed_item_title").isEqualTo("Mine");
     }
-
-    @Test
-    @DisplayName("Given the feature disabled, should not find the endpoint")
-    void given_featureDisabled_should_returnNotFound() throws Exception {
-      // Arrange
-      registerTenant(XtmHubRegistrationStatus.REGISTERED);
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED))
-          .thenReturn(false);
-
-      // Act & Assert
-      mvc.perform(
-              post(SEARCH_URI, tenantId)
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(PaginationFixture.getDefault().build()))
-                  .with(csrf()))
-          .andExpect(status().isNotFound());
-    }
   }
 
   @Nested
@@ -490,18 +466,6 @@ class NewsFeedItemApiTest extends IntegrationTest {
 
       // Assert
       assertThat(response).isEqualTo("1");
-    }
-
-    @Test
-    @DisplayName("Given the feature disabled, should not find the endpoint")
-    void given_featureDisabled_should_returnNotFound() throws Exception {
-      // Arrange
-      registerTenant(XtmHubRegistrationStatus.REGISTERED);
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED))
-          .thenReturn(false);
-
-      // Act & Assert
-      mvc.perform(get(UNREAD_COUNT_URI, tenantId)).andExpect(status().isNotFound());
     }
   }
 
@@ -622,20 +586,6 @@ class NewsFeedItemApiTest extends IntegrationTest {
 
       // Assert
       assertThat(isRead(item)).isTrue();
-    }
-
-    @Test
-    @DisplayName("Given the feature disabled, should not find the endpoint")
-    void given_featureDisabled_should_returnNotFound() throws Exception {
-      // Arrange
-      registerTenant(XtmHubRegistrationStatus.REGISTERED);
-      NewsFeedItem item = saveItem(userService.currentUser(), "hub-1", false);
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.XTM_HUB_NEWS_FEED))
-          .thenReturn(false);
-
-      // Act & Assert
-      mvc.perform(put(READ_ALL_URI, tenantId).with(csrf())).andExpect(status().isNotFound());
-      assertThat(isRead(item)).isFalse();
     }
   }
 }

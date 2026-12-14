@@ -155,6 +155,10 @@ final class HandledErrorRollbackRules {
               "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
           entry(
+              "InjectExecutionStep#run -> TenantUserService.findMembers",
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
+                  + " while the transaction is not rollback-only"),
+          entry(
               "InjectExecutionStep#run -> AgentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant",
               "rethrows as ChainingException; a missing token is returned as empty, so only a"
                   + " technical failure reaches the catch, and the UnexecutableInjectException catch"
@@ -169,6 +173,13 @@ final class HandledErrorRollbackRules {
           entry(
               "ManagerCreator#createManager -> IntegrationFactory.sync",
               "rethrows as RuntimeException"),
+          entry(
+              "PhishingTrackingService#captureCredentials -> MarkingDefinitionService.findAllByIds",
+              "reached only through the deferred copy of AttackPathFindingIngestionService"
+                  + "#copyFindingAfterCommit, which runs in afterCommit (or, with no synchronization,"
+                  + " in a transaction of its own) and catches its own failures: the read never runs"
+                  + " in the caller's transaction, so it cannot mark it rollback-only. The bytecode"
+                  + " call graph follows the lambda body, not that runtime distinction"),
 
           // --- Known defects: the catch returns a success and the commit then fails. ---
           entry(

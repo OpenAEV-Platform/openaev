@@ -8,7 +8,7 @@ import Empty from '../../../../components/Empty';
 import { useFormatter } from '../../../../components/i18n';
 import Loader from '../../../../components/Loader';
 import { type GlobalScoreBySimulationEndDate, type ScenarioStatistic } from '../../../../utils/api-types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { expectationTypeColor, expectationTypeIcon } from '../../common/ExpectationIconByType';
 import { expectationResultTypes, expectationTypeLabelKey } from '../../common/injects/expectations/Expectation';
 import SamplePreview from '../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
@@ -235,7 +235,7 @@ const TrendTile: FunctionComponent<{
 
 const ScenarioDistributionByExercise: FunctionComponent<Props> = ({ scenarioId }) => {
   const { t } = useFormatter();
-  const isLoggingEnabled = isFeatureEnabled('LOGGING_EXPECTATION');
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
 
   const [loadingScenarioStatistics, setLoadingScenarioStatistics] = useState(true);
   const [statistic, setStatistic] = useState<ScenarioStatistic>();

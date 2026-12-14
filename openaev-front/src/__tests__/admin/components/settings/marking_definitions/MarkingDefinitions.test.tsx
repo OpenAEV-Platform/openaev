@@ -82,8 +82,8 @@ vi.mock('../../../../../components/common/queryable/useQueryableWithLocalStorage
 }));
 
 // Renders the toolbar buttons, loads one marking definition, and shows how many reloads were asked.
-vi.mock('../../../../../components/common/queryable/pagination/PaginationComponentV2', () => ({
-  default: ({
+vi.mock('../../../../../components/common/queryable/pagination/PaginationComponentV2', () => {
+  const PaginationComponentV2 = ({
     topBarButtons,
     setContent,
     setLoading,
@@ -113,8 +113,9 @@ vi.mock('../../../../../components/common/queryable/pagination/PaginationCompone
         {topBarButtons}
       </div>
     );
-  },
-}));
+  };
+  return { default: PaginationComponentV2 };
+});
 
 import MarkingDefinitions from '../../../../../admin/components/settings/marking_definitions/MarkingDefinitions';
 

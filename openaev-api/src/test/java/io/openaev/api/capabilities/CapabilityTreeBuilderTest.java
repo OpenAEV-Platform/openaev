@@ -308,13 +308,14 @@ class CapabilityTreeBuilderTest {
 
   @Test
   @DisplayName(
-      "Service role capabilities should contain AGENT_RUNTIME_ACCESS, INSTALL_AGENT and AGENT_DOCUMENT_ACCESS")
+      "Service role capabilities should contain AGENT_RUNTIME_ACCESS, INSTALL_AGENT, AGENT_DOCUMENT_ACCESS and RESOLVE_INJECT_DOCUMENT")
   void given_serviceRoleCapabilities_should_containExpectedCapabilities() {
     // -- ASSERT --
     assertThat(AGENT.access().capabilities())
         .containsExactlyInAnyOrder(
             Capability.AGENT_RUNTIME_ACCESS,
             Capability.AGENT_DOCUMENT_ACCESS,
+            Capability.RESOLVE_INJECT_DOCUMENT,
             Capability.INSTALL_AGENT);
   }
 

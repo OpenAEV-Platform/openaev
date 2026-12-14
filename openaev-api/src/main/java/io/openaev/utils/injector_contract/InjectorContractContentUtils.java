@@ -504,18 +504,19 @@ public class InjectorContractContentUtils {
   /**
    * Ensures the inject content has expectations populated.
    *
-   * <p>If the content does not already contain expectations, this method reads the injector
-   * contract's predefined expectations and injects them into the content with a default score of
-   * 100. If expectations are already present, the content is returned unchanged.
+   * <p>If the content has no expectations field, or a {@code null} one, this method reads the
+   * injector contract's predefined expectations and injects them into the content with a default
+   * score of 100. Otherwise the content is returned unchanged: an empty array means the user
+   * removed every expectation, and it stays empty.
    *
    * @param injectorContract the contract defining the available predefined expectations
    * @param finalContent the inject content node to populate; may be {@code null}
-   * @return the updated content node with expectations set, or the original if already populated
+   * @return the updated content node with expectations set, or the original if already set
    */
   public ObjectNode setExpectations(InjectorContract injectorContract, ObjectNode finalContent) {
-    if (finalContent == null
-        || finalContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS) == null
-        || finalContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS).isEmpty()) {
+    JsonNode expectations =
+        finalContent == null ? null : finalContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS);
+    if (expectations == null || expectations.isNull()) {
       try {
         JsonNode jsonNode = mapper.readTree(injectorContract.getContent());
         List<JsonNode> contractElements =
@@ -544,14 +545,7 @@ public class InjectorContractContentUtils {
                       newExpectation.put("expectation_score", 100);
                       predefinedExpectations.add(newExpectation);
                     });
-            // We need the remove in case there are empty expectations because put is deprecated and
-            // putifabsent doesn't replace empty expectations
-            if (finalContent.has(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS)
-                && finalContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS).isEmpty()) {
-              finalContent.remove(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS);
-            }
-            finalContent.putIfAbsent(
-                CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS, predefinedExpectations);
+            finalContent.set(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS, predefinedExpectations);
           }
         }
       } catch (JsonProcessingException e) {

@@ -581,6 +581,30 @@ class ScopeSnapshotServiceTest {
     }
 
     @Test
+    @DisplayName(
+        "should freeze the marking of an asset at launch, sorted, and keep it out of the status")
+    void given_markedAsset_should_freezeItsMarkingOutOfTheStatus() {
+      // Arrange
+      Asset marked = asset("a1", "Prod server");
+      marked.setMarkingIds(new String[] {"red", "amber"});
+      when(assetService.asset("a1")).thenReturn(marked);
+      when(collectorRepository.findAllActiveByTenantIdAndSecurityPlatformIsNotNull(anyString()))
+          .thenReturn(List.of());
+      WorkflowScopeRule rule = assetRule("a1", null, null);
+      Workflow run = Workflow.builder().status(WorkflowStatus.RUN).build();
+      run.getWorkflowScopeRules().add(rule);
+
+      // Act
+      scopeSnapshotService.freezeLaunch(run, "tenant-1");
+      marked.setMarkingIds(new String[] {"green"});
+
+      // Assert
+      assertEquals(
+          List.of("amber", "red"), rule.getSnapshotStart().getAssets().getFirst().getMarkingIds());
+      assertEquals(ScopeRuleSnapshotStatus.RESOLVED, scopeSnapshotService.computeStatus(rule));
+    }
+
+    @Test
     @DisplayName("should read the team of a rule copied for launch in the run's tenant")
     void given_teamRuleCopiedForLaunch_should_resolveTheTeamInTheRunsTenant() {
       // Arrange: a rule copied for a launch has no tenant until the run is saved

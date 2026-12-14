@@ -57,6 +57,8 @@ public interface GroupRepository
 
   List<Group> findAllByTenantIdAndAutoNewMarkingTrue(String tenantId);
 
+  boolean existsByTenantIdAndAutoNewMarkingTrueAndUsersId(String tenantId, String userId);
+
   List<Group> findAllByTenantIdAndMarkingsId(String tenantId, String markingId);
 
   List<Group> findByTenantIdAndName(String tenantId, String name);

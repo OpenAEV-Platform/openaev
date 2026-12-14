@@ -22,6 +22,7 @@ import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.StepTargetingService;
+import io.openaev.service.chaining.StepTargetingService.StepTargeting;
 import io.openaev.service.payload.PayloadRevocationService;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.validation.constraints.NotNull;
@@ -570,14 +571,15 @@ public class HealthCheckUtils {
     for (Step step : steps) {
       List<Condition> stepConditions =
           step.getId() == null ? List.of() : conditionsByStep.getOrDefault(step.getId(), List.of());
-      if (stepTargetingService.isAssetCentric(step)) {
+      StepTargeting targeting = stepTargetingService.classifyTargeting(step);
+      if (targeting == StepTargeting.ASSETS) {
         hasTechnicalStep = true;
         technicalStepNeedsScope =
             technicalStepNeedsScope
                 || (!stepTargetingService.hasExplicitTechnicalTargets(step)
                     && !stepTargetingService.hasTargetFeedingMapperConditions(
                         step, stepConditions, true));
-      } else {
+      } else if (targeting == StepTargeting.AUDIENCE) {
         // All-teams mode targets the whole scope audience (teams and players) at execution.
         audienceStepNeedsScope =
             audienceStepNeedsScope

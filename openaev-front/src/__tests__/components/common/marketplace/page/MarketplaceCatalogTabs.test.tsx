@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ catalogEnabled: true }));
 vi.mock('../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (key: string) => key }) }));
 vi.mock(import('../../../../../utils/utils'), async importOriginal => ({
   ...await importOriginal(),
-  isFeatureEnabled: () => mocks.catalogEnabled,
+  useIsFeatureEnabled: () => mocks.catalogEnabled,
 }));
 
 const { default: MarketplaceCatalogTabs } = await import('../../../../../components/common/marketplace/page/MarketplaceCatalogTabs');

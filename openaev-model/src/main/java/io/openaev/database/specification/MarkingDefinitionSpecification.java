@@ -2,7 +2,9 @@ package io.openaev.database.specification;
 
 import io.openaev.context.MarkingCtx;
 import io.openaev.database.model.MarkingDefinition;
+import jakarta.persistence.criteria.Expression;
 import java.util.Collection;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.data.jpa.domain.Specification;
@@ -44,5 +46,26 @@ public class MarkingDefinitionSpecification {
 
   public static Specification<MarkingDefinition> typeSpecification(String type) {
     return (root, query, criteriaBuilder) -> criteriaBuilder.equal(root.get("type"), type);
+  }
+
+  /**
+   * Matches the definitions whose label, as {@code markingLabel} in {@code
+   * openaev-front/src/utils/markings.ts} displays it, contains the text, ignoring case: the
+   * definition as is when it already carries its type ({@code TLP:RED}), {@code TYPE:DEFINITION}
+   * otherwise.
+   */
+  public static Specification<MarkingDefinition> labelContains(String text) {
+    String needle = text.toLowerCase(Locale.ROOT);
+    return (root, query, cb) -> {
+      Expression<String> type = cb.lower(root.get("type"));
+      Expression<String> definition = cb.lower(root.get("definition"));
+      Expression<String> typePrefix = cb.concat(type, ":");
+      Expression<String> label =
+          cb.<String>selectCase()
+              .when(cb.equal(cb.locate(definition, typePrefix), 1), definition)
+              .otherwise(cb.concat(typePrefix, definition));
+      // locate() looks for the text as is: no LIKE wildcard to escape.
+      return cb.greaterThan(cb.locate(label, needle), 0);
+    };
   }
 }

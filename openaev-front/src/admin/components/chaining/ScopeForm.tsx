@@ -15,6 +15,7 @@ import { searchTeamByIdAsOption, searchTeams } from '../../../actions/teams/team
 import { searchPlayerByIdAsOption } from '../../../actions/users/User';
 import ClickableList, { type ClickableListElements } from '../../../components/common/ClickableList';
 import { SectionLabel } from '../../../components/common/detail/EntityDetailCommon';
+import markingsColumn from '../../../components/common/list/markingsColumn';
 import PaginationComponentV2 from '../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../components/common/queryable/QueryableUtils';
 import { useQueryable } from '../../../components/common/queryable/useQueryableWithLocalStorage';
@@ -30,7 +31,7 @@ import useDataLoader from '../../../utils/hooks/useDataLoader';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
 import { buildTenantApiPath } from '../../../utils/url-helper';
-import { download } from '../../../utils/utils';
+import { download, useIsFeatureEnabled } from '../../../utils/utils';
 import AssetCategoryIcon from '../assets/AssetCategoryIcon';
 import AssetStatus from '../assets/AssetStatus';
 import {
@@ -103,6 +104,8 @@ const ScopeForm: FunctionComponent<ScopeFormProps> = ({
   const theme = useTheme();
   const dispatch = useAppDispatch();
   const ability = useAbility();
+
+  const markingEnabled = useIsFeatureEnabled('MARKING');
 
   // Each Add tab is gated on its own capability: the asset tabs need the global asset search,
   // the teams / persons tabs only need the teams & players capability. A user granted on the
@@ -248,7 +251,7 @@ const ScopeForm: FunctionComponent<ScopeFormProps> = ({
             <PlatformIcon platform={endpoint.endpoint_platform} width={20} marginRight={theme.spacing(2)} />
           </div>
         ),
-        width: 10,
+        width: markingEnabled ? 5 : 10,
       },
       {
         field: 'endpoint_agents_executor',
@@ -295,13 +298,19 @@ const ScopeForm: FunctionComponent<ScopeFormProps> = ({
         },
         width: 15,
       },
+      ...(markingEnabled
+        ? [{
+            ...markingsColumn('asset_markings', (endpoint: EndpointOutput) => endpoint.asset_markings),
+            width: 10,
+          }]
+        : []),
       {
         field: 'asset_tags',
         value: (endpoint: EndpointOutput) => <ItemTags variant="reduced-view" tags={endpoint.asset_tags} />,
-        width: 20,
+        width: markingEnabled ? 15 : 20,
       },
     ],
-  }), [executorsMap]);
+  }), [executorsMap, markingEnabled]);
 
   const addEndpoint = (_id: string, endpoint: EndpointOutput) => {
     onEndpointIdsChange([...selectedEndpointIds, endpoint.asset_id]);

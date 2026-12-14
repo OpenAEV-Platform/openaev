@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboardParameters;
 import io.openaev.database.model.Filters;
+import io.openaev.database.model.Grant;
+import io.openaev.database.raw.RawGrant;
 import io.openaev.database.raw.RawUserAuth;
 import io.openaev.engine.EngineType;
 import io.openaev.engine.EsModel;
@@ -16,8 +18,15 @@ import io.openaev.engine.query.EsEntities;
 import io.openaev.engine.query.EsSeries;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public interface EngineService {
@@ -215,7 +224,8 @@ public interface EngineService {
       String entityName, Map<String, List<String>> filterValueMap);
 
   /**
-   * Global search on ES
+   * Global search on ES. It applies the tenant scope only, never the grants of the user: use {@link
+   * #searchInScopes} for a search scoped by grants.
    *
    * @param ctx the tenant scope of the request
    * @param user the user to use
@@ -224,6 +234,120 @@ public interface EngineService {
    * @return the list of results
    */
   List<EsSearch> search(TxCtx ctx, RawUserAuth user, String search, Filters.FilterGroup filter);
+
+  /**
+   * Global search on ES for a caller that reads every scenario and simulation of the scope: no
+   * grant scope is applied. The caller decides that, never the engine.
+   *
+   * @param ctx the tenant scope of the request
+   * @param search the search string
+   * @param filter a list of filters
+   * @return the list of results
+   */
+  List<EsSearch> searchUnscoped(TxCtx ctx, String search, Filters.FilterGroup filter);
+
+  /**
+   * One part of a global search: the documents of the tenants of {@code ctx} that are read either
+   * all together ({@link #everything}) or through the grants of a user ({@link #granted}).
+   */
+  final class SearchScope {
+    private final TxCtx ctx;
+    private final RawUserAuth user;
+
+    private SearchScope(TxCtx ctx, RawUserAuth user) {
+      this.ctx = ctx;
+      this.user = user;
+    }
+
+    /** Every document of the tenants of {@code ctx}. */
+    public static SearchScope everything(TxCtx ctx) {
+      return new SearchScope(Objects.requireNonNull(ctx, "ctx"), null);
+    }
+
+    /** The documents of the tenants of {@code ctx} that {@code user} reads through its grants. */
+    public static SearchScope granted(TxCtx ctx, RawUserAuth user) {
+      return new SearchScope(
+          Objects.requireNonNull(ctx, "ctx"), Objects.requireNonNull(user, "user"));
+    }
+
+    public TxCtx ctx() {
+      return ctx;
+    }
+
+    /** The user whose grants scope this part, null for {@link #everything}. */
+    public RawUserAuth user() {
+      return user;
+    }
+
+    /**
+     * The scopes of a search with the tenants that carry the same grants taken together: the number
+     * of parts follows the number of distinct grant sets, not the number of tenants. A scope that
+     * does not name its tenants is left as it is.
+     */
+    public static List<SearchScope> merged(List<SearchScope> scopes) {
+      Map<List<Object>, SearchScope> firstOfSet = new LinkedHashMap<>();
+      Map<List<Object>, Set<String>> tenantsOfSet = new LinkedHashMap<>();
+      List<SearchScope> unnamed = new ArrayList<>();
+      for (SearchScope scope : scopes) {
+        if (scope.ctx instanceof TxCtx.Restricted restricted) {
+          List<Object> key = scope.grantSet();
+          firstOfSet.putIfAbsent(key, scope);
+          tenantsOfSet
+              .computeIfAbsent(key, k -> new LinkedHashSet<>())
+              .addAll(restricted.tenantIds());
+        } else {
+          unnamed.add(scope);
+        }
+      }
+      List<SearchScope> merged = new ArrayList<>();
+      firstOfSet.forEach(
+          (key, first) ->
+              merged.add(new SearchScope(TxCtx.forTenants(tenantsOfSet.get(key)), first.user)));
+      merged.addAll(unnamed);
+      return merged;
+    }
+
+    /**
+     * What the grant scope of this part depends on: two parts with an equal set scope alike. The
+     * key follows the {@code searchGrantScope} of the three engines (ES8, ES9, OpenSearch 3), which
+     * reads the SCENARIO and SIMULATION grants only.
+     */
+    private List<Object> grantSet() {
+      if (user == null) {
+        return List.of("everything");
+      }
+      if (user.getUser_admin()) {
+        return List.of("granted", true);
+      }
+      return List.of(
+          "granted",
+          false,
+          grantedIds(Grant.GRANT_RESOURCE_TYPE.SCENARIO),
+          grantedIds(Grant.GRANT_RESOURCE_TYPE.SIMULATION));
+    }
+
+    /** The ids granted on one resource type: the source of the key is {@code searchGrantScope}. */
+    private Set<String> grantedIds(Grant.GRANT_RESOURCE_TYPE type) {
+      return user.getUser_grants().stream()
+          .filter(grant -> grant.getGrant_resource_type() == type)
+          .map(RawGrant::getGrant_resource)
+          .collect(Collectors.toCollection(TreeSet::new));
+    }
+  }
+
+  /**
+   * Global search on ES in one query: a document matches when it matches one of the scopes, the
+   * tenants that carry the same grants taken together. The request scope {@code ctx} applies to
+   * every document.
+   *
+   * @param ctx the tenant scope of the request
+   * @param scopes the parts of the search; none gets no result
+   * @param search the search string
+   * @param filter a list of filters
+   * @return the list of results, best score first
+   */
+  List<EsSearch> searchInScopes(
+      TxCtx ctx, List<SearchScope> scopes, String search, Filters.FilterGroup filter);
 
   /**
    * Indexes a single document into the specified search engine index.

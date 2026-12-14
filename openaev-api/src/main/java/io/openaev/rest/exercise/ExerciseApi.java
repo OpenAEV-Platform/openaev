@@ -54,6 +54,7 @@ import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.settings.TenantSettingsService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -70,6 +71,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -80,6 +82,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Propagation;
@@ -94,6 +97,7 @@ public class ExerciseApi extends RestBehavior {
 
   public static final String EXERCISE_URI = "/api/exercises";
   public static final String TENANT_EXERCISE_URI = TENANT_PREFIX + "/exercises";
+  public static final String COMMUNICATION_ATTACHMENT_URI = "/api/communications/attachment";
 
   // region repositories
   private final LogRepository logRepository;
@@ -105,7 +109,6 @@ public class ExerciseApi extends RestBehavior {
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final LogRepository exerciseLogRepository;
   private final ComcheckRepository comcheckRepository;
-  private final InjectRepository injectRepository;
   private final ObjectiveRepository objectiveRepository;
   private final EvaluationRepository evaluationRepository;
   private final KillChainPhaseRepository killChainPhaseRepository;
@@ -130,6 +133,7 @@ public class ExerciseApi extends RestBehavior {
   private final ScenarioService scenarioService;
   private final UserService userService;
   private final TenantSettingsService tenantSettingsService;
+  private final TenantUserService tenantUserService;
   private final WorkflowService workflowService;
   private final WorkflowOwnerScope workflowOwnerScope;
   private final ExpectationsDriftService expectationsDriftService;
@@ -495,7 +499,9 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
     Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(input.getPlayersIds());
+    // Players of a team are members of the team's tenant: other ids are ignored.
+    List<User> teamUsers =
+        tenantUserService.findMembers(team.getTenant().getId(), input.getPlayersIds());
     // Reserved service/connector accounts are system users, never players: silently drop them so
     // team membership stays consistent with the player lists that hide them.
     List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);
@@ -1044,7 +1050,7 @@ public class ExerciseApi extends RestBehavior {
   private static final Pattern COMMUNICATION_ID_IN_ATTACHMENT_PATTERN =
       Pattern.compile("/communications/([^/]+)/");
 
-  @GetMapping("/api/communications/attachment")
+  @GetMapping(COMMUNICATION_ATTACHMENT_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   public void downloadAttachment(TxCtx ctx, @RequestParam String file, HttpServletResponse response)
@@ -1074,8 +1080,15 @@ public class ExerciseApi extends RestBehavior {
             .getFileContainer(tenantId, file)
             .or(() -> fileService.getFileContainer(Tenant.DEFAULT_TENANT_UUID, file))
             .orElseThrow(ElementNotFoundException::new);
+    // The attachment path ends with the file name the mail import stored, as is; the object store
+    // hands back a non-ASCII name MIME-encoded.
+    String fileName = file.substring(matcher.end());
     response.addHeader(
-        HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + fileContainer.getName());
+        HttpHeaders.CONTENT_DISPOSITION,
+        ContentDisposition.attachment()
+            .filename(fileName, StandardCharsets.UTF_8)
+            .build()
+            .toString());
     response.addHeader(HttpHeaders.CONTENT_TYPE, fileContainer.getContentType());
     response.setStatus(HttpServletResponse.SC_OK);
     fileContainer.getInputStream().transferTo(response.getOutputStream());
@@ -1213,7 +1226,7 @@ public class ExerciseApi extends RestBehavior {
       description = "Get all channels used by articles for a given simulation")
   @Transactional
   public Iterable<Channel> channels(TxCtx ctx, @PathVariable String exerciseId) {
-    return this.channelService.channelsForSimulation(exerciseId);
+    return this.channelService.channelsForSimulation(ctx, exerciseId);
   }
 
   @GetMapping({

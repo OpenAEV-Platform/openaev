@@ -11,6 +11,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @DisplayName("Inject content utils")
 class InjectContentUtilsTest {
@@ -63,6 +65,33 @@ class InjectContentUtilsTest {
 
       // Assert
       assertThat(targets).isEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("Asset selector")
+  class AssetSelector {
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({"assets, true", "asset_group, true", "manual, false", "asset-groups, false"})
+    @DisplayName("given_selector_should_tellWhetherItSelectsAssets")
+    void given_selector_should_tellWhetherItSelectsAssets(String selector, boolean expected) {
+      // Act
+      boolean selectsAssets = InjectContentUtils.contentSelectsAssets(content(selector, null));
+
+      // Assert
+      assertThat(selectsAssets).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("given_noSelector_should_notSelectAssets")
+    void given_noSelector_should_notSelectAssets() {
+      // Arrange
+      ObjectNode content = MAPPER.createObjectNode().putNull(TARGET_SELECTOR_CONTENT_KEY);
+
+      // Act + Assert
+      assertThat(InjectContentUtils.contentSelectsAssets(content)).isFalse();
+      assertThat(InjectContentUtils.contentSelectsAssets(null)).isFalse();
     }
   }
 }

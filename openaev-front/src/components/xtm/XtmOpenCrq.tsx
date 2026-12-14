@@ -11,7 +11,6 @@ import { type CounterpartAnswer } from './counterpartStore';
 import { withSourceLink } from './sourcedCounterpart';
 import useCounterpart from './useCounterpart';
 import CounterpartEmblem, { EMBLEM_FOUND, EMBLEM_GLYPH_SIZE, EMBLEM_MUTED, MaskedEmblem } from './XtmEmblem';
-import { CONNECT_OPENCTI_DOC_URL } from './XtmPivot';
 import { PivotPreview, PivotTeaser } from './XtmPivotPreview';
 import CounterpartRowMark from './XtmRowMark';
 
@@ -22,8 +21,8 @@ import CounterpartRowMark from './XtmRowMark';
 
 export const OPENCRQ_PRODUCT = 'opencrq';
 // The OpenCRQ connection of a tenant is deployment configuration (openaev.xtm.opencrq.{tenant}.*),
-// documented on the same XTM integration page as the OpenCTI one.
-export const CONNECT_OPENCRQ_DOC_URL = CONNECT_OPENCTI_DOC_URL;
+// documented in the OpenAEV configuration reference, in the openaev.xtm section.
+export const CONNECT_OPENCRQ_DOC_URL = 'https://filigran.io/docs/reference/openaev/configuration/#openaev-xtm';
 
 /** The OpenCRQ glyph in the theme primary, the one colour of every found emblem (Sam, 22 Nov 2026). */
 export const OpenCrqMark: FunctionComponent<{

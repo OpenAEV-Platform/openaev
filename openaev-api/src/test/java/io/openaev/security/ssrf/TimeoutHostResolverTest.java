@@ -1,5 +1,6 @@
 package io.openaev.security.ssrf;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -10,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
@@ -137,5 +140,31 @@ class TimeoutHostResolverTest {
     resolver.resolve("logo.example.com");
 
     assertEquals(2, lookups.get());
+  }
+
+  @Test
+  void given_idleLookupThread_should_runTheNextLookupOnIt() throws Exception {
+    // Arrange
+    List<Thread> lookupThreads = new CopyOnWriteArrayList<>();
+    InetAddress[] answer = {InetAddress.getByName("8.8.8.8")};
+    TimeoutHostResolver resolver =
+        new TimeoutHostResolver(
+            host -> {
+              lookupThreads.add(Thread.currentThread());
+              return answer;
+            },
+            Duration.ofSeconds(5),
+            512);
+
+    // Act
+    for (int lookup = 0; lookup < 5; lookup++) {
+      resolver.resolve("logo.example.com");
+      Thread worker = lookupThreads.get(lookup);
+      // An idle worker waits for its next lookup with a time limit.
+      await().until(() -> worker.getState() == Thread.State.TIMED_WAITING);
+    }
+
+    // Assert
+    assertEquals(1, lookupThreads.stream().distinct().count());
   }
 }

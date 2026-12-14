@@ -14,6 +14,7 @@ import io.openaev.database.model.*;
 import io.openaev.database.repository.ArticleRepository;
 import io.openaev.database.repository.ChannelRepository;
 import io.openaev.rest.exercise.service.ExerciseService;
+import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.expectation.ExpectationVerdict;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.fixtures.ArticleFixture;
@@ -33,6 +34,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.jpa.domain.Specification;
 
 @DisplayName("ChannelService")
 @ExtendWith(MockitoExtension.class)
@@ -40,6 +42,7 @@ class ChannelServiceTest {
 
   private static final TxCtx CTX = TxCtx.forTenant("tenant-1");
   private static final String EXERCISE_ID = "exercise-1";
+  private static final String SCENARIO_ID = "scenario-1";
   private static final String CHANNEL_ID = "channel-1";
   private static final String EXPECTATION_ID = "expectation-1";
   private static final Double EXPECTED_SCORE = 100.0;
@@ -47,6 +50,7 @@ class ChannelServiceTest {
   @Mock private InjectExpectationService injectExpectationService;
   @Mock private ExerciseService exerciseService;
   @Mock private ScenarioService scenarioService;
+  @Mock private InjectService injectService;
   @Mock private ArticleRepository articleRepository;
   @Mock private ChannelRepository channelRepository;
   @Spy private ObjectMapper mapper = new ObjectMapper();
@@ -147,6 +151,39 @@ class ChannelServiceTest {
       when(exerciseService.findInScope(eq(CTX), eq(EXERCISE_ID))).thenReturn(Optional.of(exercise));
       when(articleRepository.findAllById(any())).thenReturn(List.of(article));
       return expectation;
+    }
+  }
+
+  @Nested
+  @DisplayName("Articles of a simulation and of a scenario")
+  class ArticlesOfParent {
+
+    @Test
+    @DisplayName("Given a simulation should read only its channel publish injects")
+    void given_simulation_should_readOnlyChannelPublishInjects() {
+      // Arrange
+      when(articleRepository.findAll(any(Specification.class))).thenReturn(List.of());
+
+      // Act
+      channelService.articlesOfSimulation(CTX, EXERCISE_ID);
+
+      // Assert
+      verify(injectService).findChannelPublishBySimulationId(EXERCISE_ID);
+      verify(injectService, never()).findBySimulationId(any());
+    }
+
+    @Test
+    @DisplayName("Given a scenario should read only its channel publish injects")
+    void given_scenario_should_readOnlyChannelPublishInjects() {
+      // Arrange
+      when(articleRepository.findAll(any(Specification.class))).thenReturn(List.of());
+
+      // Act
+      channelService.articlesOfScenario(CTX, SCENARIO_ID);
+
+      // Assert
+      verify(injectService).findChannelPublishByScenarioId(SCENARIO_ID);
+      verify(injectService, never()).findByScenarioId(any());
     }
   }
 }

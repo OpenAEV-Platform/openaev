@@ -9,8 +9,6 @@ import io.openaev.aop.UserRoleDescription;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.exception.ElementNotFoundException;
-import io.openaev.service.NewsFeedItemService;
 import io.openaev.xtmhub.XtmHubService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -34,7 +32,6 @@ public class NewsFeedSettingsApi {
 
   public static final String TENANT_NEWS_FEED_SETTINGS_URI = TENANT_PREFIX + "/news-feed-settings";
 
-  private final NewsFeedItemService newsFeedItemService;
   private final XtmHubService xtmHubService;
 
   // -- READ --
@@ -46,16 +43,13 @@ public class NewsFeedSettingsApi {
       summary = "Get my news feed settings",
       description =
           "Returns the news feed types the current user is subscribed to, whether the news"
-              + " feed is served by XTM Hub, and whether XTM Hub is connected. The endpoint is not"
-              + " found when the XTM_HUB_NEWS_FEED feature is disabled.")
+              + " feed is served by XTM Hub, and whether XTM Hub is connected.")
   @Transactional(readOnly = true)
   @ApiResponses(
       value = {
-        @ApiResponse(responseCode = "200", description = "The news feed settings of the user"),
-        @ApiResponse(responseCode = "404", description = "The news feed feature is disabled")
+        @ApiResponse(responseCode = "200", description = "The news feed settings of the user")
       })
   public NewsFeedSettingsOutput getMyNewsFeedSettings(TxCtx ctx) {
-    assertFeatureEnabled();
     return toOutput(xtmHubService.getMyNewsFeedSettings(ctx));
   }
 
@@ -70,24 +64,15 @@ public class NewsFeedSettingsApi {
       summary = "Update my news feed settings",
       description =
           "Subscribes the current user to the given news feed types and only those. Only allowed"
-              + " when a tenant in scope is registered on XTM Hub, and not found when the"
-              + " XTM_HUB_NEWS_FEED feature is disabled.")
+              + " when a tenant in scope is registered on XTM Hub.")
   @Transactional(rollbackFor = Exception.class)
   @ApiResponses(
       value = {
         @ApiResponse(responseCode = "200", description = "The updated news feed settings"),
-        @ApiResponse(responseCode = "403", description = "The tenant is not registered on XTM Hub"),
-        @ApiResponse(responseCode = "404", description = "The news feed feature is disabled")
+        @ApiResponse(responseCode = "403", description = "The tenant is not registered on XTM Hub")
       })
   public NewsFeedSettingsOutput updateMyNewsFeedSettings(
       TxCtx ctx, @RequestBody @Valid NewsFeedSettingsInput input) {
-    assertFeatureEnabled();
     return toOutput(xtmHubService.updateMyNewsFeedSettings(ctx, input.subscribedTypes()));
-  }
-
-  private void assertFeatureEnabled() {
-    if (!newsFeedItemService.isFeatureEnabled()) {
-      throw new ElementNotFoundException("The news feed feature is disabled");
-    }
   }
 }

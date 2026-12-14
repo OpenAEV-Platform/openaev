@@ -3,7 +3,7 @@ import { type FunctionComponent, useEffect, useState } from 'react';
 import { directFetchInjectorContract } from '../../../../actions/InjectorContracts';
 import { fetchThreatArsenalVersions } from '../../../../actions/threat_arsenals/threatArsenal-actions';
 import { type InjectorContract, type PayloadVersionOutput } from '../../../../utils/api-types';
-import { isFeatureEnabled, isNotEmptyField } from '../../../../utils/utils';
+import { isNotEmptyField, useIsFeatureEnabled } from '../../../../utils/utils';
 import PayloadVersionSelect from './PayloadVersionSelect';
 
 interface Props {
@@ -14,7 +14,7 @@ interface Props {
 
 // The installed, unrevoked versions of the action's payload; the one in use stays listed even when revoked.
 const PayloadContractVersionSelect: FunctionComponent<Props> = ({ action, value, onChange }) => {
-  const enabled = isFeatureEnabled('CATALOG') && isNotEmptyField(action.injector_contract_payload);
+  const enabled = useIsFeatureEnabled('CATALOG') && isNotEmptyField(action.injector_contract_payload);
   const [versions, setVersions] = useState<PayloadVersionOutput[]>([]);
 
   useEffect(() => {

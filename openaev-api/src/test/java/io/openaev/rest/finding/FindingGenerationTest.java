@@ -1,5 +1,6 @@
 package io.openaev.rest.finding;
 
+import static io.openaev.rest.finding.FindingService.MAX_VALUE_BYTES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -17,7 +18,9 @@ import io.openaev.output_processor.CVEOutputProcessor;
 import io.openaev.rest.inject.service.ContractOutputContext;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -47,6 +50,7 @@ class FindingGenerationTest extends IntegrationTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final Predicate<JsonNode> HAS_ID = node -> node.hasNonNull("id");
   private static final Function<JsonNode, String> ID = node -> node.get("id").asText();
+  private static final SecureRandom RANDOM = new SecureRandom();
 
   @Autowired private FindingService findingService;
   @Autowired private CVEOutputProcessor cveOutputProcessor;
@@ -181,6 +185,60 @@ class FindingGenerationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given a value over the length limit, should skip it and keep the others")
+    void given_aValueOverTheLengthLimit_should_skipItAndKeepTheOthers() throws Exception {
+      // -- ARRANGE --
+      String tooLong = randomHex(3000);
+
+      // -- ACT --
+      generateAgentFindings(
+          "[{\"id\": \"%s\"}, {\"id\": \"CVE-2024-1234\"}]".formatted(tooLong), Map.of());
+
+      // -- ASSERT --
+      assertThat(findingValues()).containsExactly("CVE-2024-1234");
+    }
+
+    @Test
+    @DisplayName("given a value at the length limit, should record it")
+    void given_aValueAtTheLengthLimit_should_recordIt() throws Exception {
+      // -- ARRANGE --
+      String atLimit = randomHex(MAX_VALUE_BYTES);
+
+      // -- ACT --
+      generateAgentFindings("[{\"id\": \"%s\"}]".formatted(atLimit), Map.of());
+
+      // -- ASSERT --
+      assertThat(findingValues()).containsExactly(atLimit);
+    }
+
+    @Test
+    @DisplayName("given a multi-byte value over the limit in bytes, should skip it")
+    void given_aMultiByteValueOverTheLimitInBytes_should_skipIt() throws Exception {
+      // -- ARRANGE --
+      String twoBytesPerChar = "é".repeat(MAX_VALUE_BYTES / 2 + 1);
+
+      // -- ACT --
+      generateAgentFindings("[{\"id\": \"%s\"}]".formatted(twoBytesPerChar), Map.of());
+
+      // -- ASSERT --
+      assertThat(findingValues()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given a secret whose masked value is under the limit, should record it")
+    void given_aSecretWhoseMaskedValueIsUnderTheLimit_should_recordIt() throws Exception {
+      // -- ARRANGE --
+      String credentials = "admin:" + randomHex(3000);
+
+      // -- ACT --
+      generateAgentFindings(
+          ContractOutputType.Credentials, "[{\"id\": \"%s\"}]".formatted(credentials), Map.of());
+
+      // -- ASSERT --
+      assertThat(findingValues()).containsExactly(credentials);
+    }
+
+    @Test
     @DisplayName("given a host matching no targeted asset, should drop the finding")
     void given_aHostMatchingNoTargetedAsset_should_dropTheFinding() throws Exception {
       // -- ACT --
@@ -202,7 +260,7 @@ class FindingGenerationTest extends IntegrationTest {
   private void generateInjectorFindings(String output, boolean multiple) throws Exception {
     findingService.generateFindings(
         new ExecutionProcessingContext(inject, null, null, Map.of()),
-        context(multiple),
+        context(ContractOutputType.CVE, multiple),
         MAPPER.readTree(output),
         HAS_ID,
         ID,
@@ -211,20 +269,32 @@ class FindingGenerationTest extends IntegrationTest {
 
   private void generateAgentFindings(String output, Map<String, Endpoint> targetedAssets)
       throws Exception {
+    generateAgentFindings(ContractOutputType.CVE, output, targetedAssets);
+  }
+
+  private void generateAgentFindings(
+      ContractOutputType type, String output, Map<String, Endpoint> targetedAssets)
+      throws Exception {
     Agent agent = new Agent();
     agent.setAsset(endpoint(assetA));
     findingService.generateFindings(
         new ExecutionProcessingContext(inject, agent, null, targetedAssets),
-        context(true),
+        context(type, true),
         MAPPER.readTree(output),
         HAS_ID,
         ID,
         node -> List.of(UnknownLocation.INSTANCE));
   }
 
-  private static ContractOutputContext context(boolean multiple) {
-    return new ContractOutputContext(
-        "cves", "CVE", ContractOutputType.CVE, multiple, new String[0]);
+  private static ContractOutputContext context(ContractOutputType type, boolean multiple) {
+    return new ContractOutputContext(type.name(), type.name(), type, multiple, new String[0]);
+  }
+
+  // Random, so PostgreSQL cannot compress it under the index row limit as it would a repeated text
+  private static String randomHex(int length) {
+    byte[] bytes = new byte[(length + 1) / 2];
+    RANDOM.nextBytes(bytes);
+    return HexFormat.of().formatHex(bytes).substring(0, length);
   }
 
   private static Endpoint endpoint(String assetId) {

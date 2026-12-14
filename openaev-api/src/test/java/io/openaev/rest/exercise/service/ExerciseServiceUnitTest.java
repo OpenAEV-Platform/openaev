@@ -656,6 +656,7 @@ class ExerciseServiceUnitTest {
 
       Team newTeam = new Team();
       newTeam.setId("team-3");
+      newTeam.setTenant(new Tenant("tenant-1"));
       newTeam.setUsers(List.of(newPlayer));
 
       Exercise exercise = new Exercise();
@@ -680,7 +681,8 @@ class ExerciseServiceUnitTest {
                     });
                 return result;
               });
-      when(userRepository.findById("user-1")).thenReturn(Optional.of(newPlayer));
+      when(userRepository.findAllByIdInAndTenantId(List.of("user-1"), "tenant-1"))
+          .thenReturn(List.of(newPlayer));
       when(exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
               exerciseId, "team-3", "user-1"))
           .thenReturn(false);
@@ -735,5 +737,17 @@ class ExerciseServiceUnitTest {
       verify(injectRepository, never()).removeTeamsForExercise(any(), any());
       verify(lessonsCategoryRepository, never()).removeTeamsForExercise(any(), any());
     }
+  }
+
+  @Test
+  @DisplayName("given an empty scope when checking a simulation then it is refused without a query")
+  void given_emptyScope_should_refuseWithoutQuery() {
+    // Act & Assert
+    assertThrows(
+        ElementNotFoundException.class,
+        () -> mockedExerciseService.existsInScope(TxCtx.missing(), "simulation-id"));
+
+    // Assert
+    verifyNoInteractions(exerciseRepository);
   }
 }

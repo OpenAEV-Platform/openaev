@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { type PayloadVersionOutput, type ThreatArsenalAction } from '../../../../utils/api-types';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import usePayloadVersions from '../versions/usePayloadVersions';
 
 type RevocationKind = 'revoke' | 'lift';
@@ -15,7 +15,7 @@ type RevocationKind = 'revoke' | 'lift';
 const usePayloadRevocation = (action: ThreatArsenalAction, menuOpen: boolean, onDone: (changed: ThreatArsenalAction) => void) => {
   const ability = useAbility();
   const payloadId = action.action_payload?.payload_id;
-  const canRevoke = isFeatureEnabled('CATALOG') && !!payloadId && ability.can(ACTIONS.REVOKE, SUBJECTS.THREAT_ARSENALS);
+  const canRevoke = useIsFeatureEnabled('CATALOG') && !!payloadId && ability.can(ACTIONS.REVOKE, SUBJECTS.THREAT_ARSENALS);
   const versions = usePayloadVersions(action.injector_contract_id, menuOpen && canRevoke) ?? [];
   const [revocation, setRevocation] = useState<RevocationKind | null>(null);
 

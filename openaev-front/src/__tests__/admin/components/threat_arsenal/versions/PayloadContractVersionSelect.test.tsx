@@ -16,7 +16,7 @@ vi.mock('../../../../../actions/InjectorContracts', () => ({ directFetchInjector
 
 vi.mock('../../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal() as Record<string, unknown>),
-  isFeatureEnabled: mockFeatureEnabled,
+  useIsFeatureEnabled: mockFeatureEnabled,
 }));
 
 vi.mock('../../../../../admin/components/threat_arsenal/versions/PayloadVersionSelect', () => ({

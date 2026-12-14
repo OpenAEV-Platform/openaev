@@ -12,6 +12,7 @@ import io.openaev.engine.IndexResetEpochReassertion;
 import io.openaev.engine.SlowEngineServer;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
@@ -22,6 +23,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import os3.org.opensearch.client.opensearch.OpenSearchClient;
+import software.amazon.awssdk.http.ExecutableHttpRequest;
+import software.amazon.awssdk.http.HttpExecuteRequest;
+import software.amazon.awssdk.http.SdkHttpClient;
+import software.amazon.awssdk.http.SdkHttpMethod;
+import software.amazon.awssdk.http.SdkHttpRequest;
 
 @DisplayName("OpenSearch client: bounded waits")
 class OpenSearchDriverConnectionTest {
@@ -45,17 +51,20 @@ class OpenSearchDriverConnectionTest {
   }
 
   private static OpenSearchClient newClient(String url) throws URISyntaxException {
+    return newDriver(url).standardClient();
+  }
+
+  private static OpenSearchDriver newDriver(String url) {
     EngineConfig config = new EngineConfig();
     config.setUrl(url);
     config.setConnectTimeoutMs(TIMEOUT_MS);
     config.setSocketTimeoutMs(TIMEOUT_MS);
     config.setMaxConnections(1);
     return new OpenSearchDriver(
-            mock(EngineContext.class),
-            config,
-            mock(IndexingStatusRepository.class),
-            mock(IndexResetEpochReassertion.class))
-        .standardClient();
+        mock(EngineContext.class),
+        config,
+        mock(IndexingStatusRepository.class),
+        mock(IndexResetEpochReassertion.class));
   }
 
   @Test
@@ -68,6 +77,27 @@ class OpenSearchDriverConnectionTest {
       // Act
       Exception error =
           assertTimeoutPreemptively(HANG, () -> assertThrows(Exception.class, client::info));
+
+      // Assert
+      assertThat(ExceptionUtils.getThrowableList(error))
+          .hasAtLeastOneElementOfType(SocketTimeoutException.class);
+    }
+  }
+
+  @Test
+  @DisplayName("AWS mode: a request to an engine that never answers fails on the socket timeout")
+  void given_awsModeAndEngineNeverAnswers_should_failAfterSocketTimeout() throws Exception {
+    try (SlowEngineServer server = SlowEngineServer.silent();
+        SdkHttpClient awsHttpClient = newDriver(server.url()).awsHttpClient()) {
+      // Arrange
+      SdkHttpRequest get =
+          SdkHttpRequest.builder().method(SdkHttpMethod.GET).uri(URI.create(server.url())).build();
+      ExecutableHttpRequest request =
+          awsHttpClient.prepareRequest(HttpExecuteRequest.builder().request(get).build());
+
+      // Act
+      Exception error =
+          assertTimeoutPreemptively(HANG, () -> assertThrows(Exception.class, request::call));
 
       // Assert
       assertThat(ExceptionUtils.getThrowableList(error))

@@ -1,17 +1,27 @@
 package io.openaev.service;
 
+import static io.openaev.service.UserService.USER_IDS_PER_QUERY;
 import static io.openaev.utils.fixtures.UserFixture.*;
 import static org.assertj.core.api.Assertions.*;
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
+import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Token;
 import io.openaev.database.model.User;
+import io.openaev.database.raw.RawUserIdentity;
+import io.openaev.database.repository.ExerciseRepository;
+import io.openaev.database.repository.ExerciseTeamUserRepository;
+import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.repository.TokenRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.group.form.GroupUpdateUsersInput;
+import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.ExerciseTeamUserFixture;
+import io.openaev.utils.fixtures.TeamFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.TenantGroupComposer;
 import io.openaev.utils.fixtures.composers.UserComposer;
@@ -19,14 +29,23 @@ import io.openaev.utils.fixtures.tenants.TenantComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import io.openaev.utilstest.GroupFixtureWriter;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.hibernate.Session;
+import org.hibernate.SessionEventListener;
 import org.hibernate.stat.Statistics;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +63,9 @@ class UserServiceTest extends IntegrationTest {
   @Autowired private TenantComposer tenantComposer;
   @Autowired private GroupFixtureWriter groupFixtureWriter;
   @Autowired private TokenRepository tokenRepository;
+  @Autowired private TeamRepository teamRepository;
+  @Autowired private ExerciseRepository exerciseRepository;
+  @Autowired private ExerciseTeamUserRepository exerciseTeamUserRepository;
   @Autowired private TestUserHolder testUserHolder;
   @PersistenceContext private EntityManager entityManager;
 
@@ -344,6 +366,74 @@ class UserServiceTest extends IntegrationTest {
         .contains(platformGroup.getId());
   }
 
+  @Test
+  @DisplayName("given_platformUpdateDetachingTenant_should_removeUserFromThatTenantTeams")
+  void given_platformUpdateDetachingTenant_should_removeUserFromThatTenantTeams() {
+    // -- ARRANGE --
+    Tenant kept =
+        tenantComposer.forTenant(TenantFixture.getTenant("teams-detach-kept")).persist().get();
+    Tenant left =
+        tenantComposer.forTenant(TenantFixture.getTenant("teams-detach-left")).persist().get();
+    User created =
+        userService.createUser(
+            getUserInputWithTenants(
+                "teams-detach@test.invalid",
+                "Teams",
+                "Detach",
+                "secureP@ss1",
+                List.of(kept.getId(), left.getId())),
+            UserCreationScope.PLATFORM);
+    // The teams and the simulation are written in the two tenants of the user.
+    DefaultTenantScopeTestListener.setAmbientScope(
+        entityManager, kept.getId() + "," + left.getId());
+    Team keptTeam = teamOfTenant("Kept team", kept, created);
+    Team leftTeam = teamOfTenant("Left team", left, created);
+    Exercise leftSimulation = ExerciseFixture.createDefaultCrisisExercise();
+    leftSimulation.setTenant(left);
+    leftSimulation.setTeams(new ArrayList<>(List.of(leftTeam)));
+    leftSimulation = exerciseRepository.save(leftSimulation);
+    exerciseTeamUserRepository.save(
+        ExerciseTeamUserFixture.createExerciseTeamUser(leftSimulation, leftTeam, created));
+    entityManager.flush();
+    entityManager.clear();
+
+    // -- ACT --
+    // The platform screen drops one of the two tenants.
+    userService.updateUser(
+        created.getId(),
+        getUserInputWithTenants(
+            "teams-detach@test.invalid", "Teams", "Detach", "secureP@ss1", List.of(kept.getId())));
+
+    // -- ASSERT --
+    entityManager.flush();
+    entityManager.clear();
+    assertThat(playerIdsOf(leftTeam)).doesNotContain(created.getId());
+    assertThat(
+            exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
+                leftSimulation.getId(), leftTeam.getId(), created.getId()))
+        .isFalse();
+    assertThat(playerIdsOf(keptTeam)).contains(created.getId());
+  }
+
+  /**
+   * Read in the link table, which has no tenant: the teams of these tenants lie outside the scope
+   * of the test transaction.
+   */
+  private List<String> playerIdsOf(Team team) {
+    return ((List<?>)
+            entityManager
+                .createNativeQuery("SELECT user_id FROM users_teams WHERE team_id = :teamId")
+                .setParameter("teamId", team.getId())
+                .getResultList())
+        .stream().map(Object::toString).toList();
+  }
+
+  private Team teamOfTenant(String name, Tenant tenant, User player) {
+    Team team = TeamFixture.getTeam(player, name, false);
+    team.setTenant(tenant);
+    return teamRepository.save(team);
+  }
+
   private Group autoAssignGroup(String name, Tenant tenant) {
     Group group = new Group();
     group.setName(name);
@@ -499,5 +589,118 @@ class UserServiceTest extends IntegrationTest {
     // -- ACT & ASSERT --
     assertThatThrownBy(() -> userService.renewUserToken(UUID.randomUUID().toString()))
         .isInstanceOf(ElementNotFoundException.class);
+  }
+
+  // -- READS BY A LIST OF IDS --
+
+  @Nested
+  @DisplayName("Reads by a list of tenant or user ids")
+  class ReadsByListOfIds {
+
+    @BeforeEach
+    void resetComposers() {
+      userComposer.reset();
+      tenantComposer.reset();
+    }
+
+    @Test
+    @DisplayName("given empty lists, the reads answer nothing and run no statement")
+    void given_emptyLists_should_readNothing() {
+      // Act
+      Counted<List<String>> userIds =
+          withStatementCount(() -> userService.findUserIdsInTenants(Set.of()));
+      Counted<List<RawUserIdentity>> identities =
+          withStatementCount(() -> userService.findUserIdentities(List.of()));
+
+      // Assert
+      assertThat(userIds.answer()).isEmpty();
+      assertThat(userIds.statements()).isZero();
+      assertThat(identities.answer()).isEmpty();
+      assertThat(identities.statements()).isZero();
+    }
+
+    @Test
+    @DisplayName("given more user ids than one query takes, the identities are read by two queries")
+    void given_moreUserIdsThanOneQueryTakes_should_findTheMemberWithTwoQueries() {
+      // Arrange
+      User member =
+          userComposer
+              .forUser(getUser("Identity", "Member", UUID.randomUUID() + "@test.invalid"))
+              .persist()
+              .get();
+      List<String> userIds =
+          Stream.concat(
+                  Stream.generate(() -> UUID.randomUUID().toString()).limit(USER_IDS_PER_QUERY),
+                  Stream.of(member.getId()))
+              .toList();
+
+      // Act
+      Counted<List<RawUserIdentity>> identities =
+          withStatementCount(() -> userService.findUserIdentities(userIds));
+
+      // Assert
+      assertThat(identities.statements()).isEqualTo(2);
+      assertThat(identities.answer())
+          .extracting(RawUserIdentity::getUser_id, RawUserIdentity::getUser_email)
+          .containsExactly(tuple(member.getId(), member.getEmail()));
+    }
+
+    @Test
+    @DisplayName("given two tenants, the users of both are found, and only its own for one tenant")
+    void given_twoTenants_should_findTheUsersOfEach() {
+      // Arrange
+      Tenant tenantA =
+          tenantComposer.forTenant(TenantFixture.getTenant("user-ids-a")).persist().get();
+      Tenant tenantB =
+          tenantComposer.forTenant(TenantFixture.getTenant("user-ids-b")).persist().get();
+      User memberOfA = createMemberOf(tenantA);
+      User memberOfB = createMemberOf(tenantB);
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      List<String> ofBoth =
+          userService.findUserIdsInTenants(Set.of(tenantA.getId(), tenantB.getId()));
+      List<String> ofA = userService.findUserIdsInTenants(Set.of(tenantA.getId()));
+
+      // Assert
+      assertThat(ofBoth).contains(memberOfA.getId(), memberOfB.getId());
+      assertThat(ofA).contains(memberOfA.getId()).doesNotContain(memberOfB.getId());
+    }
+
+    private User createMemberOf(Tenant tenant) {
+      return userService.createUser(
+          getUserInputWithTenants(
+              UUID.randomUUID() + "@test.invalid",
+              "Member",
+              "Tenant",
+              "secureP@ss1",
+              List.of(tenant.getId())),
+          UserCreationScope.PLATFORM);
+    }
+
+    private record Counted<T>(T answer, long statements) {}
+
+    /**
+     * Runs a read on a flushed, empty persistence context and counts the statements the test's own
+     * session prepares for it. The session factory's statistics would also count the statements of
+     * the scheduler threads.
+     */
+    private <T> Counted<T> withStatementCount(Supplier<T> read) {
+      entityManager.flush();
+      entityManager.clear();
+      AtomicLong prepared = new AtomicLong();
+      entityManager
+          .unwrap(Session.class)
+          .addEventListeners(
+              new SessionEventListener() {
+                @Override
+                public void jdbcPrepareStatementStart() {
+                  prepared.incrementAndGet();
+                }
+              });
+      T answer = read.get();
+      return new Counted<>(answer, prepared.get());
+    }
   }
 }

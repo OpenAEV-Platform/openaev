@@ -57,6 +57,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -65,6 +66,7 @@ import org.json.JSONArray;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -1487,18 +1489,27 @@ class EndpointApiTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("POST /api/assets/search - marking filters")
+  @DisplayName("POST /api/assets/search - marking filters and text search")
   @WithMockUser(isAdmin = true)
   class MarkingFilters {
 
     private MarkingDefinition persistDefaultTenantMarking() {
       MarkingDefinition marking =
-          markingDefinitionComposer
-              .forMarkingDefinition(MarkingDefinitionFixture.createDefaultMarkingDefinition())
-              .withTenantId(Tenant.DEFAULT_TENANT_UUID)
-              .persist()
-              .get();
-      // The caller sees a marked asset only through a group holding its marking.
+          persistMarking(MarkingDefinitionFixture.createDefaultMarkingDefinition());
+      clearCaller(marking);
+      return marking;
+    }
+
+    private MarkingDefinition persistMarking(MarkingDefinition marking) {
+      return markingDefinitionComposer
+          .forMarkingDefinition(marking)
+          .withTenantId(Tenant.DEFAULT_TENANT_UUID)
+          .persist()
+          .get();
+    }
+
+    /** The caller sees a marked asset only through a group holding its marking. */
+    private void clearCaller(MarkingDefinition marking) {
       Group group = TenantGroupFixture.getGroup("marking-filters-" + UUID.randomUUID());
       group.setMarkings(new HashSet<>(Set.of(marking)));
       group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
@@ -1506,7 +1517,12 @@ class EndpointApiTest extends IntegrationTest {
       // The clearance is read through raw JDBC: the rows must be flushed to be seen.
       entityManager.flush();
       markingClearanceCacheManager.evictForUser(testUserHolder.get().getId());
-      return marking;
+    }
+
+    private Endpoint persistEndpointMarkedWith(String name, MarkingDefinition marking) {
+      Endpoint endpoint = createEndpoint(name);
+      endpoint.setMarkingIds(new String[] {marking.getId()});
+      return endpointRepository.save(endpoint);
     }
 
     private String performAssetSearch(String uri, SearchPaginationInput input) throws Exception {
@@ -1527,9 +1543,7 @@ class EndpointApiTest extends IntegrationTest {
     void given_eqOperator_should_returnOnlyAssetsCarryingThatMarking() throws Exception {
       // Arrange
       MarkingDefinition marking = persistDefaultTenantMarking();
-      Endpoint marked = createEndpoint("MarkingEqMarked");
-      marked.setMarkingIds(new String[] {marking.getId()});
-      endpointRepository.save(marked);
+      Endpoint marked = persistEndpointMarkedWith("MarkingEqMarked", marking);
       Endpoint unmarked = createEndpoint("MarkingEqUnmarked");
       endpointRepository.save(unmarked);
 
@@ -1550,9 +1564,7 @@ class EndpointApiTest extends IntegrationTest {
     void given_notEqOperator_should_excludeAssetsCarryingThatMarking() throws Exception {
       // Arrange
       MarkingDefinition marking = persistDefaultTenantMarking();
-      Endpoint marked = createEndpoint("MarkingNotEqMarked");
-      marked.setMarkingIds(new String[] {marking.getId()});
-      endpointRepository.save(marked);
+      Endpoint marked = persistEndpointMarkedWith("MarkingNotEqMarked", marking);
       Endpoint unmarked = createEndpoint("MarkingNotEqUnmarked");
       endpointRepository.save(unmarked);
 
@@ -1573,9 +1585,7 @@ class EndpointApiTest extends IntegrationTest {
     void given_emptyOperator_should_returnOnlyUnmarkedAssets() throws Exception {
       // Arrange
       MarkingDefinition marking = persistDefaultTenantMarking();
-      Endpoint marked = createEndpoint("MarkingEmptyMarked");
-      marked.setMarkingIds(new String[] {marking.getId()});
-      endpointRepository.save(marked);
+      Endpoint marked = persistEndpointMarkedWith("MarkingEmptyMarked", marking);
       Endpoint unmarked = createEndpoint("MarkingEmptyUnmarked");
       endpointRepository.save(unmarked);
 
@@ -1596,9 +1606,7 @@ class EndpointApiTest extends IntegrationTest {
     void given_notEmptyOperator_should_returnOnlyMarkedAssets() throws Exception {
       // Arrange
       MarkingDefinition marking = persistDefaultTenantMarking();
-      Endpoint marked = createEndpoint("MarkingNotEmptyMarked");
-      marked.setMarkingIds(new String[] {marking.getId()});
-      endpointRepository.save(marked);
+      Endpoint marked = persistEndpointMarkedWith("MarkingNotEmptyMarked", marking);
       Endpoint unmarked = createEndpoint("MarkingNotEmptyUnmarked");
       endpointRepository.save(unmarked);
 
@@ -1612,6 +1620,125 @@ class EndpointApiTest extends IntegrationTest {
       // Assert
       List<String> ids = JsonPath.read(response, "$.content[*].asset_id");
       assertThat(ids).contains(marked.getId()).doesNotContain(unmarked.getId());
+    }
+
+    // %s is a unique marking type, so no other marking of the database matches the search.
+    @ParameterizedTest(name = "definition {0}, search {1}")
+    @CsvSource({
+      "LOW, %s",
+      "LOW, %s:low",
+      // A definition that already carries its type is displayed as is (TLP:RED).
+      "%s:RED, %s:red"
+    })
+    @DisplayName("given_textInMarkingLabel_should_returnAssetsCarryingThatMarking")
+    void given_textInMarkingLabel_should_returnAssetsCarryingThatMarking(
+        String definitionTemplate, String searchTemplate) throws Exception {
+      // Arrange
+      String type = MarkingDefinitionFixture.uniqueSearchToken();
+      MarkingDefinition marking =
+          persistMarking(
+              MarkingDefinitionFixture.createMarkingDefinition(
+                  type,
+                  definitionTemplate.formatted(type),
+                  MarkingDefinitionFixture.DEFAULT_ORDER,
+                  MarkingDefinitionFixture.DEFAULT_COLOR));
+      clearCaller(marking);
+      Endpoint marked = persistEndpointMarkedWith("MarkingLabelMarked", marking);
+      Endpoint unmarked = endpointRepository.save(createEndpoint("MarkingLabelUnmarked"));
+
+      // Act
+      String response =
+          performAssetSearch(
+              ASSET_URI + "/search",
+              PaginationFixture.simpleTextSearch(
+                  searchTemplate.formatted(type).toLowerCase(Locale.ROOT)));
+
+      // Assert
+      List<String> ids = JsonPath.read(response, "$.content[*].asset_id");
+      assertThat(ids).containsExactly(marked.getId()).doesNotContain(unmarked.getId());
+    }
+
+    @Test
+    @DisplayName("given_definitionCarryingItsType_should_notMatchTheTypeTwice")
+    void given_definitionCarryingItsType_should_notMatchTheTypeTwice() throws Exception {
+      // Arrange
+      // Displayed as TYPE:RED: TYPE:TYPE is not in its label.
+      String type = MarkingDefinitionFixture.uniqueSearchToken();
+      MarkingDefinition marking =
+          persistMarking(
+              MarkingDefinitionFixture.createMarkingDefinition(
+                  type,
+                  type + ":RED",
+                  MarkingDefinitionFixture.DEFAULT_ORDER,
+                  MarkingDefinitionFixture.DEFAULT_COLOR));
+      clearCaller(marking);
+      persistEndpointMarkedWith("MarkingLabelTypeTwice", marking);
+
+      // Act
+      String response =
+          performAssetSearch(
+              ASSET_URI + "/search", PaginationFixture.simpleTextSearch(type + ":" + type));
+
+      // Assert
+      List<String> ids = JsonPath.read(response, "$.content[*].asset_id");
+      assertThat(ids).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_markingAboveCallerClearance_should_notMatchItsLabel")
+    void given_markingAboveCallerClearance_should_notMatchItsLabel() throws Exception {
+      // Arrange
+      // Not cleared: the label of a marking the caller does not hold must not reveal its assets.
+      MarkingDefinition marking =
+          persistMarking(
+              MarkingDefinitionFixture.createMarkingDefinition(
+                  MarkingDefinitionFixture.uniqueSearchToken(),
+                  "LOW",
+                  MarkingDefinitionFixture.DEFAULT_ORDER,
+                  MarkingDefinitionFixture.DEFAULT_COLOR));
+      persistEndpointMarkedWith("MarkingLabelNotCleared", marking);
+
+      // Act
+      String response =
+          performAssetSearch(
+              ASSET_URI + "/search", PaginationFixture.simpleTextSearch(marking.getType()));
+
+      // Assert
+      List<String> ids = JsonPath.read(response, "$.content[*].asset_id");
+      assertThat(ids).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_bulkSelectionByMarkingLabel_should_deleteTheListedAssetsOnly")
+    void given_bulkSelectionByMarkingLabel_should_deleteTheListedAssetsOnly() throws Exception {
+      // Arrange
+      MarkingDefinition marking =
+          persistMarking(
+              MarkingDefinitionFixture.createMarkingDefinition(
+                  MarkingDefinitionFixture.uniqueSearchToken(),
+                  "LOW",
+                  MarkingDefinitionFixture.DEFAULT_ORDER,
+                  MarkingDefinitionFixture.DEFAULT_COLOR));
+      clearCaller(marking);
+      Endpoint marked = persistEndpointMarkedWith("MarkingLabelBulkMarked", marking);
+      Endpoint unmarked = endpointRepository.save(createEndpoint("MarkingLabelBulkUnmarked"));
+      AssetBulkProcessingInput input = new AssetBulkProcessingInput();
+      input.setSearchPaginationInput(PaginationFixture.simpleTextSearch(marking.getType()));
+
+      // Act
+      mvc.perform(
+              delete(ASSET_URI)
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+      entityManager.flush();
+      entityManager.clear();
+
+      // Assert
+      assertThat(endpointRepository.findById(marked.getId())).isEmpty();
+      assertThat(endpointRepository.findById(unmarked.getId())).isPresent();
     }
   }
 

@@ -34,11 +34,13 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.rest.inject.service.StructuredOutputUtils;
 import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.tag.TagService;
 import io.openaev.service.*;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
 import io.openaev.service.chaining.*;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.ConditionUtils;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
@@ -49,6 +51,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -95,7 +98,9 @@ public class InjectExecutionStep implements ActionStep {
   private final AssetGroupService assetGroupService;
   private final ConditionService conditionService;
   private final WorkflowStateService workflowStateService;
+  private final PreviewFeatureService previewFeatureService;
   private final ScopeService scopeService;
+  private final ScopeSnapshotService scopeSnapshotService;
   private final StepTargetingService stepTargetingService;
   private final AttackPathExecutionIngestionService attackPathIngestion;
   private final AttackPathFindingIngestionService attackPathFindingIngestion;
@@ -104,6 +109,7 @@ public class InjectExecutionStep implements ActionStep {
   private final ExerciseTeamUserService exerciseTeamUserService;
   private final ExecutionContextService executionContextService;
   private final InjectStatusService injectStatusService;
+  private final TenantUserService tenantUserService;
 
   private final InjectorContractRepository injectorContractRepository;
 
@@ -178,9 +184,10 @@ public class InjectExecutionStep implements ActionStep {
     readyStep.setStepAction(StepActionClass.INJECT_EXECUTION);
     readyStep.setLimitExecution(stepTemplate.getLimitExecution());
 
-    // Bake the per-target information (produced by expandTargetBatches) into the step data so
-    // that run() can execute a single pre-configured inject without re-resolving scope.
-    readyStep.setData(bakeTargetIntoStepData(stepTemplate.getData(), input));
+    // Bake the per-target information (produced by expandTargetBatches) and the marking the step
+    // inherited into the step data, so that run() can execute a single pre-configured inject
+    // without re-resolving scope, and the attack path can stamp the marking on its rows.
+    readyStep.setData(bakeChainingContextIntoStepData(stepTemplate.getData(), input));
 
     return Optional.of(readyStep);
   }
@@ -297,7 +304,7 @@ public class InjectExecutionStep implements ActionStep {
    * relying on a possibly-stale {@code exercise_teams_users} collection inside this transaction,
    * and scope teams have no per-player disable concept, so every member is a valid recipient -
    * unless the player is denylisted in the workflow scope, which excludes them whatever team they
-   * belong to.
+   * belong to, or is not a member of the inject's tenant (as in {@code InjectHelper}).
    *
    * <p>Individual players placed in the workflow scope are added as direct recipients (with the
    * "Direct execution" team label, like ad-hoc inject testing) when the step has no explicit
@@ -349,10 +356,13 @@ public class InjectExecutionStep implements ActionStep {
           exercise.getId(), teams.stream().map(Team::getId).toList(), deniedPlayerIds);
     }
 
+    // Only members of the inject's tenant are reached, whatever the teams or the scope hold.
+    Set<String> tenantMemberIds = getTenantMemberIds(inject, teams, scopePlayers);
+
     Map<String, ExecutionContext> byUser = new LinkedHashMap<>();
     for (Team team : teams) {
       for (User user : team.getUsers()) {
-        if (deniedPlayerIds.contains(user.getId())) {
+        if (deniedPlayerIds.contains(user.getId()) || !tenantMemberIds.contains(user.getId())) {
           continue;
         }
         byUser.computeIfAbsent(
@@ -361,11 +371,26 @@ public class InjectExecutionStep implements ActionStep {
       }
     }
     for (User player : scopePlayers) {
+      if (!tenantMemberIds.contains(player.getId())) {
+        continue;
+      }
       byUser.computeIfAbsent(
           player.getId(),
           id -> executionContextService.executionContext(player, inject, "Direct execution"));
     }
     return new ArrayList<>(byUser.values());
+  }
+
+  private Set<String> getTenantMemberIds(Inject inject, List<Team> teams, List<User> scopePlayers) {
+    List<String> candidateIds =
+        Stream.concat(
+                teams.stream().flatMap(team -> team.getUsers().stream()), scopePlayers.stream())
+            .map(User::getId)
+            .distinct()
+            .toList();
+    return tenantUserService.findMembers(inject.getTenant().getId(), candidateIds).stream()
+        .map(User::getId)
+        .collect(Collectors.toSet());
   }
 
   /**
@@ -587,8 +612,67 @@ public class InjectExecutionStep implements ActionStep {
 
     Workflow workflowRun = stepRun.getWorkflow();
     Map<String, ChainingMappedType> outputTypeMappings = buildTypeMappingsFromInject(inject);
-    // Sync global state with execution output values mapped to chaining primitive/complex types.
-    workflowStateService.syncState(outputData, outputTypeMappings, workflowRun);
+    // Sync global state with execution output values mapped to chaining primitive/complex types,
+    // under the marking this step inherited (not tracked at all when the MARKING feature is off).
+    workflowStateService.syncState(
+        outputData,
+        outputTypeMappings,
+        workflowRun,
+        previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+            ? ChainingMarkings.fromJson(stepRun.getData())
+            : null);
+  }
+
+  /**
+   * Gives a step already created the less restrictive marking of a new input provenance, without
+   * running it again: the step data, its attack-path rows and the values it already produced take
+   * it, so a later output, finding or chained step inherits it too.
+   *
+   * @param step the step whose combination was found again
+   * @param markingIds the new marking, strictly less restrictive than the step's
+   */
+  public void replaceMarking(Step step, List<String> markingIds) {
+    // Not caught: a failure must leave the step data unchanged, so the replacement is retried.
+    step.setData(ChainingMarkings.replaceInJson(step.getData(), markingIds));
+    lowerMarkingOfOutputs(step, markingIds);
+    // Last: the graph version row it bumps stays locked until the commit, and every attack-path
+    // write of the simulation waits for it.
+    attackPathFindingIngestion.replaceStepMarking(
+        step.getId(), step.getWorkflow().getTenant().getId(), markingIds);
+  }
+
+  /** The values the step already produced take the marking; nothing is inserted. */
+  private void lowerMarkingOfOutputs(Step step, List<String> markingIds) {
+    String injectId = StepService.getField(step.getData(), "inject_id");
+    if (step.getOutput() == null || injectId == null || injectId.isBlank()) {
+      return; // nothing produced yet: the outputs to come are synced under the new marking
+    }
+    JsonElement outputs = JsonParser.parseString(step.getOutput()).getAsJsonObject().get("outputs");
+    if (outputs == null || !outputs.isJsonArray()) {
+      return;
+    }
+    List<Map<String, JsonElement>> output = new ArrayList<>();
+    outputs
+        .getAsJsonArray()
+        .forEach(
+            element ->
+                output.add(
+                    element.getAsJsonObject().entrySet().stream()
+                        .collect(
+                            Collectors.toMap(
+                                Map.Entry::getKey,
+                                Map.Entry::getValue,
+                                (first, second) -> second,
+                                LinkedHashMap::new))));
+    JsonObject outputData = extractDataFromParsed(output);
+    if (outputData.isEmpty()) {
+      return;
+    }
+    workflowStateService.lowerMarkingOfState(
+        outputData,
+        buildTypeMappingsFromInject(injectService.inject(injectId)),
+        step.getWorkflow(),
+        markingIds);
   }
 
   /** Extracts structured "parsed" output entries into normalized arrays by key. */
@@ -949,8 +1033,25 @@ public class InjectExecutionStep implements ActionStep {
             : scopeService.getValidManualTargetsFromScopeAndGlobalState(workflowId);
 
     if (validAssets.isEmpty() && validManualTargets.isEmpty()) {
-      return batches;
+      // No scope target: the inject runs on the assets and groups configured on the step, so the
+      // step holds their marking, as it would hold the one of a scope target.
+      return previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+          ? withConfiguredTargetMarkings(batches, workflowRun, stepTemplate)
+          : batches;
     }
+
+    // A step targeting a restricted asset, or an IP a restricted step discovered, holds that
+    // marking too: the target is data the step only reaches through it. Computed only when the
+    // MARKING feature is on, and only the IPs of the global pool cost a read.
+    boolean markingsOn = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
+    // The marking of an asset is the one frozen at launch: a change during the run never applies.
+    Map<String, List<String>> launchMarkings =
+        markingsOn ? scopeService.getLaunchMarkingsByAssetId(workflowId) : Map.of();
+    WorkflowStateEntries discoveredIps =
+        markingsOn && !validManualTargets.isEmpty()
+            ? workflowStateService.loadGlobalEntries(
+                workflowRun, List.of(PrimitiveType.IPv4.name(), PrimitiveType.IPv6.name()), false)
+            : WorkflowStateEntries.empty();
 
     // For each condition batch, produce one new batch per target (asset or IP).
     // Each batch becomes one READY step -> one inject -> one execution unit.
@@ -967,9 +1068,10 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "ASSET");
         target.addProperty("assetId", asset.getId());
+        List<String> assetMarkings = markingsOn ? markingsOf(asset, launchMarkings) : List.of();
         expanded.add(
             new ConditionService.ExecutionBatch(
-                addTargetToInput(batch.inputString(), target),
+                addTargetToInput(batch.inputString(), target, assetMarkings),
                 batch.usedMappers(),
                 perTargetHash(batch.hash(), asset.getId())));
       }
@@ -984,14 +1086,43 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "MANUAL");
         target.addProperty("manual", manualTarget);
+        List<String> ipMarkings =
+            ChainingMarkings.union(
+                List.of(
+                    discoveredIps.markingOf(PrimitiveType.IPv4.name(), manualTarget),
+                    discoveredIps.markingOf(PrimitiveType.IPv6.name(), manualTarget)));
         expanded.add(
             new ConditionService.ExecutionBatch(
-                addTargetToInput(batch.inputString(), target),
+                addTargetToInput(batch.inputString(), target, ipMarkings),
                 batch.usedMappers(),
                 perTargetHash(batch.hash(), manualTarget)));
       }
     }
     return expanded;
+  }
+
+  /**
+   * The batches, each holding the marking of the assets and asset groups configured on the step
+   * template, read at the system clearance; unchanged when none is marked.
+   */
+  private List<ConditionService.ExecutionBatch> withConfiguredTargetMarkings(
+      List<ConditionService.ExecutionBatch> batches, Workflow workflowRun, Step stepTemplate) {
+    Set<String> markingIds =
+        scopeSnapshotService.markingIdsOf(
+            workflowRun.getTenant().getId(),
+            StepMapper.assetIdsOf(stepTemplate),
+            StepMapper.assetGroupIdsOf(stepTemplate));
+    if (markingIds.isEmpty()) {
+      return batches;
+    }
+    return batches.stream()
+        .map(
+            batch ->
+                new ConditionService.ExecutionBatch(
+                    ChainingMarkings.addToJson(batch.inputString(), markingIds),
+                    batch.usedMappers(),
+                    batch.hash()))
+        .toList();
   }
 
   /**
@@ -1009,30 +1140,58 @@ public class InjectExecutionStep implements ActionStep {
     return (comboHash != null ? comboHash : "") + ":" + targetId;
   }
 
-  /** Embeds a {@code "_target"} entry into the batch input JSON. */
-  private String addTargetToInput(String inputJson, JsonObject target) {
+  /**
+   * The marking of a target asset: the one frozen in the launch photo, else its live one (a photo
+   * taken before photos carried markings, or an asset that entered the scope after the launch).
+   */
+  private static List<String> markingsOf(Asset asset, Map<String, List<String>> launchMarkings) {
+    List<String> frozen = launchMarkings.get(asset.getId());
+    if (frozen != null) {
+      return frozen;
+    }
+    return asset.getMarkingIds() == null ? List.of() : Arrays.asList(asset.getMarkingIds());
+  }
+
+  /**
+   * Embeds a {@code "_target"} entry into the batch input JSON, with the marking the target adds to
+   * the one the input already carries.
+   */
+  private String addTargetToInput(
+      String inputJson, JsonObject target, Collection<String> targetMarkings) {
     JsonObject input =
         (inputJson == null || inputJson.isBlank())
             ? new JsonObject()
             : JsonParser.parseString(inputJson).getAsJsonObject();
     input.add("_target", target);
-    return input.toString();
+    return ChainingMarkings.addToJson(input.toString(), targetMarkings);
   }
 
-  private String bakeTargetIntoStepData(String templateData, String input) {
+  private String bakeChainingContextIntoStepData(String templateData, String input) {
     if (input == null || input.isBlank()) {
       return templateData;
     }
     try {
       JsonObject parsedInput = JsonParser.parseString(input).getAsJsonObject();
       JsonElement targetElement = parsedInput.get("_target");
-      if (targetElement == null || targetElement.isJsonNull()) {
+      JsonElement markingsElement = parsedInput.get(ChainingMarkings.KEY);
+      boolean hasTarget = targetElement != null && !targetElement.isJsonNull();
+      boolean hasMarkings = markingsElement != null && !markingsElement.isJsonNull();
+      if (!hasTarget && !hasMarkings) {
         return templateData;
       }
       JsonObject dataObj = JsonParser.parseString(templateData).getAsJsonObject();
-      dataObj.add("_chaining_target", targetElement);
+      if (hasTarget) {
+        dataObj.add("_chaining_target", targetElement);
+      }
+      if (hasMarkings) {
+        dataObj.add(ChainingMarkings.KEY, markingsElement);
+      }
       return dataObj.toString();
     } catch (Exception e) {
+      // A marking dropped here would leave the step's rows readable by everyone: do not run on.
+      if (input.contains(ChainingMarkings.KEY)) {
+        throw new IllegalStateException("Failed to bake the marking into step data", e);
+      }
       log.warn("Failed to bake target into step data, falling back to template data", e);
       return templateData;
     }

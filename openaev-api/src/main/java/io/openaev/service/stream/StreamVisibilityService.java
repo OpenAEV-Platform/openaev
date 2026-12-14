@@ -7,6 +7,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
+import io.openaev.service.InjectVisibleStatusService;
 import io.openaev.service.stream.StreamMarkingRules.EntityRule;
 import io.openaev.service.stream.StreamMarkingRules.RowSource;
 import jakarta.persistence.EntityManager;
@@ -73,11 +74,13 @@ public class StreamVisibilityService {
     }
     ObjectNode payload = mapper.valueToTree(event.getInstance());
     Integer expectedAgentCount = expectedAgentCountOf(event.getInstance());
+    boolean throughAgents = throughAgents(event.getInstance());
     Map<String, Set<String>> referenced =
-        new StreamVisibility(rules, rule, payload, Map.of(), expectedAgentCount).referencedIds();
+        new StreamVisibility(rules, rule, payload, Map.of(), expectedAgentCount, throughAgents)
+            .referencedIds();
     Map<String, Map<String, Set<String>>> markings =
         referenced.isEmpty() || tenantId == null ? Map.of() : read(referenced, tenantId);
-    return new StreamVisibility(rules, rule, payload, markings, expectedAgentCount);
+    return new StreamVisibility(rules, rule, payload, markings, expectedAgentCount, throughAgents);
   }
 
   /** Read from the entity: the count is not serialized, so the payload cannot carry it. */
@@ -85,6 +88,11 @@ public class StreamVisibilityService {
     return Hibernate.unproxy(instance) instanceof Inject inject
         ? inject.getStatus().map(InjectStatus::getExpectedAgentCount).orElse(null)
         : null;
+  }
+
+  private static boolean throughAgents(Object instance) {
+    return Hibernate.unproxy(instance) instanceof Inject inject
+        && InjectVisibleStatusService.throughAgents(inject);
   }
 
   private Map<String, Map<String, Set<String>>> read(

@@ -1007,6 +1007,24 @@ public class HealthCheckUtilsTest {
     }
 
     @Test
+    void given_step_without_target_nor_team_field_should_not_require_audience_entries() {
+      // -- PREPARE -- an OSINT discovery step (seed domain only) reaches no team
+      Workflow workflow = new Workflow();
+      workflow.setWorkflowScopeRules(
+          List.of(
+              buildScopeRule(
+                  ScopeRuleSelectedMode.ALLOWLIST, ScopeRuleValueType.ASSET_GROUP_ID, "group-1")));
+      workflow.setSteps(
+          List.of(buildStep(NO_TARGET_FIELD_STEP_DATA), buildStep(PAYLOAD_STEP_DATA)));
+
+      // -- EXECUTE --
+      List<HealthCheck> checks = healthCheckUtils.runScopeDefinitionChecks(workflow);
+
+      // -- ASSERT --
+      assertTrue(checks.isEmpty());
+    }
+
+    @Test
     void given_empty_scope_with_steps_should_only_return_empty_warning() {
       // -- PREPARE --
       Workflow workflow = new Workflow();
@@ -1072,6 +1090,14 @@ public class HealthCheckUtilsTest {
         "injector_contract_content":
         "{\\"fields\\":[{\\"key\\":\\"teams\\",\\"type\\":\\"team\\"}]}"},
         "inject_all_teams":true,"inject_teams":[]}
+        """;
+
+    /** A step with neither target nor team field: an OSINT discovery from a seed domain. */
+    private static final String NO_TARGET_FIELD_STEP_DATA =
+        """
+        {"inject_injector_contract":{"injector_contract_id":"contract-discovery",
+        "injector_contract_content":
+        "{\\"fields\\":[{\\"key\\":\\"domain\\",\\"type\\":\\"text\\"}]}"}}
         """;
 
     /** A technical step: payload inject running on an endpoint. */

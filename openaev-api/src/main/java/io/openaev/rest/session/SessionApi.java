@@ -1,23 +1,21 @@
 package io.openaev.rest.session;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
+import static io.openaev.rest.session.SessionMapper.toSessionOutputs;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.UserRoleDescription;
-import io.openaev.config.SessionManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.session.response.SessionOutput;
-import io.openaev.utils.TxCtxScopeUtils;
+import io.openaev.service.SessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,9 +37,7 @@ public class SessionApi extends RestBehavior {
   // endpoint must expose both the plain and the tenant-prefixed path.
   public static final String TENANT_SESSION_URI = TENANT_PREFIX + "/sessions";
 
-  private final SessionManager sessionManager;
-  private final UserRepository userRepository;
-  private final SessionMapper sessionMapper;
+  private final SessionService sessionService;
 
   @GetMapping({SESSION_URI, TENANT_SESSION_URI})
   @Transactional(readOnly = true)
@@ -52,19 +48,7 @@ public class SessionApi extends RestBehavior {
       summary = "List tenant sessions",
       description = "List the live sessions of the users of the request's tenants")
   public List<SessionOutput> sessions(TxCtx ctx) {
-    // Sessions are platform-global (keyed only by user id); scope them to the request's tenants by
-    // intersecting with the user ids of those tenants. The platform-wide listing lives in
-    // PlatformSessionApi (/api/platform-sessions).
-    return sessionMapper.toSessionOutputs(sessionManager.findSessionsForUsers(tenantUserIds(ctx)));
-  }
-
-  /**
-   * The users of the tenants of the request's scope. The access check has authorized the caller in
-   * each of them.
-   */
-  private List<String> tenantUserIds(TxCtx ctx) {
-    Set<String> tenantIds = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
-    return tenantIds.isEmpty() ? List.of() : userRepository.findUserIdsByTenantIdIn(tenantIds);
+    return toSessionOutputs(sessionService.listTenantSessions(ctx));
   }
 
   @GetMapping({SESSION_URI + "/user/{userId}", TENANT_SESSION_URI + "/user/{userId}"})
@@ -76,14 +60,10 @@ public class SessionApi extends RestBehavior {
       })
   @Operation(summary = "List user sessions", description = "List the live sessions of a user")
   public List<SessionOutput> userSessions(TxCtx ctx, @PathVariable String userId) {
-    // Tenant scope: never expose sessions of users outside the request's tenants.
-    if (!tenantUserIds(ctx).contains(userId)) {
-      return List.of();
-    }
-    return sessionMapper.toSessionOutputs(sessionManager.findUserSessions(userId));
+    return toSessionOutputs(sessionService.listTenantUserSessions(ctx, userId));
   }
 
-  @DeleteMapping({SESSION_URI + "/{sessionId}", TENANT_SESSION_URI + "/{sessionId}"})
+  @DeleteMapping({SESSION_URI + "/{sessionReference}", TENANT_SESSION_URI + "/{sessionReference}"})
   @Transactional
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.SESSION)
   @ApiResponses(
@@ -91,17 +71,11 @@ public class SessionApi extends RestBehavior {
         @ApiResponse(responseCode = "200", description = "The session was killed"),
         @ApiResponse(responseCode = "404", description = "The session was not found")
       })
-  @Operation(summary = "Kill session", description = "Kill a single session by id")
-  public ResponseEntity<Void> killSession(TxCtx ctx, @PathVariable String sessionId) {
-    // Tenant scope: only sessions owned by users of the request's tenants can be killed from this
-    // endpoint (cross-tenant kill lives in PlatformSessionApi).
-    boolean belongsToTenant =
-        sessionManager.findSessionsForUsers(tenantUserIds(ctx)).stream()
-            .anyMatch(session -> session.sessionId().equals(sessionId));
-    if (!belongsToTenant) {
-      return ResponseEntity.notFound().build();
-    }
-    return sessionManager.invalidateSession(sessionId)
+  @Operation(
+      summary = "Kill session",
+      description = "Kill a single session by its listed reference")
+  public ResponseEntity<Void> killSession(TxCtx ctx, @PathVariable String sessionReference) {
+    return sessionService.killTenantSession(ctx, sessionReference)
         ? ResponseEntity.ok().build()
         : ResponseEntity.notFound().build();
   }
@@ -113,11 +87,8 @@ public class SessionApi extends RestBehavior {
       value = {@ApiResponse(responseCode = "200", description = "The user sessions were killed")})
   @Operation(summary = "Kill user sessions", description = "Kill every live session of a user")
   public ResponseEntity<Void> killUserSessions(TxCtx ctx, @PathVariable String userId) {
-    // Tenant scope: refuse to kill sessions of users outside the request's tenants.
-    if (!tenantUserIds(ctx).contains(userId)) {
-      return ResponseEntity.notFound().build();
-    }
-    sessionManager.invalidateUserSession(userId);
-    return ResponseEntity.ok().build();
+    return sessionService.killTenantUserSessions(ctx, userId)
+        ? ResponseEntity.ok().build()
+        : ResponseEntity.notFound().build();
   }
 }

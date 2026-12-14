@@ -3,7 +3,10 @@ package io.openaev.service.attackpath.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.FindingRow;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.Link;
@@ -32,8 +35,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class AttackPathFindingWriterTest extends IntegrationTest {
 
   private static final String SIM = "SIM-WRITER-IDEMPOTENT";
+  // Frozen levels: TLP:RED and TLP:AMBER, and a level of an unrelated type.
+  private static final String RED = "TLP:4";
+  private static final String AMBER = "TLP:2";
+  private static final String PAP = "PAP:3";
 
   @Autowired private AttackPathFindingWriter findingWriter;
+  @Autowired private AttackPathFindingRepository findingRepository;
+  @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private DataSource dataSource;
 
@@ -121,6 +130,150 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   }
 
   @Test
+  @DisplayName("a finding copied under a marking carries it; an unmarked one stays unmarked")
+  void aMarkedFindingCarriesItsMarking() {
+    String marked = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    String unmarked = AttackPathIds.findingRow(SIM, "port", "text_field", "80", "asset-1");
+
+    insertCopy(marked, "445", RED);
+    insertCopy(unmarked, "80");
+
+    assertThat(markingOf(marked)).isEqualTo(RED);
+    assertThat(markingOf(unmarked)).isNull();
+  }
+
+  @Test
+  @DisplayName("a finding reached by a restricted path after an unrestricted one stays unmarked")
+  void aFindingRediscoveredUnderAMarkingStaysUnmarked() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445");
+
+    insertCopy(id, "445", RED);
+
+    assertThat(markingOf(id)).isNull();
+  }
+
+  @Test
+  @DisplayName("a finding reached by an unmarked path after a restricted one becomes unmarked")
+  void anUnmarkedCopyLowersAMarking() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", RED);
+
+    insertCopy(id, "445");
+
+    assertThat(markingOf(id)).isNull();
+  }
+
+  @Test
+  @DisplayName("a lower level of the stored type replaces it; a wider or incomparable one not")
+  void aSubsetLowersAMarkingAndOthersKeepIt() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", RED);
+
+    insertCopy(id, "445", PAP);
+    assertThat(markingOf(id)).isEqualTo(RED);
+
+    insertCopy(id, "445", PAP, RED);
+    assertThat(markingOf(id)).isEqualTo(RED);
+
+    insertCopy(id, "445", AMBER);
+    assertThat(markingOf(id)).isEqualTo(AMBER);
+  }
+
+  @Test
+  @DisplayName("a copy that does not track markings never touches the stored one")
+  void anUntrackedCopyKeepsTheMarking() {
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", RED);
+
+    findingWriter.insertFindings(
+        List.of(
+            new FindingRow(
+                id,
+                tenant.getId(),
+                SIM,
+                "port",
+                "text_field",
+                "445",
+                "asset-1",
+                null,
+                "asset-1",
+                true)),
+        1L);
+
+    assertThat(markingOf(id)).isEqualTo(RED);
+  }
+
+  @Test
+  @DisplayName(
+      "a lower marking replaces the one of the findings of the execution only, and re-stamps them")
+  void given_lowerMarkingOfAnExecution_should_lowerOnlyItsFindings() {
+    // Arrange
+    String linked = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    String other = AttackPathIds.findingRow(SIM, "port", "text_field", "22", "asset-1");
+    insertCopy(linked, "445", RED);
+    insertCopy(other, "22", RED);
+    seedExecutionRow("exec-lowered");
+    seedExecutionRow("exec-other");
+    findingWriter.insertLinks(
+        List.of(new Link("exec-lowered", linked), new Link("exec-other", other)));
+
+    // Act
+    lower("exec-lowered", tenant.getId(), AMBER, 5L);
+
+    // Assert
+    assertThat(markingOf(linked)).isEqualTo(AMBER);
+    assertThat(rowVersion(linked)).isEqualTo(5L);
+    assertThat(markingOf(other)).isEqualTo(RED);
+    assertThat(rowVersion(other)).isEqualTo(1L);
+  }
+
+  @Test
+  @DisplayName(
+      "a wider or incomparable marking never replaces the one of a linked finding, which is still"
+          + " re-stamped")
+  void given_widerMarkingOfAnExecution_should_keepTheMarkingOfItsFindings() {
+    // Arrange
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    insertCopy(id, "445", AMBER);
+    seedExecutionRow("exec-wider");
+    findingWriter.insertLinks(List.of(new Link("exec-wider", id)));
+
+    // Act
+    lower("exec-wider", tenant.getId(), RED, 5L);
+    lower("exec-wider", tenant.getId(), PAP, 6L);
+
+    // Assert
+    assertThat(markingOf(id)).isEqualTo(AMBER);
+    assertThat(rowVersion(id)).isEqualTo(6L);
+  }
+
+  @Test
+  @DisplayName(
+      "a linked finding already lower keeps its marking but carries the link into the delta; one"
+          + " of another tenant is untouched")
+  void given_findingAlreadyLowerOrOfAnotherTenant_should_keepItsMarking() {
+    // Arrange: an unmarked finding (held lower by another path) and a marked one
+    String unmarked = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
+    String marked = AttackPathIds.findingRow(SIM, "port", "text_field", "22", "asset-1");
+    insertCopy(unmarked, "445");
+    insertCopy(marked, "22", RED);
+    seedExecutionRow("exec-kept");
+    findingWriter.insertLinks(
+        List.of(new Link("exec-kept", unmarked), new Link("exec-kept", marked)));
+
+    // Act
+    lower("exec-kept", tenant.getId(), RED, 5L);
+    lower("exec-kept", "another-tenant", AMBER, 6L);
+
+    // Assert
+    assertThat(markingOf(unmarked)).isNull();
+    assertThat(rowVersion(unmarked)).isEqualTo(5L);
+    assertThat(markingOf(marked)).isEqualTo(RED);
+    assertThat(rowVersion(marked)).isEqualTo(5L);
+  }
+
+  @Test
   @DisplayName("a very long value inserts without overflowing the id, idempotently")
   void longValueInsertsAndIsIdempotent() {
     // ADR-004 lets arbitrarily long parsed outputs reach attackpath_finding. The value is hashed
@@ -172,6 +325,33 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         rowVersion);
   }
 
+  private void insertCopy(String id, String value, String... markingLevels) {
+    findingWriter.insertFindings(
+        List.of(
+            new FindingRow(
+                id,
+                tenant.getId(),
+                SIM,
+                "port",
+                "text_field",
+                value,
+                "asset-1",
+                null,
+                "asset-1",
+                true,
+                markingLevels)),
+        1L);
+  }
+
+  /** The marking levels of a finding row joined by a comma, or null when it is unmarked. */
+  private String markingOf(String findingId) {
+    return jdbc.queryForObject(
+        "SELECT NULLIF(array_to_string(marking_levels, ','), '') FROM attackpath_finding"
+            + " WHERE attackpath_finding_id = ?",
+        String.class,
+        findingId);
+  }
+
   private boolean isFindingOf(String findingId) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
@@ -221,5 +401,15 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         "SELECT count(*) FROM attackpath_execution_finding WHERE execution_id = ?",
         Integer.class,
         executionId);
+  }
+
+  /** Lowers in a transaction scoped to {@code tenantId}, as the chaining caller does. */
+  private void lower(String executionId, String tenantId, String level, long rowVersion) {
+    tenantTx.execute(
+        TxCtx.forTenant(tenantId),
+        () -> {
+          findingRepository.lowerMarkingOfLinkedFindings(
+              tenantId, new String[] {executionId}, new String[] {level}, rowVersion);
+        });
   }
 }

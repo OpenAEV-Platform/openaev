@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ fetchScenarioCatalogStates: vi.fn() }));
 
 vi.mock('../../../../../actions/scenarios/scenario-update-actions', () => ({ fetchScenarioCatalogStates: mocks.fetchScenarioCatalogStates }));
-vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: () => true }));
+vi.mock('../../../../../utils/utils', () => ({ useIsFeatureEnabled: () => true }));
 
 const { default: useScenarioCatalogStates } = await import('../../../../../admin/components/scenarios/card/useScenarioCatalogStates');
 

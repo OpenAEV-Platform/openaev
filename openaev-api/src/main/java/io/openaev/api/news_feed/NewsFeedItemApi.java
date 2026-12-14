@@ -9,8 +9,6 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.NewsFeedCategory;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.exception.ElementNotFoundException;
-import io.openaev.service.NewsFeedItemService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.xtmhub.XtmHubService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -46,7 +44,6 @@ public class NewsFeedItemApi {
           + " other type)."
           + " All the items when absent";
 
-  private final NewsFeedItemService newsFeedItemService;
   private final XtmHubService xtmHubService;
 
   @LogExecutionTime
@@ -56,20 +53,15 @@ public class NewsFeedItemApi {
       summary = "Search my news feed items",
       description =
           "Search the current user's XTM Hub news feed items with pagination. The page is empty"
-              + " when the tenant is not registered on XTM Hub, and the endpoint is not found"
-              + " when the XTM_HUB_NEWS_FEED feature is disabled.")
+              + " when the tenant is not registered on XTM Hub.")
   @Transactional(readOnly = true)
   @ApiResponses(
-      value = {
-        @ApiResponse(responseCode = "200", description = "The paginated news feed items"),
-        @ApiResponse(responseCode = "404", description = "The news feed feature is disabled")
-      })
+      value = {@ApiResponse(responseCode = "200", description = "The paginated news feed items")})
   public Page<NewsFeedItemOutput> searchMyNewsFeedItems(
       TxCtx ctx,
       @RequestBody @Valid SearchPaginationInput searchPaginationInput,
       @Parameter(description = CATEGORY_DESCRIPTION) @RequestParam(required = false)
           NewsFeedCategory category) {
-    assertFeatureEnabled();
     return xtmHubService
         .searchMyNewsFeedItems(ctx, searchPaginationInput, category)
         .map(NewsFeedItemMapper::toOutput);
@@ -83,15 +75,11 @@ public class NewsFeedItemApi {
       description = "The unread items of the current user, 0 when the tenant is not on XTM Hub.")
   @Transactional(readOnly = true)
   @ApiResponses(
-      value = {
-        @ApiResponse(responseCode = "200", description = "The number of unread items"),
-        @ApiResponse(responseCode = "404", description = "The news feed feature is disabled")
-      })
+      value = {@ApiResponse(responseCode = "200", description = "The number of unread items")})
   public long countMyUnreadNewsFeedItems(
       TxCtx ctx,
       @Parameter(description = CATEGORY_DESCRIPTION) @RequestParam(required = false)
           NewsFeedCategory category) {
-    assertFeatureEnabled();
     return xtmHubService.countMyUnreadNewsFeedItems(ctx, category);
   }
 
@@ -106,22 +94,11 @@ public class NewsFeedItemApi {
           "Marks the unread items of the current user as read, none when the tenant is not on XTM Hub.")
   @Transactional(rollbackFor = Exception.class)
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  @ApiResponses(
-      value = {
-        @ApiResponse(responseCode = "204", description = "The items are read"),
-        @ApiResponse(responseCode = "404", description = "The news feed feature is disabled")
-      })
+  @ApiResponses(value = {@ApiResponse(responseCode = "204", description = "The items are read")})
   public void markAllMyNewsFeedItemsRead(
       TxCtx ctx,
       @Parameter(description = CATEGORY_DESCRIPTION) @RequestParam(required = false)
           NewsFeedCategory category) {
-    assertFeatureEnabled();
     xtmHubService.markMyNewsFeedItemsRead(ctx, category);
-  }
-
-  private void assertFeatureEnabled() {
-    if (!newsFeedItemService.isFeatureEnabled()) {
-      throw new ElementNotFoundException("The news feed feature is disabled");
-    }
   }
 }

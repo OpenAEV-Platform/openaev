@@ -23,6 +23,11 @@ import java.util.Set;
  * never appears in the predicate — which is what lets relationship tables, whose keys are
  * composite, be marked with no special case.
  *
+ * <p>A table whose own column holds frozen {@code TYPE:ORDER} levels ({@link
+ * MarkedTable#LEVEL_COLUMN}) is tested against the levels the clearance covers instead (see {@code
+ * levelsPredicate}): same reading, but the levels are compared by type and order with the
+ * definitions the clearance holds, so a row keeps its meaning when a definition is deleted.
+ *
  * <p>A table can instead be marked <i>through a parent</i> (see {@link MarkedTable#parent()}): it
  * has no column of its own and is hidden whenever the parent row it points to is. That one shape
  * does put the foreign key and the parent's key in the predicate, in exchange for there being no
@@ -94,10 +99,48 @@ public final class MarkingDimension implements ScopeDimension {
    */
   private String predicate(String table, String alias, int depth) {
     MarkedTable marked = tables.get(table);
+    String own = ownPredicate(marked, alias, depth);
+    if (marked.namedAssetsColumn() == null) {
+      return own;
+    }
+    return "(" + own + " AND " + namedAssetsPredicate(marked, alias, depth) + ")";
+  }
+
+  /**
+   * Hidden when one of the ids held in the array is a hidden asset; ids of anything else (teams,
+   * players) match no asset and change nothing:
+   *
+   * <pre>{@code
+   * NOT EXISTS (SELECT 1 FROM assets mka0_assets
+   *             WHERE mka0_assets.asset_id = ANY(t.execution_context_identifiers)
+   *               AND NOT <the asset's own predicate on mka0_assets>)
+   * }</pre>
+   */
+  private String namedAssetsPredicate(MarkedTable marked, String alias, int depth) {
+    String assetAlias = "mka" + depth + "_assets";
+    return "NOT EXISTS (SELECT 1 FROM "
+        + MarkedTable.NAMED_ASSETS_TABLE
+        + " "
+        + assetAlias
+        + " WHERE "
+        + assetAlias
+        + ".asset_id = ANY("
+        + alias
+        + "."
+        + marked.namedAssetsColumn()
+        + ") AND NOT "
+        + predicate(MarkedTable.NAMED_ASSETS_TABLE, assetAlias, depth + 1)
+        + ")";
+  }
+
+  private String ownPredicate(MarkedTable marked, String alias, int depth) {
     if (marked.linkRows() != null) {
       return linkRowsPredicate(marked.linkRows(), alias, depth);
     }
     MarkedTable.ParentLink parent = marked.parent();
+    if (parent == null && marked.hasLevels()) {
+      return levelsPredicate(alias + "." + marked.markingColumn(), alias + ".tenant_id");
+    }
     if (parent == null) {
       return "is_marking_set_allowed(" + alias + "." + marked.markingColumn() + ")";
     }
@@ -118,6 +161,29 @@ public final class MarkingDimension implements ScopeDimension {
         + " AND "
         + predicate(parent.parentTable(), parentAlias, depth + 1)
         + "))";
+  }
+
+  /**
+   * The predicate of a column of frozen levels. The two lists are uncorrelated sub-selects, run
+   * once per statement, so a row whose levels all still exist is decided by an array comparison;
+   * only a row holding a level in neither list asks {@code is_marking_level_set_allowed}, which
+   * stays the reference. {@code arraycontained} and {@code arrayoverlap} are the functions of the
+   * {@code <@} and {@code &&} operators: JSqlParser, which re-reads the predicate, takes {@code &&}
+   * for a logical AND. An unmarked row holds NULL, which every branch but the COALESCE turns into
+   * NULL.
+   */
+  private static String levelsPredicate(String levels, String tenantId) {
+    return "(COALESCE(cardinality("
+        + levels
+        + "), 0) = 0 OR arraycontained("
+        + levels
+        + ", (SELECT marking_allowed_levels())) OR (NOT arrayoverlap("
+        + levels
+        + ", (SELECT marking_denied_levels())) AND is_marking_level_set_allowed("
+        + levels
+        + ", "
+        + tenantId
+        + ")))";
   }
 
   /**

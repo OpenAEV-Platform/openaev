@@ -11,6 +11,7 @@ import io.openaev.database.repository.*;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
 import io.openaev.injectors.email.service.PlatformMailSender;
+import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectDuplicateService;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.scenario.ScenarioService;
@@ -367,6 +368,7 @@ class ScenarioServiceUnitTest {
 
       Team newTeam = new Team();
       newTeam.setId("team-3");
+      newTeam.setTenant(new Tenant("tenant-1"));
       newTeam.setUsers(List.of(newPlayer));
 
       Scenario scenario = new Scenario();
@@ -391,7 +393,8 @@ class ScenarioServiceUnitTest {
                     });
                 return result;
               });
-      when(userRepository.findById("user-1")).thenReturn(Optional.of(newPlayer));
+      when(userRepository.findAllByIdInAndTenantId(List.of("user-1"), "tenant-1"))
+          .thenReturn(List.of(newPlayer));
       when(scenarioTeamUserRepository.existsByScenarioIdAndTeamIdAndUserId(
               scenarioId, "team-3", "user-1"))
           .thenReturn(false);
@@ -445,5 +448,17 @@ class ScenarioServiceUnitTest {
       verify(injectRepository, never()).removeTeamsForScenario(any(), any());
       verify(lessonsCategoryRepository, never()).removeTeamsForScenario(any(), any());
     }
+  }
+
+  @Test
+  @DisplayName("given an empty scope when checking a scenario then it is refused without a query")
+  void given_emptyScope_should_refuseWithoutQuery() {
+    // Act & Assert
+    assertThrows(
+        ElementNotFoundException.class,
+        () -> scenarioService.existsInScope(TxCtx.missing(), "scenario-id"));
+
+    // Assert
+    verifyNoInteractions(scenarioRepository);
   }
 }

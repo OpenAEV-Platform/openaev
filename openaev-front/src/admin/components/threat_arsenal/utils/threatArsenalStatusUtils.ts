@@ -2,7 +2,6 @@ import { type ChipSeverity } from '@filigran/design-system';
 import { type Theme } from '@mui/material/styles';
 
 import { type ThreatArsenalAction } from '../../../../utils/api-types';
-import { isFeatureEnabled } from '../../../../utils/utils';
 
 export type PayloadStatus = 'VERIFIED' | 'UNVERIFIED' | 'DEPRECATED' | 'REVOKED';
 
@@ -37,16 +36,17 @@ export const getStatusLabel = (status: PayloadStatus | string | undefined | null
   return STATUS_LABEL_MAP[status as PayloadStatus] ?? null;
 };
 
-/** A revoked payload shows as revoked, whatever status it has. */
-export const isShownRevoked = (action: Pick<ThreatArsenalAction, 'action_payload_revoked'> | null) => isFeatureEnabled('CATALOG') && !!action?.action_payload_revoked;
+/** A revoked payload shows as revoked, whatever status it has. `catalog` is the CATALOG preview feature flag. */
+export const isShownRevoked = (action: Pick<ThreatArsenalAction, 'action_payload_revoked'> | null, catalog: boolean) => catalog && !!action?.action_payload_revoked;
 
-/** A customized copy of a Filigran payload, behind the catalogue preview. */
-export const isCustomizedCopy = (action: Pick<ThreatArsenalAction, 'action_payload_customized'> | null) => isFeatureEnabled('CATALOG') && !!action?.action_payload_customized;
+/** A customized copy of a Filigran payload, behind the CATALOG preview feature flag. */
+export const isCustomizedCopy = (action: Pick<ThreatArsenalAction, 'action_payload_customized'> | null, catalog: boolean) => catalog && !!action?.action_payload_customized;
 
 export const getActionStatus = (
   action: Pick<ThreatArsenalAction, 'action_payload' | 'action_payload_revoked'>,
+  catalog: boolean,
   payloadStatus = action.action_payload?.payload_status,
-): PayloadStatus | undefined => (isShownRevoked(action) ? 'REVOKED' : payloadStatus);
+): PayloadStatus | undefined => (isShownRevoked(action, catalog) ? 'REVOKED' : payloadStatus);
 
 // Where the payload comes from: Filigran's catalogue, a copy customized from it, or this platform.
 export const getPayloadSourceLabel = (action: Pick<ThreatArsenalAction, 'action_payload_managed' | 'action_payload_customized'>) => {

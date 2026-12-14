@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.*;
     externalDocs =
         @ExternalDocumentation(
             description = "Documentation about settings",
-            url = "https://docs.openaev.io/latest/administration/parameters/"))
+            url = "https://filigran.io/docs/openaev/administer/parameters/"))
 @RequiredArgsConstructor
 public class PlatformSettingsApi extends RestBehavior {
 

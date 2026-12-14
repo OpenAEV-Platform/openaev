@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Proposed |
 | Related | https://github.com/OpenAEV-Platform/openaev/issues/8555 |
-| Design docs | [`brainstorming/marking/task4/issue-8555-chained-and-autonomous-clearance.md`](../brainstorming/marking/task4/issue-8555-chained-and-autonomous-clearance.md) |
+| Design docs | [`brainstorming/marking/task4/tech-design.md`](../brainstorming/marking/task4/tech-design.md) (section "Chained runs: scope, launcher and dispatch") |
 | Builds on | [ADR-006 — Workflow scope rule execution snapshot](./ADR-006-workflow-scope-rule-execution-snapshot.md), [ADR-009 — Marking-based access control](./ADR-009-marking-based-access-control.md), [ADR-016 — Marking side effects on related entities](./ADR-016-marking-side-effects-on-related-entities.md) |
 
 ## 1. Context

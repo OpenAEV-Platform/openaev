@@ -2,6 +2,7 @@ package io.openaev.service.expectation;
 
 import static io.openaev.utils.challenge.ChallengeExpectationUtils.CHALLENGE_SOURCE_NAME;
 import static io.openaev.utils.challenge.ChallengeExpectationUtils.CHALLENGE_SOURCE_TYPE;
+import static io.openaev.utils.fixtures.ExecutionContextFixture.recipientsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
@@ -99,7 +100,14 @@ class ChallengeBehaviorTest extends IntegrationTest {
 
       ExecutableInject executableInject =
           new ExecutableInject(
-              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              recipientsOf(List.of(team)));
       Challenge challenge =
           challengeComposer.forChallenge(ChallengeFixture.createDefaultChallenge()).persist().get();
       executableInject.cacheExpectationContext(List.of(challenge));

@@ -69,7 +69,7 @@ import { type Cron } from '../../../../utils/period/Cron';
 import handle from '../../../../utils/period/Period';
 import useScenarioPermissions from '../../../../utils/permissions/useScenarioPermissions';
 import { truncate } from '../../../../utils/String';
-import { isFeatureEnabled } from '../../../../utils/utils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import isXtmOneAvailable from '../../ariane/xtmOneAvailability';
 import AutonomousRunConfigDrawer from '../../autonomous/AutonomousRunConfigDrawer';
 import { type RebuildMode } from '../../autonomous/AutonomousRunConfigFields';
@@ -472,7 +472,7 @@ const ScenarioHeader = ({
 
   // Normal launch: through the launch check with the catalogue preview, else after a confirm dialog.
   const scenarioType = isScenarioChaining ? SCENARIO_TYPE_CHAINED : SCENARIO_TYPE_TIME_BASED;
-  const isCatalogEnabled = isFeatureEnabled('CATALOG');
+  const isCatalogEnabled = useIsFeatureEnabled('CATALOG');
   // One launch check for the header's button and the drawer it opens.
   const launchCheck = useLaunchCheck(isCatalogEnabled ? scenarioId : null);
   const { launch, launchDrawer } = useScenarioLaunch(onAutonomousRunCleared, launchCheck);
@@ -748,7 +748,7 @@ const ScenarioHeader = ({
             <>
               <ItemCategory category={scenario.scenario_category ?? 'Unknown'} label={t(scenario.scenario_category ?? 'Unknown')} />
               <ItemSeverity severity={scenario.scenario_severity} label={t(scenario.scenario_severity ?? 'Unknown')} />
-              {isFeatureEnabled('CATALOG') && scenario.scenario_version && <Chip label={`v${scenario.scenario_version}`} />}
+              {isCatalogEnabled && scenario.scenario_version && <Chip label={`v${scenario.scenario_version}`} />}
               {/* While a run owns the scenario, surface its status right next to severity/category -
                   the same chip a simulation shows - so the AI lifecycle reads at a glance. */}
               {autonomousRun && (

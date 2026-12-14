@@ -1,7 +1,8 @@
 import { type Dispatch } from 'redux';
 
 import { delReferential, getReferential, postReferential, putReferential, simpleCall, simpleDelCall, simplePostCall, simplePutCall } from '../../utils/Action';
-import { type AssetBulkProcessingInput, type AssetBulkReplaceMarkingsInput, type AssetBulkUpdateInput, type Endpoint, type EndpointOutput, type MarkedEndpointInput, type SearchPaginationInput } from '../../utils/api-types';
+import { type AssetBulkProcessingInput, type AssetBulkReplaceMarkingsInput, type AssetBulkUpdateInput, type Endpoint, type EndpointImportReport, type EndpointOutput, type MarkedEndpointInput, type SearchPaginationInput } from '../../utils/api-types';
+import postImportFile from '../import/import-actions';
 import { arrayOfEndpoints, endpoint } from './asset-schema';
 
 const ENDPOINT_URI = '/api/endpoints';
@@ -114,9 +115,8 @@ export const searchAssetsByIdAsOption = (ids: string[]) => {
   return simplePostCall('/api/assets/options', ids);
 };
 
-export const importEndpoints = (file: FormData, csvType: string) => {
-  return simplePostCall(`/api/mappers/import/csv?csvType=` + csvType, file);
-};
+// With the marking feature on, the import returns its report; without it, the body is empty (null).
+export const importEndpoints = (formData: FormData) => postImportFile<EndpointImportReport>('/api/mappers/import/csv?csvType=ENDPOINTS', formData);
 
 // -- SIMULATIONS --
 

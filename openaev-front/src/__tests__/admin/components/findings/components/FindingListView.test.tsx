@@ -12,7 +12,7 @@ import { aFinding, aQueryableHelpers, renderInApp } from '../findingTestUtils';
 // The MARKING flag reads the store: off, the list has no Markings column.
 vi.mock('../../../../../utils/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  isFeatureEnabled: () => false,
+  useIsFeatureEnabled: () => false,
 }));
 
 // Prints what the list hands to the chips, as `TYPE:name`.
@@ -102,7 +102,7 @@ describe('FindingListView', () => {
       // Assert
       expect(screen.queryByText('First seen')).toBeNull();
       expect(screen.queryByText('Last seen')).toBeNull();
-      expect(widthOf('Type') + widthOf('Value') + widthOf('Asset')).toBeCloseTo(100, 0);
+      expect(widthOf('Type') + widthOf('Value') + widthOf('Asset') + widthOf('Sources')).toBeCloseTo(100, 0);
     });
 
     it('should fill the row when no column is hidden', () => {
@@ -110,7 +110,7 @@ describe('FindingListView', () => {
       renderInApp(<FindingListView loading={false} findings={[]} queryableHelpers={aQueryableHelpers()} />);
 
       // Assert
-      const widths = ['Type', 'Value', 'Asset', 'First seen', 'Last seen'].map(widthOf);
+      const widths = ['Type', 'Value', 'Asset', 'Sources', 'First seen', 'Last seen'].map(widthOf);
       expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(100, 0);
     });
   });
@@ -131,6 +131,80 @@ describe('FindingListView', () => {
 
       // Assert
       expect(screen.getByText('No finding found.')).toBeInTheDocument();
+    });
+  });
+
+  describe('selection', () => {
+    const toolbarLabel = 'bulk actions';
+    const aSelection = (selectedIds: string[] = []) => ({
+      selectedIds,
+      onToggleFinding: vi.fn(),
+      onToggleAll: vi.fn(),
+      toolbar: <span>{toolbarLabel}</span>,
+    });
+
+    it('should show no checkbox without a selection', () => {
+      // Arrange + Act
+      renderInApp(<FindingListView loading={false} findings={[aFinding()]} queryableHelpers={aQueryableHelpers()} />);
+
+      // Assert
+      expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    });
+
+    it('should toggle the clicked finding without following its link', () => {
+      // Arrange
+      const finding = aFinding();
+      const selection = aSelection();
+      renderInApp(<FindingListView loading={false} findings={[finding]} queryableHelpers={aQueryableHelpers()} selection={selection} />);
+
+      // Act
+      fireEvent.click(within(screen.getByTestId('finding-row')).getByRole('checkbox'));
+
+      // Assert
+      expect(selection.onToggleFinding).toHaveBeenCalledWith(finding, expect.anything());
+    });
+
+    it('should replace the column headers by the toolbar while a finding is selected', () => {
+      // Arrange
+      const finding = aFinding();
+
+      // Act
+      renderInApp(<FindingListView loading={false} findings={[finding]} queryableHelpers={aQueryableHelpers()} selection={aSelection([finding.finding_id])} />);
+
+      // Assert
+      expect(screen.getByText(toolbarLabel)).toBeInTheDocument();
+      expect(screen.queryByText('Type')).toBeNull();
+    });
+
+    it('should show the select-all header as indeterminate while only some findings are selected', () => {
+      // Arrange
+      const first = aFinding();
+      const second = aFinding({
+        finding_id: 'finding-2',
+        finding_value: '10.0.0.2',
+      });
+
+      // Act
+      renderInApp(<FindingListView loading={false} findings={[first, second]} queryableHelpers={aQueryableHelpers()} selection={aSelection([first.finding_id])} />);
+
+      // Assert
+      expect(screen.getByRole('checkbox', { name: 'Select all' })).toHaveAttribute('aria-checked', 'mixed');
+    });
+
+    it('should show the select-all header as checked once every loaded finding is selected', () => {
+      // Arrange
+      const first = aFinding();
+      const second = aFinding({
+        finding_id: 'finding-2',
+        finding_value: '10.0.0.2',
+      });
+      const selection = aSelection([first.finding_id, second.finding_id]);
+
+      // Act
+      renderInApp(<FindingListView loading={false} findings={[first, second]} queryableHelpers={aQueryableHelpers()} selection={selection} />);
+
+      // Assert
+      expect(screen.getByRole('checkbox', { name: 'Select all' })).toHaveAttribute('aria-checked', 'true');
     });
   });
 });

@@ -1,5 +1,5 @@
 import { createTheme, type Theme } from '@mui/material/styles';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   getActionStatus,
@@ -10,15 +10,7 @@ import {
 } from '../../../../../admin/components/threat_arsenal/utils/threatArsenalStatusUtils';
 import { anAction } from '../threatArsenalTestUtils';
 
-const flags = vi.hoisted(() => ({ catalog: true }));
-
-vi.mock('../../../../../utils/utils', () => ({ isFeatureEnabled: () => flags.catalog }));
-
 describe('threatArsenalStatusUtils', () => {
-  afterEach(() => {
-    flags.catalog = true;
-  });
-
   describe('getStatusColor', () => {
     it.each(['light', 'dark'] as const)('given_the_%s_theme_should_returnTheShadeOfThatTheme', (mode) => {
       // Arrange
@@ -79,19 +71,16 @@ describe('threatArsenalStatusUtils', () => {
 
   describe('isShownRevoked', () => {
     it('given a revoked payload should show it revoked', () => {
-      expect(isShownRevoked(anAction({ action_payload_revoked: true }))).toBe(true);
+      expect(isShownRevoked(anAction({ action_payload_revoked: true }), true)).toBe(true);
     });
 
     it('given a payload that is not revoked should not show it revoked', () => {
-      expect(isShownRevoked(anAction({ action_payload_revoked: false }))).toBe(false);
+      expect(isShownRevoked(anAction({ action_payload_revoked: false }), true)).toBe(false);
     });
 
     it('given the catalogue preview off should not show it revoked', () => {
-      // Arrange
-      flags.catalog = false;
-
       // Act
-      const revoked = isShownRevoked(anAction({ action_payload_revoked: true }));
+      const revoked = isShownRevoked(anAction({ action_payload_revoked: true }), false);
 
       // Assert
       expect(revoked).toBe(false);
@@ -100,15 +89,15 @@ describe('threatArsenalStatusUtils', () => {
 
   describe('getActionStatus', () => {
     it('given a revoked payload should read REVOKED whatever its status', () => {
-      expect(getActionStatus(anAction({ action_payload_revoked: true }))).toBe('REVOKED');
+      expect(getActionStatus(anAction({ action_payload_revoked: true }), true)).toBe('REVOKED');
     });
 
     it('given a payload that is not revoked should read its own status', () => {
-      expect(getActionStatus(anAction())).toBe('VERIFIED');
+      expect(getActionStatus(anAction(), true)).toBe('VERIFIED');
     });
 
     it('given a status passed by the caller should read it', () => {
-      expect(getActionStatus(anAction({ action_payload: undefined }), 'DEPRECATED')).toBe('DEPRECATED');
+      expect(getActionStatus(anAction({ action_payload: undefined }), true, 'DEPRECATED')).toBe('DEPRECATED');
     });
   });
 

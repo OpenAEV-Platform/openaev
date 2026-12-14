@@ -8,9 +8,9 @@ import { withSourceLink } from '../../../components/xtm/sourcedCounterpart';
 import { CONNECT_OPENCTI_DOC_URL, OpenCtiMatchPreview, OpenCtiPivotView, OpenCtiRowMark } from '../../../components/xtm/XtmPivot';
 
 const can = vi.fn();
-const useCounterpartMock = vi.fn();
+const mockUseCounterpart = vi.fn();
 vi.mock('../../../components/xtm/useCounterpart', () => ({
-  default: (...args: unknown[]) => useCounterpartMock(...args),
+  default: (...args: unknown[]) => mockUseCounterpart(...args),
   OPENCTI_PRODUCT: 'opencti',
 }));
 vi.mock('../../../components/i18n', () => ({
@@ -231,22 +231,22 @@ describe('OpenCtiRowMark', () => {
   };
 
   it('given a match should look the object up and draw the mark', () => {
-    useCounterpartMock.mockClear();
-    useCounterpartMock.mockReturnValue(match);
+    mockUseCounterpart.mockClear();
+    mockUseCounterpart.mockReturnValue(match);
     renderPivot(<OpenCtiRowMark kind="alerts" objectKey="https://edr/1" reserveSlot />);
     expect(screen.getByTestId('xtm-row-mark')).toBeTruthy();
-    expect(useCounterpartMock).toHaveBeenCalled();
+    expect(mockUseCounterpart).toHaveBeenCalled();
   });
 
   it('given a match with a reserved slot should render the mark inside a fixed-width slot', () => {
-    useCounterpartMock.mockReturnValue(match);
+    mockUseCounterpart.mockReturnValue(match);
     renderPivot(<OpenCtiRowMark kind="alerts" objectKey="https://edr/1" label="Investigate in OpenCTI" reserveSlot />);
     const slot = screen.getByTestId('xtm-row-mark-slot');
     expect(slot.querySelector('[data-testid="xtm-row-mark"]')).toBeTruthy();
   });
 
   it('given a match should be a keyboard-focusable link named by its action', () => {
-    useCounterpartMock.mockReturnValue(match);
+    mockUseCounterpart.mockReturnValue(match);
     renderPivot(<OpenCtiRowMark kind="alerts" objectKey="https://edr/1" label="Investigate in OpenCTI" />);
     const mark = screen.getByTestId('xtm-row-mark');
     expect(mark.tagName).toBe('A');
@@ -256,7 +256,7 @@ describe('OpenCtiRowMark', () => {
   });
 
   it('given connected without a match and a reserved slot should render nothing, no empty slot', () => {
-    useCounterpartMock.mockReturnValue({
+    mockUseCounterpart.mockReturnValue({
       state: 'no_match',
       product: 'opencti',
     });
@@ -267,7 +267,7 @@ describe('OpenCtiRowMark', () => {
   });
 
   it('given a loading answer with a reserved slot should keep an empty slot so the row does not shift', () => {
-    useCounterpartMock.mockReturnValue({
+    mockUseCounterpart.mockReturnValue({
       state: 'loading',
       product: 'opencti',
     });
@@ -276,7 +276,7 @@ describe('OpenCtiRowMark', () => {
   });
 
   it('given not connected with a reserved slot should render nothing', () => {
-    useCounterpartMock.mockReturnValue({
+    mockUseCounterpart.mockReturnValue({
       state: 'not_connected',
       product: 'opencti',
     });
@@ -285,7 +285,7 @@ describe('OpenCtiRowMark', () => {
   });
 
   it('given no match without a reserved slot should render nothing', () => {
-    useCounterpartMock.mockReturnValue({
+    mockUseCounterpart.mockReturnValue({
       state: 'no_match',
       product: 'opencti',
     });
