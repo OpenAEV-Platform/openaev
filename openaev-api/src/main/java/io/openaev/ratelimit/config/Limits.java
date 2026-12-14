@@ -18,4 +18,10 @@ public class Limits {
    * model.
    */
   public static final long REFILL_PERIOD_1000MS = 1000L;
+
+  /**
+   * The cap on the buckets of the in-memory store. Past it, the cache drops the buckets it
+   * estimates least used; a dropped bucket starts full when its caller comes back.
+   */
+  public static final long MAX_BUCKETS = 100_000L;
 }

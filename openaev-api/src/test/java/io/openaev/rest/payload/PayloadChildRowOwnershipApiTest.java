@@ -2,6 +2,7 @@ package io.openaev.rest.payload;
 
 import static io.openaev.rest.payload.PayloadApi.TENANT_PAYLOAD_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.helpers.PayloadChildRowTestHelper.only;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
@@ -11,17 +12,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantScopedTransaction;
-import io.openaev.context.TxCtx;
-import io.openaev.database.model.ContractOutputElement;
-import io.openaev.database.model.DetectionRemediation;
-import io.openaev.database.model.OutputParser;
 import io.openaev.database.model.ParserMode;
 import io.openaev.database.model.Payload;
-import io.openaev.database.model.RegexGroup;
-import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ContractOutputElementRepository;
 import io.openaev.database.repository.DetectionRemediationRepository;
@@ -29,8 +22,6 @@ import io.openaev.database.repository.OutputParserRepository;
 import io.openaev.database.repository.PayloadRepository;
 import io.openaev.database.repository.RegexGroupRepository;
 import io.openaev.ee.EnterpriseEditionService;
-import io.openaev.integration.ManagerFactory;
-import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.payload.contract_output_element.ContractOutputElementInput;
 import io.openaev.rest.payload.form.DetectionRemediationInput;
 import io.openaev.rest.payload.form.PayloadCreateInput;
@@ -38,21 +29,20 @@ import io.openaev.rest.payload.form.PayloadUpdateInput;
 import io.openaev.rest.payload.form.PayloadUpsertInput;
 import io.openaev.rest.payload.output_parser.OutputParserInput;
 import io.openaev.rest.payload.regex_group.RegexGroupInput;
-import io.openaev.utils.TenantIsolationTestHelper;
-import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.fixtures.DetectionRemediationFixture;
 import io.openaev.utils.fixtures.PayloadInputFixture;
-import io.openaev.utils.fixtures.SecurityPlatformFixture;
-import io.openaev.utils.fixtures.composers.SecurityPlatformComposer;
 import io.openaev.utils.fixtures.payload_fixture.ContractOutputElementInputFixture;
 import io.openaev.utils.fixtures.payload_fixture.OutputParserInputFixture;
 import io.openaev.utils.fixtures.payload_fixture.RegexGroupInputFixture;
+import io.openaev.utils.helpers.PayloadChildRowTestHelper;
+import io.openaev.utils.helpers.PayloadChildRowTestHelper.Kind;
+import io.openaev.utils.helpers.PayloadChildRowTestHelper.Row;
+import io.openaev.utils.helpers.PayloadChildRowTestHelper.Rows;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.assertj.core.api.AbstractStringAssert;
 import org.junit.jupiter.api.BeforeEach;
@@ -130,14 +120,6 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
     SAME_TENANT
   }
 
-  /** The level of the row sent by id. */
-  enum Kind {
-    PARSER,
-    ELEMENT,
-    GROUP,
-    REMEDIATION
-  }
-
   /** A payload with two output parsers, each with one element holding one regex group. */
   record TwoParsers(
       String payload,
@@ -148,47 +130,8 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
       String elementTwo,
       String groupTwo) {}
 
-  /** The rows of one payload, read from the database, with the tenant that owns them. */
-  record Rows(
-      String tenant,
-      String payload,
-      String parser,
-      String element,
-      String group,
-      String remediation) {
-
-    String idOf(Kind kind) {
-      return switch (kind) {
-        case PARSER -> parser;
-        case ELEMENT -> element;
-        case GROUP -> group;
-        case REMEDIATION -> remediation;
-      };
-    }
-
-    String parentOf(Kind kind) {
-      return switch (kind) {
-        case PARSER, REMEDIATION -> payload;
-        case ELEMENT -> parser;
-        case GROUP -> element;
-      };
-    }
-  }
-
-  /** A stored row: its id, the id of its parent and one stored value. */
-  record Row(String id, String parent, String value) {
-    String key() {
-      return value + ":" + id;
-    }
-  }
-
   @Autowired private MockMvc mvc;
-  @Autowired private TenantIsolationTestHelper tenantHelper;
-  @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
-  @Autowired private OpenaevInjectorIntegrationFactory openaevInjectorIntegrationFactory;
-  @Autowired private ManagerFactory managerFactory;
-  @Autowired private SecurityPlatformComposer securityPlatformComposer;
-  @Autowired private TenantScopedTransaction tenantTx;
+  @Autowired private PayloadChildRowTestHelper childRows;
   @Autowired private PayloadRepository payloadRepository;
   @Autowired private OutputParserRepository outputParserRepository;
   @Autowired private ContractOutputElementRepository contractOutputElementRepository;
@@ -214,14 +157,10 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
   void seedTwoTenants() throws Exception {
     when(enterpriseEditionService.isEnterpriseLicenseInactive(any())).thenReturn(false);
     // The caller belongs to both tenants.
-    tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
-    builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
-    managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID).monitorIntegrations();
     tenantA = Tenant.DEFAULT_TENANT_UUID;
-    tenantB = tenantHelper.createTenantWithCurrentUser("payload-child-rows-b").getId();
-    platformA = savePlatform(tenantA);
-    platformB = savePlatform(tenantB);
+    tenantB = childRows.seedTwoTenants("payload-child-rows-b");
+    platformA = childRows.savePlatform(tenantA);
+    platformB = childRows.savePlatform(tenantB);
 
     rowsOfWritten = createPayload(tenantA, platformA, "written", WRITTEN);
     rowsOfOtherInTenantA = createPayload(tenantA, platformA, "other", OTHER);
@@ -390,7 +329,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
       body.setDetectionRemediations(shape.getDetectionRemediations());
 
       // Act
-      String created = create(tenantA, body);
+      String created = childRows.create(mvc, tenantA, body);
 
       // Assert
       assertOtherRowUnchanged(kind, other);
@@ -417,7 +356,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
       String externalId = "child-rows-" + UUID.randomUUID();
       upsert(externalId, initialBody());
       String written = payloadOfExternalId(externalId);
-      Rows own = rowsOf(tenantA, written);
+      Rows own = childRows.rowsOf(tenantA, written);
       Rows other = other(owner);
       assertOtherRowsStored(other);
 
@@ -438,7 +377,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
       String externalId = "child-rows-" + UUID.randomUUID();
       upsert(externalId, initialBody());
       String written = payloadOfExternalId(externalId);
-      Rows own = rowsOf(tenantA, written);
+      Rows own = childRows.rowsOf(tenantA, written);
       PayloadUpdateInput second = ownRowsBody(own.parser(), own.element(), own.group());
 
       // Act
@@ -494,7 +433,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
       List<Long> countsBefore = rowCounts();
       upsert(externalId, initialBody());
       String written = payloadOfExternalId(externalId);
-      Rows own = rowsOf(tenantA, written);
+      Rows own = childRows.rowsOf(tenantA, written);
       List<Long> counts = rowCounts();
       // The witness of the counts: the first upsert added exactly its one parser, element and
       // group.
@@ -519,7 +458,9 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
                 .as("row counts after the first sync")
                 .isEqualTo(counts);
             soft.assertThat(rowCounts()).as("row counts after the second sync").isEqualTo(counts);
-            soft.assertThat(rowsOf(tenantA, written)).as("ids of the payload rows").isEqualTo(own);
+            soft.assertThat(childRows.rowsOf(tenantA, written))
+                .as("ids of the payload rows")
+                .isEqualTo(own);
             soft.assertThat(values(Kind.GROUP, tenantA, own.group()))
                 .containsExactly(SUBMITTED_INDEX);
           });
@@ -572,10 +513,10 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
         case ELEMENT_OF_OTHER_OWN_PARSER ->
             assertSoftly(
                 soft -> {
-                  soft.assertThat(parents(Kind.ELEMENT, tenantA, written.elementTwo()))
+                  soft.assertThat(childRows.parents(Kind.ELEMENT, tenantA, written.elementTwo()))
                       .as("parser owning the element sent under another parser")
                       .containsExactly(written.parserTwo());
-                  soft.assertThat(parents(Kind.GROUP, tenantA, written.groupTwo()))
+                  soft.assertThat(childRows.parents(Kind.GROUP, tenantA, written.groupTwo()))
                       .as("element owning the group sent with it")
                       .containsExactly(written.elementTwo());
                   soft.assertThat(
@@ -583,31 +524,31 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
                       .as("elements of the parser the id is sent under")
                       .hasSize(1)
                       .doesNotContain(written.elementTwo());
-                  soft.assertThat(ids(Kind.ELEMENT, tenantA, written.payload()))
+                  soft.assertThat(childRows.ids(Kind.ELEMENT, tenantA, written.payload()))
                       .as("element rows of the payload")
                       .hasSize(2);
                 });
         case OWN_PARSER_SENT_TWICE ->
             assertSoftly(
                 soft -> {
-                  soft.assertThat(parents(Kind.PARSER, tenantA, written.parserOne()))
+                  soft.assertThat(childRows.parents(Kind.PARSER, tenantA, written.parserOne()))
                       .as("payload owning the parser sent twice")
                       .containsExactly(written.payload());
-                  soft.assertThat(ids(Kind.PARSER, tenantA, written.payload()))
+                  soft.assertThat(childRows.ids(Kind.PARSER, tenantA, written.payload()))
                       .as("parser rows of the payload")
                       .hasSize(2)
                       .contains(written.parserOne());
-                  soft.assertThat(parents(Kind.ELEMENT, tenantA, written.elementOne()))
+                  soft.assertThat(childRows.parents(Kind.ELEMENT, tenantA, written.elementOne()))
                       .as("parser owning the element sent under both inputs")
                       .containsExactly(written.parserOne());
-                  soft.assertThat(ids(Kind.ELEMENT, tenantA, written.payload()))
+                  soft.assertThat(childRows.ids(Kind.ELEMENT, tenantA, written.payload()))
                       .as("element rows of the payload")
                       .hasSize(2)
                       .contains(written.elementOne());
-                  soft.assertThat(parents(Kind.GROUP, tenantA, written.groupOne()))
+                  soft.assertThat(childRows.parents(Kind.GROUP, tenantA, written.groupOne()))
                       .as("element owning the group sent under both inputs")
                       .containsExactly(written.elementOne());
-                  soft.assertThat(ids(Kind.GROUP, tenantA, written.payload()))
+                  soft.assertThat(childRows.ids(Kind.GROUP, tenantA, written.payload()))
                       .as("group rows of the payload")
                       .hasSize(2)
                       .contains(written.groupOne());
@@ -617,14 +558,14 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
                 soft -> {
                   assertOtherRowUnchanged(Kind.ELEMENT, foreign);
                   assertOtherRowUnchanged(Kind.GROUP, foreign);
-                  soft.assertThat(ids(Kind.PARSER, tenantA, written.payload()))
+                  soft.assertThat(childRows.ids(Kind.PARSER, tenantA, written.payload()))
                       .as("parser rows of the payload")
                       .containsExactly(written.parserOne());
-                  soft.assertThat(ids(Kind.ELEMENT, tenantA, written.payload()))
+                  soft.assertThat(childRows.ids(Kind.ELEMENT, tenantA, written.payload()))
                       .as("element rows of the payload")
                       .singleElement()
                       .isNotEqualTo(foreign.element());
-                  soft.assertThat(ids(Kind.GROUP, tenantA, written.payload()))
+                  soft.assertThat(childRows.ids(Kind.GROUP, tenantA, written.payload()))
                       .as("group rows of the payload")
                       .singleElement()
                       .isNotEqualTo(foreign.group());
@@ -685,7 +626,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
     assertSoftly(
         soft -> {
           for (Kind kind : Kind.values()) {
-            soft.assertThat(parents(kind, other.tenant(), other.idOf(kind)))
+            soft.assertThat(childRows.parents(kind, other.tenant(), other.idOf(kind)))
                 .as("parent of the row stored at level " + kind)
                 .containsExactly(other.parentOf(kind));
           }
@@ -697,7 +638,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
     String id = other.idOf(kind);
     assertSoftly(
         soft -> {
-          soft.assertThat(parents(kind, other.tenant(), id))
+          soft.assertThat(childRows.parents(kind, other.tenant(), id))
               .as("parent of the row sent by id at level " + kind)
               .containsExactly(other.parentOf(kind));
           AbstractStringAssert<?> value =
@@ -751,103 +692,27 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
 
   // -- Reads: from the database, never from the session, in the scope of the tenant owning the rows
 
-  private <T> T read(String tenant, Supplier<T> work) {
-    entityManager.flush();
-    entityManager.clear();
-    return tenantTx.executeOnCurrentTransaction(TxCtx.forTenant(tenant), work::get);
-  }
-
-  /** The id held by a reference, without loading what it refers to; null for no reference. */
-  private String idOf(Object reference) {
-    if (reference == null) {
-      return null;
-    }
-    return (String)
-        entityManager.getEntityManagerFactory().getPersistenceUnitUtil().getIdentifier(reference);
-  }
-
-  private Row row(OutputParser parser) {
-    return new Row(parser.getId(), idOf(parser.getPayload()), parser.getMode().name());
-  }
-
-  private Row row(ContractOutputElement element) {
-    return new Row(element.getId(), idOf(element.getOutputParser()), element.getRule());
-  }
-
-  private Row row(RegexGroup group) {
-    return new Row(group.getId(), idOf(group.getContractOutputElement()), group.getIndexValues());
-  }
-
-  private Row row(DetectionRemediation remediation) {
-    return new Row(remediation.getId(), idOf(remediation.getPayload()), remediation.getValues());
-  }
-
-  /** The row of the given id: empty when it is not stored. */
-  private List<Row> stored(Kind kind, String tenant, String id) {
-    return read(
-        tenant,
-        () ->
-            switch (kind) {
-              case PARSER -> outputParserRepository.findById(id).map(this::row).stream().toList();
-              case ELEMENT ->
-                  contractOutputElementRepository.findById(id).map(this::row).stream().toList();
-              case GROUP -> regexGroupRepository.findById(id).map(this::row).stream().toList();
-              case REMEDIATION ->
-                  detectionRemediationRepository.findById(id).map(this::row).stream().toList();
-            });
-  }
-
-  /** The rows of the given level held by a payload. */
-  private List<Row> storedOf(Kind kind, String tenant, String payload) {
-    return read(
-        tenant,
-        () -> {
-          Payload stored =
-              payloadRepository
-                  .findById(payload)
-                  .orElseThrow(() -> new AssertionError("payload not readable: " + payload));
-          Stream<ContractOutputElement> elements =
-              stored.getOutputParsers().stream()
-                  .flatMap(parser -> parser.getContractOutputElements().stream());
-          return switch (kind) {
-            case PARSER -> stored.getOutputParsers().stream().map(this::row).toList();
-            case ELEMENT -> elements.map(this::row).toList();
-            case GROUP ->
-                elements.flatMap(e -> e.getRegexGroups().stream()).map(this::row).toList();
-            case REMEDIATION -> stored.getDetectionRemediations().stream().map(this::row).toList();
-          };
-        });
-  }
-
-  private List<String> parents(Kind kind, String tenant, String id) {
-    return stored(kind, tenant, id).stream().map(Row::parent).toList();
-  }
-
   private List<String> values(Kind kind, String tenant, String id) {
-    return stored(kind, tenant, id).stream().map(Row::value).toList();
-  }
-
-  private List<String> ids(Kind kind, String tenant, String payload) {
-    return storedOf(kind, tenant, payload).stream().map(Row::id).toList();
+    return childRows.stored(kind, tenant, id).stream().map(Row::value).toList();
   }
 
   private List<String> ids(Kind kind, Rows rows) {
-    return ids(kind, rows.tenant(), rows.payload());
+    return childRows.ids(kind, rows.tenant(), rows.payload());
   }
 
   private List<String> idsUnder(Kind kind, String tenant, String payload, String parent) {
-    return storedOf(kind, tenant, payload).stream()
+    return childRows.storedOf(kind, tenant, payload).stream()
         .filter(row -> parent.equals(row.parent()))
         .map(Row::id)
         .toList();
   }
 
   private List<String> keys(Kind kind, String tenant, String payload) {
-    return storedOf(kind, tenant, payload).stream().map(Row::key).toList();
+    return childRows.storedOf(kind, tenant, payload).stream().map(Row::key).toList();
   }
 
   private List<String> tenantOfPayload(String tenant, String payload) {
-    return read(
+    return childRows.read(
         tenant,
         () ->
             payloadRepository.findById(payload).map(p -> p.getTenant().getId()).stream().toList());
@@ -855,7 +720,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
 
   /** The number of rows of the four tables, every payload together. */
   private List<Long> rowCounts() {
-    return read(
+    return childRows.read(
         tenantA,
         () ->
             List.of(
@@ -867,7 +732,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
 
   private String payloadOfExternalId(String externalId) {
     List<String> ids =
-        read(
+        childRows.read(
             tenantA,
             () ->
                 payloadRepository
@@ -877,21 +742,6 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
                     .toList());
     assertThat(ids).hasSize(1);
     return ids.get(0);
-  }
-
-  private Rows rowsOf(String tenant, String payload) {
-    return new Rows(
-        tenant,
-        payload,
-        only(ids(Kind.PARSER, tenant, payload)),
-        only(ids(Kind.ELEMENT, tenant, payload)),
-        only(ids(Kind.GROUP, tenant, payload)),
-        ids(Kind.REMEDIATION, tenant, payload).stream().findFirst().orElse(null));
-  }
-
-  private static String only(List<String> values) {
-    assertThat(values).hasSize(1);
-    return values.get(0);
   }
 
   // -- Bodies --
@@ -1002,8 +852,8 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
         Set.of(
             parserOf(null, null, null, ParserMode.STDOUT, "oneKey", "one-(.*)"),
             parserOf(null, null, null, ParserMode.STDERR, "twoKey", "two-(.*)")));
-    String payload = create(tenantA, input);
-    List<String> parsers = ids(Kind.PARSER, tenantA, payload);
+    String payload = childRows.create(mvc, tenantA, input);
+    List<String> parsers = childRows.ids(Kind.PARSER, tenantA, payload);
     assertThat(parsers).hasSize(2);
     String elementOne = only(idsUnder(Kind.ELEMENT, tenantA, payload, parsers.get(0)));
     String elementTwo = only(idsUnder(Kind.ELEMENT, tenantA, payload, parsers.get(1)));
@@ -1027,28 +877,6 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
     input.setOutputParsers(
         Set.of(parserWith(null, seed.mode(), element(null, name + "Key", seed.rule(), group))));
     input.setDetectionRemediations(List.of(remediation(null, platform, seed.text())));
-    return rowsOf(tenant, create(tenant, input));
-  }
-
-  /** Creates the payload in the tenant and returns its id. */
-  private String create(String tenant, PayloadCreateInput input) throws Exception {
-    String response =
-        mvc.perform(
-                post(TENANT_PAYLOAD_URI, tenant)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(asJsonString(input))
-                    .with(csrf()))
-            .andExpect(status().isOk())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    return JsonPath.read(response, "$.payload_id");
-  }
-
-  private String savePlatform(String tenant) {
-    SecurityPlatform platform =
-        SecurityPlatformFixture.createDefault("Platform " + UUID.randomUUID(), "EDR");
-    platform.setTenant(new Tenant(tenant));
-    return securityPlatformComposer.forSecurityPlatform(platform).persist().get().getId();
+    return childRows.rowsOf(tenant, childRows.create(mvc, tenant, input));
   }
 }

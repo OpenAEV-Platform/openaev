@@ -31,7 +31,6 @@ import ItemSeverity from '../../../../components/ItemSeverity';
 import ItemTags from '../../../../components/ItemTags';
 import ItemTypeAffinity from '../../../../components/ItemTypeAffinity';
 import PlatformIconGroup from '../../../../components/PlatformIconGroup';
-import useXtmCounterparts from '../../../../components/xtm/useXtmCounterparts';
 import OpenCtiPivot from '../../../../components/xtm/XtmPivot';
 import octiDark from '../../../../static/images/xtm/octi_dark.png';
 import octiLight from '../../../../static/images/xtm/octi_light.png';
@@ -86,7 +85,6 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
   const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const { scenarioId } = useParams() as { scenarioId: ScenarioType['scenario_id'] };
   const ability = useAbility();
-  const xtmCounterparts = useXtmCounterparts();
   const dispatch = useAppDispatch();
 
   // Fetching data
@@ -271,9 +269,7 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
 
   const killChainPhases = sortByOrder(scenario.scenario_kill_chain_phases ?? []) as KillChainPhase[];
   const hasExternalUrl = !isEmptyField(scenario.scenario_external_url);
-  // The OpenCTI emblem needs the XTM counterparts (off by default); every other instance keeps the
-  // plain "Open in OpenCTI" button on the scenario's source link.
-  const showOpenCtiPivot = xtmCounterparts && !isEmptyField(scenario.scenario_external_reference);
+  const showOpenCtiPivot = !isEmptyField(scenario.scenario_external_reference);
 
   // Posture / MITRE drill-downs: the overview surfaces the LATEST run's
   // results, so clicks land on the results explorer scoped to that simulation

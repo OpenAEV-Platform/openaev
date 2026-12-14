@@ -52,14 +52,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Pins the rule in docs/docs/development/tenant-isolation.md: a grant counts in the tenant of the
- * group that holds it, and the check holds in each tenant of the request scope. On the regular
- * (non-prefixed) route that scope is the tenants the {@code X-Tenant-Ids} header names, or with no
- * header the caller's memberships, narrowed to the default tenant by an endpoint that needs a
- * single tenant. A grant held only through a group of tenant B therefore passes when the header
- * names B, as on the {@code /api/tenants/B/...} route, and does not pass when the scope also holds
- * a tenant where the caller has no grant. A grant held through a platform group counts in every
- * tenant.
+ * Pins the rule in docs/tenant-isolation.md: a grant counts in the tenant of the group that holds
+ * it, and the check holds in each tenant of the request scope. On the regular (non-prefixed) route
+ * that scope is the tenants the {@code X-Tenant-Ids} header names, or with no header the caller's
+ * memberships, narrowed to the default tenant by an endpoint that needs a single tenant. A grant
+ * held only through a group of tenant B therefore passes when the header names B, as on the {@code
+ * /api/tenants/B/...} route, and does not pass when the scope also holds a tenant where the caller
+ * has no grant. A grant held through a platform group counts in every tenant.
  *
  * <p>The caller is a non-admin, a member of the default tenant and of tenant B, and holds no
  * capability in either: every access below comes from the grant alone.

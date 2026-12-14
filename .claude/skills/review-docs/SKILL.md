@@ -1,13 +1,16 @@
 ---
 name: review-docs
 description: >-
-  Step-by-step documentation gap detection for OpenAEV pull requests.
-  Identifies functional code changes that are not reflected in docs/.
+  Step-by-step technical documentation gap detection for OpenAEV pull requests.
+  Identifies code changes that leave a technical page of docs/ out of date.
 ---
 
 # Review Docs
 
-## Step 1 — Identify all changed files in the PR
+`docs/` holds only the technical documentation, listed in `docs/README.md`. The user documentation is generated at
+https://filigran.io/docs/ from the code: never ask for a user page in this repository.
+
+## Step 1: Identify all changed files in the PR
 
 ```bash
 # Get all files changed in this PR compared to the base branch
@@ -22,96 +25,59 @@ git diff --name-only $(git merge-base HEAD origin/main)
 ```
 
 Separate the changed files into two categories:
-- **Functional files**: anything in `openaev-api/`, `openaev-model/`, `openaev-front/src/`, `openaev-framework/`, configuration files
+- **Code files**: anything in `openaev-api/`, `openaev-model/`, `openaev-front/src/`, `openaev-front/scripts/`,
+  `openaev-front/package.json`, `openaev-framework/`
 - **Doc files**: anything in `docs/`
 
-If there are zero functional files changed (doc-only PR): output `PASS` and stop.
+If there are zero code files changed: output `PASS` and stop.
 
-## Step 2 — Filter out non-user-facing changes
+## Step 2: Find the technical pages concerned
 
-Remove from the functional files list any files that match these patterns (they don't require doc updates):
+Match each code file against the **Code-to-Doc Mapping** table in `.github/agents/docs-reviewer.agent.md`.
 
 ```bash
-# Test files
-gh pr diff --name-only | grep -E "Test\.java$|\.test\.(ts|tsx)$|tests_e2e/"
-
-# CI/Build files
-gh pr diff --name-only | grep -E "\.github/workflows/|Dockerfile|docker-compose|pom\.xml$|package\.json$|yarn\.lock$"
-
-# Code style / formatting
-gh pr diff --name-only | grep -E "\.eslintrc|\.prettierrc|spotless|\.editorconfig"
-
-# Internal dev docs (not user-facing)
-gh pr diff --name-only | grep -E "\.github/instructions/|\.github/agents/|\.claude/skills/|\.claude/rules/|AGENTS\.md|CLAUDE\.md|CONTRIBUTING\.md|copilot-instructions"
-
-# Build services / Maven plugin (build tooling)
-gh pr diff --name-only | grep -E "openaev-build-services/|openaev-maven-plugin/"
+gh pr diff --name-only | grep -iE "attack[-_]?path|/api/snapshot/|snapshotobservation|utils/lang/|i18n|front/scripts/|front/package\.json"
+gh pr diff --name-only | grep -E "TxCtx|TenantStatementInspector|archunit_store|[Tt]enant"
+gh pr diff --name-only | grep -E "[Ii]njector|[Cc]ollector|[Ee]xpectation|InjectApi|ratelimit|PreviewFeature"
+# Endpoints with their own section in docs/rest-api.md
+gh pr diff --name-only | grep -E "/api/graph/|AssetLink|AssetBulk|EndpointApi|AssetFreshness|[Rr]eachability|FindingRetest|TenantSettingsApi|ScenarioApi|FindingApi|MarkingDefinition(Exporter|Importer)|[Xx]tm[Hh]ub|rest/dashboard/"
 ```
 
-If all functional files are filtered out: output `PASS` and stop.
-
-## Step 3 — Classify remaining functional changes by impact
-
-For each remaining functional file, determine the type of change:
+Then, for each page that may be concerned, search the page for the names the PR changes (classes, methods, routes,
+fields, scripts):
 
 ```bash
-BASE=$(git merge-base HEAD origin/main)
-
-# New files (likely new features)
-git diff --name-only --diff-filter=A $BASE | grep -E "^openaev-api/|^openaev-model/|^openaev-front/src/"
-
-# Deleted files (likely removed features)
-git diff --name-only --diff-filter=D $BASE | grep -E "^openaev-api/|^openaev-model/|^openaev-front/src/"
-
-# Modified files — check if changes are behavioral
-git diff --name-only --diff-filter=M $BASE | grep -E "^openaev-api/|^openaev-model/|^openaev-front/src/"
+# Example: does a page cite a class, a route or a preview flag the PR touches?
+grep -n "TenantStatementInspector" docs/*.md
+grep -n "/api/injects/expectations" docs/*.md
+grep -n "/findings/retest" docs/rest-api.md
+grep -n "CREDENTIAL_ASSET" docs/*.md
 ```
 
-For modified files, inspect the diff to determine if changes are:
-- **Behavioral**: new parameters, changed defaults, new endpoints, modified workflows, new UI components
-- **Internal**: refactoring, renaming, code cleanup, performance optimization with same external behavior
+If no page is concerned: output `PASS` and stop.
+
+## Step 3: Decide whether each concerned page is now wrong
+
+For each concerned page, read the section that covers the change and the diff side by side:
+
+- **Now wrong**: the page describes a behavior, rule, route, field or step that the PR changes or removes
+- **Incomplete**: the PR adds a rule or a step to the mechanism, and a developer following the page would miss it
+- **Stale name**: the page cites a class, method, file or script that the PR renames or moves
+- **Still right**: the change is internal to the mechanism and the page stays true
+
+Check whether the page itself is in the changed files:
 
 ```bash
-# Look for new REST endpoints
-gh pr diff -- "*.java" | grep -E "^\+.*@(Get|Post|Put|Delete|Patch)Mapping"
-
-# Look for new configuration properties
-gh pr diff -- "*.java" "*.properties" "*.yml" | grep -E "^\+.*@Value|^\+.*openaev\."
-
-# Look for new frontend routes/pages
-gh pr diff -- "*.tsx" "*.ts" | grep -E "^\+.*Route|^\+.*path:"
-
-# Look for changed/new API input/output DTOs
-gh pr diff -- "*Input.java" "*Output.java" | grep -E "^\+|^\-" | head -30
-```
-
-## Step 4 — Map functional changes to expected doc pages
-
-Using the **Code-to-Doc Mapping** table in `.github/agents/docs-reviewer.agent.md`, determine which doc pages should be impacted.
-
-For each functional file with behavioral changes:
-1. Match it against the mapping table
-2. Record the expected doc page(s)
-3. Check if those doc page(s) appear in the list of changed files from Step 1
-
-```bash
-# Check if any doc files were changed in this PR
 gh pr diff --name-only | grep "^docs/"
 ```
 
-## Step 5 — Cross-reference and identify gaps
+## Step 4: Assign severity
 
-For each expected doc page from Step 4:
-- If the doc page IS in the changed files list: mark as **covered**
-- If the doc page is NOT in the changed files list: mark as **gap**
+- **Now wrong**, page not updated: 🟠 HIGH
+- **Incomplete**, page not updated: 🟡 MEDIUM
+- **Stale name**, page not updated: 🟢 LOW
 
-For gaps, determine severity:
-- **New feature** (new file added, new endpoint, new UI page) with no doc: 🔴 CRITICAL
-- **Behavioral change** (changed defaults, renamed fields, modified workflow) with no doc: 🟠 HIGH
-- **New config/env var** with no doc: 🟡 MEDIUM
-- **Internal change** referenced in dev docs with no doc update: 🟢 LOW
-
-## Step 6 — Check for linked documentation issues
+## Step 5: Check for linked documentation issues
 
 ```bash
 # Read the PR description for linked issues mentioning "doc" or "documentation"
@@ -122,14 +88,14 @@ If the PR description or a linked issue mentions a follow-up documentation task:
 - Acknowledge it in the review
 - Downgrade gap severity by one level (but never below 🟢)
 
-## Step 7 — Compile findings
+## Step 6: Compile findings
 
 Generate the Documentation Review Summary following the output format
 defined in `.github/agents/docs-reviewer.agent.md`.
 
-For each gap, provide:
-- The specific code file and what changed
-- The specific doc page that should be updated
-- A brief explanation of what users need to know
+For each gap, give:
+- The code file and what changed
+- The page and the section to update, and what it should now say
+- What a developer following the page would get wrong
 
-If documentation WAS updated alongside code, acknowledge it with 👏 praise.
+If a technical page WAS updated alongside code, acknowledge it with 👏 praise.

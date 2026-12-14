@@ -110,7 +110,7 @@ class XtmOneCounterpartProviderTest {
 
     ClassicHttpRequest sent = request.getValue();
     assertThat(sent.getUri().toString())
-        .isEqualTo("http://xtm-one:4000/api/v1/organization-context/assets/lookup");
+        .isEqualTo("http://xtm-one:4000/api/v1/inventory/assets/lookup");
     assertThat(sent.getFirstHeader(HttpHeaders.AUTHORIZATION).getValue())
         .isEqualTo("Bearer user-jwt");
     assertThat(EntityUtils.toString(sent.getEntity()))

@@ -77,6 +77,22 @@ public class InjectVisibleStatusService {
             visibleTraces));
   }
 
+  /** The same, from the status row of each inject; an inject with no status has no entry. */
+  public Map<String, ExecutionStatus> visibleStatuses(List<Inject> injects) {
+    Map<String, StoredStatus> storedByInjectId = new HashMap<>();
+    injects.forEach(
+        inject ->
+            inject
+                .getStatus()
+                .filter(status -> status.getName() != null)
+                .ifPresent(
+                    status ->
+                        storedByInjectId.put(
+                            inject.getId(),
+                            new StoredStatus(status.getName(), status.getExpectedAgentCount()))));
+    return visibleStatuses(storedByInjectId);
+  }
+
   /** Whether the inject is dispatched to agents ({@code injector_contract_needs_executor}). */
   public static boolean throughAgents(Inject inject) {
     return inject
