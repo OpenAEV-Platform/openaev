@@ -443,14 +443,15 @@ public class StepService {
   }
 
   /**
-   * The steps created from a template, and whether the marking of a step it already executed was
-   * lowered meanwhile: what consumed that step's outputs must then be evaluated again to take it.
+   * The steps created from a template, and whether the marking of a step it already executed
+   * changed meanwhile (a lower one, or a path of another type): what consumed that step's outputs
+   * must then be evaluated again to take it.
    */
-  public record ReadySteps(List<Step> steps, boolean markingLowered) {
+  public record ReadySteps(List<Step> steps, boolean markingChanged) {
     static final ReadySteps NONE = new ReadySteps(List.of(), false);
   }
 
-  /** Same as {@link #createReadySteps}, telling also whether a marking was lowered. */
+  /** Same as {@link #createReadySteps}, telling also whether a marking changed. */
   @Transactional(rollbackFor = Exception.class)
   public ReadySteps readySteps(Step nextStepTemplateToExecute, Workflow workflowRun, String input)
       throws ChainingException {
@@ -489,7 +490,7 @@ public class StepService {
     // stays agnostic here.
     if (injectExecution) {
       // While markings are tracked, the combo-level dedup keeps the combinations already executed
-      // so their marking can be lowered. Set them aside before the expansion, as that dedup does
+      // so their marking can change. Set them aside before the expansion, as that dedup does
       // otherwise: a target found since must not run an executed combination again.
       executedBatches.addAll(
           executionBatches.stream()

@@ -169,7 +169,7 @@ class ChainedRunCrossTypeMarkingTest extends ChainedRunMarkingScenario {
     assertThat(again.steps())
         .as("same combination: nothing runs again on the target")
         .noneMatch(step -> target.getId().equals(assetTargetOf(step)));
-    assertThat(again.markingLowered()).isTrue();
+    assertThat(again.markingChanged()).isTrue();
     String data = inTenant(() -> stepRepository.findById(consumer.getId()).orElseThrow().getData());
     assertThat(ChainingMarkings.fromJson(data).paths())
         .containsExactlyInAnyOrder(path(tlpRed, tlpGreen), path(papPurple, tlpGreen));
@@ -404,10 +404,12 @@ class ChainedRunCrossTypeMarkingTest extends ChainedRunMarkingScenario {
         .orElseThrow();
   }
 
-  /** The asset a READY step targets, or null when it targets a raw IP. */
+  /** The asset a READY step targets, as it is baked into its data; null for a raw IP. */
   private static String assetTargetOf(Step step) {
     JsonObject target =
-        JsonParser.parseString(step.getData()).getAsJsonObject().getAsJsonObject("_target");
+        JsonParser.parseString(step.getData())
+            .getAsJsonObject()
+            .getAsJsonObject("_chaining_target");
     return target != null && "ASSET".equals(target.get("type").getAsString())
         ? target.get("assetId").getAsString()
         : null;

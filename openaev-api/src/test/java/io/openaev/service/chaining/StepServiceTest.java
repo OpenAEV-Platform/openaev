@@ -805,7 +805,7 @@ class StepServiceTest {
         StepService.ReadySteps result =
             stepService.readySteps(nextStepTemplateToExecute, workflowRun, "{}");
         assertTrue(result.steps().isEmpty());
-        lowered = result.markingLowered();
+        lowered = result.markingChanged();
         return executed;
       }
 

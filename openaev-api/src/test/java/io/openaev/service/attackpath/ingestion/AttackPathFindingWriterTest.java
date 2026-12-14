@@ -295,6 +295,37 @@ class AttackPathFindingWriterTest extends IntegrationTest {
     assertThat(theOnlyFindingId()).isEqualTo(id);
   }
 
+  @Test
+  @DisplayName("the entity reads the level paths the writer stored, one list per path")
+  void given_findingWithTwoPaths_should_loadThemThroughTheEntity() {
+    // Arrange
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "443", "asset-1");
+    findingWriter.insertFindings(
+        List.of(
+            new FindingRow(
+                id,
+                tenant.getId(),
+                SIM,
+                "port",
+                "text_field",
+                "443",
+                "asset-1",
+                null,
+                "asset-1",
+                true,
+                paths(List.of(RED), List.of(AMBER, PAP)))),
+        1L);
+
+    // Act
+    List<List<String>> loaded =
+        tenantTx.execute(
+            TxCtx.forTenant(tenant.getId()),
+            () -> findingRepository.findById(id).orElseThrow().getMarkingLevels());
+
+    // Assert
+    assertThat(loaded).isEqualTo(paths(List.of(RED), List.of(AMBER, PAP)));
+  }
+
   private void insertFinding(
       String id, String type, String field, String value, String endpointKey) {
     insertFinding(id, type, field, value, endpointKey, 1L);
