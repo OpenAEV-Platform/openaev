@@ -269,8 +269,8 @@ public abstract class ExpectationBehavior<T extends BaseInjectExpectation> {
         .toList();
   }
 
-  /** Whether the parents roll up children (assets) the marking filter may hide from the caller. */
-  public boolean recomputesFromMarkedChildren() {
+  /** The marking filter may hide some of these assets from the caller. */
+  public boolean rollsUpAssets() {
     return false;
   }
 

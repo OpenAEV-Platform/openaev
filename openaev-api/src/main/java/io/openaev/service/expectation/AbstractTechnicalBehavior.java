@@ -328,7 +328,7 @@ public abstract class AbstractTechnicalBehavior
   // -- RECOMPUTE PARENT SCORE --
 
   @Override
-  public boolean recomputesFromMarkedChildren() {
+  public boolean rollsUpAssets() {
     return true;
   }
 

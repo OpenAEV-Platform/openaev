@@ -220,7 +220,7 @@ public class InjectExpectationService {
         (behavior, expectations) -> {
           Function<Boolean, List<BaseInjectExpectation>> recompute =
               reloaded -> recomputeParentsOf(behavior, expectations, reloaded);
-          if (behavior.recomputesFromMarkedChildren()
+          if (behavior.rollsUpAssets()
               && previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
             TenantScopedTransaction.Widened<List<BaseInjectExpectation>> widened =
                 tenantTx.withSystemClearanceOnCurrentScope(recompute);
