@@ -19,8 +19,8 @@ interface Props {
 const Catalog = ({ catalogConnectors, isXtmComposerUp }: Props) => {
   const { t } = useFormatter();
   const visibleCatalogConnectors = useMemo(
-      () => (catalogConnectors.filter(connector => connector.catalog_connector_type !== 'SECRETS_PROVIDER')),
-      [catalogConnectors],
+    () => (catalogConnectors.filter(connector => connector.catalog_connector_type !== 'SECRETS_PROVIDER')),
+    [catalogConnectors],
   );
 
   const items = useMemo(() => visibleCatalogConnectors.map(fromCatalogConnector), [visibleCatalogConnectors]);
