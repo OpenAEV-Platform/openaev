@@ -812,11 +812,6 @@ public class UserService {
     return saved;
   }
 
-  // The user's name is free text shown in an HTML email body: escape it so it displays as written
-  static String escapeName(String name) {
-    return name == null ? "" : HtmlUtils.htmlEscape(name);
-  }
-
   // Escape a value embedded in an email body that is processed by FreeMarker and then rendered as
   // HTML: htmlEscape neutralises tags and <#...>/<@...> directives (all start with '<'); breaking
   // "${" and "#{" stops FreeMarker interpolation. The value is caller-controlled (a quoted
