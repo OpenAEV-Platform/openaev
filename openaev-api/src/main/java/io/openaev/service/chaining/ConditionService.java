@@ -1460,7 +1460,7 @@ public class ConditionService {
       boolean markingsOn) {
 
     List<ConditionService.ExecutionBatch> batches = new ArrayList<>();
-    Set<String> pendingHashes = new HashSet<>();
+    Map<String, Integer> pendingBatches = new HashMap<>();
     // Step 1: correlated-first (useful only with >= 2 dynamic mappers)
     if (preparation.dynamicMappers().size() >= 2) {
       WorkflowStateEntries correlatedPool =
@@ -1511,7 +1511,7 @@ public class ConditionService {
               markingsOn ? markingSources : null,
               localEntries,
               mappers,
-              pendingHashes,
+              pendingBatches,
               batches);
         }
       }
@@ -1527,7 +1527,7 @@ public class ConditionService {
     for (List<WorkflowStateEntries.Pair> comboPairs :
         localEntries.cartesianProduct(preparation.dynamicPairs())) {
       tryAddBatch(
-          comboPairs, preparation, poolSources, localEntries, mappers, pendingHashes, batches);
+          comboPairs, preparation, poolSources, localEntries, mappers, pendingBatches, batches);
     }
 
     return batches;
@@ -1661,7 +1661,9 @@ public class ConditionService {
    * <p>Skips combos that miss required keys or are already known by hash. Static DEFAULT values are
    * merged after dedup. While markings are tracked, a combination already executed is kept: the
    * caller drops it before readying anything, after comparing its marking with the executed step's
-   * (a less restricted producer may have found its values since).
+   * (a less restricted producer may have found its values since). A combination found again in the
+   * same evaluation, from another tuple or from the pools, adds its marking as one more path to the
+   * pending batch.
    *
    * @param markingSources the marking of the value each dynamic mapper took, by mapper position;
    *     {@code null} when markings are not tracked
@@ -1672,7 +1674,7 @@ public class ConditionService {
       List<MarkingSource> markingSources,
       WorkflowStateEntries localEntries,
       List<Condition> mappers,
-      Set<String> pendingHashes,
+      Map<String, Integer> pendingBatches,
       List<ExecutionBatch> batches) {
 
     if (!coversAllDynamicMappers(comboPairs, preparation.dynamicMappers())) {
@@ -1692,8 +1694,22 @@ public class ConditionService {
     // The marking stays out of the hash: a combination already executed never runs again, even when
     // a less restricted producer later finds the same value.
     String hash = ChainingHashUtils.hashCombo(comboIdentity(comboPairs));
-    if (pendingHashes.contains(hash)
-        || (markingSources == null && localEntries.getHashExecution().contains(hash))) {
+    Integer pending = pendingBatches.get(hash);
+    if (pending != null) {
+      // Another producer found the same combination: its marking is one more way to see the step.
+      if (markingSources != null) {
+        ExecutionBatch batch = batches.get(pending);
+        MarkingPaths marking = ChainingMarkings.fromJson(batch.inputString()).or(consumedMarkings);
+        batches.set(
+            pending,
+            new ExecutionBatch(
+                ChainingMarkings.replaceInJson(batch.inputString(), marking),
+                batch.usedMappers(),
+                hash));
+      }
+      return;
+    }
+    if (markingSources == null && localEntries.getHashExecution().contains(hash)) {
       return;
     }
 
@@ -1710,7 +1726,7 @@ public class ConditionService {
             ChainingMarkings.addToJson(gson.toJson(fullInput), consumedMarkings),
             resolvedMappers,
             hash));
-    pendingHashes.add(hash);
+    pendingBatches.put(hash, batches.size() - 1);
   }
 
   /**

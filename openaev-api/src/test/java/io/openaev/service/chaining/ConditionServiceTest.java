@@ -495,7 +495,7 @@ public class ConditionServiceTest {
     void given_valueLoweredButStillInARedTuple_should_markOnlyTheBatchesTakingTheTuple() {
       // -------- Arrange --------
       // Port 445 was found in a RED tuple, then again by a GREEN producer: its input entry is
-      // GREEN, the tuple stays RED.
+      // GREEN, the tuple stays RED. The host was found by the RED producer only.
       Step stepTemplate = mock(Step.class);
       Workflow workflowRun = mock(Workflow.class);
       List<Condition> portOnly = List.of(mapper(MappingType.GLOBAL, PrimitiveType.Port, null));
@@ -508,6 +508,7 @@ public class ConditionServiceTest {
       WorkflowStateEntries globalEntries =
           entries(List.of(input("Port", "445"), input("Host", "10.0.0.9")), List.of(redTuple));
       globalEntries.putMarking("Port", "445", MarkingPaths.single(List.of("green")));
+      globalEntries.putMarking("Host", "10.0.0.9", MarkingPaths.single(List.of("red")));
       when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
           .thenReturn(globalEntries);
       lenient()
@@ -534,10 +535,10 @@ public class ConditionServiceTest {
           ChainingMarkings.fromJson(portBatches.get(0).inputString()).paths(),
           "a port-only consumer reads the lowered input entry");
       assertEquals(1, tupleBatches.size());
-      assertEquals(
-          List.of(List.of("red")),
-          ChainingMarkings.fromJson(tupleBatches.get(0).inputString()).paths(),
-          "a consumer of the tuple reads the tuple's marking");
+      assertTrue(
+          ChainingMarkings.fromJson(tupleBatches.get(0).inputString()).paths().stream()
+              .allMatch(path -> path.contains("red")),
+          "a consumer of the host never drops the marking of its only producer");
     }
 
     @Test
@@ -946,6 +947,57 @@ public class ConditionServiceTest {
       JsonObject json = inputJson(batches.getFirst());
       assertEquals("10.0.0.9", json.get("IPv4").getAsString());
       assertEquals("8443", json.get("Port").getAsString());
+    }
+
+    @Test
+    void given_sameComboFromTwoMarkedTuples_should_keepTheMarkingOfBothProducers() {
+      // -------- Arrange --------
+      // A RED and a PURPLE producer found the same host and port with another service: the step
+      // reads host and port only, so both tuples give one combination.
+      Step stepTemplate = mock(Step.class);
+      Workflow workflowRun = mock(Workflow.class);
+      List<Condition> mappers =
+          List.of(
+              mapper(MappingType.GLOBAL, PrimitiveType.IPv4, null),
+              mapper(MappingType.GLOBAL, PrimitiveType.Port, null));
+      WorkflowStateEntries.Correlated httpsTuple =
+          correlated(
+              "PortsScan",
+              new WorkflowStateEntries.Pair("IPv4", "10.0.0.9"),
+              new WorkflowStateEntries.Pair("Port", "443"),
+              new WorkflowStateEntries.Pair("Text", "https"));
+      httpsTuple.setMarking(MarkingPaths.single(List.of("red")));
+      WorkflowStateEntries.Correlated httpTuple =
+          correlated(
+              "PortsScan",
+              new WorkflowStateEntries.Pair("IPv4", "10.0.0.9"),
+              new WorkflowStateEntries.Pair("Port", "443"),
+              new WorkflowStateEntries.Pair("Text", "http"));
+      httpTuple.setMarking(MarkingPaths.single(List.of("purple")));
+      WorkflowStateEntries globalEntries =
+          entries(
+              List.of(input("IPv4", "10.0.0.9"), input("Port", "443")),
+              List.of(httpsTuple, httpTuple));
+      MarkingPaths bothProducers = MarkingPaths.of(List.of(List.of("red"), List.of("purple")));
+      globalEntries.putMarking("IPv4", "10.0.0.9", bothProducers);
+      globalEntries.putMarking("Port", "443", bothProducers);
+      when(workflowStateService.loadGlobalEntries(eq(workflowRun), anyCollection(), anyBoolean()))
+          .thenReturn(globalEntries);
+      when(workflowStateService.loadLocalEntries(
+              eq(stepTemplate), eq(workflowRun), anyCollection(), anyBoolean(), anyBoolean()))
+          .thenReturn(entries(List.of(), List.of()));
+
+      // -------- Act --------
+      List<ConditionService.ExecutionBatch> batches =
+          conditionService.prepareInputsForStepExecution(stepTemplate, workflowRun, mappers);
+
+      // -------- Assert --------
+      assertEquals(1, batches.size());
+      assertTrue(
+          ChainingMarkings.fromJson(batches.getFirst().inputString())
+              .paths()
+              .containsAll(List.of(List.of("purple"), List.of("red"))),
+          "a reader holding either producer's marking sees the step");
     }
 
     @Test
