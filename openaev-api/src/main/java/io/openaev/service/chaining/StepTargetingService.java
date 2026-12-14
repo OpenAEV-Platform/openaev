@@ -155,7 +155,9 @@ public class StepTargetingService {
     if (injectorContract == null) {
       return false;
     }
-    return contentUtils.fields(injectorContract.getConvertedContent()).entrySet().stream()
+    return InjectorContractContentUtils.fields(injectorContract.getConvertedContent())
+        .entrySet()
+        .stream()
         .anyMatch(
             entry ->
                 TARGET_SELECTOR_FIELD_KEY.equals(entry.getKey())
@@ -317,7 +319,7 @@ public class StepTargetingService {
     if (content == null) {
       return null;
     }
-    JsonNode field = contentUtils.fields(content).get(key);
+    JsonNode field = InjectorContractContentUtils.fields(content).get(key);
     return field == null
         ? null
         : field.path(InjectorContract.CONTRACT_ELEMENT_CONTENT_TYPE).asText("");
