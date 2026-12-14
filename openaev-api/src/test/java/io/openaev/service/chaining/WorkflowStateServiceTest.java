@@ -536,13 +536,16 @@ class WorkflowStateServiceTest {
           .thenReturn(Optional.empty());
 
       // Act
-      workflowStateService.lowerMarkingOfState(
-          portScanOutput(), portScanMappings, workflowRun, List.of("green"));
+      workflowStateService.mergeMarkingOfState(
+          portScanOutput(), portScanMappings, workflowRun, MarkingPaths.single(List.of("green")));
 
       // Assert
-      verify(workflowStateStore, times(1)).lowerMarking(any(), any(), any());
+      verify(workflowStateStore, times(1)).mergeMarking(any(), any(), any());
       verify(workflowStateStore)
-          .lowerMarking(eq("global"), any(WorkflowStateEntries.class), eq(List.of("green")));
+          .mergeMarking(
+              eq("global"),
+              any(WorkflowStateEntries.class),
+              eq(MarkingPaths.single(List.of("green"))));
       verify(workflowStateStore, never()).getOrCreateGlobalStateId(any());
       verify(workflowStateStore, never()).getOrCreateLocalStateId(any(), any());
       verify(workflowStateStore, never()).append(any(), any());

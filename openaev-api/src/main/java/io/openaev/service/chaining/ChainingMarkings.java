@@ -5,10 +5,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.MarkingPaths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -16,11 +16,11 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * The marking a chained step inherits from the data it consumed, as a set of marking ids.
+ * The marking a chained step inherits from the data it consumed, as {@link MarkingPaths}.
  *
- * <p>A row is visible to a reader who holds every one of its ids, so the marking of a step is the
- * union of the markings of what it consumed: it only grows along the path. {@code null} and empty
- * both mean unmarked. The set travels in the step input and in the step data under {@link #KEY}.
+ * <p>A step requires the marking of everything it consumed, so its paths join one path of each
+ * consumed value; a value found by several producers keeps every path no other path makes redundant
+ * (ADR-027). The paths travel in the step input and in the step data under {@link #KEY}.
  */
 public final class ChainingMarkings {
 
@@ -79,38 +79,65 @@ public final class ChainingMarkings {
   }
 
   /**
-   * The least restrictive of the given levels: one that no other level is strictly below. Levels of
-   * unrelated markings are below one another in neither direction; among them the one with the
-   * fewest ids, then the first by ids, is kept, so the choice does not depend on the input order.
+   * Whether a reader holding {@code holder} sees a row marked with {@code required}: it covers at
+   * least one of its paths. Unmarked is seen by everyone.
    *
    * @param definitions the definitions of the ids involved, by id
-   * @param levels the candidate levels, at least one
-   * @return the sorted ids of the chosen level
    */
-  public static List<String> lowest(
-      Map<String, MarkingDefinition> definitions, Collection<? extends Collection<String>> levels) {
-    return levels.stream()
-        .filter(
-            level -> levels.stream().noneMatch(other -> isStrictlyBelow(definitions, other, level)))
-        .map(level -> union(List.of(level)))
-        .min(
-            Comparator.<List<String>>comparingInt(List::size)
-                .thenComparing(level -> String.join(",", level)))
-        .orElseThrow();
+  public static boolean covers(
+      Map<String, MarkingDefinition> definitions,
+      Collection<String> holder,
+      MarkingPaths required) {
+    return required.isUnmarked()
+        || required.paths().stream().anyMatch(path -> covers(definitions, holder, path));
   }
 
   /**
-   * Whether {@code candidate} is strictly less restrictive than {@code stored}: every reader of
-   * {@code stored} sees {@code candidate}, and not the other way round. An incomparable or equal
-   * marking is not.
+   * The paths without the ones another path makes redundant: a path is dropped when another one is
+   * lower or equal on every type, since whoever holds it also holds the other one. Of two paths
+   * each covering the other, the one with the fewest ids, then the first by ids, is kept.
    *
    * @param definitions the definitions of the ids involved, by id
    */
-  public static boolean isStrictlyBelow(
-      Map<String, MarkingDefinition> definitions,
-      Collection<String> candidate,
-      Collection<String> stored) {
-    return covers(definitions, stored, candidate) && !covers(definitions, candidate, stored);
+  public static MarkingPaths reduce(
+      Map<String, MarkingDefinition> definitions, MarkingPaths paths) {
+    List<List<String>> all = paths.paths();
+    return MarkingPaths.of(
+        all.stream()
+            .filter(
+                path ->
+                    all.stream()
+                        .noneMatch(
+                            other -> other != path && makesRedundant(definitions, other, path)))
+            .toList());
+  }
+
+  /**
+   * {@code other} makes {@code path} redundant; the paths come sorted, as {@link #reduce} keeps.
+   */
+  private static boolean makesRedundant(
+      Map<String, MarkingDefinition> definitions, List<String> other, List<String> path) {
+    if (!covers(definitions, path, other)) {
+      return false;
+    }
+    if (!covers(definitions, other, path)) {
+      return true;
+    }
+    return other.size() < path.size()
+        || (other.size() == path.size()
+            && String.join(",", other).compareTo(String.join(",", path)) < 0);
+  }
+
+  /**
+   * The marking a stored one takes when the same data comes back under {@code added} (ADR-027): a
+   * lower path replaces the higher ones, an incomparable one is added, a higher one changes
+   * nothing.
+   *
+   * @param definitions the definitions of the ids involved, by id
+   */
+  public static MarkingPaths merge(
+      Map<String, MarkingDefinition> definitions, MarkingPaths stored, MarkingPaths added) {
+    return reduce(definitions, stored.or(added));
   }
 
   /**
@@ -129,14 +156,36 @@ public final class ChainingMarkings {
   }
 
   /**
-   * The marking an input or step-data JSON carries; empty when it carries none.
+   * The paths frozen as levels, one list of {@code TYPE:ORDER} per path ({@link #levelsOf}), the
+   * form a simulation result keeps. Empty when unmarked, or when a path keeps no level (its
+   * definitions were all deleted): a path anyone holds leaves the row unmarked.
+   *
+   * @param definitions the definitions of the ids involved, by id; an id with none adds no level
+   */
+  public static List<List<String>> levelPathsOf(
+      Map<String, MarkingDefinition> definitions, MarkingPaths paths) {
+    List<List<String>> levels = new ArrayList<>();
+    for (List<String> path : paths.paths()) {
+      String[] pathLevels =
+          levelsOf(path.stream().map(definitions::get).filter(Objects::nonNull).toList());
+      if (pathLevels.length == 0) {
+        return List.of();
+      }
+      levels.add(List.of(pathLevels));
+    }
+    return MarkingPaths.of(levels).paths();
+  }
+
+  /**
+   * The marking an input or step-data JSON carries; unmarked when it carries none. A flat list of
+   * ids, written before markings had paths, is one path.
    *
    * @throws IllegalStateException when the JSON holds a marking that cannot be read: reading it as
    *     unmarked would show the step and what it produced to every reader
    */
-  public static List<String> fromJson(String json) {
+  public static MarkingPaths fromJson(String json) {
     if (json == null || json.isBlank()) {
-      return List.of();
+      return MarkingPaths.UNMARKED;
     }
     JsonElement element;
     try {
@@ -145,52 +194,105 @@ public final class ChainingMarkings {
       if (json.contains(KEY)) {
         throw new IllegalStateException("Unreadable " + KEY + ": the JSON does not parse", e);
       }
-      return List.of();
+      return MarkingPaths.UNMARKED;
     }
     if (!element.isJsonObject() || !element.getAsJsonObject().has(KEY)) {
-      return List.of();
+      return MarkingPaths.UNMARKED;
     }
     JsonElement markings = element.getAsJsonObject().get(KEY);
-    if (!markings.isJsonArray()
-        || !markings.getAsJsonArray().asList().stream().allMatch(JsonElement::isJsonPrimitive)) {
-      throw new IllegalStateException("Unreadable " + KEY + ": not an array of marking ids");
+    if (markings.isJsonNull()) {
+      throw new IllegalStateException("Unreadable " + KEY + ": null");
     }
-    return union(
-        List.of(
-            markings.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList()));
+    return fromJsonArray(markings);
   }
 
   /**
-   * The JSON with {@code markings} added to the marking it already carries. Unchanged when there is
-   * nothing to add, so an unmarked step keeps the exact input it had before markings existed.
+   * The paths a JSON value holds: a list of paths, or a flat list of ids (one path). Unmarked when
+   * the value is null.
+   *
+   * @throws IllegalStateException when it is neither
+   */
+  public static MarkingPaths fromJsonArray(String json) {
+    return json == null ? MarkingPaths.UNMARKED : fromJsonArray(JsonParser.parseString(json));
+  }
+
+  private static MarkingPaths fromJsonArray(JsonElement markings) {
+    if (markings == null || markings.isJsonNull()) {
+      return MarkingPaths.UNMARKED;
+    }
+    if (!markings.isJsonArray()) {
+      throw new IllegalStateException("Unreadable " + KEY + ": not an array");
+    }
+    List<JsonElement> elements = markings.getAsJsonArray().asList();
+    if (elements.stream().allMatch(JsonElement::isJsonPrimitive)) {
+      return MarkingPaths.single(elements.stream().map(JsonElement::getAsString).toList());
+    }
+    List<List<String>> paths = new ArrayList<>();
+    for (JsonElement path : elements) {
+      if (!path.isJsonArray()
+          || !path.getAsJsonArray().asList().stream().allMatch(JsonElement::isJsonPrimitive)) {
+        throw new IllegalStateException("Unreadable " + KEY + ": not a list of paths");
+      }
+      paths.add(path.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList());
+    }
+    if (paths.isEmpty()) {
+      throw new IllegalStateException("Unreadable " + KEY + ": no path");
+    }
+    return MarkingPaths.of(paths);
+  }
+
+  /** The paths as a JSON list of lists; null when unmarked, so nothing empty is ever stored. */
+  public static String toJsonArray(MarkingPaths paths) {
+    return paths.isUnmarked() ? null : toJsonElement(paths.paths()).toString();
+  }
+
+  /** Frozen levels as a JSON list of lists; null when unmarked. */
+  public static String levelsToJsonArray(List<List<String>> levelPaths) {
+    return levelPaths.isEmpty() ? null : toJsonElement(levelPaths).toString();
+  }
+
+  private static JsonArray toJsonElement(List<List<String>> paths) {
+    JsonArray array = new JsonArray();
+    for (List<String> path : paths) {
+      JsonArray ids = new JsonArray();
+      path.forEach(ids::add);
+      array.add(ids);
+    }
+    return array;
+  }
+
+  /**
+   * The JSON with {@code markings} required on top of the marking it already carries. Unchanged
+   * when there is nothing to add, so an unmarked step keeps the exact input it had before markings
+   * existed.
    */
   public static String addToJson(String json, Collection<String> markings) {
-    if (markings == null || markings.stream().noneMatch(id -> id != null && !id.isBlank())) {
+    return addToJson(json, MarkingPaths.single(markings));
+  }
+
+  /** Same as {@link #addToJson(String, Collection)} with a marking that has paths. */
+  public static String addToJson(String json, MarkingPaths markings) {
+    if (markings.isUnmarked()) {
       return json;
     }
     JsonObject object =
         json == null || json.isBlank()
             ? new JsonObject()
             : JsonParser.parseString(json).getAsJsonObject();
-    JsonArray merged = new JsonArray();
-    union(fromJson(object.toString()), markings).forEach(merged::add);
-    object.add(KEY, merged);
+    object.add(KEY, toJsonElement(fromJson(object.toString()).and(markings).paths()));
     return object.toString();
   }
 
-  /** The JSON object with its marking set to {@code markings}; removed when they are empty. */
-  public static String replaceInJson(String json, Collection<String> markings) {
+  /** The JSON object with its marking set to {@code markings}; removed when unmarked. */
+  public static String replaceInJson(String json, MarkingPaths markings) {
     JsonObject object =
         json == null || json.isBlank()
             ? new JsonObject()
             : JsonParser.parseString(json).getAsJsonObject();
-    List<String> ids = union(Collections.singletonList(markings));
-    if (ids.isEmpty()) {
+    if (markings.isUnmarked()) {
       object.remove(KEY);
     } else {
-      JsonArray array = new JsonArray();
-      ids.forEach(array::add);
-      object.add(KEY, array);
+      object.add(KEY, toJsonElement(markings.paths()));
     }
     return object.toString();
   }

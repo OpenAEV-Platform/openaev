@@ -23,10 +23,11 @@ import java.util.Set;
  * never appears in the predicate — which is what lets relationship tables, whose keys are
  * composite, be marked with no special case.
  *
- * <p>A table whose own column holds frozen {@code TYPE:ORDER} levels ({@link
+ * <p>A table whose own column holds frozen paths of {@code TYPE:ORDER} levels ({@link
  * MarkedTable#LEVEL_COLUMN}) is tested against the levels the clearance covers instead (see {@code
- * levelsPredicate}): same reading, but the levels are compared by type and order with the
- * definitions the clearance holds, so a row keeps its meaning when a definition is deleted.
+ * levelsPredicate}): the row is kept when every level of at least one path is covered, the levels
+ * being compared by type and order with the definitions the clearance holds, so a row keeps its
+ * meaning when a definition is deleted.
  *
  * <p>A table can instead be marked <i>through a parent</i> (see {@link MarkedTable#parent()}): it
  * has no column of its own and is hidden whenever the parent row it points to is. That one shape
@@ -164,26 +165,18 @@ public final class MarkingDimension implements ScopeDimension {
   }
 
   /**
-   * The predicate of a column of frozen levels. The two lists are uncorrelated sub-selects, run
-   * once per statement, so a row whose levels all still exist is decided by an array comparison;
-   * only a row holding a level in neither list asks {@code is_marking_level_set_allowed}, which
-   * stays the reference. {@code arraycontained} and {@code arrayoverlap} are the functions of the
-   * {@code <@} and {@code &&} operators: JSqlParser, which re-reads the predicate, takes {@code &&}
-   * for a logical AND. An unmarked row holds NULL, which every branch but the COALESCE turns into
-   * NULL.
+   * The predicate of a column of frozen level paths (ADR-027): the row is visible when it is
+   * unmarked or when one of its paths is covered. The two lists are uncorrelated sub-selects, run
+   * once per statement, so a path whose levels all still exist is decided by an array comparison;
+   * only a path holding a level in neither list asks {@code is_marking_level_set_allowed}, which
+   * stays the reference.
    */
   private static String levelsPredicate(String levels, String tenantId) {
-    return "(COALESCE(cardinality("
+    return "marking_level_paths_allowed("
         + levels
-        + "), 0) = 0 OR arraycontained("
-        + levels
-        + ", (SELECT marking_allowed_levels())) OR (NOT arrayoverlap("
-        + levels
-        + ", (SELECT marking_denied_levels())) AND is_marking_level_set_allowed("
-        + levels
-        + ", "
+        + ", (SELECT marking_allowed_levels()), (SELECT marking_denied_levels()), "
         + tenantId
-        + ")))";
+        + ")";
   }
 
   /**

@@ -264,20 +264,22 @@ class WorkflowStateStoreTest extends IntegrationTest {
     void given_valueInAnUnmarkedInputAndARedTuple_should_keepBothMarkingsApart() {
       // Arrange
       String stateId = workflowStateStore.getOrCreateGlobalStateId(workflowRun);
-      workflowStateStore.append(stateId, delta(Map.of("Port", Set.of("445"))), List.of());
+      workflowStateStore.append(
+          stateId, delta(Map.of("Port", Set.of("445"))), MarkingPaths.UNMARKED);
       workflowStateStore.append(
           stateId,
           delta(
               Map.of(), tuple("PortsScan", new Pair("Host", "10.0.0.9"), new Pair("Port", "445"))),
-          List.of("red"));
+          MarkingPaths.single(List.of("red")));
 
       // Act
       WorkflowStateEntries view = workflowStateStore.load(stateId, Set.of("Port"), true, false);
 
       // Assert
-      assertThat(view.markingOf("Port", "445")).as("the input entry").isEmpty();
+      assertThat(view.markingOf("Port", "445").isUnmarked()).as("the input entry").isTrue();
       assertThat(view.getCorrelated()).singleElement();
-      assertThat(view.getCorrelated().getFirst().getMarkingIds()).containsExactly("red");
+      assertThat(view.getCorrelated().getFirst().getMarking().paths())
+          .containsExactly(List.of("red"));
     }
 
     @Test

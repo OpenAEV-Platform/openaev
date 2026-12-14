@@ -54,7 +54,7 @@ public class ConditionService {
   private final PreviewFeatureService previewFeatureService;
 
   /** Lets a filter read every value, whatever its marking. */
-  private static final Predicate<Set<String>> ADMIT_ALL = marking -> true;
+  private static final Predicate<MarkingPaths> ADMIT_ALL = marking -> true;
 
   // -- CONDITION TREE CREATE --
 
@@ -694,17 +694,20 @@ public class ConditionService {
         conditionTemplate.stream().filter(conditionUtils::isFilterCondition).toList();
 
     // A filter is a gate on "any value of this key": the step also holds the marking of the values
-    // that open it, the lowest level that is enough (see lowestFilterMarkings).
-    List<String> filterMarkings = new ArrayList<>();
+    // that open it, the lowest levels that are enough (see lowestFilterMarkings).
+    List<MarkingPaths> filterMarkingOut = new ArrayList<>();
     if (!filterConditions.isEmpty()) {
       if (!evaluateFilterConditions(
-          filterConditions, workflowRun, nextStepTemplateToExecute, filterMarkings)) {
+          filterConditions, workflowRun, nextStepTemplateToExecute, filterMarkingOut)) {
         log.debug(
             "[Chaining] Filter conditions not satisfied for step template {}",
             nextStepTemplateToExecute.getId());
         return Collections.emptyList();
       }
     }
+
+    MarkingPaths filterMarkings =
+        filterMarkingOut.isEmpty() ? MarkingPaths.UNMARKED : filterMarkingOut.getFirst();
 
     // MAPPER CONDITIONS
     List<Condition> mapperConditions =
@@ -724,8 +727,8 @@ public class ConditionService {
 
   /** The batches, each holding {@code filterMarkings} too; unchanged when there are none. */
   private static List<ExecutionBatch> withFilterMarkings(
-      List<ExecutionBatch> batches, List<String> filterMarkings) {
-    if (filterMarkings.isEmpty()) {
+      List<ExecutionBatch> batches, MarkingPaths filterMarkings) {
+    if (filterMarkings.isUnmarked()) {
       return batches;
     }
     return batches.stream()
@@ -807,7 +810,7 @@ public class ConditionService {
    * @param filterConditions list of root filter conditions to evaluate
    * @param workflowRun the running workflow for accessing the state pools
    * @param stepTemplate the step template for accessing local state
-   * @param markingsOut receives, once every filter is satisfied, the marking the step takes from
+   * @param markingOut receives, once every filter is satisfied, the marking the step takes from
    *     them (see {@link #lowestFilterMarkings})
    * @return {@code true} if all filter conditions are satisfied
    */
@@ -815,7 +818,7 @@ public class ConditionService {
       List<Condition> filterConditions,
       Workflow workflowRun,
       Step stepTemplate,
-      List<String> markingsOut) {
+      List<MarkingPaths> markingOut) {
 
     Supplier<WorkflowContext> contextSupplier =
         new Supplier<>() {
@@ -845,19 +848,19 @@ public class ConditionService {
     }
 
     if (markingsOn()) {
-      markingsOut.addAll(lowestFilterMarkings(filterConditions, contextSupplier, workflowRun));
+      markingOut.add(lowestFilterMarkings(filterConditions, contextSupplier, workflowRun));
     }
     return true;
   }
 
   /**
-   * The marking a step takes from the filters that opened it: the lowest level whose values satisfy
-   * every filter on their own. A step that a GREEN value opens is visible to a GREEN reader even
-   * when RED values match too; a step that only a RED value opens keeps RED, or a RED scan could
-   * gate a GREEN step with no trace left on it. When no single level is enough (the filters need
-   * values of unrelated markings together), every value read counts.
+   * The marking a step takes from the filters that opened it: every lowest level whose values
+   * satisfy every filter on their own, each one a path (ADR-027). A step that a GREEN value opens
+   * is visible to a GREEN reader even when RED values match too; a step that only a RED value opens
+   * keeps RED, or a RED scan could gate a GREEN step with no trace left on it. When no single level
+   * is enough (the filters need values of unrelated markings together), every value read counts.
    */
-  private List<String> lowestFilterMarkings(
+  private MarkingPaths lowestFilterMarkings(
       List<Condition> filterConditions,
       Supplier<WorkflowContext> contextSupplier,
       Workflow workflowRun) {
@@ -869,7 +872,7 @@ public class ConditionService {
     List<String> allMarkings =
         ChainingMarkings.union(pools.stream().map(WorkflowStateEntries::allMarkings).toList());
     if (allMarkings.isEmpty()) {
-      return allMarkings;
+      return MarkingPaths.UNMARKED;
     }
 
     Map<String, MarkingDefinition> definitions =
@@ -893,8 +896,8 @@ public class ConditionService {
                                         ChainingMarkings.covers(definitions, level, marking))))
             .toList();
     return satisfyingLevels.isEmpty()
-        ? allMarkings
-        : ChainingMarkings.lowest(definitions, satisfyingLevels);
+        ? MarkingPaths.single(allMarkings)
+        : ChainingMarkings.reduce(definitions, MarkingPaths.of(satisfyingLevels));
   }
 
   /**
@@ -913,7 +916,7 @@ public class ConditionService {
   private boolean isFilterTreeSatisfied(
       Condition condition,
       Supplier<WorkflowContext> contextSupplier,
-      Predicate<Set<String>> admitsMarking) {
+      Predicate<MarkingPaths> admitsMarking) {
 
     if (condition == null) {
       return true;
@@ -982,7 +985,7 @@ public class ConditionService {
       Condition condition,
       WorkflowStateEntries globalEntries,
       WorkflowStateEntries localEntries,
-      Predicate<Set<String>> admitsMarking) {
+      Predicate<MarkingPaths> admitsMarking) {
 
     List<String> candidates = new ArrayList<>();
     for (String key : resolveConditionKeyNames(condition)) {
@@ -1005,7 +1008,7 @@ public class ConditionService {
    * @return set of values (empty if not found, never null)
    */
   private Set<String> getAllValuesFromEntries(
-      WorkflowStateEntries entries, String key, Predicate<Set<String>> admitsMarking) {
+      WorkflowStateEntries entries, String key, Predicate<MarkingPaths> admitsMarking) {
     if (entries == null || key == null) {
       return Set.of();
     }
@@ -1482,7 +1485,7 @@ public class ConditionService {
           if (!coveredPairs.isEmpty()) {
             perMapperPairs.add(coveredPairs);
             // A value taken from the tuple holds the marking of the tuple's producer.
-            markingSources.add(pair -> tuple.getMarkingIds());
+            markingSources.add(pair -> tuple.getMarking());
             continue;
           }
 
@@ -1678,14 +1681,13 @@ public class ConditionService {
 
     // The step holds the marking of every entry it consumes, read where the mapper took it: it only
     // exists through that data.
-    List<String> consumedMarkings =
+    MarkingPaths consumedMarkings =
         markingSources == null
-            ? List.of()
-            : ChainingMarkings.union(
-                IntStream.range(0, comboPairs.size())
-                    .filter(index -> comboPairs.get(index).value() != null)
-                    .mapToObj(index -> markingSources.get(index).of(comboPairs.get(index)))
-                    .toList());
+            ? MarkingPaths.UNMARKED
+            : IntStream.range(0, comboPairs.size())
+                .filter(index -> comboPairs.get(index).value() != null)
+                .mapToObj(index -> markingSources.get(index).of(comboPairs.get(index)))
+                .reduce(MarkingPaths.UNMARKED, MarkingPaths::and);
 
     // The marking stays out of the hash: a combination already executed never runs again, even when
     // a less restricted producer later finds the same value.
@@ -1832,7 +1834,7 @@ public class ConditionService {
   /** Where the marking of the value a mapper took comes from. */
   @FunctionalInterface
   private interface MarkingSource {
-    Set<String> of(WorkflowStateEntries.Pair pair);
+    MarkingPaths of(WorkflowStateEntries.Pair pair);
   }
 
   /** The marking of a value a mapper took from its own pool (GLOBAL, else LOCAL). */

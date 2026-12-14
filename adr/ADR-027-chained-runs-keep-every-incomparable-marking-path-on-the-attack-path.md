@@ -1,0 +1,103 @@
+# ADR-027: Chained runs keep every incomparable marking path on the attack path
+
+|  |  |
+| --- | --- |
+| Status | Proposed |
+| Related | https://github.com/OpenAEV-Platform/openaev/issues/10577 |
+| Amends | [ADR-026 — Chained runs freeze the propagated marking on the attack path](./ADR-026-chained-runs-freeze-the-propagated-marking-on-the-attack-path.md): "incomparable markings keep the stored one" |
+
+## 1. Context
+
+ADR-026 gives a value the least restrictive marking among its producers, and keeps the stored one when two
+producers' markings are incomparable. Two markings of different types (`TLP:RED` and `PAP:PURPLE`), or of the
+same types ordered the other way round, are incomparable.
+
+A port found by a `TLP:RED` scan, then by a `PAP:PURPLE` scan, stays `TLP:RED`. A reader cleared for
+`PAP:PURPLE` but not `TLP:RED` sees the PURPLE scan's result, yet not the step that consumes it, nor anything
+after it in the chain, although nothing there is above their clearance through the PURPLE path. Which reader
+loses the chain depends on which producer ran first, against ADR-026's driver "same result whatever the order of
+execution".
+
+## 2. Decision drivers
+
+1. **No leak through lineage** (ADR-026): a row stays hidden from a reader who covers none of its lineages.
+2. **No over-hiding**: a reader who covers one complete lineage sees the row.
+3. **Same result whatever the order of execution.**
+4. **Read cost bounded per row**: one own-column predicate, no walk of the run's history.
+5. **Snapshot** (ADR-026): what a run did, and who may see it, is fixed when it runs.
+
+## 3. Considered options
+
+### Option A: keep the stored marking (ADR-026, do nothing)
+
+**Pros**: no change.
+**Cons**: hides a whole chain from readers entitled to it, depending on the order of execution (drivers 2, 3).
+
+### Option B: keep every incomparable path, in the engine and on the attack path rows
+
+A marking becomes a set of paths: a path is a set of markings, all required; a row is visible when the reader
+covers at least one path. The engine keeps the paths of each value and computes those of each step; the attack
+path rows freeze them.
+
+**Pros**: drivers 1 to 5 together; the paths are computed where ADR-026 already computes the marking, the only
+place that sees a value found again.
+**Cons**: the number of paths of a step is the product of those of the values it consumes; the engine, its state
+and the attack path rows change format.
+
+### Option C: keep the engine, compute the paths when writing the attack path
+
+The attack path writer looks for every producer of each consumed value and combines their markings.
+
+**Pros**: the engine state keeps its format.
+**Cons**: a second lineage computation, outside the engine, to keep aligned with it; the engine must still signal
+a value found again under an incomparable marking, which it ignores today.
+
+### Option D: lower to a single marking when it gives the same readers
+
+Rejected: only works when one path covers the others' readers, never across types.
+
+## 4. Decision
+
+We choose **Option B**: the only option that shows a row to every reader of one of its lineages (driver 2), in any
+order (driver 3), with one predicate per row (driver 4).
+
+- **The rule.** `paths(value)` = the minimal paths among its producers. `paths(step)` = every combination of one
+  path per consumed value, joined with the markings of its target and of the filters that open it. Within a path,
+  one marking per type is kept (the highest); a path that another one makes redundant (lower or equal on every
+  type) is removed. No cap: removing any other path would hide a row from entitled readers.
+- **A value found again** with a path lower than a stored one replaces it (ADR-026's lowering); with an
+  incomparable one, adds it; with a higher one, changes nothing. The new paths reach every step that consumed the
+  value and their attack path rows, in one transaction. The marking stays out of the execution hash: nothing runs
+  twice.
+- **Storage.** `attackpath_execution.marking_levels`, `attackpath_finding.marking_levels` and
+  `workflow_state_entries.chaining_marking_ids` become JSON lists of paths; `step_data._chaining_markings` holds
+  a list of paths and still reads the former flat list as one path. `NULL` stays unmarked; an empty list is never
+  written. The type change rewrites growing tables, so it follows ADR-023 (paced, resumable).
+- **Read.** Visible when one path is contained in the levels the clearance covers, computed once per statement as
+  today; the slow fallback stays per path. JSON was measured against a child table with one row per path
+  (100 000 rows, 1 to 27 paths): reading one simulation went from about 3 ms today to 9 to 15 ms in JSON and
+  about 165 ms with the table, whose path lookups the automatically added predicate cannot tune per query.
+- **Execution is unchanged**: the launcher still covers every marking of the target asset (ADR-009).
+
+## 5. Consequences
+
+### Positive
+
+- A reader sees the part of a chain they are entitled to through any of its lineages, whatever the order of
+  execution.
+- A row with a single path, or values found again under comparable markings, reads and lowers as today.
+
+### Negative / trade-offs
+
+- The paths of a step multiply with the values it consumes; most rows keep a single path, but the worst case
+  grows with the chain.
+- The filter costs 3 to 5 times today's on the attack path, a few milliseconds per page.
+- A paced migration of three growing tables, though it only rewrites the rows that hold a marking.
+
+### Neutral
+
+- Only rows written since the attack path marking (3.261210.0) with `MARKING` on hold a value; every other row is
+  `NULL` and stays unmarked, so the migration converts few rows. Step data written before keeps its flat list,
+  read as one path.
+- No REST contract change; the Findings menu is still not covered (ADR-026, issue #9978).
+- Nothing changes with `MARKING` off.

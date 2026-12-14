@@ -24,7 +24,6 @@ import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.math.NumberUtils;
@@ -589,29 +588,32 @@ public class StepService {
   }
 
   /**
-   * A combination already executed never runs again, but it can come back from a less restricted
-   * input provenance: a value a RED asset found first, then a GREEN one. The step created the first
-   * time then takes the new marking when it is strictly less restrictive than its own (RED is
-   * replaced by GREEN, never GREEN by RED), so a reader of the new provenance sees it and what
-   * follows. Nothing runs again.
+   * A combination already executed never runs again, but it can come back from another input
+   * provenance: a value a RED asset found first, then a GREEN one. The step created the first time
+   * then takes the merge of its marking and the new one (ADR-027): a lower one replaces it (RED by
+   * GREEN), one of another type is added as a second path (TLP:RED or PAP:GREEN), a higher one
+   * changes nothing. A reader of the new provenance sees the step and what follows. Nothing runs
+   * again.
    *
    * @param batches the batches dropped because their hash is already committed
-   * @return the new marking of each executed step to lower, by step id
+   * @return the marking each executed step is merged with, by step id
    */
   private MarkingReplacements markingReplacementsOfExecutedSteps(
       Step template, Workflow workflowRun, List<ConditionService.ExecutionBatch> batches) {
     if (batches.isEmpty() || !previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
       return MarkingReplacements.NONE;
     }
-    Map<String, List<String>> markingByHash = new HashMap<>();
+    Map<String, MarkingPaths> markingByHash = new HashMap<>();
     batches.forEach(
-        batch -> markingByHash.put(batch.hash(), ChainingMarkings.fromJson(batch.inputString())));
+        batch ->
+            markingByHash.merge(
+                batch.hash(), ChainingMarkings.fromJson(batch.inputString()), MarkingPaths::or));
     List<Step> executed =
         stepRepository.findMarkedByStepTemplateIdAndWorkflowIdAndHashes(
             template.getId(), workflowRun.getId(), markingByHash.keySet().toArray(String[]::new));
-    Map<Step, List<String>> candidates = new HashMap<>();
+    Map<Step, MarkingPaths> candidates = new HashMap<>();
     for (Step step : executed) {
-      List<String> marking = markingByHash.get(getField(step.getData(), EXECUTION_HASH_KEY));
+      MarkingPaths marking = markingByHash.get(getField(step.getData(), EXECUTION_HASH_KEY));
       if (marking != null && !marking.equals(ChainingMarkings.fromJson(step.getData()))) {
         candidates.put(step, marking);
       }
@@ -619,42 +621,49 @@ public class StepService {
     if (candidates.isEmpty()) {
       return MarkingReplacements.NONE;
     }
-    List<String> ids =
-        ChainingMarkings.union(
-            candidates.entrySet().stream()
-                .flatMap(
-                    entry ->
-                        Stream.of(
-                            entry.getValue(), ChainingMarkings.fromJson(entry.getKey().getData())))
-                .toList());
+    Set<String> ids = new HashSet<>();
+    candidates.forEach(
+        (step, marking) -> {
+          ids.addAll(marking.ids());
+          ids.addAll(ChainingMarkings.fromJson(step.getData()).ids());
+        });
     Map<String, MarkingDefinition> definitions =
         markingDefinitionService.findAllByIds(ids, workflowRun.getTenant().getId()).stream()
             .collect(Collectors.toMap(MarkingDefinition::getId, definition -> definition));
-    Map<String, List<String>> replacements = new HashMap<>();
+    Map<String, MarkingPaths> replacements = new HashMap<>();
     candidates.forEach(
         (step, marking) -> {
-          if (ChainingMarkings.isStrictlyBelow(
-              definitions, marking, ChainingMarkings.fromJson(step.getData()))) {
+          if (mergedMarking(definitions, step, marking).isPresent()) {
             replacements.put(step.getId(), marking);
           }
         });
     return new MarkingReplacements(replacements, definitions);
   }
 
-  /** The new marking of each executed step, by step id, and the definitions to compare them. */
+  /** The step's marking merged with {@code added}; empty when the merge changes nothing. */
+  private static Optional<MarkingPaths> mergedMarking(
+      Map<String, MarkingDefinition> definitions, Step step, MarkingPaths added) {
+    MarkingPaths stored = ChainingMarkings.fromJson(step.getData());
+    MarkingPaths merged = ChainingMarkings.merge(definitions, stored, added);
+    return merged.equals(ChainingMarkings.reduce(definitions, stored))
+        ? Optional.empty()
+        : Optional.of(merged);
+  }
+
+  /** The marking each executed step is merged with, by step id, and the definitions to merge. */
   private record MarkingReplacements(
-      Map<String, List<String>> byStepId, Map<String, MarkingDefinition> definitions) {
+      Map<String, MarkingPaths> byStepId, Map<String, MarkingDefinition> definitions) {
     static final MarkingReplacements NONE = new MarkingReplacements(Map.of(), Map.of());
   }
 
   /**
-   * Gives each executed step its new marking, after the steps of this evaluation are created, each
+   * Merges the marking of each executed step, after the steps of this evaluation are created, each
    * in its own transaction: a step that fails keeps its marking and is retried on the next
    * evaluation, without undoing this one. The step is read under its row lock, as the update
-   * consumer reads it, so neither overwrites the other; the marking is checked again on that read,
-   * since another evaluation may have lowered it meanwhile.
+   * consumer reads it, so neither overwrites the other; the merge is computed again on that read,
+   * since another evaluation may have changed the marking meanwhile.
    *
-   * @return whether at least one step was lowered
+   * @return whether at least one step changed
    */
   private boolean replaceMarkingOfExecutedSteps(
       Workflow workflowRun, MarkingReplacements replacements) {
@@ -662,13 +671,13 @@ public class StepService {
       return false;
     }
     TxCtx ctx = TxCtx.forTenant(workflowRun.getTenant().getId());
-    boolean lowered = false;
-    for (Map.Entry<String, List<String>> replacement : replacements.byStepId().entrySet()) {
+    boolean changed = false;
+    for (Map.Entry<String, MarkingPaths> replacement : replacements.byStepId().entrySet()) {
       try {
-        lowered |=
+        changed |=
             tenantScopedTransaction.executeNew(
                 ctx,
-                () -> lowerMarkingOf(replacement.getKey(), replacement.getValue(), replacements));
+                () -> mergeMarkingOf(replacement.getKey(), replacement.getValue(), replacements));
       } catch (RuntimeException e) {
         log.warn(
             "[Chaining] Marking replacement of step {} failed, retried on the next evaluation",
@@ -676,27 +685,22 @@ public class StepService {
             e);
       }
     }
-    return lowered;
+    return changed;
   }
 
-  /** Lowers the marking of a step read under its row lock; false when it is no longer higher. */
-  private boolean lowerMarkingOf(
-      String stepId, List<String> marking, MarkingReplacements replacements) {
-    Optional<Step> step =
-        stepRepository
-            .findForUpdateById(stepId)
-            .filter(
-                locked ->
-                    ChainingMarkings.isStrictlyBelow(
-                        replacements.definitions(),
-                        marking,
-                        ChainingMarkings.fromJson(locked.getData())));
-    step.ifPresent(
-        locked -> {
+  /** Merges the marking of a step read under its row lock; false when the merge changes nothing. */
+  private boolean mergeMarkingOf(
+      String stepId, MarkingPaths added, MarkingReplacements replacements) {
+    Optional<Step> step = stepRepository.findForUpdateById(stepId);
+    Optional<MarkingPaths> merged =
+        step.flatMap(locked -> mergedMarking(replacements.definitions(), locked, added));
+    merged.ifPresent(
+        marking -> {
+          Step locked = step.get();
           injectExecutionStep.replaceMarking(locked, marking);
           stepRepository.save(locked);
         });
-    return step.isPresent();
+    return merged.isPresent();
   }
 
   /**
@@ -729,8 +733,8 @@ public class StepService {
    */
   static String fallbackHash(String templateId, String inputString) {
     String input = inputString != null ? inputString : "";
-    if (!ChainingMarkings.fromJson(input).isEmpty()) {
-      input = ChainingMarkings.replaceInJson(input, List.of());
+    if (!ChainingMarkings.fromJson(input).isUnmarked()) {
+      input = ChainingMarkings.replaceInJson(input, MarkingPaths.UNMARKED);
     }
     if ("{}".equals(input)) {
       input = "";

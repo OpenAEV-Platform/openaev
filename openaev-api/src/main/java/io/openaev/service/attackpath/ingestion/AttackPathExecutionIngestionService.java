@@ -377,10 +377,10 @@ public class AttackPathExecutionIngestionService {
           if (rows.isEmpty()) {
             return; // nothing written, so nothing to version: never bump on an empty write
           }
-          // Frozen now; only ever lowered later (replaceStepMarking), never raised.
-          String[] levels =
+          // Frozen now; only ever opened wider later (replaceStepMarking), never raised.
+          List<List<String>> levels =
               markingLevels.levelsOf(ChainingMarkings.fromJson(step.getData()), tenantId);
-          if (levels.length > 0) {
+          if (!levels.isEmpty()) {
             rows.forEach(row -> row.setMarkingLevels(levels));
           }
           // Bump and stamp inside this transaction, so the version a client can observe is never

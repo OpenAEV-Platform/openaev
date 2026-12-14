@@ -20,7 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
  * uq_wse_correlated}) on generic plans too.
  *
  * <p>Writes are native {@code INSERT ... ON CONFLICT}, ignoring a duplicate entry (execution
- * hashes) or lowering its marking (input values and tuple fields): JPA cannot express an atomic
+ * hashes) or merging its marking (input values and tuple fields): JPA cannot express an atomic
  * insert-or-ignore, and no session side effect is lost — {@link WorkflowStateEntry} is not indexed,
  * audited nor streamed (no entity listener), and inserted rows are never read back from the
  * session.
@@ -37,7 +37,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
 
   /** INPUT values of a state, restricted to the given keys. */
   @Query(
-      "SELECT e.entryKey AS entryKey, e.entryValue AS entryValue, e.markingIds AS markingIds"
+      "SELECT e.entryKey AS entryKey, e.entryValue AS entryValue, e.markingPaths AS markingPaths"
           + " FROM WorkflowStateEntry e"
           + " WHERE e.workflowState.id = :stateId"
           + " AND e.entryType = io.openaev.database.model.WorkflowStateEntry.EntryType.INPUT"
@@ -73,7 +73,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
           "SELECT entry_key AS \"entryKey\", entry_value AS \"entryValue\","
               + " correlation_hash AS \"correlationHash\","
               + " correlation_type AS \"correlationType\","
-              + " array_to_string(chaining_marking_ids, ',') AS \"markingIds\""
+              + " CAST(chaining_marking_ids AS text) AS \"markingPaths\""
               + " FROM workflow_state_entries"
               + " WHERE workflow_state_id = :stateId AND entry_type = 'CORRELATED'"
               + " AND correlation_hash = ANY(CAST(:hashes AS text[]))",
@@ -91,24 +91,24 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
   // -- Writes ------------------------------------------------------------------------------------
 
   /**
-   * The rows a lowering rewrites: those holding a marking that {@code :markingIds} is strictly less
-   * restrictive than. Every reader who sees the stored marking sees the new one, and not the other
-   * way round ({@code marking_set_covers}: a reader holds every id of a row, and a held marking
-   * covers the lower ones of its type, so {@code {green}} is less restrictive than {@code {red}},
-   * and empty than both). A wider, equal or incomparable marking keeps the stored one, so a marking
-   * only ever decreases. A stored NULL is already the least restrictive. The rows are locked in id
-   * order, so concurrent lowerings cannot deadlock, and only the rows rewritten are locked.
+   * The rows a merge rewrites: those whose marking {@code :markingPaths} changes ({@code
+   * marking_paths_merge}, ADR-027). A path lower than a stored one replaces it, an incomparable one
+   * is added, a higher one changes nothing, so a row only ever becomes more visible. A stored NULL
+   * is unmarked, already the least restrictive; a NULL {@code :markingPaths} unmarks the row. The
+   * rows are locked in id order, so concurrent merges cannot deadlock, and only the rows rewritten
+   * are locked.
    */
-  String LOWERED_ROWS =
+  String MERGED_ROWS =
       " AND e.chaining_marking_ids IS NOT NULL"
-          + " AND marking_set_covers(e.chaining_marking_ids, CAST(:markingIds AS text[]))"
-          + " AND NOT marking_set_covers(CAST(:markingIds AS text[]), e.chaining_marking_ids)"
+          + " AND marking_paths_merge(e.chaining_marking_ids, CAST(:markingPaths AS jsonb))"
+          + " IS DISTINCT FROM e.chaining_marking_ids"
           + " ORDER BY e.id FOR UPDATE OF e)";
 
-  String SET_LOWERED_MARKING =
-      "UPDATE workflow_state_entries"
-          + " SET chaining_marking_ids = NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
-          + " WHERE id IN (SELECT e.id FROM workflow_state_entries e";
+  String SET_MERGED_MARKING =
+      "UPDATE workflow_state_entries w"
+          + " SET chaining_marking_ids ="
+          + " marking_paths_merge(w.chaining_marking_ids, CAST(:markingPaths AS jsonb))"
+          + " WHERE w.id IN (SELECT e.id FROM workflow_state_entries e";
 
   /** Inserts INPUT rows ({@code keys[i]} = {@code values[i]}), ignoring the ones already stored. */
   // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
@@ -129,9 +129,9 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
       @Param("values") String[] values);
 
   /**
-   * Inserts INPUT rows ({@code keys[i]} = {@code values[i]}) under the marking {@code markingIds}
-   * (empty = unmarked), ignoring the ones already stored: {@link #lowerMarkingOfInputs} gives them
-   * the marking when it is less restrictive, without locking the others.
+   * Inserts INPUT rows ({@code keys[i]} = {@code values[i]}) under the marking {@code markingPaths}
+   * (a JSON list of paths, null = unmarked), ignoring the ones already stored: {@link
+   * #mergeMarkingOfInputs} merges the marking into theirs, without locking the others.
    */
   // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
   // rows are not indexed, audited nor streamed.
@@ -142,7 +142,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
           "INSERT INTO workflow_state_entries"
               + " (workflow_state_id, entry_type, entry_key, entry_value, chaining_marking_ids)"
               + " SELECT :stateId, 'INPUT', t.k, t.v,"
-              + " NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
+              + " CAST(:markingPaths AS jsonb)"
               + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[])) AS t(k, v)"
               + " ORDER BY t.k, t.v"
               + " ON CONFLICT DO NOTHING",
@@ -151,12 +151,12 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
       @Param("stateId") String stateId,
       @Param("keys") String[] keys,
       @Param("values") String[] values,
-      @Param("markingIds") String[] markingIds);
+      @Param("markingPaths") String markingPaths);
 
   /**
-   * Gives the INPUT rows already stored ({@code keys[i]} = {@code values[i]}) the marking {@code
-   * markingIds} (empty = unmarked) when it is less restrictive, see {@link #LOWERED_ROWS}. A value
-   * not stored is not inserted.
+   * Merges the marking {@code markingPaths} (null = unmarked) into the INPUT rows already stored
+   * ({@code keys[i]} = {@code values[i]}), see {@link #MERGED_ROWS}. A value not stored is not
+   * inserted.
    */
   // Native: a set-based update over unnest() arrays, with its rows locked in a fixed order, not
   // expressible in JPA; rows are not indexed, audited nor streamed.
@@ -164,17 +164,17 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
   @Modifying
   @Query(
       value =
-          SET_LOWERED_MARKING
+          SET_MERGED_MARKING
               + " JOIN unnest(CAST(:keys AS text[]), CAST(:values AS text[])) AS t(k, v)"
               + " ON e.entry_key = t.k AND md5(e.entry_value) = md5(t.v) AND e.entry_value = t.v"
               + " WHERE e.workflow_state_id = :stateId AND e.entry_type = 'INPUT'"
-              + LOWERED_ROWS,
+              + MERGED_ROWS,
       nativeQuery = true)
-  int lowerMarkingOfInputs(
+  int mergeMarkingOfInputs(
       @Param("stateId") String stateId,
       @Param("keys") String[] keys,
       @Param("values") String[] values,
-      @Param("markingIds") String[] markingIds);
+      @Param("markingPaths") String markingPaths);
 
   /**
    * Inserts CORRELATED rows, one per tuple field (all fields of a tuple share its hash and type),
@@ -204,7 +204,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
 
   /**
    * Inserts CORRELATED rows, one per tuple field (all fields of a tuple share its hash and type),
-   * under the marking {@code markingIds} (empty = unmarked), ignoring the ones already stored like
+   * under the marking {@code markingPaths} (null = unmarked), ignoring the ones already stored like
    * {@link #insertMarkedInputs}.
    */
   // Native: atomic insert-or-ignore (ON CONFLICT) over unnest() arrays, not expressible in JPA;
@@ -217,7 +217,7 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
               + " (workflow_state_id, entry_type, entry_key, entry_value,"
               + " correlation_hash, correlation_type, chaining_marking_ids)"
               + " SELECT :stateId, 'CORRELATED', t.k, t.v, t.h, t.ty,"
-              + " NULLIF(CAST(:markingIds AS text[]), CAST('{}' AS text[]))"
+              + " CAST(:markingPaths AS jsonb)"
               + " FROM unnest(CAST(:keys AS text[]), CAST(:values AS text[]),"
               + " CAST(:hashes AS text[]), CAST(:types AS text[])) AS t(k, v, h, ty)"
               + " ORDER BY t.h, t.k, t.v"
@@ -229,11 +229,11 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
       @Param("values") String[] values,
       @Param("hashes") String[] hashes,
       @Param("types") String[] types,
-      @Param("markingIds") String[] markingIds);
+      @Param("markingPaths") String markingPaths);
 
   /**
-   * Gives the CORRELATED rows already stored, one per tuple field, the marking {@code markingIds}
-   * (empty = unmarked) when it is less restrictive, like {@link #lowerMarkingOfInputs}.
+   * Merges the marking {@code markingPaths} (null = unmarked) into the CORRELATED rows already
+   * stored, one per tuple field, like {@link #mergeMarkingOfInputs}.
    */
   // Native: a set-based update over unnest() arrays, with its rows locked in a fixed order, not
   // expressible in JPA; rows are not indexed, audited nor streamed.
@@ -241,20 +241,20 @@ public interface WorkflowStateEntryRepository extends JpaRepository<WorkflowStat
   @Modifying
   @Query(
       value =
-          SET_LOWERED_MARKING
+          SET_MERGED_MARKING
               + " JOIN unnest(CAST(:keys AS text[]), CAST(:values AS text[]),"
               + " CAST(:hashes AS text[])) AS t(k, v, h)"
               + " ON e.correlation_hash = t.h AND e.entry_key = t.k"
               + " AND md5(e.entry_value) = md5(t.v) AND e.entry_value = t.v"
               + " WHERE e.workflow_state_id = :stateId AND e.entry_type = 'CORRELATED'"
-              + LOWERED_ROWS,
+              + MERGED_ROWS,
       nativeQuery = true)
-  int lowerMarkingOfCorrelated(
+  int mergeMarkingOfCorrelated(
       @Param("stateId") String stateId,
       @Param("keys") String[] keys,
       @Param("values") String[] values,
       @Param("hashes") String[] hashes,
-      @Param("markingIds") String[] markingIds);
+      @Param("markingPaths") String markingPaths);
 
   /**
    * Inserts execution hashes and returns only the ones actually inserted. This is the anti-replay

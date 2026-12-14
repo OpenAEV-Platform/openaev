@@ -79,14 +79,11 @@ class MarkingDimensionTest {
                   Map.of("results", new MarkedTable("results", MarkedTable.LEVEL_COLUMN))));
       String predicate = levels.readPredicate("results", "r");
       assertEquals(
-          "(COALESCE(cardinality(r.marking_levels), 0) = 0"
-              + " OR arraycontained(r.marking_levels, (SELECT marking_allowed_levels()))"
-              + " OR (NOT arrayoverlap(r.marking_levels, (SELECT marking_denied_levels()))"
-              + " AND is_marking_level_set_allowed(r.marking_levels, r.tenant_id)))",
+          "marking_level_paths_allowed(r.marking_levels, (SELECT marking_allowed_levels()),"
+              + " (SELECT marking_denied_levels()), r.tenant_id)",
           predicate);
       String reread = CCJSqlParserUtil.parseCondExpression(predicate).toString();
-      assertTrue(reread.contains("arraycontained(r.marking_levels"), reread);
-      assertTrue(reread.contains("arrayoverlap(r.marking_levels"), reread);
+      assertTrue(reread.contains("marking_level_paths_allowed(r.marking_levels"), reread);
     }
 
     @Test
