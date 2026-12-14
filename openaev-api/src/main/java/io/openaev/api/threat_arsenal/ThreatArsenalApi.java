@@ -17,6 +17,7 @@ import io.openaev.rest.injector_contract.output.InjectorContractBaseOutput;
 import io.openaev.rest.injector_contract.output.InjectorContractDomainCountOutput;
 import io.openaev.schema.model.PropertySchemaDTO;
 import io.openaev.service.PreviewFeatureService;
+import io.openaev.service.threat_arsenal.ThreatArsenalRemediationService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.SecurityPlatformMapper;
@@ -32,6 +33,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -44,6 +46,7 @@ public class ThreatArsenalApi {
   public static final String PRIMITIVE_TYPES_URI = "/primitive-types";
 
   private final ThreatArsenalService threatArsenalService;
+  private final ThreatArsenalRemediationService threatArsenalRemediationService;
   private final PreviewFeatureService previewFeatureService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
@@ -244,6 +247,23 @@ public class ThreatArsenalApi {
       TxCtx ctx, @NotBlank @PathVariable final String actionId) {
     writeScopeResolver.tenantForWrite(ctx, null);
     return threatArsenalService.duplicate(actionId);
+  }
+
+  @Operation(summary = "Delete the remediation of an action")
+  @ApiResponses({
+    @ApiResponse(responseCode = "204", description = "Remediation deleted, or there was none")
+  })
+  @DeleteMapping(TENANT_THREAT_ARSENAL_URL + "/{actionId}/remediation")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Transactional
+  @AccessControl(
+      resourceId = "#actionId",
+      actionPerformed = Action.WRITE,
+      resourceType = ResourceType.THREAT_ARSENAL,
+      isEnterpriseEdition = true)
+  public void deleteActionRemediation(
+      @RequireTenantSelector TxCtx ctx, @PathVariable @NotBlank String actionId) {
+    threatArsenalRemediationService.deleteForAction(actionId);
   }
 
   @DeleteMapping(TENANT_THREAT_ARSENAL_URL + "/{actionId}")

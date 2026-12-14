@@ -46,7 +46,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createDefaultExecutableAction(
@@ -74,7 +75,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createDefaultFileDropAction(
@@ -102,7 +104,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithOutputParser(
@@ -137,7 +140,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         Set.of(outputParserInput),
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithCredentialsOutputParser(
@@ -172,7 +176,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         Set.of(outputParserInput),
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithDetectionRemediation(
@@ -200,7 +205,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         PayloadInputFixture.buildDetectionRemediations(securityPlatformIds),
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithCleanup(
@@ -228,7 +234,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithTargetedAsset(
@@ -262,6 +269,7 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 }
