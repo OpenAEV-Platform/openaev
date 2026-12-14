@@ -9,6 +9,7 @@ import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.remediation.ThreatArsenalRemediation;
 import io.openaev.database.repository.ThreatArsenalRemediationRepository;
+import io.openaev.ee.EnterpriseEditionException;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import java.util.Objects;
@@ -35,19 +36,34 @@ public class ThreatArsenalRemediationService {
         action.getTenant().getId(), action.getId());
   }
 
+  /**
+   * The remediation to show to the user. Empty without an Enterprise Edition license: the
+   * remediation stays saved, but is not sent.
+   */
+  @Transactional(readOnly = true)
+  public Optional<ThreatArsenalRemediation> findVisibleForAction(InjectorContract action) {
+    if (isLicenseInactive()) {
+      return Optional.empty();
+    }
+    return findForAction(action);
+  }
+
   // -- UPDATE --
 
   /**
-   * Creates or replaces the remediation of the action. Does nothing when the input is absent or
-   * without an Enterprise Edition license, like the detection rules. A change of content makes the
-   * remediation human-written; sending the same content again keeps its author.
+   * Creates or replaces the remediation of the action. Does nothing when the input is absent or the
+   * same as the saved one. A change of content makes the remediation human-written.
+   *
+   * @throws EnterpriseEditionException when a remediation is sent without an Enterprise Edition
+   *     license
    */
   @Transactional(rollbackFor = Exception.class)
   public void saveForAction(InjectorContract action, ThreatArsenalRemediationInput input) {
-    if (input == null
-        || enterpriseEditionService.isEnterpriseLicenseInactive(
-            licenseCacheManager.getEnterpriseEditionInfo())) {
+    if (input == null) {
       return;
+    }
+    if (isLicenseInactive()) {
+      throw new EnterpriseEditionException("Enterprise Edition license required");
     }
     ThreatArsenalRemediation written = newRemediation(action);
     copyContent(input, written);
@@ -84,6 +100,11 @@ public class ThreatArsenalRemediationService {
   public void deleteForAction(String actionId) {
     findForAction(injectorContractService.injectorContract(actionId))
         .ifPresent(threatArsenalRemediationRepository::delete);
+  }
+
+  private boolean isLicenseInactive() {
+    return enterpriseEditionService.isEnterpriseLicenseInactive(
+        licenseCacheManager.getEnterpriseEditionInfo());
   }
 
   private ThreatArsenalRemediation newRemediation(InjectorContract action) {

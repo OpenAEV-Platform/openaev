@@ -99,7 +99,7 @@ public class ThreatArsenalService {
   public ThreatArsenalActionFullOutput findById(String actionId) {
     InjectorContract injectorContract = injectorContractService.injectorContract(actionId);
     ThreatArsenalRemediation remediation =
-        threatArsenalRemediationService.findForAction(injectorContract).orElse(null);
+        threatArsenalRemediationService.findVisibleForAction(injectorContract).orElse(null);
     return threatArsenalMapper.toThreatArsenalActionFullOutput(
         injectorContract,
         payloadService.findPayloadWithRelatedEntities(injectorContract).orElse(null),
