@@ -5917,6 +5917,7 @@ export interface EsVulnerabilityObservation {
   finding_type?: string;
   finding_value?: string;
   vulnerability_observation_external_id?: string;
+  vulnerability_observation_injector_type?: string;
   /** @format date-time */
   vulnerability_observation_last_verified_at?: string;
   vulnerability_observation_scenario_name?: string;
@@ -15550,6 +15551,8 @@ export interface VulnerabilityObservationOutput {
   finding_value?: string;
   /** Observation id */
   id?: string;
+  /** Type of the injector that reported it, null without an inject */
+  injector_type?: string;
   /** Id of the finding that defines the current state of this grain */
   last_finding_id?: string;
   /** Id of the last scenario that produced this observation */
