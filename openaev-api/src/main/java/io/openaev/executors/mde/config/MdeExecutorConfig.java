@@ -136,4 +136,12 @@ public class MdeExecutorConfig extends BaseIntegrationConfiguration {
   @NotNull
   @Min(1)
   private Integer stalePendingThresholdMinutes = DEFAULT_STALE_PENDING_THRESHOLD_MINUTES;
+
+  @IntegrationConfigKey(
+      key = "EXECUTOR_MDE_REQUESTOR",
+      isRequired = false,
+      description =
+          "Requestor that MDE shows on the actions OpenAEV starts: the display name of the Azure App Registration, as seen in Action center. When set, a stuck InProgress Live Response session is only cancelled if its requestor matches too, so an analyst session that carries the OpenAEV comment is never cut. Leave empty to recognise OpenAEV sessions by their comment only.")
+  @Getter
+  private String requestor;
 }

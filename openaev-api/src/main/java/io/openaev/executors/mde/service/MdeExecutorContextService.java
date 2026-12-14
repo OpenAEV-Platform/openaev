@@ -106,7 +106,16 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
         action.getId(),
         ActionStatus.of(action.getStatus(), STATES).state(),
         parseInstant(action.getCreationDateTimeUtc()),
-        MdeExecutorClient.PAYLOAD_EXECUTION_COMMENT.equals(action.getRequestorComment()));
+        isStartedByOpenAev(action));
+  }
+
+  // Anyone can type the comment; only the App Registration has its requestor, when it is set.
+  private boolean isStartedByOpenAev(MdeMachineAction action) {
+    if (!MdeExecutorClient.PAYLOAD_EXECUTION_COMMENT.equals(action.getRequestorComment())) {
+      return false;
+    }
+    String requestor = config.getRequestor();
+    return requestor == null || requestor.isBlank() || requestor.equals(action.getRequestor());
   }
 
   // An unreadable date is never stale.

@@ -1,5 +1,6 @@
 package io.openaev.executors.mde.service;
 
+import static io.openaev.utils.fixtures.MdeMachineActionFixture.OPENAEV_REQUESTOR;
 import static io.openaev.utils.fixtures.MdeMachineActionFixture.createMachineAction;
 import static io.openaev.utils.fixtures.MdeMachineActionFixture.createOpenAevInProgressMachineAction;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -11,12 +12,16 @@ import io.openaev.config.OpenAEVConfig;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
+import io.openaev.executors.mde.model.MdeMachineAction;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -52,6 +57,34 @@ class MdeExecutorContextServiceTest {
                   + " startedByOpenAev=true]",
               "OpenAction[id=action-2, state=PENDING, createdAt=2026-12-11T06:00:00Z,"
                   + " startedByOpenAev=false]");
+    }
+
+    static Stream<Arguments> requestors() {
+      return Stream.of(
+          Arguments.of("none set", null, OPENAEV_REQUESTOR, true),
+          Arguments.of("blank", " ", "analyst@example.com", true),
+          Arguments.of("matching", OPENAEV_REQUESTOR, OPENAEV_REQUESTOR, true),
+          Arguments.of("other", OPENAEV_REQUESTOR, "analyst@example.com", false));
+    }
+
+    @ParameterizedTest(name = "requestor {0}")
+    @MethodSource("requestors")
+    @DisplayName("Checks the requestor of a session with the OpenAEV comment, when one is set")
+    void given_configuredRequestor_should_matchItWithTheSession(
+        String name, String configured, String sessionRequestor, boolean startedByOpenAev) {
+      // Arrange
+      when(config.getRequestor()).thenReturn(configured);
+      MdeMachineAction session =
+          createOpenAevInProgressMachineAction("action-1", "2026-12-11T05:09:00Z");
+      session.setRequestor(sessionRequestor);
+      when(client.openLiveResponseActions("device-1")).thenReturn(List.of(session));
+
+      // Act & Assert
+      assertThat(service.openActions("device-1"))
+          .extracting(Object::toString)
+          .singleElement()
+          .asString()
+          .contains("startedByOpenAev=" + startedByOpenAev);
     }
 
     @ParameterizedTest(name = "{0}")
