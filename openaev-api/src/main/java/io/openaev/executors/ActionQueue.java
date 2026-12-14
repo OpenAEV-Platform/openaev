@@ -3,8 +3,6 @@ package io.openaev.executors;
 import static io.openaev.executors.utils.EdrHttpUtils.apiDownMessage;
 import static io.openaev.executors.utils.EdrHttpUtils.errorTraceMessage;
 
-import io.openaev.executors.BatchExecutorContextService.ActionState;
-import io.openaev.executors.BatchExecutorContextService.OpenAction;
 import io.openaev.executors.ErrorTraceWriter.InjectAgent;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorRefusedException;
@@ -48,6 +46,7 @@ class ActionQueue<A> {
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
+  private final StaleActionCleaner<A> staleActions;
   private ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
   // For each busy device, the tasks waiting their turn. Only used from the scheduler thread.
@@ -64,6 +63,7 @@ class ActionQueue<A> {
   ActionQueue(BatchExecutorContextService<A> edr) {
     this.edr = edr;
     this.errorTraces = new ErrorTraceWriter(edr, this);
+    this.staleActions = new StaleActionCleaner<>(edr);
   }
 
   // -- BATCHES --
@@ -142,7 +142,7 @@ class ActionQueue<A> {
       sendNext(task);
       return Optional.empty();
     }
-    cancelStaleActions(edr.deviceId(action));
+    staleActions.clean(edr.deviceId(action));
     try {
       edr.send(action)
           .ifPresentOrElse(actionId -> waitUntilDone(task, actionId), () -> sendNext(task));
@@ -164,43 +164,6 @@ class ActionQueue<A> {
       return apiDownMessage(e);
     }
     return Optional.empty();
-  }
-
-  // The queue lives in memory: a restart, or an action the EDR never ended, leaves an action open
-  // that blocks the device. A failure here never stops the send.
-  private void cancelStaleActions(String deviceId) {
-    List<OpenAction> openActions;
-    try {
-      openActions = edr.openActions(deviceId);
-    } catch (RuntimeException e) {
-      log.warn("Could not read the open actions of device {}: {}", deviceId, e.getMessage());
-      return;
-    }
-    Instant staleBefore = Instant.now().minus(edr.staleActionAge());
-    for (OpenAction openAction : openActions) {
-      if (isStale(openAction, staleBefore)) {
-        try {
-          edr.cancelStale(openAction.id());
-          log.info("Cancelled stale EDR action {} on device {}", openAction.id(), deviceId);
-        } catch (RuntimeException e) {
-          log.warn(
-              "Could not cancel stale EDR action {} on device {}: {}",
-              openAction.id(),
-              deviceId,
-              e.getMessage());
-        }
-      }
-    }
-  }
-
-  // A pending action never ran, whoever started it; a running one is only cut when OpenAEV started
-  // it, never the session of an analyst.
-  private static boolean isStale(OpenAction openAction, Instant staleBefore) {
-    if (openAction.createdAt() == null || !openAction.createdAt().isBefore(staleBefore)) {
-      return false;
-    }
-    return openAction.state() == ActionState.PENDING
-        || (openAction.state() == ActionState.RUNNING && openAction.startedByOpenAev());
   }
 
   private void waitUntilDone(Task<A> task, String actionId) {
