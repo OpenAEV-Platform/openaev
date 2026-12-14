@@ -73,8 +73,8 @@ Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-
 
 ## Comments
 
-- One short line, only where the code cannot explain itself: say why, not what
-- No history: no ticket number, no mention of a removed tool or library, no story of the change (it goes in the PR description)
+- General rule for all code: [code-style.instructions.md](code-style.instructions.md#comments)
+- `@ts-ignore` and `// fds:keep-mui` always carry their reason
 
 ## Forms
 

@@ -176,10 +176,7 @@ public Page<{Entity}Output> search(...) { return service.search(input).map({Enti
 
 ## Code Comments
 
-- **Don't comment the obvious**: never add a comment that merely restates what the code already
-  makes clear (e.g. `// Safe: newConnector is transient, not managed by Hibernate` when it's
-  created with `new Connector()`). Comments should explain *why*, not *what*.
-- **No history in comments**: no ticket, story or change log; one short line, only where the code cannot explain itself.
+- General rule for all code: [code-style.instructions.md](code-style.instructions.md#comments)
 - **Javadoc only for what the signature does not say**: side effects, thrown exceptions, non-obvious behaviour.
   Never a sentence that paraphrases the method name (`/** Updates a tenant. */`). Same rule for private methods: most need none.
 - **Don't duplicate computed values**: compute once (e.g. `String logoFilename = getLogoFilename()`)

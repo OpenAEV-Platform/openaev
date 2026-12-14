@@ -29,7 +29,7 @@ Check that the application architecture layers are respected. Flag infractions f
 
 ## Code Comments
 
-> Full rules: [backend.instructions.md › Code Comments](backend.instructions.md#code-comments)
+> Full rules: [code-style.instructions.md › Comments](code-style.instructions.md#comments); Javadoc: [backend.instructions.md › Code Comments](backend.instructions.md#code-comments)
 
 Key checks: read every comment the patch adds (Javadoc length, private methods, ticket numbers); the rules say what to flag.
 
