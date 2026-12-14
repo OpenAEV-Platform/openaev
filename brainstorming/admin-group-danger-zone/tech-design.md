@@ -89,12 +89,57 @@ left as configured, so no revoked clearance comes back.
 - `AdminPrivilegeService.ensureAdminGroup` (default tenant) flags the group it resolves, on top of
   its existing behaviour.
 
+## Shared protection
+
+Markings, tag rules and the default tenant were already protected, each with its own flag, delete
+check, message and chip. Rather than adding a fourth copy, groups, markings and tag rules now share one
+small piece (review of PR #10595).
+
+```mermaid
+classDiagram
+    class Protectable {
+        <<interface>>
+        +isProtectedEntity() boolean
+        +protectedEntityLabel() String
+        +assertNotProtected(entity, action)$ void
+    }
+    class ProtectedEntityException
+    class ActionRefusedException
+    ActionRefusedException <|-- ProtectedEntityException
+    Protectable ..> ProtectedEntityException : throws
+    class Group
+    class MarkingDefinition
+    class TagRule
+    Protectable <|.. Group
+    Protectable <|.. MarkingDefinition
+    Protectable <|.. TagRule
+```
+
+- **Back:** `io.openaev.database.model.Protectable` (openaev-model). Each implementer keeps its own
+  column and API field (`group_protected`, `marking_definition_protected`, `tag_rule_protected`), so
+  no migration and no API change for markings and tag rules. `Protectable.assertNotProtected(entity,
+  action)` is the one check. It throws `ProtectedEntityException`, an `ActionRefusedException` that
+  `RestBehavior` already answers with `400` and `{"message": ...}`. The message is
+  `"<label> is protected (Danger Zone) and cannot be <action>"`.
+- **Front:** `components/common/tag/nameWithDangerZone(name, isProtected, tooltip)` renders the name
+  followed by the `DangerZone` chip. It is used by the groups (tenant and platform), markings, tenants
+  and players lists.
+- The default tenant keeps its own backend check: `Tenant` has no protection flag (only the default
+  tenant id is protected), so it uses the shared front helper only.
+
+| Entity | Action refused | Message | Status |
+|---|---|---|---|
+| Group | delete | The administrators group is protected (Danger Zone) and cannot be deleted | 400 (new) |
+| Marking definition | delete | The marking definition TLP:RED is protected (Danger Zone) and cannot be deleted (was "Protected marking definitions cannot be deleted") | 400, unchanged |
+| Marking definition | update | The marking definition TLP:RED is protected (Danger Zone) and cannot be updated (was "Protected marking definitions cannot be updated") | 400, unchanged |
+| Tag rule | delete | The rule of the tag opencti is protected (Danger Zone) and cannot be deleted (was "Deletion of a rule of the tag opencti is not allowed") | **400, was 403** |
+
 ## Deletion
 
-`TenantGroupService.assertDeletable(group)` throws `BadRequestException` on a protected group. It is
-the first check of `TenantGroupService.delete` and `PlatformGroupService.delete`, the only two ways
-to delete a group (there is no bulk delete). It runs before the privilege checks, so a caller allowed
-to delete groups gets the clear `400` rather than a `403` caused by the group's BYPASS role.
+`Protectable.assertNotProtected(group, "deleted")` is the first check of `TenantGroupService.delete`
+and `PlatformGroupService.delete`, the only two ways to delete a group (there is no bulk delete). It
+runs before the privilege checks, so a caller allowed to delete groups gets the clear `400` rather than
+a `403` caused by the group's BYPASS role.
 
 ## SSO mapping
 
@@ -114,9 +159,12 @@ No new endpoint.
 
 ## Front
 
-- `groups/protectedGroup.ts`: the tooltip text and `groupNameWithDangerZone()`, which renders the
-  name followed by the `DangerZone` chip, as the tenants list does.
+- `components/common/tag/nameWithDangerZone.ts`: the shared name-with-chip helper (see above).
+- `groups/protectedGroupMessage.ts`: the tooltip of the administrators group.
 - `tenantGroups.queryable.ts`, `platformGroups.queryable.ts`: the chip in the name column.
+- `MarkingDefinitions.tsx`, `tenants.queryable.ts`, `Players.tsx`: their existing chip now goes
+  through the shared helper.
+- `fds-migration/migration-state.json`: tracks `GroupPopover.tsx`.
 - `GroupPopover.tsx` (migrated from `.jsx`), `PlatformGroupPopover.tsx`: Delete disabled with the
   tooltip, as `TenantPopover` does for the default tenant.
 - `en.json`: the new string. The other languages go through DeepL (`yarn auto-translation:all`).
@@ -129,7 +177,9 @@ No new endpoint.
 | API | `TenantGroupApiTest`, `PlatformGroupApiTest`: the flag is read, delete returns `400` and the group remains |
 | Startup | `InitAdminCommandLineRunnerTest`: the platform group is protected |
 | SSO | admin mapping with a second group named "Admin" |
-| Front | the chip renders only on a protected group; Delete disabled only on a protected group, in both menus |
+| Shared check | `ProtectableTest`: message and refusal for each implementer, nothing refused when not protected |
+| Markings, tag rules | `MarkingDefinitionApiTest`: deleting a protected definition returns `400` with the message; `TagRuleServiceTest`: a reserved rule is refused with `ProtectedEntityException` |
+| Front | `nameWithDangerZone` renders the chip only when protected; Delete disabled only on a protected group, in both menus |
 
 # ⚠️ Risks
 
