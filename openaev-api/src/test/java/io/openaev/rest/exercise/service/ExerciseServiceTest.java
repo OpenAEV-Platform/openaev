@@ -78,6 +78,7 @@ class ExerciseServiceTest extends IntegrationTest {
 
   @Mock private ExerciseMapper exerciseMapper;
   @Mock private InjectMapper injectMapper;
+  @Mock private InjectVisibleStatusService injectVisibleStatusService;
   @Mock private ResultUtils resultUtils;
   @Mock private ActionMetricCollector actionMetricCollector;
   @Mock private LicenseCacheManager licenseCacheManager;
@@ -125,6 +126,7 @@ class ExerciseServiceTest extends IntegrationTest {
         scopeService,
         exerciseMapper,
         injectMapper,
+        injectVisibleStatusService,
         resultUtils,
         actionMetricCollector,
         licenseCacheManager,

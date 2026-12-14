@@ -7791,6 +7791,8 @@ export interface InjectExpectationResultsByAttackPattern {
 
 export interface InjectExpectationResultsByType {
   inject_id?: string;
+  /** The status the reader sees: NOT_VISIBLE when it comes with no result */
+  inject_status_name?: string;
   inject_title?: string;
   results?: ExpectationResultsByType[];
 }
