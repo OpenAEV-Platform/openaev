@@ -33,7 +33,7 @@ listed with its SHA-256).
 |---|---|---|---|
 | **Factory** (Python) | [`OpenAEV-Platform/scenarios`](https://github.com/OpenAEV-Platform/scenarios): `scenario-tools` CLI, `scenarios/`, `payloads/`, `policy/`, `schemas/` | Laurent Giovannoni | Turns platform exports into reviewed catalogue entries, freezes every payload version, and publishes signed-off releases on channels (`edge`, later `stable`) |
 | **Transport** (Python) | [`OpenAEV-Platform/collectors`](https://github.com/OpenAEV-Platform/collectors/tree/main/scenarios), `scenarios/` collector | Laurent Giovannoni | Follows a channel, downloads the release, checks every file against the manifest, pushes it whole to the platform. Dry run by default (`SCENARIOS_DRY_RUN`) |
-| **Platform** (Java / React) | `OpenAEV-Platform/openaev` (this repository) | Romuald Lemesle | Checks the release again (ADR-019), stores it per tenant, installs versions, runs them, revokes them (§1.2–§1.10) |
+| **Platform** (Java / React) | `OpenAEV-Platform/openaev` (this repository) | Romuald Lemesle | Checks the release again (ADR-019), stores it per tenant, installs versions, runs them, revokes them (§1.2–§1.11) |
 
 #### Flow 1: OpenAEV → factory (manual, reviewed)
 
@@ -94,7 +94,7 @@ only the second flow:
 - **Per tenant**: each tenant keeps its own releases and refuses one older than the last it applied.
 - **Idempotent**: sending the same release again changes nothing.
 - **An offer, not an install**: a release fills the tenant's catalogue (`catalog_items`). Versions run only
-  once installed, by a user or by auto-install (§1.6); Filigran's revocations are applied on the tenant (§1.7).
+  once installed, by a user or by auto-install (§1.6); Filigran's revocations are applied on the tenant (§1.8).
 
 **Approval already exists, on the factory side.** A release is only built from reviewed pull requests:
 
@@ -110,7 +110,7 @@ per-entry approvers are not read.
 
 So the **payload approval this document designs is the tenant side**: a tenant deciding which versions may
 run on *its* platform, whatever their origin: local payloads (never seen by the factory), customized copies,
-collector payloads, and possibly catalogue versions despite their factory review (an open question, §1.11).
+collector payloads, and possibly catalogue versions despite their factory review (an open question, §1.12).
 
 ### 1.2 Data model
 
@@ -146,6 +146,40 @@ flowchart LR
   class PI,PR,CR,CI,CC new
   class P,G changed
 ```
+
+#### `payload_identities`: what every version of a payload shares
+
+**Before the Scenario Factory**, a payload was one `payloads` row: its origin (`payload_external_id`,
+`payload_source`, `payload_collector_type`) sat on that row, unique per tenant, and an edit changed it in
+place. **Now** a payload is one `payload_identities` row (`PayloadIdentity`) and one `payloads` row per
+version, linked by `payloads.payload_identity`, numbered by `payloads.payload_version`, unique on
+`(payload_identity, payload_version)`. An inject still runs one version row, through that version's contract
+(§1.5): the identity is what tells that two contracts are the same payload.
+
+| Column (`PayloadIdentity`) | Holds | Before |
+|---|---|---|
+| `payload_external_id`, `payload_source`, `payload_collector_type` | Origin, shared by every version | On `payloads`, dropped from it |
+| `payload_identity_repository` | The catalogue repository that releases the versions; `null` for a local payload. Not null = **managed** (`isManaged()`): versions read-only, never deleted (§1.3) | — |
+| `payload_identity_latest_version` | The version shown in the Threat Arsenal: the installed catalogue one, or the newest local one. `null` on a managed identity = **uninstalled** (`isUninstalled()`), rows kept | — |
+| `payload_identity_older_versions_kept_for` | The latest version when the user chose *"Keep them on v1.0.0"*; a newer one shows the banner again (§1.6) | — |
+
+What reads the identity:
+
+| Concern | Rule |
+|---|---|
+| Numbering | The next number comes from the identity's newest version, under a lock on the identity (§1.4) |
+| Catalogue | A catalogue item is the same payload as an identity with the same `repository` + `external_id`. Uniqueness is `(tenant_id, external_id)` for a local identity, `(tenant_id, repository, external_id)` for a catalogue one |
+| Customize | A customized copy is a **new identity** (`MANUAL`, no repository); each of its versions points to its Filigran version row through `payload_base` (§1.7) |
+| Rights | `THREAT_ARSENAL` grants target the identity, no longer the contract: one grant covers every version (§1.9) |
+| Delete | Deleting the last version deletes the identity and its grants (DB triggers, §1.3) |
+| Not on the identity | Revocation, the content hash, usages: all per version row |
+
+**Migration** (`V6_20261110090000000__Payload_identities`): every existing payload became its own identity,
+with the identity id equal to its `payload_id`, at version `1.0.0`. The grants followed in `…090100000`,
+the catalogue columns in `…110000000`.
+
+**For approval**: the identity groups versions for numbering, display and rights, but it does not say which
+content was approved, so an approval belongs on the version row, as a revocation does (§1.12).
 
 ### 1.3 Rules on a version
 
@@ -294,10 +328,24 @@ flowchart TD
 choice on the identity (`payload_identity_older_versions_kept_for` = the latest version). The banner comes back
 when a newer version arrives, or with *"Show the banner again"*.
 
-### 1.6 How versions are created: customize version vs catalog version
+### 1.7 How versions are created: customize version vs catalog version
 
 Not versioned: a payload sent by a **collector** (`isFromCollector`) stays one version, because the collector
 finds it by external ID (legacy `openaev` collector upsert, kept per ADR-019).
+
+#### Who can create a version of a catalogue payload
+
+**Only Filigran.** A user cannot save a new version of a payload installed from the catalogue:
+
+| Source of a new version | Local payload | Catalogue payload (`identity.isManaged()`) |
+|---|---|---|
+| User save | Yes, `PayloadLocalVersioning` (§1.4) | **No**: `newVersion` returns no version for a managed payload, so the save falls back to an in-place update, which `PayloadChangeGuard` (`@PreUpdate`) refuses with `CatalogPayloadReadOnlyException` |
+| Catalogue release | — | Yes: installed by a user or by auto-install, as a new row of the Filigran identity that becomes `latest_version` |
+
+To change a catalogue payload, the user **customizes** it: the change becomes a local payload with its own
+identity and version line, based on the Filigran version (below). So every version a user makes is a local
+version, and the approval rules for local versions cover it. Catalogue versions reach a tenant only through
+a release, which leaves the question of §1.12: does the tenant still approve them, or trust the release?
 
 #### Customized copy vs catalogue version
 
@@ -376,7 +424,7 @@ was in the draft PR #8731 and did not land. A revoked base only means that a cop
 (`REVOKED`) and that it is never offered as an update target. In the UI, the copy's trust line shows a
 *"New base v2.0.0"* chip when an update is available.
 
-### 1.7 Revocation: the only "stop" that exists today
+### 1.8 Revocation: the only "stop" that exists today
 
 A revocation is per tenant and per version.
 
@@ -396,9 +444,7 @@ A revocation is per tenant and per version.
    payload after the revocation.
 4. **Versions**: a revoked version cannot be chosen, moved to, or customized.
 
-A customized copy whose Filigran base is revoked shows a banner; the user can lift it on the copy with a reason.
-
-### 1.8 Rights
+### 1.9 Rights
 
 - `THREAT_ARSENAL` grants now target the **identity**, not the contract: one grant covers every version
   (migration `…090100000`). A new version duplicated by `PayloadLocalVersioning` carries the grants of the
@@ -407,7 +453,7 @@ A customized copy whose Filigran base is revoked shows a banner; the user can li
   `MANAGE_THREAT_ARSENALS` (write, create, install, move), `DELETE_THREAT_ARSENALS` (uninstall),
   `REVOKE_THREAT_ARSENALS`, and `CATALOG_SYNC` / `CREATE` for the collector.
 
-### 1.9 History and notifications
+### 1.10 History and notifications
 
 - Every install, uninstall, revoke, lift, update, rollback and save writes a `content_changes` row
   (`ContentChangePublisher` → `ContentChangeListener`), shown in the History tab with the diff of the version
@@ -417,7 +463,7 @@ A customized copy whose Filigran base is revoked shows a banner; the user can li
   `RELEASE_RECEIVED`, `SYNC_BLOCKED` (on catalogue sync). Published in the transaction, sent after commit
   (`CatalogEvents`).
 
-### 1.10 API surface (tenant routes only)
+### 1.11 API surface (tenant routes only)
 
 | Route | Purpose |
 |---|---|
@@ -432,7 +478,7 @@ A customized copy whose Filigran base is revoked shows a banner; the user can li
 | `DELETE …/catalog/installed-payloads/{payloadId}` | Uninstall |
 | `POST /api/catalog/sync` | Collector pushes a release |
 
-### 1.11 What this means for approval
+### 1.12 What this means for approval
 
 Points the approval design has to take into account, to be discussed in §2 onward:
 
@@ -455,7 +501,7 @@ Points the approval design has to take into account, to be discussed in §2 onwa
 - **`payload_status`** (`UNVERIFIED` / `VERIFIED` / `DEPRECATED`) is unrelated to approval today; reuse it or
   not is a decision to take.
 - The prototype on `feature/approval-prototype` was built on top of an earlier state of this model; its
-  approval columns, capability and drafts must be re-checked against §1.2–§1.7 before reuse.
+  approval columns, capability and drafts must be re-checked against §1.2–§1.8 before reuse.
 
 ---
 
@@ -481,4 +527,18 @@ _To write._
 
 ## 7. Out of scope and open questions
 
-_To write._
+**Out of scope**: the approval on the factory side (reviewed pull requests, `release_approver`, §1). This
+document designs the tenant side only.
+
+**Open questions** raised in §1:
+
+| # | Question | Context | From |
+|---|---|---|---|
+| 1 | Does a tenant still approve **catalogue versions**, or trust the Filigran release? | A release is built from reviewed pull requests and carries a `release_approver`. A user cannot make a catalogue version: only a release brings one | §1.1, §1.7, §1.12 |
+| 2 | Should the platform **store the factory approvals** (`release_approver`, per-entry approvers)? | `release_approver` is only echoed in the sync response, and the per-entry approvers are not read. Depends on question 1 | §1.1 |
+| 3 | What happens to an approval when a **local version is saved in place**? | A save with no hashed change updates the row in place. Either the approval is dropped, or once a version is approved every save creates a version | §1.3, §1.12 |
+| 4 | Which rule applies to **collector payloads**? | They are not versioned: one row, updated in place, found by external id | §1.7, §1.12 |
+| 5 | Does the approval of a **customized copy** depend on its Filigran base? | A copy keeps running when its base is revoked: revocation is read on the version an inject runs only | §1.7 |
+| 6 | Is "not approved" **one more refusal reason** in `PayloadRevocationService.refusal`, or its own service read at the same enforcement points? | Revocation is the model to copy: per tenant, per version, a dedicated capability, three enforcement points | §1.8, §1.12 |
+| 7 | Is **`payload_status`** (`UNVERIFIED` / `VERIFIED` / `DEPRECATED`) reused for approval? | Unrelated to approval today | §1.12 |
+| 8 | Which parts of the **prototype** (`feature/approval-prototype`) are kept? | Built on an earlier state of the model: its approval columns, capability and drafts must be re-checked against §1.2–§1.8 | §1.12 |
