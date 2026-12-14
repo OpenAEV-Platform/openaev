@@ -71,8 +71,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.bind.annotation.*;
@@ -780,5 +782,28 @@ public class InjectApi extends RestBehavior {
     requireInjectInScope(ctx, injectId);
     return credentialService.resolveCredentialSecret(
         injectService.getSecretReferenceOrThrow(injectId, input));
+  }
+
+  @Operation(summary = "Download an inject document")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The document file"),
+    @ApiResponse(
+        responseCode = "403",
+        description = "Invalid document or invalid authorisation"),
+    @ApiResponse(responseCode = "404", description = "Document not found")
+  })
+  @PostMapping(TENANT_INJECT_URI + "/{injectId}/attachment/document")
+  @Transactional(readOnly = true)
+  @AccessControl(
+      resourceId = "#injectId",
+      actionPerformed = Action.RESOLVE,
+      resourceType = ResourceType.INJECT_DOCUMENT)
+  public ResponseEntity<InputStreamResource> resolveInjectAttachmentDocument(
+      TxCtx ctx,
+      @PathVariable @NotBlank String injectId,
+      @RequestBody @Valid InjectAttachmentInput input) {
+    requireInjectInScope(ctx, injectId);
+    Document document = injectService.getInjectDocumentOrThrow(injectId, input);
+    return documentService.buildDocumentDownloadResponse(document, document.getTenant().getId());
   }
 }

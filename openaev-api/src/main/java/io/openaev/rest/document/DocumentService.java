@@ -34,6 +34,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
 import org.hibernate.Hibernate;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 @RequiredArgsConstructor
@@ -417,6 +420,20 @@ public class DocumentService {
 
   public Document save(Document document) {
     return documentRepository.save(document);
+  }
+
+  public ResponseEntity<InputStreamResource> buildDocumentDownloadResponse(
+          Document document, String owningTenantId) {
+    String encodedFilename = DocumentService.encodeFileName(document.getName());
+    InputStream in =
+            fileService
+                    .getFile(document, owningTenantId)
+                    .orElseThrow(() -> new ElementNotFoundException("File not found"));
+
+    return ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + encodedFilename)
+            .header(HttpHeaders.CONTENT_TYPE, document.getType())
+            .body(new InputStreamResource(in));
   }
 
   /** The hash of the document's bytes, read once from storage and kept; empty when unreadable. */

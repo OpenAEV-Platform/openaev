@@ -56,7 +56,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
  * </ul>
  *
  * <p>Denominator: an endpoint is a method with an HTTP mapping and an {@code @AccessControl} whose
- * {@code resourceType} is INJECT, ATOMIC_TESTING, INJECT_SECRET or JOB and whose {@code resourceId}
+ * {@code resourceType} is INJECT, ATOMIC_TESTING, INJECT_SECRET, INJECT_DOCUMENT or JOB and whose {@code resourceId}
  * is set. A JOB endpoint with no {@code resourceId} (the agent's own job list) takes no inject id
  * and is not seen. An endpoint typed with another resource that loads an inject by id (a scenario's
  * inject) is not seen either.
@@ -74,6 +74,7 @@ final class InjectEndpointScopeGuardRules {
           ResourceType.INJECT,
           ResourceType.ATOMIC_TESTING,
           ResourceType.INJECT_SECRET,
+          ResourceType.INJECT_DOCUMENT,
           ResourceType.JOB);
 
   private static final String INJECT_SERVICE = "io/openaev/rest/inject/service/InjectService";
@@ -105,7 +106,7 @@ final class InjectEndpointScopeGuardRules {
 
   static DescribedPredicate<JavaMethod> byIdInjectEndpoints() {
     return new DescribedPredicate<>(
-        "are by-id endpoints typed INJECT, ATOMIC_TESTING, INJECT_SECRET or JOB") {
+        "are by-id endpoints typed INJECT, ATOMIC_TESTING, INJECT_SECRET, INJECT_DOCUMENT or JOB") {
       @Override
       public boolean test(JavaMethod method) {
         if (!isHttpEndpoint(method) || !method.isAnnotatedWith(AccessControl.class)) {
