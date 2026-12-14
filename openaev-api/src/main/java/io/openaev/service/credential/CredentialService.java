@@ -533,12 +533,13 @@ public class CredentialService {
   }
 
   /**
-   * Builds the credential reference and stores it with its secret, in the caller's transaction. No
-   * connectivity test is run.
+   * Stores a credential in the caller's transaction, with no connectivity test.
    *
-   * @param provider the provider holding the secret
-   * @param gcpPrivateKeyJson raw bytes of the GCP service account key, null when none
-   * @param azureRequestsCertificate raw bytes of the Azure requests certificate, null when none
+   * @param input credential input payload
+   * @param provider provider holding the secret
+   * @param tenantId tenant identifier
+   * @param gcpPrivateKeyJson GCP service account key file, null when none
+   * @param azureRequestsCertificate Azure requests certificate, null when none
    * @return the stored credential reference
    */
   public CredentialSecretReference storeCredential(

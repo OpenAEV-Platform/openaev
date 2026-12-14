@@ -28,19 +28,14 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * Moves the plaintext cloud secrets that injects, and the chaining step templates that create
- * injects, kept in their content (AWS access key, Azure service principal, GCP service account)
- * into credentials selected on the inject, the way the credential selection of the inject form
- * does. An identical secret becomes one credential shared by its injects, tagged {@value
- * #MIGRATED_TAG_NAME}. A secret that cannot become a valid credential stays in its inject, which is
- * logged by id without any value.
+ * Moves the plaintext cloud secrets of injects and chaining step templates into shared credentials
+ * tagged {@value #MIGRATED_TAG_NAME}. A secret that cannot become a credential stays, logged by id.
  */
 @Component
 @Slf4j
@@ -63,10 +58,8 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
   private static final String DEFAULT_AWS_REGION = "us-east-1";
   private static final String DEFAULT_AZURE_ENVIRONMENT = "AzureCloud";
 
-  // Native: a LIKE prefilter over the raw JSON text, which JPQL cannot express on the converted
-  // content attribute. Read-only, so no listener side effect is lost. injects is a gated tenant
-  // table: the inspector scopes it to the tenant of the datapack transaction. An empty value still
-  // matches: the parsed content decides.
+  // Native: LIKE on the raw JSON, not expressible in JPQL; read-only. The inspector scopes injects
+  // to the tenant of the datapack transaction.
   private static final String LEGACY_INJECT_IDS_QUERY =
       "SELECT inject_id FROM injects WHERE inject_id > :afterId AND ("
           + "inject_content LIKE '%aws_secret_access_key%'"
@@ -164,8 +157,7 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
         }
       }
       entityManager.flush();
-      // Written rows are not read again: detach them so a large tenant does not keep every inject
-      // in the session, nor have it checked for changes at each flush.
+      // Detach written rows to bound the session memory.
       batch.forEach(entityManager::detach);
       afterInjectId = batch.get(batch.size() - 1).getId();
       batch = findBatch(afterInjectId);
@@ -259,10 +251,7 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
 
   // -- Content --
 
-  /**
-   * Replaces the legacy secrets of the content by credentials and returns their ids, empty when
-   * nothing could be converted, in which case the content is left unchanged.
-   */
+  /** Replaces the legacy secrets of the content by credentials and returns their ids. */
   private List<String> convertContent(Run run, Tenant tenant, ObjectNode content, String owner) {
     List<String> credentialIds = new ArrayList<>();
     for (LegacyCredential legacy :
@@ -303,13 +292,11 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
     try {
       input = objectMapper.convertValue(fields, CredentialInput.class);
     } catch (IllegalArgumentException e) {
-      // A value no credential field accepts (an AWS region it does not list). The message quotes
-      // the value: keep it out of the log.
+      // The exception message quotes the value: not logged.
       log.warn("{} holds a {} value no credential accepts.", owner, legacy.type());
       return Optional.empty();
     }
-    // Outside any catch: an exception through the transactional credential service would mark the
-    // transaction of the whole datapack rollback-only.
+    // Never caught: an exception through the credential service marks the datapack rollback-only.
     byte[] gcpKey =
         legacy.gcpPrivateKey() == null
             ? null
@@ -334,8 +321,7 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
   }
 
   // -- Reading the legacy content --
-  // A secret is recognized by its secret field alone: an inject that only carries a key id is
-  // left untouched. Fields keep the names of the credential input, which the content shares.
+  // A secret is recognized by its secret field alone.
 
   private static boolean hasLegacySecret(ObjectNode content) {
     return text(content, AWS_SECRET_ACCESS_KEY) != null
@@ -351,7 +337,7 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
     ObjectNode fields = pick(content, "aws_access_key_id", AWS_SECRET_ACCESS_KEY);
     copy(content, fields, "aws_session_token", "aws_account_id", "aws_endpoint_url");
     String region = text(content, "aws_region");
-    // An explicit region the credential does not know makes the conversion refuse the secret.
+    // An unknown explicit region makes the conversion refuse the secret.
     fields.put("aws_default_region", region != null ? region : DEFAULT_AWS_REGION);
     return Optional.of(
         new LegacyCredential(
@@ -375,7 +361,8 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
             AZURE_CLIENT_SECRET,
             "azure_tenant_id",
             "azure_subscription_id");
-    fields.put("azure_environment", azureEnvironment(text(content, "azure_provider")));
+    String environment = AzureEnvironments.nameFromLegacyValue(text(content, "azure_provider"));
+    fields.put("azure_environment", environment != null ? environment : DEFAULT_AZURE_ENVIRONMENT);
     return Optional.of(
         new LegacyCredential(
             CREDENTIAL_TYPE.CLOUD_AZURE,
@@ -403,29 +390,6 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
   private static String gcpKey(ObjectNode content) {
     String json = text(content, GCP_SERVICE_ACCOUNT_JSON);
     return json != null ? json : text(content, GCP_SERVICE_ACCOUNT_KEY);
-  }
-
-  /** The legacy field held the portal URL of the cloud, the credential holds its name. */
-  private static String azureEnvironment(String value) {
-    if (value == null) {
-      return DEFAULT_AZURE_ENVIRONMENT;
-    }
-    for (String name : AzureEnvironments.names()) {
-      if (name.equalsIgnoreCase(value)) {
-        return name;
-      }
-    }
-    String url = value.toLowerCase(Locale.ROOT);
-    if (url.contains("azure.cn")) {
-      return "AzureChinaCloud";
-    }
-    if (url.contains("azure.us")) {
-      return "AzureUSGovernment";
-    }
-    if (url.contains("microsoftazure.de")) {
-      return "AzureGermanCloud";
-    }
-    return DEFAULT_AZURE_ENVIRONMENT;
   }
 
   private static ObjectNode pick(ObjectNode content, String... keys) {
