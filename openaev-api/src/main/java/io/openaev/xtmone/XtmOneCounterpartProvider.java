@@ -31,9 +31,9 @@ import org.springframework.stereotype.Component;
 /**
  * Finds our assets in the inventory of the XTM One this platform is connected to
  * (openaev.xtm.one.*), through XTM One's asset lookup ({@code POST
- * /api/v1/inventory/assets/lookup}): one call per batch, read with the calling user's own
- * per-user JWT, so what it answers is what that user may read in XTM One. XTM One's inventory
- * holds assets only; every other kind is not supported.
+ * /api/v1/inventory/assets/lookup}): one call per batch, read with the calling user's own per-user
+ * JWT, so what it answers is what that user may read in XTM One. XTM One's inventory holds assets
+ * only; every other kind is not supported.
  */
 @Component
 @RequiredArgsConstructor
