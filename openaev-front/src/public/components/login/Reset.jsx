@@ -3,7 +3,6 @@ import { FORM_ERROR } from 'final-form';
 import { useCallback, useEffect, useState } from 'react';
 import { Form } from 'react-final-form';
 import { useDispatch } from 'react-redux';
-import { useSearchParams } from 'react-router';
 import { makeStyles } from 'tss-react/mui';
 
 import { askReset, resetPassword, validateResetToken } from '../../../actions/Application';
@@ -31,12 +30,10 @@ const validateFields = (t, values, requiredFields) => {
 const STEP_ASK_RESET = 'ask';
 const STEP_VALIDATE_TOKEN = 'validate';
 const STEP_RESET_PASSWORD = 'reset';
-const Reset = ({ onCancel }) => {
+const Reset = ({ code: codeFromLink, onCancel }) => {
   const { classes } = useStyles();
   const { t, locale } = useFormatter();
   const dispatch = useDispatch();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const codeFromLink = searchParams.get('code');
   const [step, setStep] = useState(STEP_ASK_RESET);
   const [token, setToken] = useState();
   const [invalidCode, setInvalidCode] = useState(false);
@@ -52,19 +49,13 @@ const Reset = ({ onCancel }) => {
         if (response?.data === true) {
           setToken(code);
           setStep(STEP_RESET_PASSWORD);
-          // Drop the code from the URL: the reload that follows a successful reset keeps the URL,
-          // and the code is spent by then
-          setSearchParams((params) => {
-            params.delete('code');
-            return params;
-          }, { replace: true });
         } else {
           onUnusableCode();
         }
       })
       .catch(onUnusableCode);
-  }, [dispatch, setSearchParams]);
-  // The account activation and password reset emails link here with the code in the query string,
+  }, [dispatch]);
+  // The account activation and password reset emails link to the login screen with the code,
   // so their recipient lands on the password form instead of retyping a 64-character code.
   useEffect(() => {
     if (codeFromLink) {

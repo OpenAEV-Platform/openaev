@@ -43,7 +43,6 @@ const ExerciseViewLessons = lazy(() => import('./public/components/lessons/Exerc
 const ScenarioViewLessons = lazy(() => import('./public/components/lessons/ScenarioViewLessons'));
 const UrlAccess = lazy(() => import('./public/components/url_access/UrlAccess'));
 const PhishingPage = lazy(() => import('./public/components/phishing/PhishingPage'));
-const ResetWhileLoggedIn = lazy(() => import('./public/components/login/ResetWhileLoggedIn'));
 const SimulationChallengesPreview = lazy(() => import('./admin/components/simulations/simulation/challenges/SimulationChallengesPreview'));
 const ScenarioChallengesPreview = lazy(() => import('./admin/components/scenarios/scenario/challenges/ScenarioChallengesPreview'));
 const ReportingRender = lazy(() => import('./admin/components/reporting/render/ReportingRender'));
@@ -191,7 +190,8 @@ const Root = () => {
                       <Route path="lessons/simulation/:exerciseId" element={errorWrapper(ExerciseViewLessons)()} />
                       <Route path="lessons/scenario/:scenarioId" element={errorWrapper(ScenarioViewLessons)()} />
                       <Route path="url/access" element={errorWrapper(UrlAccess)()} />
-                      <Route path="reset" element={errorWrapper(ResetWhileLoggedIn)()} />
+                      {/* Login screen links, such as the emailed password setup link: already logged in, go to the app */}
+                      <Route path="login" element={<Navigate to="/" replace={true} />} />
                       {/* Benign, tenant-less phishing landing route (tenant resolved server-side from token) */}
                       <Route path="auth/:token" element={errorWrapper(PhishingPage)()} />
                       <Route path="phishing/:tenantId/:token" element={errorWrapper(PhishingPage)()} />

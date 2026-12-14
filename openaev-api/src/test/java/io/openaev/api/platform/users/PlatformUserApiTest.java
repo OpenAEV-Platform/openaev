@@ -130,14 +130,14 @@ class PlatformUserApiTest extends IntegrationTest {
     assertThat(subject.getValue()).isEqualTo("Welcome to OpenAEV: activate your account");
     assertThat(recipients.getValue()).extracting(User::getEmail).containsExactly(input.email());
     // The recipient follows a link to the password form instead of retyping the code
-    assertThat(body.getValue()).contains("/reset?code=");
+    assertThat(body.getValue()).contains("/login?code=");
     assertThat(body.getValue()).contains("valid for 10 minutes");
     assertThat(subject.getValue()).doesNotContain("code=");
     assertThat(body.getValue().strip()).endsWith("</html>");
     // The account emails follow the theme of the default tenant, whose integration sends them
     assertThat(body.getValue()).contains("<img src=\"" + logoUrl + "\"");
     // The code of the link is accepted by the page it opens
-    Matcher code = Pattern.compile("/reset\\?code=([A-Za-z0-9]+)").matcher(body.getValue());
+    Matcher code = Pattern.compile("/login\\?code=([A-Za-z0-9]+)").matcher(body.getValue());
     assertThat(code.find()).isTrue();
     mvc.perform(get("/api/reset/" + code.group(1)))
         .andExpect(status().isOk())

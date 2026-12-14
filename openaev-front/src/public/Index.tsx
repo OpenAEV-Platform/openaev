@@ -42,8 +42,6 @@ const Index = () => {
         <Suspense fallback={<Loader />}>
           <Routes>
             <Route path="comcheck/:statusId" element={errorWrapper(Comcheck)()} />
-            {/* Emailed password setup links: the login screen opens on the reset form */}
-            <Route path="reset" element={<Login />} />
             <Route path="channels/:exerciseId/:channelId" element={errorWrapper(Channel)()} />
             <Route path="challenges/:exerciseId" element={errorWrapper(Challenges)()} />
             <Route path="lessons/simulation/:exerciseId" element={errorWrapper(ExerciseViewLessons)()} />
