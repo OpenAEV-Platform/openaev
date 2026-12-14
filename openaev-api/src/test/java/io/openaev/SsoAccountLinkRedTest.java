@@ -29,64 +29,64 @@ import org.springframework.core.env.Environment;
 @ExtendWith(MockitoExtension.class)
 class SsoAccountLinkRedTest {
 
-    @Mock private UserRepository userRepository;
-    @Mock private UserService userService;
-    @Mock private UserMappingService userMappingService;
-    @Mock private Environment env;
-    @Mock private UserEventService userEventService;
-    @Mock private TenantRepository tenantRepository;
-    @Mock private TenantMembershipCacheManager tenantMembershipCacheManager;
-    @Mock private TenantScopedTransaction tenantScopedTransaction;
+  @Mock private UserRepository userRepository;
+  @Mock private UserService userService;
+  @Mock private UserMappingService userMappingService;
+  @Mock private Environment env;
+  @Mock private UserEventService userEventService;
+  @Mock private TenantRepository tenantRepository;
+  @Mock private TenantMembershipCacheManager tenantMembershipCacheManager;
+  @Mock private TenantScopedTransaction tenantScopedTransaction;
 
-    @Test
-    void sso_login_never_returns_an_unlinked_existing_account_from_the_email_alone() {
-        User existing = new User();
-        existing.setId(User.ADMIN_UUID);
-        existing.setEmail("admin@openaev.test");
-        existing.setAdmin(true);
-        existing.setTenants(new ArrayList<>());
-        when(userRepository.findByEmailIgnoreCase("admin@openaev.test"))
-                .thenReturn(Optional.of(existing));
-        lenient()
-                .when(env.getProperty(anyString(), eq(String.class), anyString()))
-                .thenAnswer(i -> i.getArgument(2));
-        lenient()
-                .when(env.getProperty(anyString(), eq(List.class), any()))
-                .thenAnswer(i -> i.getArgument(2));
-        lenient()
-                .when(env.getProperty(anyString(), eq(Boolean.class), any()))
-                .thenAnswer(i -> i.getArgument(2));
-        lenient().when(tenantRepository.existsById(anyString())).thenReturn(false);
-        lenient().when(userService.saveUser(any())).thenAnswer(i -> i.getArgument(0));
-        lenient()
-                .when(userService.createInternalUser(anyString(), any(), any(), anyString()))
-                .thenAnswer(
-                        i -> {
-                            User u = new User();
-                            u.setId("new-user");
-                            u.setEmail(i.getArgument(0));
-                            u.setTenants(new ArrayList<>());
-                            return u;
-                        });
+  @Test
+  void sso_login_never_returns_an_unlinked_existing_account_from_the_email_alone() {
+    User existing = new User();
+    existing.setId(User.ADMIN_UUID);
+    existing.setEmail("admin@openaev.test");
+    existing.setAdmin(true);
+    existing.setTenants(new ArrayList<>());
+    when(userRepository.findByEmailIgnoreCase("admin@openaev.test"))
+        .thenReturn(Optional.of(existing));
+    lenient()
+        .when(env.getProperty(anyString(), eq(String.class), anyString()))
+        .thenAnswer(i -> i.getArgument(2));
+    lenient()
+        .when(env.getProperty(anyString(), eq(List.class), any()))
+        .thenAnswer(i -> i.getArgument(2));
+    lenient()
+        .when(env.getProperty(anyString(), eq(Boolean.class), any()))
+        .thenAnswer(i -> i.getArgument(2));
+    lenient().when(tenantRepository.existsById(anyString())).thenReturn(false);
+    lenient().when(userService.saveUser(any())).thenAnswer(i -> i.getArgument(0));
+    lenient()
+        .when(userService.createInternalUser(anyString(), any(), any(), anyString()))
+        .thenAnswer(
+            i -> {
+              User u = new User();
+              u.setId("new-user");
+              u.setEmail(i.getArgument(0));
+              u.setTenants(new ArrayList<>());
+              return u;
+            });
 
-        SecurityService service =
-                new SecurityService(
-                        userRepository,
-                        userService,
-                        userMappingService,
-                        env,
-                        userEventService,
-                        tenantRepository,
-                        tenantMembershipCacheManager,
-                        tenantScopedTransaction);
+    SecurityService service =
+        new SecurityService(
+            userRepository,
+            userService,
+            userMappingService,
+            env,
+            userEventService,
+            tenantRepository,
+            tenantMembershipCacheManager,
+            tenantScopedTransaction);
 
-        // Provider asserts the email only: no verification, no subject ever linked to this account.
-        User principal =
-                service.userManagement(
-                        "admin@openaev.test", "any-provider", List.of(), List.of(), "Eve", "Doe");
+    // Provider asserts the email only: no verification, no subject ever linked to this account.
+    User principal =
+        service.userManagement(
+            "admin@openaev.test", "any-provider", List.of(), List.of(), "Eve", "Doe");
 
-        assertThat(principal == null ? null : principal.getId())
-                .as("an SSO login must not resolve to an existing, never-linked account by its email alone")
-                .isNotEqualTo(User.ADMIN_UUID);
-    }
+    assertThat(principal == null ? null : principal.getId())
+        .as("an SSO login must not resolve to an existing, never-linked account by its email alone")
+        .isNotEqualTo(User.ADMIN_UUID);
+  }
 }

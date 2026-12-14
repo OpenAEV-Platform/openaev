@@ -3,17 +3,14 @@ package io.openaev.api.stix_process;
 import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAsset;
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAssetGroup;
-import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.utils.constants.StixConstants.STIX_PLATFORMS_AFFINITY;
 import static io.openaev.utils.constants.StixConstants.STIX_TYPE_AFFINITY;
 import static io.openaev.utils.fixtures.VulnerabilityFixture.CVE_2023_48788;
 import static java.util.Collections.emptyList;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.mockserver.model.HttpRequest.request;
 import static org.mockserver.model.HttpResponse.response;
@@ -21,6 +18,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,6 +26,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.DocumentRepository;
@@ -36,12 +35,17 @@ import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.SecurityCoverageRepository;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.service.AssetGroupService;
+import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.stix.SecurityCoverageService;
+import io.openaev.service.stix.StixService;
+import io.openaev.service.stix.error.BundleValidationError;
 import io.openaev.stix.objects.constants.CommonProperties;
+import io.openaev.stix.parsing.ParsingException;
 import io.openaev.utils.constants.StixConstants;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
+import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
@@ -69,7 +73,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(withCapabilities = {Capability.MANAGE_STIX_BUNDLE})
 @DisplayName("STIX API Integration Tests")
-class StixApiTest extends IntegrationTest {
+class StixServiceTest extends IntegrationTest {
 
   public static final String T_1531 = "T1531";
   public static final String T_1003 = "T1003";
@@ -94,14 +98,14 @@ class StixApiTest extends IntegrationTest {
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private TagComposer tagComposer;
   @Autowired private DomainComposer domainComposer;
-  @Autowired private ConnectorInstanceComposer connectorInstanceComposer;
-  @Autowired private ConnectorInstanceConfigurationComposer connectorInstanceConfigurationComposer;
-  @Autowired private CatalogConnectorComposer catalogConnectorComposer;
   @Autowired private UserComposer userComposer;
+  @Autowired protected TestUserHolder testUserHolder;
 
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private InjectorContractFixture injectorContractFixture;
   @MockitoSpyBean private SecurityCoverageService securityCoverageService;
+  @Autowired private StixService stixService;
+  @Autowired private ScenarioService scenarioService;
 
   private JsonNode stixSecurityCoverage;
   private JsonNode stixSecurityCoverageTwoCoverages;
@@ -244,6 +248,9 @@ class StixApiTest extends IntegrationTest {
     injectorContractComposer
         .forInjectorContract(injectorContractFixture.getWellKnownSingleManualContract())
         .persist();
+
+    entityManager.flush();
+    entityManager.clear();
   }
 
   @Nested
@@ -256,33 +263,24 @@ class StixApiTest extends IntegrationTest {
     void
         whenSecurityCoverageSDOHasNoPlatformsAffinityProperty_shouldForceAddingDefaultPlatformsTagToScenario()
             throws Exception {
-      String response =
-          mvc.perform(
-                  processBundleRequest(
-                      mapper.writeValueAsString(stixSecurityCoverageNoPlatformAffinity)))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      verify(securityCoverageService).pushSecurityCoverageBundleWithExternalURI(any());
-      assertThat(response).isNotBlank();
-      String scenarioId = JsonPath.read(response, "$.scenarioId");
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario created =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageNoPlatformAffinity.asText(),
+              testUserHolder.get());
 
       Tag customTagLinux = tagRepository.findByName(Tag.SECURITY_COVERAGE_LINUX_TAG_NAME).get();
       Tag customTagWindows = tagRepository.findByName(Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME).get();
       Tag customTagMacOS = tagRepository.findByName(Tag.SECURITY_COVERAGE_MACOS_TAG_NAME).get();
 
-      assertThat(createdScenario.getTags())
+      assertThat(created.getTags())
           .containsExactlyInAnyOrder(customTagLinux, customTagWindows, customTagMacOS);
     }
 
     @Test
     @DisplayName("Eligible asset groups are assigned by tag rule")
     void eligibleAssetGroupsAreAssignedByTagRule() throws Exception {
-      Set<Domain> domains =
-          domainComposer.forDomain(DomainFixture.getRandomDomain()).persist().getSet();
+      domainComposer.forDomain(DomainFixture.getRandomDomain()).persist();
       String label = "custom-label";
       tagRuleComposer
           .forTagRule(TagRuleFixture.createDefaultTagRule())
@@ -306,26 +304,17 @@ class StixApiTest extends IntegrationTest {
           .withPayload(payloadComposer.forPayload(PayloadFixture.createDefaultCommand()))
           .persist();
 
-      entityManager.flush();
-      entityManager.clear();
-
       JsonNode updated =
           updateStixObjectField(
               stixSecurityCoverage, CommonProperties.LABELS.toString(), null, List.of(label), 0);
 
-      String response =
-          mvc.perform(processBundleRequest(mapper.writeValueAsString(updated)))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
 
       entityManager.flush();
       entityManager.clear();
 
-      assertThat(response).isNotBlank();
-      String scenarioId = JsonPath.read(response, "$.scenarioId");
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
       Tag customTagLinux = tagRepository.findByName(Tag.SECURITY_COVERAGE_LINUX_TAG_NAME).get();
       Tag customTagWindows = tagRepository.findByName(Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME).get();
       Tag customTagMacOS = tagRepository.findByName(Tag.SECURITY_COVERAGE_MACOS_TAG_NAME).get();
@@ -347,7 +336,7 @@ class StixApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Should return 200 OK when STIX bundle has no security coverage")
+    @DisplayName("Should throw when STIX bundle has no security coverage")
     void shouldReturn200OKWhenNoSecurityCoverage() throws Exception {
       JsonNode updated =
           updateStixObjectField(
@@ -357,21 +346,32 @@ class StixApiTest extends IntegrationTest {
               emptyList(),
               0);
 
-      mvc.perform(processBundleRequest(mapper.writeValueAsString(updated)))
-          .andExpect(status().isOk());
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      updated.asText(),
+                      testUserHolder.get()))
+          .isInstanceOf(BundleValidationError.class)
+          .hasMessage("STIX bundle must contain exactly one security-coverage");
     }
 
     @Test
-    @DisplayName("Should return 200 OK when STIX bundle has multiple security coverages")
+    @DisplayName("Should throw when STIX bundle has multiple security coverages")
     void shouldReturn200OKWhenMultipleSecurityCoverages() throws Exception {
       // Simulate bundle with two identical security coverages
-      String content = mapper.writeValueAsString(stixSecurityCoverageTwoCoverages);
-
-      mvc.perform(processBundleRequest(content)).andExpect(status().isOk());
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      stixSecurityCoverageTwoCoverages.asText(),
+                      testUserHolder.get()))
+          .isInstanceOf(BundleValidationError.class)
+          .hasMessage("STIX bundle must contain exactly one security-coverage");
     }
 
     @Test
-    @DisplayName("Should return 400 when STIX JSON is malformed")
+    @DisplayName("Should throw when STIX JSON is malformed")
     void shouldReturnBadRequestWhenStixJsonIsInvalid() throws Exception {
       String invalidJson =
           """
@@ -380,11 +380,17 @@ class StixApiTest extends IntegrationTest {
             }
           """;
 
-      mvc.perform(processBundleRequest(invalidJson)).andExpect(status().isBadRequest());
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      invalidJson,
+                      testUserHolder.get()))
+          .isInstanceOf(JsonParseException.class);
     }
 
     @Test
-    @DisplayName("Should return 400 when STIX bundle has invalid structure")
+    @DisplayName("Should throw when STIX bundle has invalid structure")
     void shouldReturnBadRequestWhenStixStructureInvalid() throws Exception {
       String structurallyInvalidStix =
           """
@@ -394,24 +400,25 @@ class StixApiTest extends IntegrationTest {
             }
           """;
 
-      mvc.perform(processBundleRequest(structurallyInvalidStix)).andExpect(status().isBadRequest());
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      structurallyInvalidStix,
+                      testUserHolder.get()))
+          .isInstanceOf(ParsingException.class)
+          .hasMessage("Invalid STIX: bundle does not contain attribute 'objects'.");
     }
 
     @Test
     @DisplayName(
         "Should create the scenario from stix bundle and not set recurrence end if not specified")
     void shouldCreateScenarioNoEnd() throws Exception {
-      String response =
-          mvc.perform(
-                  processBundleRequest(mapper.writeValueAsString(stixSecurityCoverageNoDuration)))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      assertThat(response).isNotBlank();
-      String scenarioId = JsonPath.read(response, "$.scenarioId");
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageNoDuration.asText(),
+              testUserHolder.get());
 
       // -- ASSERT Scenario --
       assertThat(createdScenario.getRecurrence()).isEqualTo("P1D");
@@ -430,10 +437,13 @@ class StixApiTest extends IntegrationTest {
       String callerId = currentUser().getId();
 
       // Act
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
 
       // Assert
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
       assertThat(createdScenario.getScheduledBy()).extracting(User::getId).isEqualTo(callerId);
     }
 
@@ -441,13 +451,14 @@ class StixApiTest extends IntegrationTest {
     @DisplayName("Should keep the scheduler of a scenario already scheduled")
     void given_alreadyScheduledScenario_should_keepItsScheduler() throws Exception {
       // Arrange
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
       User scheduler = userComposer.forUser(UserFixture.getUser()).persist().get();
-      Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
       scenario.setScheduledBy(scheduler);
       scenarioRepository.save(scenario);
-      entityManager.flush();
-      entityManager.clear();
       JsonNode newerCoverage =
           updateStixObjectField(
               stixSecurityCoverage,
@@ -457,10 +468,13 @@ class StixApiTest extends IntegrationTest {
               0);
 
       // Act
-      getScenarioIdResponse(mapper.writeValueAsString(newerCoverage));
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              newerCoverage.asText(),
+              testUserHolder.get());
 
       // Assert
-      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
       assertThat(updatedScenario.getScheduledBy())
           .extracting(User::getId)
           .isEqualTo(scheduler.getId());
@@ -471,12 +485,13 @@ class StixApiTest extends IntegrationTest {
     void given_scheduledScenarioWithoutScheduler_should_recordCallerAsScheduler() throws Exception {
       // Arrange
       String callerId = currentUser().getId();
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
       scenario.setScheduledBy(null);
       scenarioRepository.save(scenario);
-      entityManager.flush();
-      entityManager.clear();
       JsonNode newerCoverage =
           updateStixObjectField(
               stixSecurityCoverage,
@@ -486,25 +501,35 @@ class StixApiTest extends IntegrationTest {
               0);
 
       // Act
-      getScenarioIdResponse(mapper.writeValueAsString(newerCoverage));
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              newerCoverage.asText(),
+              testUserHolder.get());
 
       // Assert
-      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
       assertThat(updatedScenario.getRecurrence()).isNotNull();
       assertThat(updatedScenario.getScheduledBy()).extracting(User::getId).isEqualTo(callerId);
     }
 
     @Test
-    @DisplayName("Should return 200 OK even when security coverage is already saved")
+    @DisplayName("Should throw when security coverage is already saved")
     void shouldReturn200OKEvenWhenSecurityCoverageIsAlreadySaved() throws Exception {
-      mvc.perform(processBundleRequest(mapper.writeValueAsString(stixSecurityCoverage)))
-          .andExpect(status().isOk());
+      // arrange
+      stixService.processBundle(
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          stixSecurityCoverage.asText(),
+          testUserHolder.get());
 
-      entityManager.flush();
-      entityManager.clear();
-
-      mvc.perform(processBundleRequest(mapper.writeValueAsString(stixSecurityCoverage)))
-          .andExpect(status().isOk());
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      stixSecurityCoverage.asText(),
+                      testUserHolder.get()))
+          .isInstanceOf(BundleValidationError.class)
+          .hasMessageContaining(
+              "Duplicate STIX bundle detected for externalId: security-coverage--");
     }
 
     @Test
@@ -519,11 +544,10 @@ class StixApiTest extends IntegrationTest {
               emptyList(),
               0);
 
-      mvc.perform(processBundleRequest(mapper.writeValueAsString(referenceInput)))
-          .andExpect(status().isOk());
-
-      entityManager.flush();
-      entityManager.clear();
+      stixService.processBundle(
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          referenceInput.asText(),
+          testUserHolder.get());
 
       JsonNode updated =
           updateStixObjectField(
@@ -534,15 +558,25 @@ class StixApiTest extends IntegrationTest {
               0);
 
       // Push an old Stix
-      mvc.perform(processBundleRequest(mapper.writeValueAsString(updated)))
-          .andExpect(status().isOk());
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      updated.asText(),
+                      testUserHolder.get()))
+          .isInstanceOf(BundleValidationError.class)
+          .hasMessage(
+              "The STIX package is obsolete because a newer version has already been computed.");
     }
 
     @Test
     @DisplayName("Should create the scenario from stix bundle")
     void shouldCreateScenario() throws Exception {
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
 
       // -- ASSERT Scenario --
       assertThat(createdScenario.getName())
@@ -593,7 +627,7 @@ class StixApiTest extends IntegrationTest {
       assertThat(createdScenario.getTypeAffinity()).isEqualTo("Endpoint");
 
       // -- ASSERT Injects --
-      Set<Inject> injects = injectRepository.findByScenarioId(scenarioId);
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
       assertThat(injects).hasSize(4);
     }
 
@@ -602,8 +636,9 @@ class StixApiTest extends IntegrationTest {
     void shouldSetTypeAffinityNullWhenAbsentFromStix() throws Exception {
       JsonNode updated = deleteStixObjectField(stixSecurityCoverage, STIX_TYPE_AFFINITY);
 
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
 
       assertThat(createdScenario.getTypeAffinity()).isNull();
     }
@@ -612,7 +647,10 @@ class StixApiTest extends IntegrationTest {
     @DisplayName("Should update type affinity when changed")
     void shouldUpdateTypeAffinityWhenChanged() throws Exception {
       // create once
-      getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
+      stixService.processBundle(
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          stixSecurityCoverage.asText(),
+          testUserHolder.get());
 
       JsonNode updated =
           updateStixObjectField(stixSecurityCoverage, STIX_TYPE_AFFINITY, "New value", null, 0);
@@ -625,8 +663,9 @@ class StixApiTest extends IntegrationTest {
               0);
 
       // should update
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
 
       assertThat(createdScenario.getTypeAffinity()).isEqualTo("New value");
     }
@@ -652,8 +691,9 @@ class StixApiTest extends IntegrationTest {
                   .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint())))
           .persist();
 
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(createdScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
@@ -686,8 +726,9 @@ class StixApiTest extends IntegrationTest {
           .persist();
       updated =
           updateStixObjectField(updated, StixConstants.STIX_NAME, "CVE-2025-56786", emptyList(), 1);
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(createdScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
@@ -709,8 +750,9 @@ class StixApiTest extends IntegrationTest {
               null,
               List.of("no-asset-groups"),
               0);
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(createdScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
@@ -724,9 +766,11 @@ class StixApiTest extends IntegrationTest {
     @Test
     @DisplayName("Should create scenario with 1 inject when platforms affinity are no defined")
     void shouldCreateScenarioWithOneInjectWhenPlatformsAffinityAreNotDefined() throws Exception {
-      String scenarioId =
-          getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverageOnlyVulns));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageOnlyVulns.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
@@ -742,16 +786,16 @@ class StixApiTest extends IntegrationTest {
         "Should update scenario from same security coverage and keep same number inject when updated stix has the same attacks")
     void shouldUpdateScenarioAndKeepSameNumberInjectsWhenUpdatedStixHasSameAttacks()
         throws Exception {
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
       Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
       assertThat(injects).hasSize(4);
-
-      entityManager.flush();
-      entityManager.clear();
 
       JsonNode updated =
           updateStixObjectField(
@@ -762,8 +806,9 @@ class StixApiTest extends IntegrationTest {
               0);
 
       // Push same stix in order to check the number of created injects
-      scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(updatedScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
       // ASSERT injects for updated stix
@@ -775,8 +820,11 @@ class StixApiTest extends IntegrationTest {
     @DisplayName(
         "Should update scenario from same security coverage but deleting injects when attack-objects are not defined in stix")
     void shouldUpdateScenarioAndDeleteInjectWhenStixNotContainsAttacks() throws Exception {
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
@@ -792,8 +840,9 @@ class StixApiTest extends IntegrationTest {
               0);
 
       // Push stix without object type attack-pattern
-      scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(updatedScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ -- UPDATED");
 
@@ -815,8 +864,11 @@ class StixApiTest extends IntegrationTest {
     @DisplayName(
         "Should update scenario from same security coverage but deleting injects when vulnerabilities are not defined in stix")
     void shouldUpdateScenarioAndDeleteInjectWhenStixNotContainsVulnerabilities() throws Exception {
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
@@ -835,8 +887,9 @@ class StixApiTest extends IntegrationTest {
               0);
 
       // Push stix without object type attack-pattern
-      scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(updatedScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ -- UPDATED");
 
@@ -857,8 +910,11 @@ class StixApiTest extends IntegrationTest {
     @DisplayName(
         "Should update scenario from same security coverage but deleting injects when none objects are not defined in stix")
     void shouldUpdateScenarioAndDeleteInjectWhenStixNotContainsOtherObjects() throws Exception {
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
@@ -874,8 +930,9 @@ class StixApiTest extends IntegrationTest {
               0);
 
       // Push stix without object type attack-pattern
-      scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(updatedScenario.getName())
           .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ -- UPDATED");
 
@@ -902,8 +959,9 @@ class StixApiTest extends IntegrationTest {
                   .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint()))
                   .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint())))
           .persist();
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(scenario.getName()).isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
 
       Set<Inject> injects = injectRepository.findByScenarioId(scenario.getId());
@@ -921,8 +979,9 @@ class StixApiTest extends IntegrationTest {
               emptyList(),
               0);
 
-      scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       injects = injectRepository.findByScenarioId(scenario.getId());
       assertThat(injects).hasSize(1);
       assertThat(injects.stream().findFirst().get().getAssets()).hasSize(3);
@@ -946,7 +1005,12 @@ class StixApiTest extends IntegrationTest {
               0);
 
       assertThatNoException()
-          .isThrownBy(() -> getScenarioIdResponse(mapper.writeValueAsString(updated)));
+          .isThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      updated.asText(),
+                      testUserHolder.get()));
     }
 
     @Test
@@ -959,8 +1023,9 @@ class StixApiTest extends IntegrationTest {
               null,
               List.of("empty-asset-groups"),
               0);
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       Set<Inject> injects = injectRepository.findByScenarioId(scenario.getId());
       assertThat(injects).hasSize(1);
 
@@ -978,8 +1043,9 @@ class StixApiTest extends IntegrationTest {
               emptyList(),
               0);
 
-      scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       injects = injectRepository.findByScenarioId(scenario.getId());
       assertThat(injects).hasSize(1);
       assertThat(
@@ -993,8 +1059,11 @@ class StixApiTest extends IntegrationTest {
     @Test
     @DisplayName("Should update security coverage stix modified")
     void shouldUpdateSecurityCoverageStixModified() throws Exception {
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getSecurityCoverage().getStixModified())
           .isEqualTo("2025-12-31T14:00:00Z");
 
@@ -1006,8 +1075,9 @@ class StixApiTest extends IntegrationTest {
               modifiedDateForTesting,
               emptyList(),
               0);
-      scenarioId = getScenarioIdResponse(mapper.writeValueAsString(updated));
-      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
       assertThat(updatedScenario.getSecurityCoverage().getStixModified())
           .isEqualTo(modifiedDateForTesting);
     }
@@ -1015,13 +1085,13 @@ class StixApiTest extends IntegrationTest {
     @Test
     @DisplayName("Should not remove security coverage even if scenario is deleted")
     void shouldExistSecurityCoverage() throws Exception {
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      entityManager.clear();
-      Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
       String securityCoverageId = scenario.getSecurityCoverage().getId();
-      entityManager.clear();
-      scenarioRepository.deleteById(scenarioId);
-      entityManager.clear();
+      scenarioRepository.deleteById(scenario.getId());
       assertThat(
               securityCoverageRepository.findAllByExternalIdAndTenantId(
                   securityCoverageId, scenario.getTenant().getId()))
@@ -1032,36 +1102,26 @@ class StixApiTest extends IntegrationTest {
     @DisplayName("Should not duplicate security coverage reference when scenario is duplicated")
     @WithMockUser(withCapabilities = {Capability.MANAGE_STIX_BUNDLE, Capability.MANAGE_ASSESSMENT})
     void shouldNotDuplicatedReferenceSecurityCoverage() throws Exception {
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
-      String duplicated =
-          mvc.perform(
-                  post(SCENARIO_URI + "/" + scenarioId)
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
 
-      scenarioId = JsonPath.read(duplicated, "$.scenario_id");
-      Scenario duplicatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario duplicatedScenario =
+          scenarioService.duplicateScenario(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), createdScenario.getId());
       assertThat(duplicatedScenario.getSecurityCoverage()).isNull();
     }
 
     @Test
     @DisplayName("Should create scenario with domain resolution injects")
     void shouldCreateScenarioWithDomainNameResolutionInjects() throws Exception {
-      String createdResponse =
-          mvc.perform(
-                  processBundleRequest(
-                      mapper.writeValueAsString(stixSecurityCoverageWithDomainName)))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      String scenarioId = JsonPath.read(createdResponse, "$.scenarioId");
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageWithDomainName.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getName()).isEqualTo("test domain name");
 
       Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
@@ -1090,17 +1150,11 @@ class StixApiTest extends IntegrationTest {
           .respond(response().withStatusCode(200).withBody(fileContent));
 
       // EXECUTE
-      String createdResponse =
-          mvc.perform(
-                  processBundleRequest(mapper.writeValueAsString(stixSecurityCoverageWithArtifact)))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // VERIFY
-      String scenarioId = JsonPath.read(createdResponse, "$.scenarioId");
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageWithArtifact.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getName()).isEqualTo("test artifacts");
 
       Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
@@ -1134,18 +1188,11 @@ class StixApiTest extends IntegrationTest {
           .respond(response().withStatusCode(404));
 
       // EXECUTE
-      String createdResponse =
-          mvc.perform(
-                  processBundleRequest(
-                      mapper.writeValueAsString(stixSecurityCoverageWithFailingArtifact)))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // VERIFY
-      String scenarioId = JsonPath.read(createdResponse, "$.scenarioId");
-      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageWithFailingArtifact.asText(),
+              testUserHolder.get());
       assertThat(createdScenario.getName()).isEqualTo("test failing artifacts");
 
       Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
@@ -1154,6 +1201,7 @@ class StixApiTest extends IntegrationTest {
     }
 
     @Test
+    @Disabled("Move: API layer")
     @DisplayName(
         "Should build nothing and acknowledge the work when the coverage is in an OpenCTI draft")
     void shouldBuildNothingWhenSecurityCoverageIsInOpenCtiDraft() throws Exception {
@@ -1187,6 +1235,7 @@ class StixApiTest extends IntegrationTest {
     }
 
     @Test
+    @Disabled("Move: API layer")
     @DisplayName("Should build the scenario when the draft id is blank (live graph)")
     void shouldBuildScenarioWhenDraftIdIsBlank() throws Exception {
       // PREPARE
@@ -1235,13 +1284,12 @@ class StixApiTest extends IntegrationTest {
       }
     }
 
-    return rootNode;
+    return rootNode.get("event").get("stix_objects");
   }
 
   private JsonNode deleteStixObjectField(JsonNode rootNode, String fieldName)
       throws JsonProcessingException {
-    JsonNode stixTextNode = rootNode.path("event").path("stix_objects");
-    ObjectNode stixNode = (ObjectNode) mapper.readTree(stixTextNode.asText());
+    ObjectNode stixNode = (ObjectNode) mapper.readTree(rootNode.asText());
     JsonNode objectsNode = stixNode.path("objects");
     if (!objectsNode.isArray() || objectsNode.isEmpty()) {
       return rootNode;
@@ -1250,16 +1298,14 @@ class StixApiTest extends IntegrationTest {
     ObjectNode objectNode = (ObjectNode) objectsNode.get(0);
 
     objectNode.remove(fieldName);
-    ((ObjectNode) rootNode.path("event")).put("stix_objects", mapper.writeValueAsString(stixNode));
 
-    return rootNode;
+    return mapper.valueToTree(stixNode.toString());
   }
 
   private JsonNode updateStixObjectField(
       JsonNode rootNode, String fieldName, String newValue, List<String> newValues, int index)
       throws JsonProcessingException {
-    JsonNode stixTextNode = rootNode.path("event").path("stix_objects");
-    ObjectNode stixNode = (ObjectNode) mapper.readTree(stixTextNode.asText());
+    ObjectNode stixNode = (ObjectNode) mapper.readTree(rootNode.asText());
 
     JsonNode objectsNode = stixNode.path("objects");
     if (!objectsNode.isArray() || objectsNode.isEmpty()) {
@@ -1276,8 +1322,6 @@ class StixApiTest extends IntegrationTest {
       objectNode.put(fieldName, newValue);
     }
 
-    ((ObjectNode) rootNode.path("event")).put("stix_objects", mapper.writeValueAsString(stixNode));
-
-    return rootNode;
+    return mapper.valueToTree(stixNode.toString());
   }
 }

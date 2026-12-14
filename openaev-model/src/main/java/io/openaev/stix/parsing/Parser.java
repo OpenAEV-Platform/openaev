@@ -32,7 +32,11 @@ public class Parser {
 
     List<ObjectBase> objects = new ArrayList<>();
     Identifier id = new Identifier(jsonNode.get("id").asText());
-    Iterator<JsonNode> iterator = jsonNode.get("objects").elements();
+    JsonNode objectsNode = jsonNode.get("objects");
+    if (objectsNode == null) {
+      throw new ParsingException("Invalid STIX: bundle does not contain attribute 'objects'.");
+    }
+    Iterator<JsonNode> iterator = objectsNode.elements();
     while (iterator.hasNext()) {
       JsonNode objectNode = iterator.next();
       objects.add(parseObject(objectNode));
