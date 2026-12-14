@@ -117,4 +117,4 @@ request fails with:
 
 - [Deploy Injectors](https://filigran.io/docs/openaev/use/injectors/) -- Deploy and configure an Injector
 - [Collector development](collectors.md) -- Build a custom Collector
-- [REST API](../reference/apis/rest-api.md) -- Authentication and API reference
+- [REST API](rest-api.md) -- Authentication and API reference
