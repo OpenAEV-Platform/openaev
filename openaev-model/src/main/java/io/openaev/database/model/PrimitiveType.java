@@ -164,4 +164,9 @@ public enum PrimitiveType {
   public static Optional<PrimitiveType> fromLabelOptional(String label) {
     return Arrays.stream(values()).filter(v -> v.label.equals(label)).findFirst();
   }
+
+  /** Whether a value of this type names a host: a domain, a hostname, an IP or a subnet. */
+  public boolean isHost() {
+    return this == Domain || this == Host || this == IPv4 || this == IPv6 || this == IpSubnet;
+  }
 }

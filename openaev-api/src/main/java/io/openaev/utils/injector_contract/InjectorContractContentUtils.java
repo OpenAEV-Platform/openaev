@@ -32,13 +32,6 @@ public class InjectorContractContentUtils {
 
   public static final String OUTPUTS = "outputs";
   public static final String CONTRACT_ELEMENT_CONTENT_ARGUMENT_TYPE = "argumentType";
-  private static final Set<PrimitiveType> HOST_ARGUMENT_TYPES =
-      Set.of(
-          PrimitiveType.Domain,
-          PrimitiveType.Host,
-          PrimitiveType.IPv4,
-          PrimitiveType.IPv6,
-          PrimitiveType.IpSubnet);
   public static final String FIELDS = "fields";
   public static final String MULTIPLE = "n";
 
@@ -423,7 +416,7 @@ public class InjectorContractContentUtils {
                       field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText())
                   && PrimitiveType.fromLabelOptional(
                           field.path(CONTRACT_ELEMENT_CONTENT_ARGUMENT_TYPE).asText(""))
-                      .filter(HOST_ARGUMENT_TYPES::contains)
+                      .filter(PrimitiveType::isHost)
                       .isPresent()) {
                 keys.add(key);
               }

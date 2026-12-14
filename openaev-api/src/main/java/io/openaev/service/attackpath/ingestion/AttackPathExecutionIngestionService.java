@@ -68,19 +68,6 @@ public class AttackPathExecutionIngestionService {
   private final InjectorContractContentUtils contractContent;
 
   /**
-   * Argument types that can name an endpoint, so a Command payload carrying exactly one of them
-   * targets that value rather than the endpoint it runs on.
-   */
-  private static final Set<PrimitiveType> TARGET_ARGUMENT_TYPES =
-      Set.of(
-          PrimitiveType.IPv4,
-          PrimitiveType.IPv6,
-          PrimitiveType.TargetedAsset,
-          PrimitiveType.Host,
-          PrimitiveType.Domain,
-          PrimitiveType.IpSubnet);
-
-  /**
    * Values that name the executing machine itself. A command targeting one of these did not reach a
    * second endpoint, so it must stay attached to the endpoint it ran on: treating them as
    * discovered targets both hides the real endpoint and merges every endpoint's local executions
@@ -127,9 +114,7 @@ public class AttackPathExecutionIngestionService {
   @Nullable
   private String resolveCommandTargetValue(Inject inject, Command payloadCommand) {
     List<PayloadArgument> endpointArguments =
-        payloadCommand.getArguments().stream()
-            .filter(arg -> TARGET_ARGUMENT_TYPES.contains(arg.getType()))
-            .toList();
+        payloadCommand.getArguments().stream().filter(arg -> namesATarget(arg.getType())).toList();
     if (endpointArguments.size() != 1) {
       return null;
     }
@@ -592,6 +577,14 @@ public class AttackPathExecutionIngestionService {
       }
     }
     return attackPathExecutions;
+  }
+
+  /**
+   * Whether an argument of this type can name an endpoint, so a Command payload carrying exactly
+   * one of them targets that value rather than the endpoint it runs on.
+   */
+  private static boolean namesATarget(PrimitiveType type) {
+    return type == PrimitiveType.TargetedAsset || (type != null && type.isHost());
   }
 
   /**
