@@ -18,6 +18,8 @@ import io.openaev.database.model.Agent;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.Tenant;
+import io.openaev.executors.BatchExecutorContextService.ActionState;
+import io.openaev.executors.BatchExecutorContextService.OpenAction;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.exception.ExecutorRefusedException;
@@ -176,6 +178,91 @@ class BatchExecutorContextServiceTest {
     // Assert
     verify(executor.executorService, timeout(5000))
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+  }
+
+  @Test
+  @DisplayName("Tells on the inject why the device stayed busy")
+  void given_alwaysBusyDeviceOfInject_should_showTheBusyReason() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
+    assertThat(message.getValue())
+        .contains("before the inject execution threshold")
+        .contains("fake: another session is open");
+  }
+
+  static Stream<Arguments> openActionsOnDevice() {
+    return Stream.of(
+        Arguments.of(
+            "an old pending action, whoever started it", ActionState.PENDING, 60, false, true),
+        Arguments.of("an old running action OpenAEV started", ActionState.RUNNING, 60, true, true),
+        Arguments.of("an old running action of an analyst", ActionState.RUNNING, 60, false, false),
+        Arguments.of(
+            "a recent running action OpenAEV started", ActionState.RUNNING, 5, true, false),
+        Arguments.of("a recent pending action", ActionState.PENDING, 5, false, false));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("openActionsOnDevice")
+  @DisplayName("Cancels only the stale actions left open on the device, then sends")
+  void given_openActionOnDevice_should_cancelOnlyStaleOnes(
+      String description, ActionState state, int ageMinutes, boolean ours, boolean stale) {
+    // Arrange
+    executor.openActions.put(
+        "device-1",
+        List.of(
+            new OpenAction(
+                "old-action", state, Instant.now().minus(Duration.ofMinutes(ageMinutes)), ours)));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    assertThat(executor.cancelled.contains("old-action")).isEqualTo(stale);
+  }
+
+  @Test
+  @DisplayName("Still sends when the open actions of the device cannot be read")
+  void given_unreadableOpenActions_should_stillSend() {
+    // Arrange
+    executor.openActionsFail = true;
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+  }
+
+  @Test
+  @DisplayName("Still sends when the cancel of a stale action fails")
+  void given_staleActionCancelFails_should_stillSend() {
+    // Arrange
+    executor.cancelFails = true;
+    executor.openActions.put(
+        "device-1",
+        List.of(
+            new OpenAction(
+                "old-action",
+                ActionState.PENDING,
+                Instant.now().minus(Duration.ofHours(1)),
+                true)));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    assertThat(executor.cancelled).containsExactly("old-action");
   }
 
   @Test
@@ -527,6 +614,8 @@ class BatchExecutorContextServiceTest {
     private final AtomicInteger cancelBusyTimes = new AtomicInteger();
     private final AtomicInteger cancelCalls = new AtomicInteger();
 
+    private final Map<String, List<OpenAction>> openActions = new ConcurrentHashMap<>();
+    private volatile boolean openActionsFail;
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
     private final Map<String, RuntimeException> failures = new ConcurrentHashMap<>();
@@ -571,7 +660,7 @@ class BatchExecutorContextServiceTest {
         throw failures.get(device);
       }
       if (busyLeft.merge(device, -1, Integer::sum) >= 0) {
-        throw new ExecutorBusyException("busy", "fake");
+        throw new ExecutorBusyException("busy", "another session is open", "fake");
       }
       sent.add(device);
       return followActions ? Optional.of(device) : Optional.empty();
@@ -609,6 +698,14 @@ class BatchExecutorContextServiceTest {
       if (cancelFails) {
         throw new IllegalStateException("cancel refused");
       }
+    }
+
+    @Override
+    protected List<OpenAction> openActions(String deviceId) {
+      if (openActionsFail) {
+        throw new IllegalStateException("listing refused");
+      }
+      return openActions.getOrDefault(deviceId, List.of());
     }
 
     // "device-1#a" is the action "a" on the device "device-1".

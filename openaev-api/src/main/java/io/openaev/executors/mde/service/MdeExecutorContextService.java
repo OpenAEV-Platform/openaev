@@ -12,8 +12,11 @@ import io.openaev.executors.edr.ImplantCommand;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeAction;
+import io.openaev.executors.mde.model.MdeMachineAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -38,6 +41,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   private static final Map<String, ActionState> STATES =
       Map.of(
           "Pending", ActionState.PENDING,
+          "InProgress", ActionState.RUNNING,
           "Succeeded", ActionState.ENDED,
           "Failed", ActionState.NOT_RUN,
           "TimeOut", ActionState.NOT_RUN,
@@ -88,6 +92,42 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   @Override
   protected String deviceId(MdeAction action) {
     return action.getAgent().getExternalReference();
+  }
+
+  // -- CLEAN --
+
+  @Override
+  protected List<OpenAction> openActions(String deviceId) {
+    return client.openLiveResponseActions(deviceId).stream().map(this::toOpenAction).toList();
+  }
+
+  private OpenAction toOpenAction(MdeMachineAction action) {
+    return new OpenAction(
+        action.getId(),
+        ActionStatus.of(action.getStatus(), STATES).state(),
+        parseInstant(action.getCreationDateTimeUtc()),
+        MdeExecutorClient.PAYLOAD_EXECUTION_COMMENT.equals(action.getRequestorComment()));
+  }
+
+  // An unreadable date is never stale.
+  private static Instant parseInstant(String value) {
+    try {
+      return value == null ? null : Instant.parse(value);
+    } catch (DateTimeParseException e) {
+      return null;
+    }
+  }
+
+  @Override
+  protected Duration staleActionAge() {
+    Integer minutes = config.getStalePendingThresholdMinutes();
+    return Duration.ofMinutes(
+        minutes != null ? minutes : MdeExecutorConfig.DEFAULT_STALE_PENDING_THRESHOLD_MINUTES);
+  }
+
+  @Override
+  protected void cancelStale(String actionId) {
+    client.cancelStale(actionId);
   }
 
   // -- SETTINGS --

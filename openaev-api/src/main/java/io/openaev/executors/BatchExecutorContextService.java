@@ -31,6 +31,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
+  private static final Duration DEFAULT_STALE_ACTION_AGE = Duration.ofMinutes(30);
   private static final int DEFAULT_BATCH_SIZE = 100;
   private static final Set<Endpoint.PLATFORM_TYPE> SUPPORTED_PLATFORMS =
       Set.of(
@@ -143,6 +144,30 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   protected void cancel(String actionId) {}
 
   protected abstract String deviceId(A action);
+
+  // -- CLEAN: actions an earlier send left open on a device --
+
+  /** An action the EDR still holds on a device, and whether OpenAEV started it. */
+  public record OpenAction(
+      String id, ActionState state, Instant createdAt, boolean startedByOpenAev) {}
+
+  /**
+   * The actions the EDR still holds on the device, read before each send: an EDR that runs one
+   * action at a time on a device is blocked by one it never ended. None by default.
+   */
+  protected List<OpenAction> openActions(String deviceId) {
+    return List.of();
+  }
+
+  /** The age above which an open action is cancelled before a send. */
+  protected Duration staleActionAge() {
+    return DEFAULT_STALE_ACTION_AGE;
+  }
+
+  /** Cancels an action left open on the device. */
+  protected void cancelStale(String actionId) {
+    cancel(actionId);
+  }
 
   // -- PACE: batch size, time between batches and between tries --
 

@@ -131,7 +131,7 @@ public class MdeExecutorConfig extends BaseIntegrationConfiguration {
       key = "EXECUTOR_MDE_STALE_PENDING_THRESHOLD_MINUTES",
       jsonType = CONNECTOR_CONFIGURATION_TYPE.INTEGER,
       description =
-          "Age in minutes above which a stuck Pending MDE Live Response action is cancelled before a new dispatch. MDE allows a single Live Response session per machine, so a Pending action left by an offline machine blocks every later inject on it. Kept well above the inject timeout so a concurrent inject's fresh session is never cancelled.")
+          "Age in minutes above which a stuck MDE Live Response action is cancelled before a new dispatch: a Pending one whoever started it, an InProgress one only when OpenAEV started it. MDE allows a single Live Response session per machine, so a Pending action left by an offline machine, or an OpenAEV session MDE never ended, blocks every later inject on it. Kept well above the inject timeout so a concurrent inject's fresh session is never cancelled.")
   @Getter
   @NotNull
   @Min(1)

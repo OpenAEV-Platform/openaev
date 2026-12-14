@@ -1,23 +1,25 @@
 package io.openaev.utils.fixtures;
 
+import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.model.MdeMachineAction;
-import java.time.Instant;
-import java.util.UUID;
 
 public class MdeMachineActionFixture {
 
-  public static MdeMachineAction createPendingMachineAction(String creationDateTimeUtc) {
+  public static MdeMachineAction createMachineAction(
+      String id, String status, String creationDateTimeUtc, String requestorComment) {
     MdeMachineAction action = new MdeMachineAction();
-    action.setId("action-" + UUID.randomUUID());
+    action.setId(id);
     action.setType("LiveResponse");
-    action.setStatus("Pending");
+    action.setStatus(status);
     action.setCreationDateTimeUtc(creationDateTimeUtc);
+    action.setRequestorComment(requestorComment);
     return action;
   }
 
-  public static MdeMachineAction createPendingMachineAction(Instant creationDateTimeUtc) {
-    // Instant#toString yields an ISO-8601 UTC value that MdeExecutorClient parses with
-    // Instant#parse.
-    return createPendingMachineAction(creationDateTimeUtc.toString());
+  /** A session OpenAEV started, still running on the MDE side. */
+  public static MdeMachineAction createOpenAevInProgressMachineAction(
+      String id, String creationDateTimeUtc) {
+    return createMachineAction(
+        id, "InProgress", creationDateTimeUtc, MdeExecutorClient.PAYLOAD_EXECUTION_COMMENT);
   }
 }

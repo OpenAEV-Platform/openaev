@@ -173,7 +173,12 @@ group.
 
     MDE runs one Live Response session at a time on a device. When an inject reaches a device that is still busy
     (another inject, or another tool using Live Response), OpenAEV retries every 30 seconds for up to 7 minutes and
-    logs each retry. Keep a few minutes between injects that target the same device.
+    logs each retry. Keep a few minutes between injects that target the same device. When the device is still busy
+    at the end, the Inject error says why (for example, another Live Response session is open on the device).
+
+    Before each send, OpenAEV cancels the sessions of the device older than the stale threshold (default
+    **30 minutes**): a **Pending** session whoever started it, and an **InProgress** session that OpenAEV started and
+    MDE never ended. A running session started by an analyst or another tool is never cancelled.
 
     At 10 machines per minute, an Inject that targets more than about 90 devices reaches the last ones after its
     10-minute execution timeout, and they end in timeout. Split large targets into several Injects.

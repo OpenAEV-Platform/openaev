@@ -17,7 +17,10 @@ import static org.mockito.Mockito.when;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
+import io.openaev.executors.mde.model.MdeMachineAction;
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
@@ -37,7 +40,6 @@ class MdeExecutorClientHttpTest {
 
   private static final Answer<Object> AUTHENTICATED =
       reply(200, "{\"access_token\":\"token\",\"expires_in\":3600}");
-  private static final Answer<Object> NO_PENDING_ACTION = reply(200, "{\"value\":[]}");
 
   private final MdeExecutorConfig config = mock(MdeExecutorConfig.class);
   private final HttpClientFactory httpClientFactory = mock(HttpClientFactory.class);
@@ -51,7 +53,6 @@ class MdeExecutorClientHttpTest {
     when(config.getAzureTenantId()).thenReturn("azure-tenant");
     when(config.getClientId()).thenReturn("client-id");
     when(config.getClientSecret()).thenReturn("client-secret");
-    when(config.getStalePendingThresholdMinutes()).thenReturn(30);
     givenEdrHttpClient(httpClientFactory, httpClient);
   }
 
@@ -69,25 +70,65 @@ class MdeExecutorClientHttpTest {
   }
 
   @Test
-  @DisplayName("Cancels a stale pending session before it sends the script")
-  void given_stalePendingAction_should_cancelItThenSend() throws Exception {
+  @DisplayName("Sends the script without reading the open sessions first")
+  void given_script_should_onlySendIt() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(201, "{\"id\":\"action-1\"}"));
+
+    // Act
+    runScript();
+
+    // Assert
+    assertThat(requestPaths().subList(1, 2))
+        .containsExactly("/api/machines/device-1/runliveresponse");
+  }
+
+  @Test
+  @DisplayName("Lists the Pending and InProgress Live Response sessions of the device")
+  void given_openSessions_should_listThem() throws Exception {
     // Arrange
     givenReplies(
         httpClient,
         AUTHENTICATED,
         reply(
             200,
-            "{\"value\":[{\"id\":\"action-1\",\"creationDateTimeUtc\":\"2020-01-01T00:00:00Z\"}]}"),
-        reply(201, "{}"),
-        reply(201, "{}"));
+            "{\"value\":[{\"id\":\"action-1\",\"status\":\"InProgress\","
+                + "\"requestorComment\":\"OpenAEV payload execution\","
+                + "\"creationDateTimeUtc\":\"2020-01-01T00:00:00Z\"}]}"));
 
     // Act
-    runScript();
+    List<MdeMachineAction> actions = client.openLiveResponseActions("device-1");
 
     // Assert
-    assertThat(requestPaths().subList(2, 4))
-        .containsExactly(
-            "/api/machineactions/action-1/cancel", "/api/machines/device-1/runliveresponse");
+    assertThat(URLDecoder.decode(requestPaths().get(1), StandardCharsets.UTF_8))
+        .contains("machineId eq 'device-1'")
+        .contains("(status eq 'Pending' or status eq 'InProgress')");
+    assertThat(actions)
+        .singleElement()
+        .satisfies(
+            action -> {
+              assertThat(action.getStatus()).isEqualTo("InProgress");
+              assertThat(action.getRequestorComment()).isEqualTo("OpenAEV payload execution");
+            });
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  @DisplayName("Tells MDE that a stale session is cancelled")
+  void given_staleSession_should_sendTheStaleComment() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(201, "{}"));
+
+    // Act
+    client.cancelStale("action-1");
+
+    // Assert
+    ArgumentCaptor<HttpUriRequestBase> requests = ArgumentCaptor.forClass(HttpUriRequestBase.class);
+    verify(httpClient, atLeastOnce())
+        .execute(requests.capture(), (HttpClientResponseHandler<Object>) any());
+    HttpUriRequestBase cancel = requests.getAllValues().getLast();
+    assertThat(cancel.getRequestUri()).isEqualTo("/api/machineactions/action-1/cancel");
+    assertThat(EntityUtils.toString(cancel.getEntity())).contains("stale Live Response session");
   }
 
   @Test
@@ -190,7 +231,7 @@ class MdeExecutorClientHttpTest {
   @DisplayName("Treats a rate limit or an open session as a busy device")
   void given_busyDevice_should_beBusy(int code, String body) throws Exception {
     // Arrange
-    givenReplies(httpClient, AUTHENTICATED, NO_PENDING_ACTION, reply(code, body));
+    givenReplies(httpClient, AUTHENTICATED, reply(code, body));
 
     // Act & Assert
     assertThatThrownBy(this::runScript).isInstanceOf(ExecutorBusyException.class);
@@ -203,7 +244,6 @@ class MdeExecutorClientHttpTest {
     givenReplies(
         httpClient,
         AUTHENTICATED,
-        NO_PENDING_ACTION,
         reply(403, "{\"error\":{\"code\":\"DisallowedOperation\",\"message\":\"token-123\"}}"));
 
     // Act & Assert
@@ -215,7 +255,7 @@ class MdeExecutorClientHttpTest {
   @DisplayName("Refuses the script with the HTTP status alone when the body has no valid code")
   void given_clientErrorWithoutValidCode_should_refuseWithStatus(String body) throws Exception {
     // Arrange
-    givenReplies(httpClient, AUTHENTICATED, NO_PENDING_ACTION, reply(400, body));
+    givenReplies(httpClient, AUTHENTICATED, reply(400, body));
 
     // Act & Assert
     assertRefused(this::runScript).doesNotContain(body);
@@ -225,7 +265,7 @@ class MdeExecutorClientHttpTest {
   @DisplayName("Does not call a server error a refusal")
   void given_serverError_should_notRefuse() throws Exception {
     // Arrange
-    givenReplies(httpClient, AUTHENTICATED, NO_PENDING_ACTION, reply(503, "{}"));
+    givenReplies(httpClient, AUTHENTICATED, reply(503, "{}"));
 
     // Act & Assert
     assertNotRefused(this::runScript);
