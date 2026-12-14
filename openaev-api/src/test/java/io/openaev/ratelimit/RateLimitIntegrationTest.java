@@ -2,7 +2,7 @@ package io.openaev.ratelimit;
 
 import static io.openaev.ratelimit.config.Limits.REFILL_PERIOD_1000MS;
 import static io.openaev.ratelimit.support.ThrottledEndpoint.*;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,10 +11,9 @@ import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.ratelimit.config.RateLimitConfig;
 import io.openaev.ratelimit.support.ManualTimeMeter;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.mockConfig.WithMockRateLimitConfig;
 import io.openaev.utils.mockUser.WithMockUser;
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -23,8 +22,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -34,11 +34,23 @@ public class RateLimitIntegrationTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private RateLimitConfig rateLimitConfig;
   @Autowired private ManualTimeMeter clock;
-  @MockitoBean private PreviewFeatureService previewFeatureService;
 
   @FunctionalInterface
   interface VoidFunction {
     void execute(int i) throws Exception;
+  }
+
+  // A 429 carries Retry-After with the same value as RateLimit-Reset.
+  private static ResultMatcher isThrottled() {
+    return new ResultMatcher() {
+      @Override
+      public void match(@NonNull MvcResult result) throws Exception {
+        status().isTooManyRequests();
+        assertThat(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER))
+            .isNotNull()
+            .isEqualTo(result.getResponse().getHeader("RateLimit-Reset"));
+      }
+    };
   }
 
   private void loopCalls(Long iterations, VoidFunction func) throws Exception {
@@ -53,7 +65,6 @@ public class RateLimitIntegrationTest extends IntegrationTest {
     // The clock only moves here and where a test says so, so the calls of a test
     // always land in one refill window however long they take on the runner.
     clock.advanceMillis(REFILL_PERIOD_1000MS);
-    when(previewFeatureService.isFeatureEnabled(PreviewFeature.RATE_LIMITING)).thenReturn(true);
   }
 
   @Test
@@ -63,10 +74,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
     VoidFunction v =
         (i) ->
             mvc.perform(get(AUTHED_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
-                .andExpect(
-                    boundary.equals((long) i)
-                        ? status().isTooManyRequests()
-                        : status().isUnauthorized());
+                .andExpect(boundary.equals((long) i) ? isThrottled() : status().isUnauthorized());
 
     loopCalls(boundary + 1, v);
     clock.advanceMillis(REFILL_PERIOD_1000MS);
@@ -85,7 +93,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
               mvc.perform(get(OPEN_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
                   .andExpect(
                       rateLimitConfig.getDefaultRps().equals((long) i)
-                          ? status().isTooManyRequests()
+                          ? isThrottled()
                           : status().isOk()));
     }
 
@@ -99,7 +107,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
                       get(AUTHED_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
                   .andExpect(
                       rateLimitConfig.getDefaultRps().equals((long) i)
-                          ? status().isTooManyRequests()
+                          ? isThrottled()
                           : status().isUnauthorized()));
     }
 
@@ -116,7 +124,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
                           .with(csrf()))
                   .andExpect(
                       rateLimitConfig.getDefaultRps().equals((long) i)
-                          ? status().isTooManyRequests()
+                          ? isThrottled()
                           : status().isUnauthorized()));
     }
   }
@@ -132,10 +140,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
           THROTTLED_ENDPOINT_AUTHED_RPS + 1,
           (i) ->
               mvc.perform(get(OPEN_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
-                  .andExpect(
-                      i == THROTTLED_ENDPOINT_AUTHED_RPS
-                          ? status().isTooManyRequests()
-                          : status().isOk()));
+                  .andExpect(i == THROTTLED_ENDPOINT_AUTHED_RPS ? isThrottled() : status().isOk()));
     }
 
     @Test
@@ -149,10 +154,7 @@ public class RateLimitIntegrationTest extends IntegrationTest {
           (i) ->
               mvc.perform(
                       get(AUTHED_SIMPLE_GET).contentType(MediaType.APPLICATION_JSON).with(csrf()))
-                  .andExpect(
-                      i == THROTTLED_ENDPOINT_AUTHED_RPS
-                          ? status().isTooManyRequests()
-                          : status().isOk()));
+                  .andExpect(i == THROTTLED_ENDPOINT_AUTHED_RPS ? isThrottled() : status().isOk()));
     }
   }
 }

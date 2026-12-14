@@ -1,4 +1,4 @@
-import { simpleCall, simplePostCall } from '../../utils/Action';
+import { simpleCall, simpleDelCall, simplePostCall } from '../../utils/Action';
 import { type FindingFacetCountsOutput, type FindingSearchInput, type SearchPaginationInput } from '../../utils/api-types';
 
 const FINDING_URI = '/api/findings';
@@ -42,6 +42,17 @@ export const searchFindingsForScenarios = (scenarioId: string, searchPaginationI
   const data = searchBody(searchPaginationInput);
   const uri = `${FINDING_URI}/scenarios/${scenarioId}/search`;
   return simplePostCall(uri, data);
+};
+
+// -- DELETE --
+
+export const deleteFinding = (findingId: string) => {
+  return simpleDelCall(`${FINDING_URI}/${findingId}`);
+};
+
+// Answers the ids of the findings deleted: an id unknown or outside the tenant is skipped.
+export const bulkDeleteFindings = (findingIds: string[]): Promise<{ data: string[] }> => {
+  return simplePostCall(`${FINDING_URI}/delete`, { finding_ids: findingIds });
 };
 
 // -- OCCURRENCES --

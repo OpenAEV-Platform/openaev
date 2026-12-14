@@ -9,13 +9,13 @@ import io.openaev.IntegrationTest;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.healthcheck.dto.HealthCheck;
+import io.openaev.utils.StatementCounter;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.assertj.core.groups.Tuple;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,8 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @DisplayName("InjectService health checks of several injects")
 class InjectServiceHealthChecksTest extends IntegrationTest {
-
-  private static final int STATISTICS_RUNS = 3;
 
   @Autowired private InjectService injectService;
   @Autowired private InjectRepository injectRepository;
@@ -142,28 +140,20 @@ class InjectServiceHealthChecksTest extends IntegrationTest {
     }
 
     /**
-     * The fewest queries of a few runs of the checks of these injects: the statistics count every
-     * thread of the session factory, so a background job can land in one run, never in all.
+     * The fewest queries of the checks of these injects, the injects loaded afresh before each run
+     * outside the count.
      */
     private long fewestQueriesOfChecks(List<String> injectIds) {
-      Statistics stats =
-          entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-      // The statistics belong to the session factory shared by every test: put them back as found
-      boolean statisticsWereEnabled = stats.isStatisticsEnabled();
-      stats.setStatisticsEnabled(true);
-      long fewest = Long.MAX_VALUE;
-      try {
-        for (int run = 0; run < STATISTICS_RUNS; run++) {
-          entityManager.clear();
-          List<Inject> loaded = injects(injectIds);
-          stats.clear();
-          injectService.runChecksOfInjects(loaded);
-          fewest = Math.min(fewest, stats.getQueryExecutionCount());
-        }
-      } finally {
-        stats.setStatisticsEnabled(statisticsWereEnabled);
-      }
-      return fewest;
+      AtomicReference<List<Inject>> loaded = new AtomicReference<>();
+      StatementCounter.Cost cost =
+          StatementCounter.cheapestRun(
+              entityManager,
+              () -> {
+                entityManager.clear();
+                loaded.set(injects(injectIds));
+              },
+              () -> injectService.runChecksOfInjects(loaded.get()));
+      return cost.queries();
     }
 
     @Test

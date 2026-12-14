@@ -7,6 +7,8 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import com.fasterxml.jackson.core.type.TypeReference;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.api.asset.endpoint.EndpointImportReportMapper;
+import io.openaev.api.asset.endpoint.dto.EndpointImportReport;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
@@ -27,6 +29,8 @@ import io.openaev.rest.scenario.response.ImportPostSummary;
 import io.openaev.rest.scenario.response.ImportTestSummary;
 import io.openaev.service.InjectImportService;
 import io.openaev.service.MapperService;
+import io.openaev.service.UserService;
+import io.openaev.service.endpoint_import.EndpointCsvImportService;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.constants.Constants;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -45,6 +49,7 @@ import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,11 +64,14 @@ public class MapperApi extends RestBehavior {
 
   public static final String MAPPER_URI = "/api/mappers";
   public static final String TENANT_MAPPER_URI = TENANT_PREFIX + "/mappers";
+  public static final String EXPORT_URI = "/export";
 
   private final ImportMapperRepository importMapperRepository;
   private final MapperService mapperService;
   private final InjectImportService injectImportService;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final EndpointCsvImportService endpointCsvImportService;
+  private final UserService userService;
 
   @PostMapping("/search")
   @Transactional
@@ -98,7 +106,7 @@ public class MapperApi extends RestBehavior {
     return mapperService.createAndSaveImportMapper(tenantId, importMapperAddInput);
   }
 
-  @PostMapping(value = "/export")
+  @PostMapping(value = EXPORT_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.MAPPER)
   // TxCtx scopes the export to the caller's tenants; an id outside the scope resolves to nothing
@@ -119,7 +127,12 @@ public class MapperApi extends RestBehavior {
       String exportFileName = name.length() > 15 ? name.substring(0, 15) : name;
       String filename = MessageFormat.format("{0}-{1}.json", exportFileName, rightNow);
 
-      response.addHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename);
+      response.addHeader(
+          HttpHeaders.CONTENT_DISPOSITION,
+          ContentDisposition.attachment()
+              .filename(filename, StandardCharsets.UTF_8)
+              .build()
+              .toString());
       response.addHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
       response.setStatus(HttpServletResponse.SC_OK);
 
@@ -141,7 +154,7 @@ public class MapperApi extends RestBehavior {
       @RequestParam CsvType csvType,
       @RequestBody @Valid final SearchPaginationInput input,
       HttpServletResponse response) {
-    mapperService.exportMappersCsv(csvType, input, response);
+    mapperService.exportMappersCsv(csvType, input, ctx, response);
   }
 
   @PostMapping("/import")
@@ -245,14 +258,20 @@ public class MapperApi extends RestBehavior {
 
   // -- IMPORT --
   @Operation(
-      description = "Import all datas from a specific target (endpoint,...) through a csv file")
+      description =
+          "Import all datas from a specific target (endpoint,...) through a csv file. With the"
+              + " marking feature on, endpoints are imported with their markings and the import"
+              + " report is returned; otherwise the response is empty.")
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.MAPPER)
   @PostMapping("/import/csv")
   @LogExecutionTime
   @Transactional(rollbackFor = Exception.class)
-  public void importEndpoints(
-      TxCtx ctx, @RequestParam CsvType csvType, @RequestPart("file") @NotNull MultipartFile file)
-      throws Exception {
-    mapperService.importMappersCsv(ctx, file, csvType);
+  public EndpointImportReport importEndpoints(
+      TxCtx ctx, @RequestParam CsvType csvType, @RequestPart("file") @NotNull MultipartFile file) {
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
+    return endpointCsvImportService
+        .importCsv(ctx, csvType, tenantId, userService.currentUser(), file)
+        .map(EndpointImportReportMapper::toReport)
+        .orElse(null);
   }
 }

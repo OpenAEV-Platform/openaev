@@ -2,6 +2,7 @@ package io.openaev.service.finding;
 
 import static io.openaev.database.audit.ModelBaseListener.DATA_PERSIST;
 import static io.openaev.database.audit.ModelBaseListener.DATA_UPDATE;
+import static io.openaev.utils.StatementCounter.fewestStatements;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -37,8 +38,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.awaitility.Awaitility;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -745,23 +744,19 @@ class FindingRecordingServiceTest extends IntegrationTest {
               ContractOutputType.Text, "warm-up", "text", null, UnknownLocation.INSTANCE, tagX));
 
       // -- ACT --
-      long oneDetection = fewestStatementsToRecord(1);
-      long thirtyDetections = fewestStatementsToRecord(30);
+      long oneDetection = fewestStatements(entityManager, () -> recordOnMonday(batchOf(1)));
+      long thirtyDetections = fewestStatements(entityManager, () -> recordOnMonday(batchOf(30)));
 
       // -- ASSERT --
       assertThat(thirtyDetections).isEqualTo(oneDetection);
     }
 
-    // Other threads only add to the factory-wide statistics: keep the fewest run.
-    private long fewestStatementsToRecord(int size) {
-      long fewest = Long.MAX_VALUE;
-      for (int run = 0; run < 3; run++) {
-        fewest = Math.min(fewest, statementsToRecord(size));
-      }
-      return fewest;
+    private List<Finding> recordOnMonday(List<DetectedFinding> batch) {
+      return findingRecordingService.recordFindingsByInject(ctx, mondayInject, batch);
     }
 
-    private long statementsToRecord(int size) {
+    // A fresh batch on every run, so each run records new findings
+    private List<DetectedFinding> batchOf(int size) {
       List<DetectedFinding> batch = new ArrayList<>();
       for (int i = 0; i < size; i++) {
         batch.add(
@@ -773,12 +768,7 @@ class FindingRecordingServiceTest extends IntegrationTest {
                 UnknownLocation.INSTANCE,
                 tagX));
       }
-      Statistics stats =
-          entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
-      stats.setStatisticsEnabled(true);
-      stats.clear();
-      findingRecordingService.recordFindingsByInject(ctx, mondayInject, batch);
-      return stats.getPrepareStatementCount();
+      return batch;
     }
   }
 

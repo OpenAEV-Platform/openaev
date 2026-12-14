@@ -114,16 +114,16 @@ public class AssetMarkingsService {
    * the asset being written (see {@link PermissionService#holdsInTenant}).
    */
   private void assertMarkingAssignmentCapability(String tenantId, User currentUser) {
-    boolean hasCapability =
-        permissionService.holdsInTenant(
-            tenantId,
-            currentUser,
-            caller ->
-                permissionService.hasCapabilityPermission(
-                    caller, ResourceType.MARKING_ASSIGNMENT, Action.WRITE));
-    if (!hasCapability) {
+    if (!hasMarkingAssignmentCapability(tenantId, currentUser)) {
       throw new ForbiddenException("Missing the MANAGE_MARKING_ASSIGNMENT capability");
     }
+  }
+
+  /** {@code MANAGE_MARKING_ASSIGNMENT}, read as granted in {@code tenantId}. */
+  public boolean hasMarkingAssignmentCapability(
+      @NotBlank final String tenantId, @NotNull final User user) {
+    return permissionService.holdsCapabilityInTenant(
+        tenantId, user, ResourceType.MARKING_ASSIGNMENT, Action.WRITE);
   }
 
   /**

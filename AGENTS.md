@@ -84,10 +84,33 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | **Multi-Tenancy** (isolation, filters, context) | [multi-tenancy.instructions.md](.github/instructions/multi-tenancy.instructions.md) | Java in `openaev-api`, `openaev-model`, `**/migration/**` |
 | **Testing** (unit, integration, coverage) | [testing.instructions.md](.github/instructions/testing.instructions.md) | `*Test*.java`, `**/test/**`, `*.test.*`, `*.spec.*`, `tests_e2e/**` |
 | **CI** (workflows, composite actions, template injection) | [ci.instructions.md](.github/instructions/ci.instructions.md) | `.github/workflows/**`, `.github/actions/**` |
+| **Code Style** (comments, back and front) | [code-style.instructions.md](.github/instructions/code-style.instructions.md) | All files |
 | **Code Review** (review checklist) | [code-review.instructions.md](.github/instructions/code-review.instructions.md) | All files |
 | **Chaining Engine** (steps, conditions, queues, state, workflows) | [chaining-engine.instructions.md](.github/instructions/chaining-engine.instructions.md) | `**/chaining/**`, `QueueChainingJob`, `WorkflowTimeoutJob`, workflow entities and repositories |
 | **Findings Refactoring** (temporary: target model of epic #7848, what is being removed) | [findings-refactoring.instructions.md](.github/instructions/findings-refactoring.instructions.md) | `**/finding/**`, `**/findings/**`, `Finding*` entities, repositories and migrations |
 
+
+Report a gap by opening a *Component gap* issue on the design-system
+repository (label `consumer:gap`), one gap per issue.
+`fds-migration/LIBRARY-FEEDBACK.md` is not a reporting channel: it is the
+ledger of the workarounds the code carries (`FDS-WORKAROUND #N`). When your
+change adds one, add its ledger entry and link the gap issue from it.
+
+<!-- filigran-design-system:begin (managed by install-skills) -->
+## Filigran Design System — usage
+
+Before building or changing UI that uses `@filigran/design-system`, read and follow the
+consumer skill shipped in the package. Path from the repository root:
+
+- UI under `openaev-front/`: `openaev-front/node_modules/@filigran/design-system/skills/consumer/fds-code/SKILL.md`
+
+The file exists once the dependencies are installed.
+If it is missing, install them; do not work from memory. `node_modules` is
+ignored by git, so a search may skip it: open this exact path.
+
+Read it before adding a component, styling with tokens, migrating a MUI
+element, rendering an icon, or laying out the application shell.
+<!-- filigran-design-system:end -->
 
 ## Skills (step-by-step procedures)
 
@@ -105,7 +128,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | [review-performance](.claude/skills/review-performance/SKILL.md) | Auditing performance of a PR or module |
 | [review-security](.claude/skills/review-security/SKILL.md) | Auditing security of a PR or module |
 | [review-chaining-engine](.claude/skills/review-chaining-engine/SKILL.md) | Reviewing or modifying the Chaining Engine |
-| [review-docs](.claude/skills/review-docs/SKILL.md) | Detecting missing documentation updates in a PR |
+| [review-docs](.claude/skills/review-docs/SKILL.md) | Detecting a technical page of `docs/` that a PR leaves out of date |
 | [split-tasks](.claude/skills/split-tasks/SKILL.md) | Splitting a feature's user stories and tech design into GitHub issues |
 
 ## Specialized Agents
@@ -122,7 +145,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | [Security Reviewer](.github/agents/security-reviewer.agent.md) | Audit auth, RBAC, data exposure, secrets | `AGENTS.md` → `copilot-instructions.md` → `security.instructions.md` | `review-security` skill |
 | [Test Specialist](.github/agents/test-specialist.agent.md) | Write/improve tests, check coverage | `AGENTS.md` → `copilot-instructions.md` → `testing.instructions.md` | `add-test` skill |
 | [Chaining Engine Reviewer](.github/agents/chaining-engine-reviewer.agent.md) | Audit chaining engine: steps, conditions, queues, state, scope, timeout | `AGENTS.md` → `chaining-engine.instructions.md` | `review-chaining-engine` skill |
-| [Docs Reviewer](.github/agents/docs-reviewer.agent.md) | Detect functional changes missing documentation updates in `docs/` | `AGENTS.md` → `copilot-instructions.md` | `review-docs` skill |
+| [Docs Reviewer](.github/agents/docs-reviewer.agent.md) | Detect code changes that leave a technical page of `docs/` out of date | `AGENTS.md` → `copilot-instructions.md` | `review-docs` skill |
 | [Task Splitter](.github/agents/task-splitter.agent.md) | Turn user stories and tech design into an epic and independent sub-tasks on GitHub, through a dry-run script | `AGENTS.md` → `.github/LABELS.md` | `split-tasks` skill |
 
 ## When to Use Which Agent
@@ -138,7 +161,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | PR touches frontend (`.tsx`, `.ts`, forms, components, design system) | **Frontend Reviewer** |
 | PR adds a new feature without tests, or coverage is below threshold | **Test Specialist** |
 | PR touches chaining (steps, conditions, workflows, queues, scope, WorkflowState) | **Chaining Engine Reviewer** |
-| PR has functional changes but no `docs/` updates | **Docs Reviewer** (auto-triggered on PR open via `/review docs` command) |
+| PR changes a mechanism documented in `docs/` (tenant isolation, attack path, injector or collector contract, translations, REST API, bulk snapshot export) | **Docs Reviewer** |
 | A feature's user stories and tech design are ready, before development | **Task Splitter** |
 | Critical PR (new entities, migrations, auth changes) | **Code Reviewer** + all relevant specialists |
 
@@ -209,7 +232,7 @@ Before opening it, reread the whole diff once and simplify:
 - remove any check the query or the model already guarantees;
 - filter in the query (tenant first), not in Java after loading;
 - no map or nested loop for what the object already carries;
-- comments: one short line, only where the code cannot explain itself.
+- comments: see [code-style.instructions.md](.github/instructions/code-style.instructions.md#comments).
 
 > **The PR description MUST follow [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).**
 > Read the template before writing the body — never invent your own headings.

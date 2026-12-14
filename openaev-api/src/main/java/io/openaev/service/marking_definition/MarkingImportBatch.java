@@ -25,7 +25,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -43,7 +42,6 @@ final class MarkingImportBatch {
           MarkingCsvParser.COLUMN_DEFINITION,
           MarkingCsvParser.COLUMN_COLOR,
           MarkingCsvParser.COLUMN_ORDER);
-  private static final Pattern DIGITS = Pattern.compile("[0-9]+");
 
   // The names of the values a skipped row hands to the client, which writes the sentence of its
   // reason in its own language.
@@ -88,7 +86,7 @@ final class MarkingImportBatch {
         stixIds.add(marking.getStixId());
       }
       inTenant.put(
-          new MarkingKey(type, normalize(marking.getDefinition())),
+          MarkingKey.of(marking.getType(), marking.getDefinition()),
           new KnownMarking(marking.getColor(), marking.getOrder(), null));
     }
   }
@@ -112,7 +110,7 @@ final class MarkingImportBatch {
   private ImportResultRow importRow(MarkingRow row) {
     String type = normalize(row.type());
     String definition = normalize(row.definition());
-    Integer order = parseOrder(row.order());
+    Integer order = row.parsedOrder();
     Optional<Refusal> invalid =
         invalidValue(row, new MarkingDefinitionInput(type, definition, row.color(), order));
     if (invalid.isPresent()) {
@@ -237,20 +235,6 @@ final class MarkingImportBatch {
     values.put(MarkingCsvParser.COLUMN_ORDER, row.order());
     return values;
   }
-
-  // Digits only, and one an int can hold.
-  private static Integer parseOrder(String order) {
-    if (!DIGITS.matcher(order).matches()) {
-      return null;
-    }
-    try {
-      return Integer.parseInt(order);
-    } catch (NumberFormatException e) {
-      return null;
-    }
-  }
-
-  private record MarkingKey(String type, String definition) {}
 
   /**
    * A marking a row can clash with.

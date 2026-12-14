@@ -401,6 +401,7 @@ public class UserService {
       entityManager.refresh(existing);
       assignAutoAssignGroups(existing, attachedTenantIds, false);
       revokeTenantGroups(existing, detachedTenantIds);
+      removeTenantPlayerLinks(userId, detachedTenantIds);
       // Both write the membership rows in SQL and leave the loaded groups as they were before:
       // reloaded, so the update event carries the groups the user holds now.
       if (!attachedTenantIds.isEmpty() || !detachedTenantIds.isEmpty()) {
@@ -586,7 +587,7 @@ public class UserService {
     String resetToken = randomUtils.getRandomAlphanumeric(64);
     if (optionalUser.isPresent()) {
       User user = optionalUser.get();
-      String username = user.getName() != null ? user.getName() : user.getEmail();
+      String username = escapeName(user.getName());
       // Background @Async path (no ambient transaction, no v2 scope): sendEmail resolves the
       // tenant-scoped injectors table for the email notifier, and this reset flow is anonymous/
       // global (login only, no tenant selector), so it always uses the platform default tenant's
@@ -679,7 +680,7 @@ public class UserService {
             <br/>
             If you have not requested this change yourself, please take steps to secure your account.<br/>
             """
-            .formatted(user.getName());
+            .formatted(escapeName(user.getName()));
 
     tenantTx.executeNew(
         TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
@@ -732,6 +733,11 @@ public class UserService {
     User saved = userRepository.save(user.get());
     notifyPreviousAddressOfChange(previousEmail, saved.getEmail());
     return saved;
+  }
+
+  // The user's name is free text shown in an HTML email body: escape it so it displays as written
+  static String escapeName(String name) {
+    return name == null ? "" : HtmlUtils.htmlEscape(name);
   }
 
   // Escape a value embedded in an email body that is processed by FreeMarker and then rendered as
@@ -789,7 +795,7 @@ public class UserService {
             <br/>
             Your OpenAEV account's email address was successfully changed to this present address.<br/>
             """
-            .formatted(user.getName());
+            .formatted(escapeName(user.getName()));
     tenantTx.executeNew(
         TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
         () -> mailingService.sendEmail(subject, body, List.of(user)));
@@ -1301,6 +1307,21 @@ public class UserService {
    * users_groups} row at a time, from the group side: the groups to revoke are only read off the
    * user here, never mutated on it.
    */
+  /**
+   * Removes the user from the teams of these tenants and from the simulation and scenario audiences
+   * of these tenants, so a user who leaves a tenant is no longer one of its players. The caller's
+   * transaction scope must cover these tenants.
+   */
+  public void removeTenantPlayerLinks(
+      @NotBlank final String userId, @NotNull final Collection<String> tenantIds) {
+    tenantIds.forEach(
+        tenantId -> {
+          userRepository.removeTeamsOfTenant(userId, tenantId);
+          userRepository.removeSimulationTeamUsersOfTenant(userId, tenantId);
+          userRepository.removeScenarioTeamUsersOfTenant(userId, tenantId);
+        });
+  }
+
   private void revokeTenantGroups(User user, Collection<String> tenantIds) {
     if (tenantIds.isEmpty()) {
       return;

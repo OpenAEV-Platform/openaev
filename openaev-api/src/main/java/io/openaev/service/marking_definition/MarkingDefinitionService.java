@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
@@ -354,12 +355,45 @@ public class MarkingDefinitionService {
    */
   public RowImportResult importAll(
       @NotBlank String tenantId, @NotBlank String userId, @NotNull List<MarkingRow> rows) {
-    List<MarkingDefinition> existing = repository.findAllByTenantId(tenantId);
-    MarkingImportBatch.Outcome outcome =
-        new MarkingImportBatch(tenantId, existing, clearanceOf(tenantId, userId), validator)
-            .importRows(rows);
+    MarkingImportBatch.Outcome outcome = runBatch(tenantId, userId, rows);
     saveCreated(outcome.created());
     return outcome.result();
+  }
+
+  /** What {@link #importAll} would report for these rows, without creating anything. */
+  @Transactional(readOnly = true)
+  public RowImportResult previewAll(
+      @NotBlank String tenantId, @NotBlank String userId, @NotNull List<MarkingRow> rows) {
+    return runBatch(tenantId, userId, rows).result();
+  }
+
+  private MarkingImportBatch.Outcome runBatch(
+      String tenantId, String userId, List<MarkingRow> rows) {
+    List<MarkingDefinition> existing = repository.findAllByTenantId(tenantId);
+    return new MarkingImportBatch(tenantId, existing, clearanceOf(tenantId, userId), validator)
+        .importRows(rows);
+  }
+
+  @Transactional(readOnly = true)
+  public List<MarkingDefinition> findAllInTenant(@NotBlank String tenantId) {
+    return repository.findAllByTenantId(tenantId);
+  }
+
+  /**
+   * The markings the caller may place on a row of the tenant, including the ones a creation would
+   * add: a definition of a type the tenant does not have yet is covered only when the caller is in
+   * a group that receives every new marking, since nothing else would clear them for it.
+   */
+  @Transactional(readOnly = true)
+  public AssignableMarkings assignableMarkings(@NotBlank String tenantId, @NotBlank String userId) {
+    Set<String> existingTypes =
+        repository.findAllByTenantId(tenantId).stream()
+            .map(marking -> normalize(marking.getType()))
+            .collect(Collectors.toSet());
+    return new AssignableMarkings(
+        clearanceOf(tenantId, userId),
+        existingTypes,
+        tenantGroupService.receivesNewMarkings(tenantId, userId));
   }
 
   // The one way a marking is created, by hand or by an import: saved, granted to the groups that

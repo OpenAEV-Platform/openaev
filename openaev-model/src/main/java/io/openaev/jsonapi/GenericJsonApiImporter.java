@@ -554,8 +554,10 @@ public class GenericJsonApiImporter<T extends Base> {
     if (!hasText(id)) {
       return null;
     }
+    // A child row belongs to its parent row: it binds only when the bundle includes it.
     if (!isTenantScoped(clazz)) {
-      return entityManager.getReference(clazz, id);
+      log.warn("Skipping reference to a '{}' resource that is not in the bundle", type);
+      return null;
     }
     return existingRowOfWriteTenant(clazz, id, type, ifExistsOnly, writeTenantId);
   }

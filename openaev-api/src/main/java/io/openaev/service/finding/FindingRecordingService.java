@@ -9,11 +9,13 @@ import io.openaev.database.model.FindingKey;
 import io.openaev.database.model.FindingLocation;
 import io.openaev.database.model.FindingLocationKeys;
 import io.openaev.database.model.FindingObservation;
+import io.openaev.database.model.FindingStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.FindingLocationRepository;
+import io.openaev.database.repository.FindingOccurrenceRepository;
 import io.openaev.database.repository.FindingRepository;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity;
@@ -33,6 +35,7 @@ import jakarta.persistence.criteria.Root;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,6 +57,7 @@ public class FindingRecordingService {
   private final FindingRepository findingRepository;
   private final FindingLocationRepository findingLocationRepository;
   private final FindingOccurrenceService findingOccurrenceService;
+  private final FindingOccurrenceRepository findingOccurrenceRepository;
   private final TagService tagService;
   private final AssetService assetService;
   private final TenantUserService tenantUserService;
@@ -90,7 +94,7 @@ public class FindingRecordingService {
     // again, set by this inject (a re-test that reproduces it lands here too), marked before the
     // save so the row is written once and publishes one event
     List<Finding> findings =
-        upsertFindings(tenantId, inject.getId(), date, detectedFindings, findingLocations);
+        upsertFindings(tenantId, inject.getId(), date, detectedFindings, findingLocations, null);
 
     // 4 - record their occurrence on the inject, with the field of their first detection and how
     // it was observed
@@ -101,6 +105,70 @@ public class FindingRecordingService {
         firstFieldByFindingId(detectedFindings, findings, findingLocations),
         observationByFindingId(date, detectedFindings, findings, findingLocations));
     return findings;
+  }
+
+  /**
+   * Records the findings an external source pushed (XTM One distributing what a scanner reported),
+   * with no inject: one finding per type, value and location, so several sources and a simulation
+   * on one asset and CVE stay one finding. A new finding is open and carries {@code origin}; an
+   * existing one keeps its status (a re-test that disproved it is not undone by a scanner's push)
+   * unless it was resolved, and only a simulation makes it active. The occurrences are written by
+   * the caller, which knows each detection's external key.
+   *
+   * @return per detection, in the order given, the finding it was recorded on
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public List<Finding> recordExternalFindings(
+      @NotNull final String tenantId,
+      final String origin,
+      @NotNull final Instant date,
+      @NotNull final List<DetectedFinding> detections) {
+    if (detections.isEmpty()) {
+      return List.of();
+    }
+    List<DetectedFinding> detectedFindings = withKnownLocations(tenantId, detections);
+    List<FindingLocation> findingLocations =
+        upsertLocations(detectedFindings.stream().map(DetectedFinding::location).toList());
+    List<Finding> findings =
+        upsertFindings(
+            tenantId,
+            null,
+            date,
+            detectedFindings,
+            findingLocations,
+            origin == null ? EXTERNAL_WITHOUT_ORIGIN : origin);
+    Map<String, FindingLocation> findingLocationByKey = findingLocationByKey(findingLocations);
+    Map<FindingKey, Finding> findingByKey =
+        findings.stream().collect(Collectors.toMap(FindingKey::of, finding -> finding));
+    return detectedFindings.stream()
+        .map(detection -> findingByKey.get(findingKeyOf(detection, findingLocationByKey)))
+        .toList();
+  }
+
+  // An external push names no platform: the finding is still marked as external-born, empty
+  private static final String EXTERNAL_WITHOUT_ORIGIN = "";
+
+  /**
+   * Resolves, among {@code findings}, those left with no standing occurrence (an inject's, or an
+   * external one not withdrawn), counted in one grouped query. Runs in the caller's transaction.
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void resolveFindingsWithoutStandingOccurrence(
+      @NotNull final Collection<Finding> findings, @NotNull final Instant date) {
+    if (findings.isEmpty()) {
+      return;
+    }
+    Set<String> standing =
+        findingOccurrenceRepository.findFindingIdsWithStandingOccurrence(
+            findings.stream().map(Finding::getId).toList());
+    List<Finding> resolved =
+        findings.stream().filter(finding -> !standing.contains(finding.getId())).toList();
+    resolved.forEach(
+        finding -> {
+          finding.setStatus(FindingStatus.RESOLVED);
+          finding.setUpdateDate(date);
+        });
+    findingRepository.saveAll(resolved);
   }
 
   /**
@@ -209,7 +277,8 @@ public class FindingRecordingService {
       String injectId,
       Instant occurrenceDate,
       List<DetectedFinding> detectedFindings,
-      List<FindingLocation> findingLocations) {
+      List<FindingLocation> findingLocations,
+      String externalOrigin) {
     Map<String, FindingLocation> findingLocationByKey = findingLocationByKey(findingLocations);
     Map<FindingKey, List<DetectedFinding>> detectionsByKey =
         detectedFindings.stream()
@@ -239,9 +308,17 @@ public class FindingRecordingService {
             .toList();
 
     List<Finding> updated =
-        refreshExistingFindings(existing, detectionsByKey, tagById, injectId, occurrenceDate);
+        refreshExistingFindings(
+            existing, detectionsByKey, tagById, injectId, occurrenceDate, externalOrigin != null);
     List<Finding> added =
-        addFindings(tenantId, injectId, occurrenceDate, missing, findingLocationByKey, tagById);
+        addFindings(
+            tenantId,
+            injectId,
+            occurrenceDate,
+            missing,
+            findingLocationByKey,
+            tagById,
+            externalOrigin);
     return Stream.concat(updated.stream(), added.stream()).toList();
   }
 
@@ -250,7 +327,8 @@ public class FindingRecordingService {
       Map<FindingKey, List<DetectedFinding>> detectionsByKey,
       Map<String, Tag> tagById,
       String injectId,
-      Instant occurrenceDate) {
+      Instant occurrenceDate,
+      boolean external) {
     for (Finding finding : existing) {
       List<DetectedFinding> detections = detectionsByKey.get(FindingKey.of(finding));
       refreshFinding(finding, detections.getLast(), seenDate(occurrenceDate, detections));
@@ -258,7 +336,12 @@ public class FindingRecordingService {
         finding.setObservation(FindingObservation.ACTIVE);
       }
       addTags(finding, detections, tagById);
-      FindingRetestService.markDetected(finding, injectId);
+      if (!external) {
+        FindingRetestService.markDetected(finding, injectId);
+      } else if (finding.getStatus() == FindingStatus.RESOLVED) {
+        // A source reporting it again after every occurrence was withdrawn reopens it
+        finding.setStatus(FindingStatus.OPEN);
+      }
       finding.setUpdateDate(Instant.now());
     }
     return fromIterable(findingRepository.saveAll(existing));
@@ -270,7 +353,8 @@ public class FindingRecordingService {
       Instant occurrenceDate,
       List<List<DetectedFinding>> missing,
       Map<String, FindingLocation> findingLocationByKey,
-      Map<String, Tag> tagById) {
+      Map<String, Tag> tagById,
+      String externalOrigin) {
     List<Finding> newFindings = new ArrayList<>();
     for (List<DetectedFinding> detections : missing) {
       DetectedFinding last = detections.getLast();
@@ -285,6 +369,9 @@ public class FindingRecordingService {
       finding.setFirstSeen(seen);
       finding.setLastSeen(seen);
       finding.setObservation(observationOf(detections));
+      if (externalOrigin != null && !externalOrigin.isEmpty()) {
+        finding.setOrigin(externalOrigin);
+      }
       addTags(finding, detections, tagById);
       FindingRetestService.markDetected(finding, injectId);
       newFindings.add(finding);

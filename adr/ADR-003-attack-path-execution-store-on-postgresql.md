@@ -10,7 +10,7 @@
 > read and impossible to index well. We decided to store it instead in three small, normalized
 > PostgreSQL tables, so the graph rebuilds from two flat, indexed reads with no recursion. A proof of
 > concept measured this at scale; the numbers and the trade-offs are below. A hands-on guide for building
-> on it is in `docs/docs/development/attack-path.md`.
+> on it is in `docs/attack-path.md`.
 
 ## 1. Context
 

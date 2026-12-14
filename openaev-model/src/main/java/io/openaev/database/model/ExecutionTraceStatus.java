@@ -76,4 +76,11 @@ public enum ExecutionTraceStatus {
   public boolean isNotCounted() {
     return NOT_COUNTED.contains(this);
   }
+
+  /**
+   * Whether the asset a trace names was reached: not one with no agent or refused to the launcher.
+   */
+  public boolean reachesNamedAsset() {
+    return this != ASSET_AGENTLESS && this != ASSET_CLEARANCE_RESTRICTED;
+  }
 }

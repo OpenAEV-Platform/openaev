@@ -394,10 +394,12 @@ public class RestBehavior {
   @ResponseStatus(code = HttpStatus.TOO_MANY_REQUESTS)
   @ExceptionHandler(RateLimitedException.class)
   public ResponseEntity<Object> handleRateLimitingException(RateLimitedException ex) {
+    String reset = String.valueOf(ex.getReset());
     return ResponseEntity.of(ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS))
         .header("RateLimit-Limit", String.valueOf(ex.getQuota()))
         .header("RateLimit-Remaining", String.valueOf(ex.getRemaining()))
-        .header("RateLimit-Reset", String.valueOf(ex.getReset()))
+        .header("RateLimit-Reset", reset)
+        .header(HttpHeaders.RETRY_AFTER, reset)
         .build();
   }
 
@@ -450,12 +452,8 @@ public class RestBehavior {
     ViolationErrorBag bag = new ViolationErrorBag();
     bag.setType(ex.getClass().getSimpleName());
     bag.setMessage(ex.getMessage());
-
-    if (ex.getCause() instanceof Exception) {
-      bag.setError(ex.getCause().getMessage());
-    } else {
-      bag.setError("Resource still linked to other components.");
-    }
+    bag.setError("Resource still linked to other components.");
+    logDataLayerRefusal(bag, ex);
     return bag;
   }
 
@@ -804,21 +802,25 @@ public class RestBehavior {
   public ViolationErrorBag handleIntegrityException(Exception e) {
     ViolationErrorBag errorBag = new ViolationErrorBag();
     if (e instanceof DataIntegrityViolationException) {
-      errorBag.setType(DataIntegrityViolationException.class.getSimpleName());
-      if (e.getCause() instanceof ConstraintViolationException violationException) {
-        errorBag.setType(ConstraintViolationException.class.getSimpleName());
-        errorBag.setMessage("Error applying constraint " + violationException.getConstraintName());
-        errorBag.setError(violationException.getMessage());
-      } else {
-        errorBag.setMessage("Database integrity violation");
-        errorBag.setError(e.getMessage());
-      }
+      errorBag.setType(
+          e.getCause() instanceof ConstraintViolationException
+              ? ConstraintViolationException.class.getSimpleName()
+              : DataIntegrityViolationException.class.getSimpleName());
+      errorBag.setMessage("Database integrity violation");
+      errorBag.setError("The request conflicts with stored data.");
     } else if (e instanceof LockAcquisitionException) {
       errorBag.setType(LockAcquisitionException.class.getSimpleName());
       errorBag.setMessage("Resource is locked");
-      errorBag.setError(e.getMessage());
+      errorBag.setError("Another request holds this resource.");
     }
+    logDataLayerRefusal(errorBag, e);
     return errorBag;
+  }
+
+  // The statement, the values and the lock key of the exception go to the debug log only.
+  private static void logDataLayerRefusal(ViolationErrorBag bag, Exception ex) {
+    log.warn("{} on {} {}", bag.getType(), requestMethod(), requestUri());
+    log.debug("{} on {} {}", bag.getType(), requestMethod(), requestUri(), ex);
   }
 
   @ExceptionHandler(ConflictException.class)

@@ -180,6 +180,17 @@ public class TenantGroupService {
   }
 
   /**
+   * The tenant capabilities the roles of the group hand out: what a caller holds to change the
+   * members of the group.
+   *
+   * @throws ForbiddenException when a role linked to the group cannot be read in the request scope
+   */
+  @Transactional(readOnly = true)
+  public Set<Capability> getCapabilitiesOfRoles(@NotNull final Group group) {
+    return capabilitiesOfRolesOf(group);
+  }
+
+  /**
    * Resolves a group for mutation in the tenant resolved by the API, plus the reserved-id check
    * that forbids touching system groups.
    */
@@ -339,12 +350,8 @@ public class TenantGroupService {
 
     // Read as granted in tenantId - the group's tenant, not necessarily the caller's ambient one.
     boolean hasCapability =
-        permissionService.holdsInTenant(
-            tenantId,
-            currentUser,
-            caller ->
-                permissionService.hasCapabilityPermission(
-                    caller, ResourceType.MARKING_ASSIGNMENT, Action.WRITE));
+        permissionService.holdsCapabilityInTenant(
+            tenantId, currentUser, ResourceType.MARKING_ASSIGNMENT, Action.WRITE);
     if ((!removedIds.isEmpty() || !addedIds.isEmpty()) && !hasCapability) {
       throw new ForbiddenException("Missing the MANAGE_MARKING_ASSIGNMENT capability");
     }
@@ -372,6 +379,13 @@ public class TenantGroupService {
     groupRepository
         .findAllByTenantIdAndMarkingsId(marking.getTenant().getId(), marking.getId())
         .forEach(group -> group.getMarkings().remove(marking));
+  }
+
+  /** Whether the user is in a group of the tenant that receives every new marking. */
+  @Transactional(readOnly = true)
+  public boolean receivesNewMarkings(
+      @NotBlank final String tenantId, @NotBlank final String userId) {
+    return groupRepository.existsByTenantIdAndAutoNewMarkingTrueAndUsersId(tenantId, userId);
   }
 
   /**
@@ -417,12 +431,8 @@ public class TenantGroupService {
       return;
     }
     User currentUser = userService.currentUser();
-    if (!permissionService.holdsInTenant(
-        tenantId,
-        currentUser,
-        caller ->
-            permissionService.hasCapabilityPermission(
-                caller, ResourceType.MARKING_ASSIGNMENT, Action.WRITE))) {
+    if (!permissionService.holdsCapabilityInTenant(
+        tenantId, currentUser, ResourceType.MARKING_ASSIGNMENT, Action.WRITE)) {
       throw new ForbiddenException("Missing the ASSIGN_MARKING capability");
     }
     List<MarkingDefinition> markings = markingDefinitionRepository.findAllByTenantId(tenantId);

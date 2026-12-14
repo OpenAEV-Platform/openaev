@@ -5,6 +5,7 @@ import { type MarkingDefinitionHelper } from '../actions/marking_definitions/mar
 import { useHelper } from '../store';
 import { type MarkingDefinitionOutput } from '../utils/api-types';
 import { collapseToHighestPerType, markingLabel } from '../utils/markings';
+import ItemMarking from './ItemMarking';
 
 interface Props {
   markingIds?: string[];
@@ -37,12 +38,7 @@ const ItemMarkings = ({ markingIds, limit = 2 }: Props) => {
     }}
     >
       {visible.map(marking => (
-        <Tooltip key={marking.marking_definition_id}>
-          <TooltipTrigger asChild>
-            <Chip label={markingLabel(marking)} color={marking.marking_definition_color} style={{ maxWidth: '100%' }} />
-          </TooltipTrigger>
-          <TooltipContent>{markingLabel(marking)}</TooltipContent>
-        </Tooltip>
+        <ItemMarking key={marking.marking_definition_id} marking={marking} />
       ))}
       {hidden.length > 0 && (
         <Tooltip>

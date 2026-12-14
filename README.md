@@ -10,13 +10,6 @@
   <a href="https://community.filigran.io"><img src="https://img.shields.io/badge/community-slack-001BDA?style=flat-square&labelColor=0A0C1C&logo=slack&logoColor=white" alt="community"></a>
 </p>
 
-> **Community workshop:** Join us as Taylor Walton (of SOCFortress) walks through his working SOC stack: OpenCTI → OpenAEV → Wazuh → Velociraptor. Taylor will be joined by OpenAEV's product owner to cover what's coming next for OpenCTI and OpenAEV.
->
-> [Register](https://events.filigran.io/register/e751635a-9aec-49f5-801c-40cfded49c87?utm_medium=community&utm_source=github&utm_campaign=Dec-2026-Community-Workshop) · Dec 10 at 10 AM ET/4PM CET
->
-> Join us on the
-> [Filigran Community Slack](https://community.filigran.io/?utm_medium=community&utm_source=github).
-
 <p align="center"><b>The open source adversarial exposure validation platform: prove which threats get through your defenses.</b></p>
 
 OpenAEV turns threat intelligence from [OpenCTI](https://github.com/OpenCTI-Platform/opencti) into attack scenarios, runs them against your real endpoints, cloud and security stack, and tells you which techniques were prevented, which were detected and which got through. It is the validation stage of CTEM in the XTM Platform: validated exposure is priced by [OpenCRQ](https://github.com/OpenCRQ-Platform/opencrq) and taken to a verified fix by [XTM One](https://github.com/XTM-One-Platform/xtm-one).
@@ -172,19 +165,19 @@ OpenAEV is one of the five products of the [XTM Platform](https://filigran.io), 
 
 ## Quick start
 
-Requirements: Docker with Docker Compose.
+Requirements: Docker with Docker Compose (Podman with `podman compose` also works), and the [prerequisites](https://github.com/FiligranHQ/xtm-docker#quick-start) of the XTM stack.
 
 ```bash
-git clone https://github.com/OpenAEV-Platform/docker.git openaev-docker && cd openaev-docker
-cp .env.sample .env      # set the admin credentials, tokens and passwords
-docker compose -p openaev -f docker-compose.yml up -d
+git clone https://github.com/FiligranHQ/xtm-docker.git && cd xtm-docker
+docker compose -f init.yml run --rm init   # creates .env with random passwords, keys and tokens
+docker compose up -d
 ```
 
-Open the URL set by `OPENAEV_HOST` and `OPENAEV_PORT` in `.env`, install an agent on a test endpoint and launch your first atomic test. The stack also starts XTM One next to OpenAEV.
+Open OpenAEV at the URL printed by the init step, install an agent on a test endpoint and launch your first atomic test. The stack also starts XTM One, OpenCTI and OpenCRQ next to OpenAEV.
 
 - **Docker**: [`openaev/platform`](https://hub.docker.com/r/openaev/platform), one tag per [release](https://github.com/OpenAEV-Platform/openaev/releases).
 - **Helm**: the [Kubernetes topologies](https://filigran.io/docs/deploy/plan/topologies/#kubernetes).
-- **The whole XTM Platform**: [FiligranHQ/xtm-docker](https://github.com/FiligranHQ/xtm-docker).
+- **Compose**: [FiligranHQ/xtm-docker](https://github.com/FiligranHQ/xtm-docker), the whole XTM Platform on one machine.
 
 ## Editions
 
