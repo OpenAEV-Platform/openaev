@@ -22,9 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/platform-users")
+@RequestMapping(PlatformUserApi.PLATFORM_USERS_URI)
 @RequiredArgsConstructor
 public class PlatformUserApi {
+
+  public static final String PLATFORM_USERS_URI = "/api/platform-users";
 
   private final UserService userService;
 
@@ -102,7 +104,7 @@ public class PlatformUserApi {
   @Transactional
   public UserOutput update(
       TxCtx ctx, @PathVariable String userId, @Valid @RequestBody UserInput input) {
-    return toPlatformOutput(userService.updateUser(ctx, userId, input));
+    return toPlatformOutput(userService.updateUser(ctx, userService.currentUser(), userId, input));
   }
 
   // -- DELETE --
@@ -117,6 +119,6 @@ public class PlatformUserApi {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   @Transactional
   public void delete(TxCtx ctx, @PathVariable String userId) {
-    userService.delete(userId);
+    userService.delete(userService.currentUser(), userId);
   }
 }
