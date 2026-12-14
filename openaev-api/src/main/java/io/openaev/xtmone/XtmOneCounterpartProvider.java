@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
 /**
  * Finds our assets in the inventory of the XTM One this platform is connected to
  * (openaev.xtm.one.*), through XTM One's asset lookup ({@code POST
- * /api/v1/organization-context/assets/lookup}, XTM One #1349): one call per batch, read with the
+ * /api/v1/inventory/assets/lookup}, XTM One #1349): one call per batch, read with the
  * calling user's own per-user JWT, so what it answers is what that user may read in XTM One. XTM
  * One's inventory holds assets only; every other kind is not supported.
  */
@@ -41,7 +41,7 @@ public class XtmOneCounterpartProvider implements CounterpartProvider {
 
   public static final String PRODUCT = "xtmone";
 
-  static final String LOOKUP_PATH = "/api/v1/organization-context/assets/lookup";
+  static final String LOOKUP_PATH = "/api/v1/inventory/assets/lookup";
 
   /** A counterpart lookup sits on a page view: an unreachable XTM One is given up fast. */
   static final Timeout TIMEOUT = Timeout.of(5, TimeUnit.SECONDS);
