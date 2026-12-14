@@ -84,6 +84,7 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | **Multi-Tenancy** (isolation, filters, context) | [multi-tenancy.instructions.md](.github/instructions/multi-tenancy.instructions.md) | Java in `openaev-api`, `openaev-model`, `**/migration/**` |
 | **Testing** (unit, integration, coverage) | [testing.instructions.md](.github/instructions/testing.instructions.md) | `*Test*.java`, `**/test/**`, `*.test.*`, `*.spec.*`, `tests_e2e/**` |
 | **CI** (workflows, composite actions, template injection) | [ci.instructions.md](.github/instructions/ci.instructions.md) | `.github/workflows/**`, `.github/actions/**` |
+| **Code Style** (comments, back and front) | [code-style.instructions.md](.github/instructions/code-style.instructions.md) | All files |
 | **Code Review** (review checklist) | [code-review.instructions.md](.github/instructions/code-review.instructions.md) | All files |
 | **Chaining Engine** (steps, conditions, queues, state, workflows) | [chaining-engine.instructions.md](.github/instructions/chaining-engine.instructions.md) | `**/chaining/**`, `QueueChainingJob`, `WorkflowTimeoutJob`, workflow entities and repositories |
 | **Findings Refactoring** (temporary: target model of epic #7848, what is being removed) | [findings-refactoring.instructions.md](.github/instructions/findings-refactoring.instructions.md) | `**/finding/**`, `**/findings/**`, `Finding*` entities, repositories and migrations |
@@ -231,7 +232,7 @@ Before opening it, reread the whole diff once and simplify:
 - remove any check the query or the model already guarantees;
 - filter in the query (tenant first), not in Java after loading;
 - no map or nested loop for what the object already carries;
-- comments: one short line, only where the code cannot explain itself.
+- comments: see [code-style.instructions.md](.github/instructions/code-style.instructions.md#comments).
 
 > **The PR description MUST follow [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).**
 > Read the template before writing the body — never invent your own headings.

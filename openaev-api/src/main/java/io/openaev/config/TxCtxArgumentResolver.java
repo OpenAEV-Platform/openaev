@@ -55,7 +55,7 @@ public class TxCtxArgumentResolver implements HandlerMethodArgumentResolver {
   static final String TENANT_ID_PATH_VARIABLE = "tenantId";
   static final String RUN_ID_PATH_VARIABLE = "runId";
   static final String INJECT_ID_PATH_VARIABLE = "injectId";
-  static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
+  public static final String TENANT_IDS_HEADER = "X-Tenant-Ids";
 
   private final TenantScopeResolver scopeResolver;
   private final TenantMembershipCacheManager membershipCache;
