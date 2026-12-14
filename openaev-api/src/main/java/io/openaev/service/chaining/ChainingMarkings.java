@@ -210,7 +210,8 @@ public final class ChainingMarkings {
    * The paths a JSON value holds: a list of paths, or a flat list of ids (one path). Unmarked when
    * the value is null.
    *
-   * @throws IllegalStateException when it is neither
+   * @throws IllegalStateException when it is neither, or an empty list: unmarked is always stored
+   *     as null, and {@code marking_level_paths_allowed} hides a row holding an empty list
    */
   public static MarkingPaths fromJsonArray(String json) {
     return json == null ? MarkingPaths.UNMARKED : fromJsonArray(JsonParser.parseString(json));
@@ -224,6 +225,9 @@ public final class ChainingMarkings {
       throw new IllegalStateException("Unreadable " + KEY + ": not an array");
     }
     List<JsonElement> elements = markings.getAsJsonArray().asList();
+    if (elements.isEmpty()) {
+      throw new IllegalStateException("Unreadable " + KEY + ": no path");
+    }
     if (elements.stream().allMatch(JsonElement::isJsonPrimitive)) {
       return MarkingPaths.single(elements.stream().map(JsonElement::getAsString).toList());
     }
@@ -234,9 +238,6 @@ public final class ChainingMarkings {
         throw new IllegalStateException("Unreadable " + KEY + ": not a list of paths");
       }
       paths.add(path.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList());
-    }
-    if (paths.isEmpty()) {
-      throw new IllegalStateException("Unreadable " + KEY + ": no path");
     }
     return MarkingPaths.of(paths);
   }

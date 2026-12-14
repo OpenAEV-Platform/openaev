@@ -115,6 +115,7 @@ class ChainingMarkingsTest {
         strings = {
           "{\"_chaining_markings\":\"red\"}",
           "{\"_chaining_markings\":null}",
+          "{\"_chaining_markings\":[]}",
           "{\"_chaining_markings\":[{\"id\":\"red\"}]}",
           "{\"_chaining_markings\":[[\"red\"],\"amber\"]}",
           "{\"_chaining_markings\":[\"red\"",
