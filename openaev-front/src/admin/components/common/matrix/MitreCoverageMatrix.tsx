@@ -11,6 +11,7 @@ import {
 } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { CustomDashboardContext, type WidgetResultsConf } from '../../workspaces/custom_dashboards/CustomDashboardContext';
 import { CONTEXTUAL_MITRE_WIDGET_ID, contextualResultsUrl, type ContextualSource } from '../../workspaces/custom_dashboards/results/contextualWidgets';
 import SecurityCoverageContent from '../../workspaces/custom_dashboards/widgets/viz/SecurityCoverageContent';
@@ -47,6 +48,7 @@ const MitreCoverageMatrix: FunctionComponent<Props> = ({ widgetId, injectResults
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const location = useLocation();
+  const isMarkingEnabled = useIsFeatureEnabled('MARKING');
   useDataLoader(() => {
     dispatch(fetchAttackPatterns());
     dispatch(fetchKillChainPhases());
@@ -55,12 +57,14 @@ const MitreCoverageMatrix: FunctionComponent<Props> = ({ widgetId, injectResults
   const data: EsSeries[] = useMemo(() => {
     const success: EsSeriesData[] = [];
     const failure: EsSeriesData[] = [];
+    const notVisible: EsSeriesData[] = [];
     (injectResults ?? []).forEach((entry) => {
       const attackPatternId = entry.inject_attack_pattern;
       if (!attackPatternId) return;
       let successCount = 0;
       let failureCount = 0;
-      (entry.inject_expectation_results ?? []).forEach(inject =>
+      const injects = entry.inject_expectation_results ?? [];
+      injects.forEach(inject =>
         (inject.results ?? []).forEach(result =>
           (result.distribution ?? []).forEach((slice) => {
             if (slice.id === 'SUCCESS') successCount += slice.value ?? 0;
@@ -76,6 +80,13 @@ const MitreCoverageMatrix: FunctionComponent<Props> = ({ widgetId, injectResults
         key: attackPatternId,
         value: failureCount,
       });
+      // 1 when every inject of the technique ran on targets above the reader's clearance
+      if (isMarkingEnabled) {
+        notVisible.push({
+          key: attackPatternId,
+          value: injects.length > 0 && injects.every(inject => inject.inject_status_name === 'NOT_VISIBLE') ? 1 : 0,
+        });
+      }
     });
     return [
       {
@@ -86,8 +97,12 @@ const MitreCoverageMatrix: FunctionComponent<Props> = ({ widgetId, injectResults
         label: 'failure',
         data: failure,
       },
+      {
+        label: 'not_visible',
+        data: notVisible,
+      },
     ];
-  }, [injectResults]);
+  }, [injectResults, isMarkingEnabled]);
 
   // The widget only reads `field` (the technique-click filter key): use the ES
   // attack-patterns field so the drill-down scope matches the runtime endpoint.

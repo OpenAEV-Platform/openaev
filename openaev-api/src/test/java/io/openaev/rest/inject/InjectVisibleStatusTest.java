@@ -20,6 +20,9 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.model.Asset;
+import io.openaev.database.model.BaseInjectExpectation;
+import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_STATUS;
+import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.ExecutionStatus;
@@ -43,6 +46,7 @@ import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExecutionTraceFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -55,6 +59,7 @@ import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.ExecutionTraceComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectExpectationComposer;
 import io.openaev.utils.fixtures.composers.InjectStatusComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.MarkingDefinitionComposer;
@@ -114,6 +119,7 @@ class InjectVisibleStatusTest extends IntegrationTest {
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private AgentComposer agentComposer;
   @Autowired private AttackPatternComposer attackPatternComposer;
+  @Autowired private InjectExpectationComposer injectExpectationComposer;
   @Autowired private InjectStatusComposer injectStatusComposer;
   @Autowired private ExecutionTraceComposer executionTraceComposer;
   @Autowired private ExerciseComposer exerciseComposer;
@@ -145,6 +151,7 @@ class InjectVisibleStatusTest extends IntegrationTest {
     endpointComposer.reset();
     agentComposer.reset();
     attackPatternComposer.reset();
+    injectExpectationComposer.reset();
     injectStatusComposer.reset();
     executionTraceComposer.reset();
     exerciseComposer.reset();
@@ -274,28 +281,25 @@ class InjectVisibleStatusTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given the simulation results by attack pattern, should leave out the inject run on hidden"
-            + " agents only")
-    void given_resultsByAttackPattern_should_leaveOutTheNotVisibleInjects() throws Exception {
-      // Arrange: a PARTIAL inject on RED and GREEN, and an inject run on a RED agent only, each in
-      // its own simulation
+        "given the simulation results by attack pattern, should keep the inject run on hidden agents"
+            + " only, as NOT_VISIBLE and with no score")
+    void given_resultsByAttackPattern_should_maskTheNotVisibleInjects() throws Exception {
+      // Arrange: a PARTIAL inject on RED and GREEN, and a scored inject run on a RED agent only,
+      // each in its own simulation
       ExerciseComposer.Composer simulation = simulation();
       Inject partial = partialInjectOnRedAndGreen(simulation);
       ExerciseComposer.Composer redSimulation = simulation();
-      Inject onRedOnly =
-          injectWithRuns(
-              InjectStatusFixture.createSuccessStatus(),
-              List.of(new Run(tlpRed, ExecutionTraceFixture.createDefaultExecutionTraceComplete())),
-              null,
-              redSimulation);
+      Inject onRedOnly = scoredInjectOnRedOnly(redSimulation);
 
       // Act
       String results = getJson(resultsByAttackPatternUri(simulation.get()));
       String redResults = getJson(resultsByAttackPatternUri(redSimulation.get()));
 
       // Assert
-      assertThat(injectIdsIn(results)).containsExactly(partial.getId());
-      assertThat(injectIdsIn(redResults)).doesNotContain(onRedOnly.getId());
+      assertThat(statusInResults(results, partial)).isEqualTo("ERROR");
+      assertThat(injectIdsIn(redResults)).containsExactly(onRedOnly.getId());
+      assertThat(statusInResults(redResults, onRedOnly)).isEqualTo("NOT_VISIBLE");
+      assertThat(scoresInResults(redResults, onRedOnly)).isEmpty();
     }
 
     @Test
@@ -426,6 +430,23 @@ class InjectVisibleStatusTest extends IntegrationTest {
       // Assert
       assertThat(statusInList(injects, inject)).isEqualTo("PARTIAL");
       assertThat(JsonPath.<String>read(single, "$.inject_status.status_name")).isEqualTo("PARTIAL");
+    }
+
+    @Test
+    @DisplayName(
+        "given the simulation results by attack pattern, should show the RED-only inject with its"
+            + " score")
+    void given_resultsByAttackPattern_should_showTheRedOnlyInject() throws Exception {
+      // Arrange
+      ExerciseComposer.Composer simulation = simulation();
+      Inject onRedOnly = scoredInjectOnRedOnly(simulation);
+
+      // Act
+      String results = getJson(resultsByAttackPatternUri(simulation.get()));
+
+      // Assert
+      assertThat(statusInResults(results, onRedOnly)).isEqualTo("EXECUTED");
+      assertThat(scoresInResults(results, onRedOnly)).isNotEmpty();
     }
 
     @Test
@@ -916,6 +937,41 @@ class InjectVisibleStatusTest extends IntegrationTest {
 
   private static List<String> injectIdsIn(String resultsByAttackPattern) {
     return JsonPath.read(resultsByAttackPattern, "$[*].inject_expectation_results[*].inject_id");
+  }
+
+  private static String statusInResults(String resultsByAttackPattern, Inject inject) {
+    List<String> statuses =
+        JsonPath.read(
+            resultsByAttackPattern,
+            "$[*].inject_expectation_results[?(@.inject_id == '"
+                + inject.getId()
+                + "')].inject_status_name");
+    return statuses.getFirst();
+  }
+
+  private static List<Object> scoresInResults(String resultsByAttackPattern, Inject inject) {
+    return JsonPath.read(
+        resultsByAttackPattern,
+        "$[*].inject_expectation_results[?(@.inject_id == '" + inject.getId() + "')].results[*]");
+  }
+
+  /** An inject run on a RED agent only, with a successful detection over the whole inject. */
+  private Inject scoredInjectOnRedOnly(ExerciseComposer.Composer simulation) {
+    Inject inject =
+        injectWithRuns(
+            InjectStatusFixture.createSuccessStatus(),
+            List.of(new Run(tlpRed, ExecutionTraceFixture.createDefaultExecutionTraceComplete())),
+            null,
+            simulation);
+    BaseInjectExpectation detection =
+        InjectExpectationFixture.createExpectationWithTypeAndStatus(
+            EXPECTATION_TYPE.DETECTION, EXPECTATION_STATUS.SUCCESS);
+    detection.setInject(entityManager.getReference(Inject.class, inject.getId()));
+    detection.setExercise(entityManager.getReference(Exercise.class, simulation.get().getId()));
+    injectExpectationComposer.forExpectation(detection).persist();
+    entityManager.flush();
+    entityManager.clear();
+    return inject;
   }
 
   /**

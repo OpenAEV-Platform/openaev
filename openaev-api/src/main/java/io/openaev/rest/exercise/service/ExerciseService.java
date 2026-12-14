@@ -1118,8 +1118,9 @@ public class ExerciseService {
   public List<InjectExpectationResultsByAttackPattern> extractExpectationResultsByAttackPattern(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     Exercise exercise = exercise(ctx, exerciseId);
+    List<Inject> injects = exercise.getInjects();
     return resultUtils.computeInjectExpectationResults(
-        injectVisibleStatusService.visibleInjects(exercise.getInjects()));
+        injects, injectVisibleStatusService.visibleStatuses(injects));
   }
 
   private record CriteriaBuilderAndExercises(CriteriaBuilder cb, List<ExerciseSimple> exercises) {}
