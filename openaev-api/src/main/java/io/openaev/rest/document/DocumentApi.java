@@ -462,9 +462,11 @@ public class DocumentApi extends RestBehavior {
     // The logo is served under the channel's tenant, the parent it is reached through: a document
     // bound from another tenant is treated as missing, never streamed to this caller.
     if (theme.equals("dark") && channel.getLogoDark() != null) {
-      return documentService.buildDocumentDownloadResponse(channel.getLogoDark(), tenantIdOf(channel));
+      return documentService.buildDocumentDownloadResponse(
+          channel.getLogoDark(), tenantIdOf(channel));
     } else if (channel.getLogoLight() != null) {
-      return documentService.buildDocumentDownloadResponse(channel.getLogoLight(), tenantIdOf(channel));
+      return documentService.buildDocumentDownloadResponse(
+          channel.getLogoLight(), tenantIdOf(channel));
     } else {
       return downloadCollectorImage(tenantIdOf(channel), FAKE_DETECTOR);
     }

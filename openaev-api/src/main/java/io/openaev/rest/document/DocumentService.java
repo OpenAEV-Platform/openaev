@@ -423,17 +423,17 @@ public class DocumentService {
   }
 
   public ResponseEntity<InputStreamResource> buildDocumentDownloadResponse(
-          Document document, String owningTenantId) {
+      Document document, String owningTenantId) {
     String encodedFilename = DocumentService.encodeFileName(document.getName());
     InputStream in =
-            fileService
-                    .getFile(document, owningTenantId)
-                    .orElseThrow(() -> new ElementNotFoundException("File not found"));
+        fileService
+            .getFile(document, owningTenantId)
+            .orElseThrow(() -> new ElementNotFoundException("File not found"));
 
     return ResponseEntity.ok()
-            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + encodedFilename)
-            .header(HttpHeaders.CONTENT_TYPE, document.getType())
-            .body(new InputStreamResource(in));
+        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + encodedFilename)
+        .header(HttpHeaders.CONTENT_TYPE, document.getType())
+        .body(new InputStreamResource(in));
   }
 
   /** The hash of the document's bytes, read once from storage and kept; empty when unreadable. */
