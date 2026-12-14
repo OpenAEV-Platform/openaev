@@ -4,6 +4,7 @@ import static io.openaev.utils.fixtures.MdeMachineActionFixture.createMachineAct
 import static io.openaev.utils.fixtures.MdeMachineActionFixture.createOpenAevInProgressMachineAction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.config.OpenAEVConfig;
@@ -15,6 +16,9 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class MdeExecutorContextServiceTest {
 
@@ -50,12 +54,15 @@ class MdeExecutorContextServiceTest {
                   + " startedByOpenAev=false]");
     }
 
-    @Test
-    @DisplayName("Gives no date for an unreadable one, so the session is never stale")
-    void given_unreadableDate_should_giveNoDate() {
+    @ParameterizedTest(name = "{0}")
+    @NullSource
+    @ValueSource(strings = {"not-a-date"})
+    @DisplayName("Gives no date for a missing or unreadable one, so the session is never stale")
+    void given_missingOrUnreadableDate_should_giveNoDate(String creationDateTimeUtc) {
       // Arrange
       when(client.openLiveResponseActions("device-1"))
-          .thenReturn(List.of(createOpenAevInProgressMachineAction("action-1", "not-a-date")));
+          .thenReturn(
+              List.of(createOpenAevInProgressMachineAction("action-1", creationDateTimeUtc)));
 
       // Act & Assert
       assertThat(service.openActions("device-1"))
@@ -63,6 +70,16 @@ class MdeExecutorContextServiceTest {
           .singleElement()
           .asString()
           .contains("createdAt=null");
+    }
+
+    @Test
+    @DisplayName("Cancels a stale session through the MDE client")
+    void given_staleSession_should_cancelItWithTheClient() {
+      // Act
+      service.cancelStale("action-1");
+
+      // Assert
+      verify(client).cancelStale("action-1");
     }
   }
 

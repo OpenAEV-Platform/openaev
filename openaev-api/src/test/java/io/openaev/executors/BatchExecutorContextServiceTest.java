@@ -51,6 +51,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -180,11 +181,14 @@ class BatchExecutorContextServiceTest {
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
   }
 
-  @Test
-  @DisplayName("Tells on the inject why the device stayed busy")
-  void given_alwaysBusyDeviceOfInject_should_showTheBusyReason() {
+  @ParameterizedTest(name = "busy reason: {0}")
+  @NullSource
+  @ValueSource(strings = {"another session is open"})
+  @DisplayName("Tells on the inject why the device stayed busy, when the EDR says it")
+  void given_alwaysBusyDeviceOfInject_should_showTheBusyReason(String busyReason) {
     // Arrange
     executor.timeLimit = Duration.ofMillis(200);
+    executor.busyReason = busyReason;
     executor.busyTimes("device-1", Integer.MAX_VALUE);
 
     // Act
@@ -194,9 +198,11 @@ class BatchExecutorContextServiceTest {
     ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, timeout(5000))
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
-    assertThat(message.getValue())
-        .contains("before the inject execution threshold")
-        .contains("fake: another session is open");
+    if (busyReason == null) {
+      assertThat(message.getValue()).endsWith("before the inject execution threshold");
+    } else {
+      assertThat(message.getValue()).endsWith("(fake: " + busyReason + ")");
+    }
   }
 
   static Stream<Arguments> openActionsOnDevice() {
@@ -616,6 +622,7 @@ class BatchExecutorContextServiceTest {
 
     private final Map<String, List<OpenAction>> openActions = new ConcurrentHashMap<>();
     private volatile boolean openActionsFail;
+    private volatile String busyReason = "another session is open";
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
     private final Map<String, RuntimeException> failures = new ConcurrentHashMap<>();
@@ -660,7 +667,7 @@ class BatchExecutorContextServiceTest {
         throw failures.get(device);
       }
       if (busyLeft.merge(device, -1, Integer::sum) >= 0) {
-        throw new ExecutorBusyException("busy", "another session is open", "fake");
+        throw new ExecutorBusyException("busy", busyReason, "fake");
       }
       sent.add(device);
       return followActions ? Optional.of(device) : Optional.empty();

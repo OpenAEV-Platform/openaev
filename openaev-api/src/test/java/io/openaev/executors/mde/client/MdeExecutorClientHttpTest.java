@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
+import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeMachineAction;
 import java.io.IOException;
@@ -129,6 +130,47 @@ class MdeExecutorClientHttpTest {
     HttpUriRequestBase cancel = requests.getAllValues().getLast();
     assertThat(cancel.getRequestUri()).isEqualTo("/api/machineactions/action-1/cancel");
     assertThat(EntityUtils.toString(cancel.getEntity())).contains("stale Live Response session");
+  }
+
+  @Test
+  @DisplayName("Lists no session when MDE gives no value")
+  void given_noValue_should_listNoSession() throws Exception {
+    // Arrange
+    givenReplies(httpClient, AUTHENTICATED, reply(200, "{}"));
+
+    // Act & Assert
+    assertThat(client.openLiveResponseActions("device-1")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Fails the listing of the open sessions when MDE cannot be reached")
+  void given_listNetworkError_should_fail() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        invocation -> {
+          throw new IOException("MDE unreachable");
+        });
+
+    // Act & Assert
+    assertThatThrownBy(() -> client.openLiveResponseActions("device-1"))
+        .isInstanceOf(ExecutorException.class);
+  }
+
+  @Test
+  @DisplayName("Fails the cancel of a stale session when MDE cannot be reached")
+  void given_staleCancelNetworkError_should_fail() throws Exception {
+    // Arrange
+    givenReplies(
+        httpClient,
+        AUTHENTICATED,
+        invocation -> {
+          throw new IOException("MDE unreachable");
+        });
+
+    // Act & Assert
+    assertThatThrownBy(() -> client.cancelStale("action-1")).isInstanceOf(ExecutorException.class);
   }
 
   @Test
