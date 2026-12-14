@@ -16,6 +16,7 @@ import io.openaev.service.tenants.TenantUserService;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -122,7 +123,9 @@ public class AdminPrivilegeService extends AbstractPrivilegeService {
    */
   @Transactional
   public Group ensureAdminGroup(TxCtx ctx, String tenantId, User adminUser) {
-    Group group = protectAdminGroup(writeScopeResolver.tenantForWrite(ctx, tenantId));
+    String writeTenant = writeScopeResolver.tenantForWrite(ctx, tenantId);
+    Group group = tenantGroupService.protect(writeTenant, findOrCreateAdminGroup(writeTenant));
+    tenantGroupService.receiveEveryMarking(writeTenant, group);
     if (userGroupMembershipService.addMembership(adminUser.getId(), group.getId())) {
       log.info(
           "Enrolled admin user {} into the '{}' group for tenant {}",
@@ -139,10 +142,10 @@ public class AdminPrivilegeService extends AbstractPrivilegeService {
 
   /**
    * Idempotently ensures the given tenant owns its administrators group, protected (shown as a
-   * Danger Zone, never deletable) and receiving every marking of the tenant. The group is resolved
-   * as {@link #ensureAdminGroup} does: an existing Admin group holding a BYPASS role is adopted,
-   * else a new one is created on the Admin role (found or created). A recreated group has no
-   * member: the members of a deleted group cannot be recovered.
+   * Danger Zone, never deletable). An existing group (see {@link #findAdminGroup}) is only flagged:
+   * its markings, its automatic marking assignment and its members are kept as the tenant
+   * administrator set them. A missing group is recreated on the Admin role (found or created),
+   * receiving every marking, with no member: the members of a deleted group cannot be recovered.
    *
    * @param ctx the scope the work runs under; it must contain {@code tenantId}
    * @param tenantId the tenant the group belongs to
@@ -150,41 +153,52 @@ public class AdminPrivilegeService extends AbstractPrivilegeService {
    */
   @Transactional
   public Group ensureProtectedAdminGroup(TxCtx ctx, String tenantId) {
-    return protectAdminGroup(writeScopeResolver.tenantForWrite(ctx, tenantId));
+    String writeTenant = writeScopeResolver.tenantForWrite(ctx, tenantId);
+    return findAdminGroup(writeTenant)
+        .map(group -> tenantGroupService.protect(writeTenant, group))
+        .orElseGet(
+            () -> {
+              Group group = tenantGroupService.protect(writeTenant, createAdminGroup(writeTenant));
+              tenantGroupService.receiveEveryMarking(writeTenant, group);
+              return group;
+            });
   }
 
-  private Group protectAdminGroup(String tenantId) {
-    Group group = resolveAdminGroup(tenantId);
-    group.setProtectedGroup(true);
-    // Saves the group, its protection included
-    tenantGroupService.receiveEveryMarking(tenantId, group);
-    return group;
+  private Group findOrCreateAdminGroup(String tenantId) {
+    return findAdminGroup(tenantId).orElseGet(() -> createAdminGroup(tenantId));
   }
 
-  /** The well-known group, else the tenant's Admin group, else one created for its Admin role. */
-  private Group resolveAdminGroup(String tenantId) {
+  /**
+   * The tenant's administrators group: the well-known group, else the group already protected, else
+   * a group holding a BYPASS role whatever its name (a renamed seeded group keeps its role),
+   * preferring one named "Admin", then the lowest id.
+   */
+  private Optional<Group> findAdminGroup(String tenantId) {
     String groupId = getUUIDFromName(ADMIN_ACCESS.groupId(), tenantId);
     return tenantGroupService
         .findByIdAndTenant(groupId, tenantId)
+        .or(() -> tenantGroupService.findProtectedGroup(tenantId))
         .or(
             () ->
-                tenantGroupService
-                    .findByTenantIdAndName(tenantId, ADMIN_ACCESS.groupName())
-                    .stream()
-                    .filter(group -> group.getRoles().stream().anyMatch(Role::hasBypass))
-                    .min(Comparator.comparing(Group::getId)))
-        .orElseGet(
-            () -> {
-              Role role =
-                  tenantRoleService
-                      .findByNameOldestFirst(tenantId, ADMIN_ACCESS.roleName())
-                      .stream()
-                      .filter(Role::hasBypass)
-                      .findFirst()
-                      .orElseGet(() -> findOrCreateWellKnownRole(tenantId));
-              return tenantGroupService.createInternalGroupWithRole(
-                  tenantId, groupId, wellKnownGroupInput(), new ArrayList<>(List.of(role)));
-            });
+                tenantGroupService.findWithBypassRole(tenantId).stream()
+                    .min(
+                        Comparator.comparing(
+                                (Group group) -> !ADMIN_ACCESS.groupName().equals(group.getName()))
+                            .thenComparing(Group::getId)));
+  }
+
+  /** A new "Admin" group under the well-known id, on the tenant's Admin role (found or created). */
+  private Group createAdminGroup(String tenantId) {
+    Role role =
+        tenantRoleService.findByNameOldestFirst(tenantId, ADMIN_ACCESS.roleName()).stream()
+            .filter(Role::hasBypass)
+            .findFirst()
+            .orElseGet(() -> findOrCreateWellKnownRole(tenantId));
+    return tenantGroupService.createInternalGroupWithRole(
+        tenantId,
+        getUUIDFromName(ADMIN_ACCESS.groupId(), tenantId),
+        wellKnownGroupInput(),
+        new ArrayList<>(List.of(role)));
   }
 
   /** The well-known Admin role as it is, or created when missing: never modified. */

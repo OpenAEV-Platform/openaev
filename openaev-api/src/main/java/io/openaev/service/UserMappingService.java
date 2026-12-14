@@ -98,10 +98,11 @@ public class UserMappingService {
   /**
    * Puts an SSO admin in the "Admin" group of the provider's tenant, and takes them out when they
    * lose the admin role. Admins get their markings from this group, not from {@code user_admin}.
+   * The group is the tenant's protected administrators group, so a second group named "Admin" never
+   * makes the lookup ambiguous.
    */
   public void mapAdminGroup(User user, String tenantId, boolean isAdmin) {
-    Optional<Group> adminGroup =
-        tenantGroupService.findByNameAndTenantId(PresetTenantData.ADMIN, tenantId);
+    Optional<Group> adminGroup = tenantGroupService.findAdminGroup(tenantId);
     if (adminGroup.isEmpty()) {
       log.warn(
           "No '{}' group in tenant {}, SSO admin role ignored", PresetTenantData.ADMIN, tenantId);
