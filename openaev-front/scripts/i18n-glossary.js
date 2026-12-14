@@ -1,12 +1,12 @@
 /* eslint-disable no-console */
-/* Terms that must never be translated (acronyms, standards, product names).
-   Consumed by i18n-checker.js. */
+/* Terms that must never be translated (acronyms, standards, product names), and product terms that must
+   keep the word the catalog already uses in each language. Consumed by i18n-checker.js. */
 import fs from 'node:fs';
 
 import { DEFAULT_LANG } from './constants/Lang.js';
 import { readLangFile, readLangFiles } from './i18n-lang-files.js';
 
-const { globalTerms } = JSON.parse(fs.readFileSync('scripts/i18n-glossary.json', 'utf8'));
+const { globalTerms, termTranslations } = JSON.parse(fs.readFileSync('scripts/i18n-glossary.json', 'utf8'));
 const english = readLangFile(DEFAULT_LANG);
 
 // Escaping: a term such as "C++" would make the RegExp throw without it.
@@ -59,6 +59,54 @@ export const collectGlossaryViolations = () => {
   }
 
   return violations;
+};
+
+// Product terms: when the English value holds the term, the translation must hold the stem of its language.
+// Stems are lowercase and matched as substrings, so "marcad" covers "marcado", "marcados", "Marcados".
+const translatedTerms = Object.entries(termTranslations).map(([term, { translations, exceptions }]) => ({
+  term,
+  inReference: wordRe(term),
+  translations,
+  exceptions,
+}));
+
+export const collectTermTranslationViolations = () => {
+  const violations = [];
+
+  for (const [lang, translations] of readLangFiles()) {
+    for (const [key, value] of Object.entries(translations)) {
+      const reference = english[key];
+      if (typeof reference !== 'string' || typeof value !== 'string') continue;
+      if (value === reference) continue; // not translated at all: reported by the untranslated check
+
+      for (const { term, inReference, translations: stems, exceptions } of translatedTerms) {
+        const stem = stems[lang];
+        if (!stem || Object.hasOwn(exceptions, key)) continue;
+        if (inReference.test(reference) && !value.toLowerCase().includes(stem)) {
+          violations.push({
+            lang,
+            term,
+            stem,
+            key,
+            reference,
+            value,
+          });
+        }
+      }
+    }
+  }
+
+  return violations;
+};
+
+export const reportTermTranslationViolations = (violations) => {
+  for (const v of violations) {
+    console.error(`${v.lang}.json — "${v.term}" must be translated with "${v.stem}"`);
+    console.error(`  key   : ${v.key.slice(0, 90)}`);
+    if (v.reference !== v.key) console.error(`  en    : ${v.reference.slice(0, 90)}`);
+    console.error(`  value : ${v.value.slice(0, 90)}`);
+  }
+  console.error(`Total: ${violations.length} term translation violation(s).`);
 };
 
 export const reportGlossaryViolations = (violations) => {
