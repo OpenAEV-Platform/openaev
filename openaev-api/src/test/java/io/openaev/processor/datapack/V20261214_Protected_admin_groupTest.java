@@ -16,6 +16,7 @@ import io.openaev.utils.fixtures.MarkingDefinitionFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.MarkingDefinitionComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -49,7 +50,10 @@ class V20261214_Protected_admin_groupTest extends IntegrationTest {
     markingDefinitionComposer.reset();
     entityManager
         .createNativeQuery(
-            "DELETE FROM groups WHERE tenant_id = ?1 AND (group_name = ?2 OR group_id = ?3)")
+            "DELETE FROM groups WHERE tenant_id = ?1 AND (group_name = ?2 OR group_id = ?3"
+                + " OR group_protected OR group_id IN (SELECT gr.group_id FROM groups_roles gr"
+                + " JOIN roles_capabilities rc ON rc.role_id = gr.role_id"
+                + " WHERE rc.capability = 'BYPASS'))")
         .setParameter(1, TENANT_ID)
         .setParameter(2, PresetTenantData.ADMIN)
         .setParameter(3, getUUIDFromName(ADMIN_ACCESS.groupId(), TENANT_ID))
@@ -71,6 +75,10 @@ class V20261214_Protected_admin_groupTest extends IntegrationTest {
   }
 
   private Group seedAdminGroup(Set<Capability> roleCapabilities) {
+    return seedGroup(PresetTenantData.ADMIN, roleCapabilities);
+  }
+
+  private Group seedGroup(String name, Set<Capability> roleCapabilities) {
     Role role =
         tenantRoleService.createRoleInternal(
             UUID.randomUUID().toString(),
@@ -78,7 +86,7 @@ class V20261214_Protected_admin_groupTest extends IntegrationTest {
             PresetTenantData.ADMIN,
             roleCapabilities,
             TENANT_ID);
-    Group group = TenantGroupFixture.getGroup(PresetTenantData.ADMIN);
+    Group group = TenantGroupFixture.getGroup(name);
     group.setTenant(entityManager.getReference(Tenant.class, TENANT_ID));
     group.setRoles(List.of(role));
     Group saved = groupRepository.save(group);
@@ -129,9 +137,44 @@ class V20261214_Protected_admin_groupTest extends IntegrationTest {
       List<Group> groups = adminGroups();
       assertThat(groups).extracting(Group::getId).containsExactly(existing.getId());
       assertThat(groups.getFirst().isProtectedGroup()).isTrue();
-      assertThat(groups.getFirst().getMarkings())
-          .extracting(MarkingDefinition::getId)
-          .contains(marking.getId());
+    }
+
+    @Test
+    @DisplayName("Given a renamed seeded admin group, should protect it without creating another")
+    void given_renamedSeededAdminGroup_should_protectItWithoutCreatingAnother() {
+      // Arrange: seeded with a random id, then renamed by the tenant administrator
+      Group renamed = seedGroup("Tenant administrators", Set.of(Capability.BYPASS));
+
+      // Act
+      boolean processed = dataPack.doProcess(new Tenant(TENANT_ID));
+
+      // Assert
+      assertThat(processed).isTrue();
+      assertThat(adminGroups()).isEmpty();
+      Group group = groupRepository.findById(renamed.getId()).orElseThrow();
+      assertThat(group.isProtectedGroup()).isTrue();
+      assertThat(group.getName()).isEqualTo("Tenant administrators");
+    }
+
+    @Test
+    @DisplayName("Given an adopted group with customised markings, should keep them")
+    void given_adoptedGroupWithCustomisedMarkings_should_keepThem() {
+      // Arrange: the tenant administrator revoked the markings and the automatic assignment
+      Group existing = seedAdminGroup(Set.of(Capability.BYPASS));
+      existing.setAutoNewMarking(false);
+      existing.setMarkings(new HashSet<>());
+      groupRepository.save(existing);
+
+      // Act
+      boolean processed = dataPack.doProcess(new Tenant(TENANT_ID));
+
+      // Assert
+      assertThat(processed).isTrue();
+      Group group = adminGroups().getFirst();
+      assertThat(group.getId()).isEqualTo(existing.getId());
+      assertThat(group.isProtectedGroup()).isTrue();
+      assertThat(group.isAutoNewMarking()).isFalse();
+      assertThat(group.getMarkings()).extracting(MarkingDefinition::getId).isEmpty();
     }
 
     @Test
