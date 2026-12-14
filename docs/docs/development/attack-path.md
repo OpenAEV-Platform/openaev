@@ -1,11 +1,12 @@
 # Attack path
 
-!!! warning "Proof of concept"
-
-    The attack-path execution store is a proof of concept (issue 6647). The design rationale and the
-    options weighed are in
-    `adr/ADR-003-attack-path-execution-store-on-postgresql.md` at the repository root; this guide is the
-    hands-on companion for developers building on the POC.
+> [!WARNING]
+> **Proof of concept**
+>
+> The attack-path execution store is a proof of concept (issue 6647). The design rationale and the
+> options weighed are in
+> `adr/ADR-003-attack-path-execution-store-on-postgresql.md` at the repository root; this guide is the
+> hands-on companion for developers building on the POC.
 
 ## 1. The big picture
 
@@ -65,9 +66,7 @@ erDiagram
         varchar target_ip
         text prevention_status
         text detection_status
-{%- if feature_visible("LOGGING_EXPECTATION") %}
-        text logging_status
-{%- endif %}
+        text logging_status "preview feature LOGGING_EXPECTATION"
         timestamp executed_at
         text command "short; Read A skips it too"
         text terminal_output "heavy, TOASTed, never read by the graph"
@@ -208,8 +207,7 @@ In full mode the service computes this per execution and folds to the worst; in 
 `GROUP BY` counts, per endpoint, the executions that are RED and those that are ORANGE (null-safe: a
 missing status counts as "not prevented" / "not detected"), and the worst non-zero bucket wins.
 
-{% if feature_visible("LOGGING_EXPECTATION") %}
-With the Logging expectation, `attackpath_execution_logging_status` stores the logging result of each
+With the Logging expectation (preview feature `LOGGING_EXPECTATION`), `attackpath_execution_logging_status` stores the logging result of each
 execution and a fourth severity sits between ORANGE and RED:
 
 - **YELLOW** — logged only: the security tool recorded the attack, without blocking or detecting it.
@@ -218,7 +216,6 @@ execution and a fourth severity sits between ORANGE and RED:
 The order becomes `RED > YELLOW > ORANGE > GREEN`, and the collapsed `GROUP BY` also counts the YELLOW
 executions. An execution recorded before the column existed has no logging status and counts as not
 logged.
-{% endif %}
 
 ## 6. Tenant isolation (multi-tenancy v2)
 
@@ -260,7 +257,7 @@ All endpoints live under `/api/attack-path` (and the tenant-prefixed
 | `GET /simulations/{id}/endpoint/findings?ref=` | one endpoint's finding-type and finding nodes |
 | `GET /simulations/{id}/endpoint/relations?ref=&page=&size=` | one endpoint's executions (feed) and grouped edges. The **executions are paged** (default 50, clamped to 200 — an over-sized request is clamped, never rejected) and the response carries `totalExecutions`; the **edges come back whole**, since they are bounded by the endpoint's in-degree and reference execution ids across page boundaries |
 | `GET /simulations/{id}/findings?category=&page=&size=` | a page of a widget category's findings for the drawer (credentials masked) |
-| `GET /simulations/{id}/executions/{executionId}` | one execution's Result & Terminal detail: command + output (credentials masked), ATT&CK techniques, payload detection remediations, and `securityPlatforms` — the platforms that prevented/detected it, with their per-platform status and linked alerts, resolved live from the inject's expectations. **Enterprise-gated**: without an active license the list comes back empty, which the panel renders as "attribution requires Enterprise Edition", never as an evaluated-negative verdict (see [Enterprise Edition](../administration/enterprise.md)). The verdict labels themselves (`Prevented`, `Not Detected`, `Pending`…) are the platform's expectation statuses, and a pending one turns negative only when the expiration manager says so — see [expectation management](../usage/run-and-evaluate/expectations/expectations.md). 404 if not in the caller's simulation |
+| `GET /simulations/{id}/executions/{executionId}` | one execution's Result & Terminal detail: command + output (credentials masked), ATT&CK techniques, payload detection remediations, and `securityPlatforms` — the platforms that prevented/detected it, with their per-platform status and linked alerts, resolved live from the inject's expectations. **Enterprise-gated**: without an active license the list comes back empty, which the panel renders as "attribution requires Enterprise Edition", never as an evaluated-negative verdict (see [Enterprise Edition](https://filigran.io/docs/start/editions/)). The verdict labels themselves (`Prevented`, `Not Detected`, `Pending`…) are the platform's expectation statuses, and a pending one turns negative only when the expiration manager says so — see [expectation management](https://filigran.io/docs/openaev/use/expectations/). 404 if not in the caller's simulation |
 | `POST /seed` | admin-only; generates synthetic data (see §8) |
 
 `ref` is an endpoint's `target_key` (asset id or raw value); the front reads it off the asset node's
@@ -319,14 +316,15 @@ flowchart LR
   decisions — so a nudge may still arrive within that cache's TTL after a permission is lost, and it
   is a notification the client cannot act on.
 
-!!! note "Upgrading an environment that already has attack-path data"
-
-    The migration that adds the versioning (`V6_20260730213000000__Add_attackpath_graph_version`)
-    creates two cursor indexes, on `attackpath_execution` and `attackpath_finding`. The build is not
-    `CONCURRENTLY`, so on very large projection tables it takes the table's write lock for the
-    duration and attack-path ingestion is briefly blocked. Upgrade **outside an active simulation
-    window**. The row-version columns themselves are `NOT NULL DEFAULT 0` and need no backfill:
-    existing rows read as version 0, which any `since = 0` delta includes.
+> [!NOTE]
+> **Upgrading an environment that already has attack-path data**
+>
+> The migration that adds the versioning (`V6_20260730213000000__Add_attackpath_graph_version`)
+> creates two cursor indexes, on `attackpath_execution` and `attackpath_finding`. The build is not
+> `CONCURRENTLY`, so on very large projection tables it takes the table's write lock for the
+> duration and attack-path ingestion is briefly blocked. Upgrade **outside an active simulation
+> window**. The row-version columns themselves are `NOT NULL DEFAULT 0` and need no backfill:
+> existing rows read as version 0, which any `since = 0` delta includes.
 
 ## 8. Enable, seed, explore
 
@@ -372,16 +370,17 @@ curl -X POST http://localhost:8080/api/attack-path/seed \
 The seed is reproducible: the same `seed` integer produces the same rows. Seeded simulation ids are
 `ap-seed-<seed>-sim-<n>`; `sim-0` is the largest.
 
-!!! note "Why the seed uses raw JDBC (the one inspector exception)"
-
-    The seed writes millions of rows with batched, multi-row **raw JDBC** that bypasses the tenant
-    inspector. This is safe: the inspector adds no guarantee to a plain `INSERT ... VALUES` (it passes
-    those through unchanged), and the seed sets `tenant_id` explicitly on every row — the exact guarantee
-    the ORM path would have given. Going through the inspector was measured at ~1,500 rows/s (it parses
-    every statement), which would make the full dataset (~20M rows once findings and links are counted)
-    take ~4 hours; raw JDBC is ~17x faster. The bypass
-    is admin-only, flag-gated, and isolated to the seed service (allowlisted with `@AllowRawJdbc`). It
-    must not spread to the read path.
+> [!NOTE]
+> **Why the seed uses raw JDBC (the one inspector exception)**
+>
+> The seed writes millions of rows with batched, multi-row **raw JDBC** that bypasses the tenant
+> inspector. This is safe: the inspector adds no guarantee to a plain `INSERT ... VALUES` (it passes
+> those through unchanged), and the seed sets `tenant_id` explicitly on every row — the exact guarantee
+> the ORM path would have given. Going through the inspector was measured at ~1,500 rows/s (it parses
+> every statement), which would make the full dataset (~20M rows once findings and links are counted)
+> take ~4 hours; raw JDBC is ~17x faster. The bypass
+> is admin-only, flag-gated, and isolated to the seed service (allowlisted with `@AllowRawJdbc`). It
+> must not spread to the read path.
 
 ### Explore the graph
 
