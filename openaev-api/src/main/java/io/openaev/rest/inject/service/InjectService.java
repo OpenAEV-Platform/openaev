@@ -2407,6 +2407,7 @@ public class InjectService {
   /**
    * Resolves a document of an inject in progress, for the holder of its authorisation code.
    *
+   * @param ctx the request's tenant scope
    * @param injectId the identifier of the owning inject
    * @param input the document identifier and authorisation code received with the inject
    * @return the document, in the inject's tenant
@@ -2414,8 +2415,10 @@ public class InjectService {
    *     is not one of the inject's documents
    * @throws ForbiddenException when the inject is not in progress or the code is invalid
    */
-  public Document getInjectDocumentOrThrow(String injectId, InjectAttachmentInput input) {
-    Inject inject = injectRepository.findById(injectId).orElseThrow(ElementNotFoundException::new);
+  @Transactional(readOnly = true)
+  public Document getInjectDocumentOrThrow(
+      TxCtx ctx, String injectId, InjectAttachmentInput input) {
+    Inject inject = injectInScope(ctx, injectId);
     if (!verifyInjectStatusIsInProgress(inject)
         || !verifyAuthorisationCode(injectId, input.getAuthorisation())) {
       throw new ForbiddenException("Access denied");
@@ -2429,7 +2432,9 @@ public class InjectService {
   /** Attached documents, the payload's file, and the document arguments of the inject content. */
   private Set<String> injectDocumentIds(Inject inject) {
     Set<String> ids = new HashSet<>();
-    inject.getDocuments().forEach(injectDocument -> ids.add(injectDocument.getDocument().getId()));
+    inject.getDocuments().stream()
+        .filter(InjectDocument::isAttached)
+        .forEach(injectDocument -> ids.add(injectDocument.getDocument().getId()));
     inject
         .getPayload()
         .ifPresent(

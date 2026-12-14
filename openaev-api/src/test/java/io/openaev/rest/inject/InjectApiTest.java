@@ -83,6 +83,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -708,29 +710,57 @@ class InjectApiTest extends IntegrationTest {
       resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isOk());
     }
 
+    private Inject persistInjectWithDocumentArgument(
+        ObjectNode content, String argumentDefaultValue) {
+      Inject injectWithContent = InjectFixture.getDefaultInject();
+      injectWithContent.setContent(content);
+      return persistInProgressInject(
+          injectComposer
+              .forInject(injectWithContent)
+              .withInjectorContract(
+                  injectorContractComposer
+                      .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                      .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()))
+                      .withPayload(
+                          payloadComposer.forPayload(
+                              PayloadFixture.createDefaultCommandWithArguments(
+                                  List.of(
+                                      PayloadFixture.createPayloadArgument(
+                                          "text_arg", PrimitiveType.Text, "not-a-document", null),
+                                      PayloadFixture.createPayloadArgument(
+                                          "doc_arg",
+                                          PrimitiveType.Document,
+                                          argumentDefaultValue,
+                                          null)))))));
+    }
+
     @Test
     @WithMockUser(isAdmin = true)
     @DisplayName("given a document argument set in the inject content, should download its file")
     void given_documentArgumentInContent_should_downloadFile() throws Exception {
       // -- ARRANGE --
       Document document = documentWithFile().persist().get();
-      Inject injectWithContent = InjectFixture.getDefaultInject();
-      injectWithContent.setContent(mapper.createObjectNode().put("doc_arg", document.getId()));
       Inject inject =
-          persistInProgressInject(
-              injectComposer
-                  .forInject(injectWithContent)
-                  .withInjectorContract(
-                      injectorContractComposer
-                          .forInjectorContract(
-                              InjectorContractFixture.createDefaultInjectorContract())
-                          .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()))
-                          .withPayload(
-                              payloadComposer.forPayload(
-                                  PayloadFixture.createDefaultCommandWithArguments(
-                                      List.of(
-                                          PayloadFixture.createPayloadArgument(
-                                              "doc_arg", PrimitiveType.Document, "", null)))))));
+          persistInjectWithDocumentArgument(
+              mapper.createObjectNode().put("doc_arg", document.getId()), "");
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest(name = "argument value in content: [{0}]")
+    @NullSource
+    @ValueSource(strings = {""})
+    @WithMockUser(isAdmin = true)
+    @DisplayName(
+        "given a document argument with no value in the inject content, should download its"
+            + " default document")
+    void given_documentArgumentWithoutValue_should_downloadDefaultDocument(String value)
+        throws Exception {
+      // -- ARRANGE --
+      Document document = documentWithFile().persist().get();
+      ObjectNode content = value == null ? null : mapper.createObjectNode().put("doc_arg", value);
+      Inject inject = persistInjectWithDocumentArgument(content, document.getId());
 
       // -- ACT & ASSERT --
       resolve(inject, document.getId(), AUTHORISATION_CODE).andExpect(status().isOk());
@@ -797,6 +827,21 @@ class InjectApiTest extends IntegrationTest {
 
       // -- ACT & ASSERT --
       resolve(inject, otherDocument.getId(), AUTHORISATION_CODE).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document linked to the inject but not attached, should be not found")
+    void given_documentNotAttached_should_returnNotFound() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      InjectComposer.Composer injectWithDocument =
+          injectComposer.forInject(InjectFixture.getDefaultInject()).withDocument(document);
+      injectWithDocument.get().getDocuments().getFirst().setAttached(false);
+      Inject inject = persistInProgressInject(injectWithDocument);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isNotFound());
     }
   }
 

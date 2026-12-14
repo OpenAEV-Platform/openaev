@@ -23,6 +23,7 @@ import io.openaev.database.specification.InjectSpecification;
 import io.openaev.database.specification.SpecificationUtils;
 import io.openaev.rest.atomic_testing.form.ExecutionTraceOutput;
 import io.openaev.rest.atomic_testing.form.InjectStatusOutput;
+import io.openaev.rest.document.DocumentDownloadResponse;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
@@ -61,6 +62,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -791,7 +793,6 @@ public class InjectApi extends RestBehavior {
     @ApiResponse(responseCode = "404", description = "Document not found")
   })
   @PostMapping(TENANT_INJECT_URI + "/{injectId}/attachment/document")
-  @Transactional(readOnly = true)
   @AccessControl(
       resourceId = "#injectId",
       actionPerformed = Action.RESOLVE,
@@ -801,7 +802,8 @@ public class InjectApi extends RestBehavior {
       @PathVariable @NotBlank String injectId,
       @RequestBody @Valid InjectAttachmentInput input) {
     requireInjectInScope(ctx, injectId);
-    Document document = injectService.getInjectDocumentOrThrow(injectId, input);
-    return documentService.buildDocumentDownloadResponse(document, document.getTenant().getId());
+    Document document = injectService.getInjectDocumentOrThrow(ctx, injectId, input);
+    InputStream file = documentService.openFile(document, document.getTenant().getId());
+    return DocumentDownloadResponse.of(document, file);
   }
 }

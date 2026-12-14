@@ -375,7 +375,7 @@ public class DocumentApi extends RestBehavior {
     // document is addressed by its own id, so its own tenant is where its bytes belong. The
     // argument locates the object, it does not check anything, unlike the routes that reach a
     // document through a parent and pass the parent's tenant.
-    return documentService.buildDocumentDownloadResponse(document, tenantIdOf(document));
+    return downloadResponse(document, tenantIdOf(document));
   }
 
   @GetMapping(TENANT_DOCUMENT_API + "/{documentId}/agent-file")
@@ -393,11 +393,17 @@ public class DocumentApi extends RestBehavior {
     Document document = documentService.document(documentId);
     // Same as above: the scope of the lookup is the boundary, the owning tenant only locates the
     // object.
-    return documentService.buildDocumentDownloadResponse(document, tenantIdOf(document));
+    return downloadResponse(document, tenantIdOf(document));
   }
 
   private static String tenantIdOf(TenantBase entity) {
     return entity.getTenant().getId();
+  }
+
+  private ResponseEntity<InputStreamResource> downloadResponse(
+      Document document, String owningTenantId) {
+    return DocumentDownloadResponse.of(
+        document, documentService.openFile(document, owningTenantId));
   }
 
   private ResponseEntity<InputStreamResource> downloadCollectorImage(
@@ -429,11 +435,9 @@ public class DocumentApi extends RestBehavior {
     // The logo is served under the security platform's tenant, the parent it is reached through: a
     // document bound from another tenant is treated as missing, never streamed to this caller.
     if (theme.equals("dark") && securityPlatform.getLogoDark() != null) {
-      return documentService.buildDocumentDownloadResponse(
-          securityPlatform.getLogoDark(), tenantIdOf(securityPlatform));
+      return downloadResponse(securityPlatform.getLogoDark(), tenantIdOf(securityPlatform));
     } else if (securityPlatform.getLogoLight() != null) {
-      return documentService.buildDocumentDownloadResponse(
-          securityPlatform.getLogoLight(), tenantIdOf(securityPlatform));
+      return downloadResponse(securityPlatform.getLogoLight(), tenantIdOf(securityPlatform));
     } else {
       return downloadCollectorImage(tenantIdOf(securityPlatform), FAKE_DETECTOR);
     }
@@ -462,11 +466,9 @@ public class DocumentApi extends RestBehavior {
     // The logo is served under the channel's tenant, the parent it is reached through: a document
     // bound from another tenant is treated as missing, never streamed to this caller.
     if (theme.equals("dark") && channel.getLogoDark() != null) {
-      return documentService.buildDocumentDownloadResponse(
-          channel.getLogoDark(), tenantIdOf(channel));
+      return downloadResponse(channel.getLogoDark(), tenantIdOf(channel));
     } else if (channel.getLogoLight() != null) {
-      return documentService.buildDocumentDownloadResponse(
-          channel.getLogoLight(), tenantIdOf(channel));
+      return downloadResponse(channel.getLogoLight(), tenantIdOf(channel));
     } else {
       return downloadCollectorImage(tenantIdOf(channel), FAKE_DETECTOR);
     }
