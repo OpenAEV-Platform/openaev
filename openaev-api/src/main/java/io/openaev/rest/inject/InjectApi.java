@@ -77,6 +77,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.bind.annotation.*;
@@ -793,6 +794,7 @@ public class InjectApi extends RestBehavior {
     @ApiResponse(responseCode = "404", description = "Document not found")
   })
   @PostMapping(TENANT_INJECT_URI + "/{injectId}/attachment/document")
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   @AccessControl(
       resourceId = "#injectId",
       actionPerformed = Action.RESOLVE,
@@ -801,7 +803,6 @@ public class InjectApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable @NotBlank String injectId,
       @RequestBody @Valid InjectAttachmentInput input) {
-    requireInjectInScope(ctx, injectId);
     Document document = injectService.getInjectDocumentOrThrow(ctx, injectId, input);
     InputStream file = documentService.openFile(document, document.getTenant().getId());
     return DocumentDownloadResponse.of(document, file);
