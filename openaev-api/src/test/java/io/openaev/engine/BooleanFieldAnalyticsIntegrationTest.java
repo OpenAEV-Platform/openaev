@@ -8,8 +8,6 @@ import io.openaev.annotation.EsQueryable;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Filters;
-import io.openaev.database.raw.RawGrant;
-import io.openaev.database.raw.RawUserAuth;
 import io.openaev.engine.api.CountRuntime;
 import io.openaev.engine.api.FlatConfiguration;
 import io.openaev.engine.api.StructuralHistogramWidget;
@@ -17,6 +15,7 @@ import io.openaev.engine.api.WidgetConfigurationWithSeries.Series;
 import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.query.EsSeries;
 import io.openaev.engine.query.EsSeriesData;
+import io.openaev.engine.security.EngineReadScope;
 import io.openaev.schema.PropertySchema;
 import io.openaev.schema.SchemaUtils;
 import io.openaev.utils.CustomDashboardTimeRange;
@@ -30,7 +29,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.*;
@@ -59,25 +57,8 @@ class BooleanFieldAnalyticsIntegrationTest extends IntegrationTest {
   @Autowired private EngineContext engineContext;
   @Autowired private EndpointComposer endpointComposer;
 
-  private static final String ADMIN_USER_ID = "test-admin-" + UUID.randomUUID();
 
-  private static final RawUserAuth ADMIN_USER =
-      new RawUserAuth() {
-        @Override
-        public String getUser_id() {
-          return ADMIN_USER_ID;
-        }
-
-        @Override
-        public boolean getUser_admin() {
-          return true;
-        }
-
-        @Override
-        public Set<RawGrant> getUser_grants() {
-          return Set.of();
-        }
-      };
+  private static final EngineReadScope ADMIN_USER = EngineReadScope.unrestricted(null);
 
   @BeforeEach
   void resetIndexAndComposers() throws IOException {
