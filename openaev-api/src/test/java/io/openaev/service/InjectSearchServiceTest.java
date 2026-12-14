@@ -16,7 +16,6 @@ import io.openaev.database.repository.TeamRepository;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
 import io.openaev.rest.atomic_testing.form.InjectResultOutput;
 import io.openaev.service.InjectVisibleStatusService.StoredStatus;
-import io.openaev.utils.ResultUtils;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -48,7 +47,6 @@ class InjectSearchServiceTest {
   @Mock private HealthCheckUtils healthCheckUtils;
   @Mock private EntityManager entityManager;
   @Mock private InjectVisibleStatusService injectVisibleStatusService;
-  @Mock private ResultUtils resultUtils;
 
   @Mock(answer = org.mockito.Answers.RETURNS_DEEP_STUBS)
   private HibernateCriteriaBuilder criteriaBuilder;
@@ -58,9 +56,6 @@ class InjectSearchServiceTest {
   @BeforeEach
   void injectEntityManager() {
     ReflectionTestUtils.setField(injectSearchService, "entityManager", entityManager);
-    lenient()
-        .when(resultUtils.recomputeRawGroupScores(any()))
-        .thenAnswer(invocation -> invocation.getArgument(0));
   }
 
   @Nested

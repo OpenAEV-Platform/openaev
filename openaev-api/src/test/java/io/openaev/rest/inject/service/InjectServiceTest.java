@@ -48,7 +48,6 @@ import io.openaev.service.payload.PayloadRevocationService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.telemetry.metric_collectors.CredentialMetricCollector;
 import io.openaev.utils.InjectUtils;
-import io.openaev.utils.ResultUtils;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.AssetGroupFixture;
@@ -95,7 +94,6 @@ class InjectServiceTest {
   @Mock private AgentRepository agentRepository;
   @Mock private SecretReferenceService secretReferenceService;
   @Mock private PreviewFeatureService previewFeatureService;
-  @Mock private ResultUtils resultUtils;
   @Mock private PayloadRevocationService payloadRevocationService;
   @Mock private ExecutionTraceRepository executionTraceRepository;
   @Mock private InjectAuthorisationRepository injectAuthorisationRepository;
@@ -208,8 +206,7 @@ class InjectServiceTest {
                 payloadRevocationService,
                 injectorContractContentUtils),
             mapper,
-            injectVisibleStatusService,
-            resultUtils));
+            injectVisibleStatusService));
     ReflectionTestUtils.setField(
         injectService, "injectorContractContentUtils", injectorContractContentUtils);
   }

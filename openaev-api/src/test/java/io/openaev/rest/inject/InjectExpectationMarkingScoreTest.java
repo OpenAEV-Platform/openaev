@@ -38,18 +38,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Covers issue #8551 (epic #8171, ADR-016) end to end, through real HTTP endpoints and real
- * marking-clearance filtering: an asset group's DETECTION (all-assets mode) and PREVENTION
- * (at-least-one-asset mode) expectations are built from a GREEN member that succeeds and a RED
- * member that fails the other way around, so the two validation modes disagree depending on which
- * member a viewer can see.
- *
- * <p>Seeding follows {@code AssetMarkingIsolationTest}: raw JDBC for {@code marking_ids} and {@code
- * groups_markings}, {@code @TestPropertySource} to activate marking filtering on {@code assets} for
- * this class only. See {@code InjectExpectationMarkingDisabledScoreTest} for the control case where
- * that activation is absent.
- */
+/** A viewer sees an asset group score computed from the assets their markings let them see. */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestPropertySource(properties = "openaev.marking.active-tables=assets")

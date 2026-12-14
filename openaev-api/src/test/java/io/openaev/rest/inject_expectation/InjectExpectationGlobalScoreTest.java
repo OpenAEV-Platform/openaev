@@ -12,6 +12,8 @@ import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.ResultUtils;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utilstest.RowTenantScope;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +47,7 @@ class InjectExpectationGlobalScoreTest extends IntegrationTest {
   @Autowired private InjectExpectationRepository injectExpectationRepository;
   @Autowired private ResultUtils resultUtils;
   @Autowired private RowTenantScope rowTenantScope;
+  @PersistenceContext private EntityManager entityManager;
 
   private InjectorContract savedInjectorContract;
   private Asset asset1;
@@ -135,6 +138,9 @@ class InjectExpectationGlobalScoreTest extends IntegrationTest {
     assertThat(raws.get(0).getAsset_id()).isNull();
     assertThat(raws.get(0).getAsset_group_id()).isEqualTo(assetGroup.getId());
 
+    entityManager.flush();
+    entityManager.clear();
+
     List<ExpectationResultsByType> results =
         resultUtils.computeGlobalExpectationResults(Set.of(inject.getId()));
 
@@ -162,6 +168,9 @@ class InjectExpectationGlobalScoreTest extends IntegrationTest {
     saveVulnerabilityExpectation(inject, asset1, assetGroup, 100.0, true);
     saveVulnerabilityExpectation(inject, asset2, assetGroup, 0.0, true);
     saveVulnerabilityExpectation(inject, asset3, assetGroup, 0.0, true);
+
+    entityManager.flush();
+    entityManager.clear();
 
     List<ExpectationResultsByType> results =
         resultUtils.computeGlobalExpectationResults(Set.of(inject.getId()));
@@ -206,6 +215,9 @@ class InjectExpectationGlobalScoreTest extends IntegrationTest {
     assertThat(raws)
         .noneMatch(
             raw -> asset2.getId().equals(raw.getAsset_id()) && raw.getAsset_group_id() != null);
+
+    entityManager.flush();
+    entityManager.clear();
 
     List<ExpectationResultsByType> results =
         resultUtils.computeGlobalExpectationResults(Set.of(inject.getId()));

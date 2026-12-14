@@ -17,6 +17,7 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.expectation.ExpectationType;
 import io.openaev.rest.inject.form.InjectExpectationResultsByAttackPattern;
 import io.openaev.utils.InjectExpectationResultUtils;
+import io.openaev.utils.InjectUtils;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
 import java.util.function.BiFunction;
@@ -49,6 +50,7 @@ public class InjectExpectationMapper {
 
   private final InjectRepository injectRepository;
   private final ObjectMapper objectMapper;
+  private final InjectUtils injectUtils;
 
   /**
    * Build ExpectationResultsByType from injectContent
@@ -112,20 +114,23 @@ public class InjectExpectationMapper {
    *
    * @param attackPattern
    * @param injects
-   * @param scoringExpectationsByInjectId each inject's marking-recomputed scoring expectations (see
-   *     {@code ResultUtils#computeInjectExpectationResults}), keyed by inject id
    * @return List of InjectExpectationResultsByAttackPattern
    */
   public InjectExpectationResultsByAttackPattern toInjectExpectationResultsByAttackPattern(
-      final AttackPattern attackPattern,
-      @NotNull final List<Inject> injects,
-      @NotNull final Map<String, List<BaseInjectExpectation>> scoringExpectationsByInjectId) {
+      final AttackPattern attackPattern, @NotNull final List<Inject> injects) {
 
     return InjectExpectationResultsByAttackPattern.builder()
         .results(
             injects.stream()
                 .map(
                     inject -> {
+                      // Use primary expectations, fall back to all expectations when primary is
+                      // empty (e.g. only agent-level expectations exist) to compute real scores
+                      List<BaseInjectExpectation> primary =
+                          injectUtils.getPrimaryExpectations(inject);
+                      List<BaseInjectExpectation> expectations =
+                          primary.isEmpty() ? new ArrayList<>(inject.getExpectations()) : primary;
+
                       InjectExpectationResultsByAttackPattern.InjectExpectationResultsByType
                           result =
                               new InjectExpectationResultsByAttackPattern
@@ -135,9 +140,7 @@ public class InjectExpectationMapper {
                       result.setResults(
                           extractExpectationResults(
                               inject.getContent(),
-                              Objects.requireNonNull(
-                                  scoringExpectationsByInjectId.get(inject.getId()),
-                                  "No scoring expectations for inject " + inject.getId()),
+                              expectations,
                               InjectExpectationResultUtils::getScores));
                       return result;
                     })

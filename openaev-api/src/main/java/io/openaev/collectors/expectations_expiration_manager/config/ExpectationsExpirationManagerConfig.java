@@ -1,6 +1,5 @@
 package io.openaev.collectors.expectations_expiration_manager.config;
 
-import io.openaev.database.model.InjectExpectationResult;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -12,7 +11,7 @@ import org.springframework.context.annotation.Configuration;
 @Setter
 public class ExpectationsExpirationManagerConfig {
 
-  public static final String COLLECTOR_ID = InjectExpectationResult.EXPIRATION_MANAGER_SOURCE_ID;
+  public static final String COLLECTOR_ID = "96e476e0-b9c4-4660-869c-98585adf754d";
 
   private boolean enable = true;
   private String id = COLLECTOR_ID;
