@@ -2,6 +2,7 @@ package io.openaev.processor.datapack;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
@@ -12,10 +13,18 @@ import io.openaev.database.model.CredentialSecretReference.CREDENTIAL_AUTH_METHO
 import io.openaev.database.model.CredentialSecretReference.CREDENTIAL_TYPE;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.SecretReference;
+import io.openaev.database.model.Step;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
+import io.openaev.database.repository.StepRepository;
 import io.openaev.processor.MigrationProcessingResult;
+import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.StepFixture;
+import io.openaev.utils.fixtures.WorkflowFixture;
+import io.openaev.utils.fixtures.composers.ExerciseComposer;
+import io.openaev.utils.fixtures.composers.StepComposer;
+import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
@@ -73,7 +82,14 @@ class V20261208MigrateInjectLegacyCredentialsIntegrationTest extends Integration
   @Autowired private TenantScopedTransaction tenantTx;
 
   private final ObjectMapper objectMapper = new ObjectMapper();
+  @Autowired private StepRepository stepRepository;
+  @Autowired private StepComposer stepComposer;
+  @Autowired private WorkflowComposer workflowComposer;
+  @Autowired private ExerciseComposer exerciseComposer;
+
   private final List<String> injectIds = new ArrayList<>();
+  private final List<String> workflowIds = new ArrayList<>();
+  private final List<String> simulationIds = new ArrayList<>();
 
   @BeforeEach
   void setUp() {
@@ -212,6 +228,121 @@ class V20261208MigrateInjectLegacyCredentialsIntegrationTest extends Integration
   }
 
   @Nested
+  @DisplayName("Content that must not lose its secret")
+  class ContentKeptAsIs {
+
+    @Test
+    @DisplayName("Should select the credential manager when the content names no credential source")
+    void given_noCredentialSource_should_setCredentialManager() {
+      // Arrange
+      String injectId = persistInject(AWS_CONTENT);
+
+      // Act
+      processForDefaultTenant();
+
+      // Assert
+      inScope(
+          () -> {
+            assertThat(findInject(injectId).getContent().get("credential_source").asText())
+                .isEqualTo("credential_manager");
+            return null;
+          });
+    }
+
+    @Test
+    @DisplayName("Should keep the secret of an inject whose AWS region no credential can hold")
+    void given_unsupportedAwsRegion_should_leaveInjectUntouched() {
+      // Arrange
+      String injectId = persistInject(AWS_CONTENT.replace("us-east-1", "cn-north-1"));
+
+      // Act
+      processForDefaultTenant();
+
+      // Assert
+      inScope(
+          () -> {
+            Inject inject = findInject(injectId);
+            assertThat(inject.getSecretReferences()).isEmpty();
+            assertThat(inject.getContent().get("aws_region").asText()).isEqualTo("cn-north-1");
+            assertThat(inject.getContent().has("aws_secret_access_key")).isTrue();
+            return null;
+          });
+    }
+  }
+
+  @Nested
+  @DisplayName("Large volumes and chaining templates")
+  class VolumesAndTemplates {
+
+    @Test
+    @DisplayName("Should migrate every inject when they exceed one batch")
+    void given_moreInjectsThanABatch_should_migrateAll() {
+      // Arrange
+      List<String> ids = new ArrayList<>();
+      for (int i = 0; i < 105; i++) {
+        ids.add(persistInject(AWS_CONTENT));
+      }
+
+      // Act
+      processForDefaultTenant();
+
+      // Assert
+      inScope(
+          () -> {
+            assertThat(ids)
+                .allSatisfy(
+                    id -> {
+                      Inject inject = findInject(id);
+                      assertThat(inject.getSecretReferences()).hasSize(1);
+                      assertThat(inject.getContent().has("aws_secret_access_key")).isFalse();
+                    });
+            return null;
+          });
+    }
+
+    @Test
+    @DisplayName("Should migrate the secret of a chaining step template and share the credential")
+    void given_stepTemplateWithLegacySecret_should_selectSharedCredential() throws Exception {
+      // Arrange
+      String injectId = persistInject(AWS_CONTENT);
+      String data =
+          objectMapper
+              .createObjectNode()
+              .set("inject_content", objectMapper.readTree(AWS_CONTENT))
+              .toString();
+      Step template = StepFixture.getDefaultStepTemplate();
+      template.setData(data);
+      StepComposer.Composer step = stepComposer.forStep(template);
+      WorkflowComposer.Composer workflow =
+          workflowComposer
+              .forWorkflow(WorkflowFixture.getDefaultWorkflowTemplate())
+              .withSimulation(exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()))
+              .withStep(step);
+      inScope(() -> workflow.persist());
+      String stepId = step.get().getId();
+      workflowIds.add(workflow.get().getId());
+      simulationIds.add(workflow.get().getSimulation().getId());
+
+      // Act
+      processForDefaultTenant();
+
+      // Assert
+      inScope(
+          () -> {
+            String injectCredential = findInject(injectId).getSecretReferences().get(0).getId();
+            JsonNode migrated = readJson(stepRepository.findById(stepId).orElseThrow().getData());
+            assertThat(migrated.get("inject_secret_references")).hasSize(1);
+            assertThat(migrated.get("inject_secret_references").get(0).asText())
+                .isEqualTo(injectCredential);
+            assertThat(migrated.get("inject_content").has("aws_secret_access_key")).isFalse();
+            assertThat(migrated.get("inject_content").get("credential_source").asText())
+                .isEqualTo("credential_manager");
+            return null;
+          });
+    }
+  }
+
+  @Nested
   @DisplayName("DataPack idempotence")
   class DataPackIdempotence {
 
@@ -241,6 +372,11 @@ class V20261208MigrateInjectLegacyCredentialsIntegrationTest extends Integration
 
   private MigrationProcessingResult processForDefaultTenant() {
     return inScope(() -> dataPack.process(new Tenant(Tenant.DEFAULT_TENANT_UUID)));
+  }
+
+  @SneakyThrows
+  private JsonNode readJson(String json) {
+    return objectMapper.readTree(json);
   }
 
   @SneakyThrows
@@ -294,6 +430,15 @@ class V20261208MigrateInjectLegacyCredentialsIntegrationTest extends Integration
                 executeNative("DELETE FROM injects WHERE inject_id = ?1", injectId);
               });
           injectIds.clear();
+          workflowIds.forEach(
+              id -> {
+                executeNative("DELETE FROM steps WHERE step_workflow_id = ?1", id);
+                executeNative("DELETE FROM workflows WHERE workflow_id = ?1", id);
+              });
+          workflowIds.clear();
+          simulationIds.forEach(
+              id -> executeNative("DELETE FROM exercises WHERE exercise_id = ?1", id));
+          simulationIds.clear();
           executeNative(
               "DELETE FROM injects_secret_references WHERE secret_reference_id IN "
                   + migratedCredentialIds,

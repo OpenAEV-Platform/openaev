@@ -1,43 +1,46 @@
 package io.openaev.processor.datapack;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.database.model.AwsRegion;
+import io.openaev.api.credentials.form.CredentialInput;
 import io.openaev.database.model.AzureEnvironments;
 import io.openaev.database.model.CredentialSecretReference;
 import io.openaev.database.model.CredentialSecretReference.CREDENTIAL_AUTH_METHOD;
 import io.openaev.database.model.CredentialSecretReference.CREDENTIAL_TYPE;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.SecretReference;
-import io.openaev.database.model.Tag;
+import io.openaev.database.model.Step;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.tag.TagService;
 import io.openaev.rest.tag.form.TagCreateInput;
-import io.openaev.secrets.provider.SecretStoreRequest;
 import io.openaev.secrets.provider.SecretsProvider;
 import io.openaev.secrets.provider.SecretsProviderResolver;
 import io.openaev.service.DataPackService;
+import io.openaev.service.chaining.StepService;
+import io.openaev.service.credential.CredentialService;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * Moves the plaintext cloud secrets that injects kept in their content (AWS access key, Azure
- * service principal, GCP service account) into credentials selected on the inject, the way the
- * credential selection of the inject form does. An identical secret becomes one credential shared
- * by its injects, tagged {@value #MIGRATED_TAG_NAME}. A secret that cannot become a valid
- * credential stays in its inject, which is logged by id without any value.
+ * Moves the plaintext cloud secrets that injects, and the chaining step templates that create
+ * injects, kept in their content (AWS access key, Azure service principal, GCP service account)
+ * into credentials selected on the inject, the way the credential selection of the inject form
+ * does. An identical secret becomes one credential shared by its injects, tagged {@value
+ * #MIGRATED_TAG_NAME}. A secret that cannot become a valid credential stays in its inject, which is
+ * logged by id without any value.
  */
 @Component
 @Slf4j
@@ -49,27 +52,20 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
 
   private static final String CREDENTIAL_SOURCE_KEY = "credential_source";
   private static final String CREDENTIAL_SOURCE_CREDENTIAL_MANAGER = "credential_manager";
+  private static final String STEP_INJECT_CONTENT = "inject_content";
+  private static final String STEP_SECRET_REFERENCES = "inject_secret_references";
 
   private static final String AWS_SECRET_ACCESS_KEY = "aws_secret_access_key";
-  private static final String AWS_ACCESS_KEY_ID = "aws_access_key_id";
-  private static final String AWS_SESSION_TOKEN = "aws_session_token";
-  private static final String AWS_REGION = "aws_region";
-  private static final String AWS_ACCOUNT_ID = "aws_account_id";
-  private static final String AWS_ENDPOINT_URL = "aws_endpoint_url";
   private static final String AZURE_CLIENT_SECRET = "azure_client_secret";
-  private static final String AZURE_CLIENT_ID = "azure_client_id";
-  private static final String AZURE_TENANT_ID = "azure_tenant_id";
-  private static final String AZURE_SUBSCRIPTION_ID = "azure_subscription_id";
-  private static final String AZURE_PROVIDER = "azure_provider";
   private static final String GCP_SERVICE_ACCOUNT_JSON = "gcp_service_account_json";
   private static final String GCP_SERVICE_ACCOUNT_KEY = "gcp_service_account_key";
-  private static final String GCP_PROJECT_ID = "gcp_project_id";
 
-  private static final AwsRegion DEFAULT_AWS_REGION = AwsRegion.US_EAST_1;
+  private static final String DEFAULT_AWS_REGION = "us-east-1";
   private static final String DEFAULT_AZURE_ENVIRONMENT = "AzureCloud";
 
   // Native: a LIKE prefilter over the raw JSON text, which JPQL cannot express on the converted
-  // content attribute. Read-only, so no listener side effect is lost. An empty value still
+  // content attribute. Read-only, so no listener side effect is lost. injects is a gated tenant
+  // table: the inspector scopes it to the tenant of the datapack transaction. An empty value still
   // matches: the parsed content decides.
   private static final String LEGACY_INJECT_IDS_QUERY =
       "SELECT inject_id FROM injects WHERE inject_id > :afterId AND ("
@@ -82,39 +78,61 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
   private final EntityManager entityManager;
   private final SecretsProviderResolver secretsProviderResolver;
   private final TagService tagService;
+  private final CredentialService credentialService;
+  private final StepService stepService;
+  private final ObjectMapper objectMapper;
 
   public V20261208_Migrate_inject_legacy_credentials(
       DataPackService dataPackService,
       EntityManager entityManager,
       SecretsProviderResolver secretsProviderResolver,
-      TagService tagService) {
+      TagService tagService,
+      CredentialService credentialService,
+      StepService stepService,
+      ObjectMapper objectMapper) {
     super(dataPackService);
     this.entityManager = entityManager;
     this.secretsProviderResolver = secretsProviderResolver;
     this.tagService = tagService;
+    this.credentialService = credentialService;
+    this.stepService = stepService;
+    // The content carries many keys that are not credential fields.
+    this.objectMapper =
+        objectMapper.copy().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
   }
 
   /**
-   * One credential found in a content.
+   * What the legacy content of one cloud holds.
    *
-   * @param identity what makes two credentials the same secret, for deduplication
+   * @param fields the credential fields, under the names of {@link CredentialInput}
+   * @param gcpPrivateKey the GCP key file content, null for the other clouds
    * @param keysToRemove the content keys the credential now holds, to strip from the content
    */
   private record LegacyCredential(
       CREDENTIAL_TYPE type,
       CREDENTIAL_AUTH_METHOD method,
-      List<String> identity,
-      SecretStoreRequest request,
-      List<String> keysToRemove) {}
+      ObjectNode fields,
+      String gcpPrivateKey,
+      List<String> keysToRemove) {
+
+    /** What makes two credentials the same secret, for deduplication. */
+    JsonNode identity() {
+      ObjectNode identity = fields.deepCopy();
+      identity.put("credential_type", type.name());
+      if (gcpPrivateKey != null) {
+        identity.put("gcp_private_key", gcpPrivateKey);
+      }
+      return identity;
+    }
+  }
 
   /** The credentials created so far by one run, so that the same secret is stored once. */
   private static final class Run {
     private final SecretsProvider provider;
-    private final Map<List<String>, CredentialSecretReference> credentialsByIdentity =
-        new HashMap<>();
+    private final Map<JsonNode, String> credentialIdsByIdentity = new HashMap<>();
     private final Map<CREDENTIAL_TYPE, Integer> createdByType =
         new EnumMap<>(CREDENTIAL_TYPE.class);
-    private Set<Tag> migratedTag;
+    private String migratedTagId;
 
     private Run(SecretsProvider provider) {
       this.provider = provider;
@@ -124,6 +142,18 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
   @Override
   protected boolean doProcess(Tenant tenant) {
     Run run = new Run(secretsProviderResolver.resolveLocalProvider(tenant.getId()));
+    int injects = migrateInjects(run, tenant);
+    int steps = migrateSteps(run, tenant);
+    log.info(
+        "Migrated the legacy credentials of {} injects and {} chaining step templates.",
+        injects,
+        steps);
+    return true;
+  }
+
+  // -- Injects --
+
+  private int migrateInjects(Run run, Tenant tenant) {
     int migrated = 0;
     String afterInjectId = "";
     List<Inject> batch = findBatch(afterInjectId);
@@ -134,11 +164,13 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
         }
       }
       entityManager.flush();
+      // Written rows are not read again: detach them so a large tenant does not keep every inject
+      // in the session, nor have it checked for changes at each flush.
+      batch.forEach(entityManager::detach);
       afterInjectId = batch.get(batch.size() - 1).getId();
       batch = findBatch(afterInjectId);
     }
-    log.info("Migrated the legacy credentials of {} injects.", migrated);
-    return true;
+    return migrated;
   }
 
   private List<Inject> findBatch(String afterInjectId) {
@@ -162,175 +194,201 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
       return false;
     }
     ObjectNode content = inject.getContent().deepCopy();
-    List<LegacyCredential> legacyCredentials = new ArrayList<>();
-    collect(
-        "AWS", aws(content), hasValue(content, AWS_SECRET_ACCESS_KEY), inject, legacyCredentials);
-    collect(
-        "Azure", azure(content), hasValue(content, AZURE_CLIENT_SECRET), inject, legacyCredentials);
-    collect("GCP", gcp(content), gcpKey(content) != null, inject, legacyCredentials);
-    if (legacyCredentials.isEmpty()) {
+    if (!hasLegacySecret(content)) {
       return false;
     }
     if (!inject.getSecretReferences().isEmpty()) {
       log.warn("Inject {} already has a credential selected, it is left as is.", inject.getId());
       return false;
     }
-
-    List<SecretReference> secretReferences = new ArrayList<>();
-    for (LegacyCredential legacy : legacyCredentials) {
-      credentialFor(run, tenant, legacy)
-          .ifPresent(
-              credential -> {
-                secretReferences.add(credential);
-                legacy.keysToRemove().forEach(content::remove);
-              });
-    }
-    if (secretReferences.isEmpty()) {
+    List<String> credentialIds = convertContent(run, tenant, content, "Inject " + inject.getId());
+    if (credentialIds.isEmpty()) {
       return false;
     }
-    if (content.has(CREDENTIAL_SOURCE_KEY)) {
-      content.put(CREDENTIAL_SOURCE_KEY, CREDENTIAL_SOURCE_CREDENTIAL_MANAGER);
-    }
+    List<SecretReference> credentials = new ArrayList<>();
+    credentialIds.forEach(
+        id -> credentials.add(entityManager.find(CredentialSecretReference.class, id)));
     inject.setContent(content);
-    inject.setSecretReferences(secretReferences);
+    inject.setSecretReferences(credentials);
     return true;
   }
 
-  private Optional<CredentialSecretReference> credentialFor(
-      Run run, Tenant tenant, LegacyCredential legacy) {
-    CredentialSecretReference existing = run.credentialsByIdentity.get(legacy.identity());
+  // -- Chaining step templates --
+
+  private int migrateSteps(Run run, Tenant tenant) {
+    List<Step> updated = new ArrayList<>();
+    for (Step step : stepService.findTemplateStepsWithLegacyCloudSecrets(tenant.getId())) {
+      migrate(run, tenant, step)
+          .ifPresent(
+              data -> {
+                step.setData(data);
+                updated.add(step);
+              });
+    }
+    stepService.saveSteps(updated);
+    return updated.size();
+  }
+
+  private Optional<String> migrate(Run run, Tenant tenant, Step step) {
+    JsonNode data;
+    try {
+      data = objectMapper.readTree(step.getData());
+    } catch (JsonProcessingException e) {
+      log.warn("Unreadable data of chaining step {}: left as is.", step.getId());
+      return Optional.empty();
+    }
+    if (!(data instanceof ObjectNode root)
+        || !(root.get(STEP_INJECT_CONTENT) instanceof ObjectNode content)
+        || !hasLegacySecret(content)) {
+      return Optional.empty();
+    }
+    if (root.path(STEP_SECRET_REFERENCES).size() > 0) {
+      log.warn(
+          "Chaining step {} already has a credential selected, it is left as is.", step.getId());
+      return Optional.empty();
+    }
+    List<String> credentialIds =
+        convertContent(run, tenant, content, "Chaining step " + step.getId());
+    if (credentialIds.isEmpty()) {
+      return Optional.empty();
+    }
+    ArrayNode references = root.putArray(STEP_SECRET_REFERENCES);
+    credentialIds.forEach(references::add);
+    return Optional.of(root.toString());
+  }
+
+  // -- Content --
+
+  /**
+   * Replaces the legacy secrets of the content by credentials and returns their ids, empty when
+   * nothing could be converted, in which case the content is left unchanged.
+   */
+  private List<String> convertContent(Run run, Tenant tenant, ObjectNode content, String owner) {
+    List<String> credentialIds = new ArrayList<>();
+    for (LegacyCredential legacy :
+        List.of(aws(content), azure(content), gcp(content)).stream()
+            .flatMap(Optional::stream)
+            .toList()) {
+      credentialFor(run, tenant, legacy, owner)
+          .ifPresent(
+              id -> {
+                credentialIds.add(id);
+                legacy.keysToRemove().forEach(content::remove);
+              });
+    }
+    if (!credentialIds.isEmpty()) {
+      content.put(CREDENTIAL_SOURCE_KEY, CREDENTIAL_SOURCE_CREDENTIAL_MANAGER);
+    }
+    return credentialIds;
+  }
+
+  private Optional<String> credentialFor(
+      Run run, Tenant tenant, LegacyCredential legacy, String owner) {
+    JsonNode identity = legacy.identity();
+    String existing = run.credentialIdsByIdentity.get(identity);
     if (existing != null) {
       return Optional.of(existing);
     }
     int number = run.createdByType.getOrDefault(legacy.type(), 0) + 1;
-    CredentialSecretReference credential = new CredentialSecretReference();
-    credential.setName("Migrated %s credential %d".formatted(cloudLabel(legacy.type()), number));
-    credential.setTags(migratedTag(run, tenant));
-    credential.setCredentialType(legacy.type());
-    credential.setCredentialAuthMethod(legacy.method());
-    credential.setConnectorInstanceId(run.provider.getId());
-    credential.setTenant(new Tenant(tenant.getId()));
-    credential.setStatus(SecretReference.SECRET_STATUS.UNSET);
+    ObjectNode fields = legacy.fields().deepCopy();
+    fields.put(
+        "credential_name", "Migrated %s credential %d".formatted(legacy.type().label(), number));
+    fields.put("credential_type", legacy.type().name());
+    fields.put("credential_auth_method", legacy.method().name());
+    fields.putArray("credential_tags").add(migratedTagId(run, tenant));
     try {
-      CredentialSecretReference stored =
-          (CredentialSecretReference) run.provider.store(credential, legacy.request());
-      run.credentialsByIdentity.put(legacy.identity(), stored);
+      CredentialInput input = objectMapper.convertValue(fields, CredentialInput.class);
+      byte[] gcpKey =
+          legacy.gcpPrivateKey() == null
+              ? null
+              : legacy.gcpPrivateKey().getBytes(StandardCharsets.UTF_8);
+      String id =
+          credentialService
+              .storeCredential(input, run.provider, tenant.getId(), gcpKey, null)
+              .getId();
+      run.credentialIdsByIdentity.put(identity, id);
       run.createdByType.put(legacy.type(), number);
-      return Optional.of(stored);
-    } catch (IllegalArgumentException e) {
-      log.warn("A {} secret could not become a credential: {}", legacy.type(), e.getMessage());
+      return Optional.of(id);
+    } catch (IllegalArgumentException | NullPointerException e) {
+      // The message of a conversion error quotes the rejected value: keep it out of the log.
+      log.warn(
+          "{} holds a {} secret that cannot become a credential, it is left as is.",
+          owner,
+          legacy.type());
       return Optional.empty();
     }
   }
 
-  private Set<Tag> migratedTag(Run run, Tenant tenant) {
-    if (run.migratedTag == null) {
+  private String migratedTagId(Run run, Tenant tenant) {
+    if (run.migratedTagId == null) {
       TagCreateInput input = new TagCreateInput();
       input.setName(MIGRATED_TAG_NAME);
       input.setColor(MIGRATED_TAG_COLOR);
-      run.migratedTag = Set.of(tagService.upsertTag(input, tenant.getId()));
+      run.migratedTagId = tagService.upsertTag(input, tenant.getId()).getId();
     }
-    return new HashSet<>(run.migratedTag);
-  }
-
-  private static String cloudLabel(CREDENTIAL_TYPE type) {
-    return switch (type) {
-      case CLOUD_AWS -> "AWS";
-      case CLOUD_AZURE -> "Azure";
-      case CLOUD_GCP -> "GCP";
-      case IDENTITY -> "identity";
-    };
+    return run.migratedTagId;
   }
 
   // -- Reading the legacy content --
   // A secret is recognized by its secret field alone: an inject that only carries a key id is
-  // left untouched, and one whose secret lacks a mandatory companion is logged and left as is.
+  // left untouched. Fields keep the names of the credential input, which the content shares.
 
-  private void collect(
-      String cloud,
-      Optional<LegacyCredential> credential,
-      boolean secretSet,
-      Inject inject,
-      List<LegacyCredential> legacyCredentials) {
-    if (credential.isPresent()) {
-      legacyCredentials.add(credential.get());
-    } else if (secretSet) {
-      log.warn("Inject {} holds an incomplete {} secret, it is left as is.", inject.getId(), cloud);
-    }
+  private static boolean hasLegacySecret(ObjectNode content) {
+    return text(content, AWS_SECRET_ACCESS_KEY) != null
+        || text(content, AZURE_CLIENT_SECRET) != null
+        || gcpKey(content) != null;
   }
 
-  private static Optional<LegacyCredential> aws(ObjectNode content) {
-    String secret = text(content, AWS_SECRET_ACCESS_KEY);
-    String keyId = text(content, AWS_ACCESS_KEY_ID);
-    if (secret == null || keyId == null) {
+  private Optional<LegacyCredential> aws(ObjectNode content) {
+    if (text(content, AWS_SECRET_ACCESS_KEY) == null) {
       return Optional.empty();
     }
-    AwsRegion region = awsRegion(text(content, AWS_REGION));
-    String sessionToken = text(content, AWS_SESSION_TOKEN);
-    String accountId = text(content, AWS_ACCOUNT_ID);
-    String endpointUrl = text(content, AWS_ENDPOINT_URL);
-    SecretStoreRequest request =
-        SecretStoreRequest.builder()
-            .awsDefaultRegion(region)
-            .awsAccessKeyId(keyId)
-            .awsSecretAccessKey(secret)
-            .awsSessionToken(sessionToken)
-            .awsAccountId(accountId)
-            .awsEndpointUrl(endpointUrl)
-            .build();
+    ObjectNode fields = pick(content, "aws_access_key_id", AWS_SECRET_ACCESS_KEY);
+    copy(content, fields, "aws_session_token", "aws_account_id", "aws_endpoint_url");
+    String region = text(content, "aws_region");
+    // An explicit region the credential does not know makes the conversion refuse the secret.
+    fields.put("aws_default_region", region != null ? region : DEFAULT_AWS_REGION);
     return Optional.of(
         new LegacyCredential(
             CREDENTIAL_TYPE.CLOUD_AWS,
             CREDENTIAL_AUTH_METHOD.AWS_ACCESS_KEY,
-            Arrays.asList(
-                "aws", region.code(), keyId, secret, sessionToken, accountId, endpointUrl),
-            request,
-            List.of(AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN)));
+            fields,
+            null,
+            List.of("aws_access_key_id", AWS_SECRET_ACCESS_KEY, "aws_session_token")));
   }
 
-  private static Optional<LegacyCredential> azure(ObjectNode content) {
-    String secret = text(content, AZURE_CLIENT_SECRET);
-    String clientId = text(content, AZURE_CLIENT_ID);
-    String tenantId = text(content, AZURE_TENANT_ID);
-    if (secret == null || clientId == null || tenantId == null) {
+  private Optional<LegacyCredential> azure(ObjectNode content) {
+    if (text(content, AZURE_CLIENT_SECRET) == null) {
       return Optional.empty();
     }
-    String environment = azureEnvironment(text(content, AZURE_PROVIDER));
-    String subscriptionId = text(content, AZURE_SUBSCRIPTION_ID);
-    SecretStoreRequest request =
-        SecretStoreRequest.builder()
-            .azureEnvironment(environment)
-            .azureClientId(clientId)
-            .azureClientSecret(secret)
-            .azureTenantId(tenantId)
-            .azureSubscriptionId(subscriptionId)
-            .build();
+    ObjectNode fields =
+        pick(
+            content,
+            "azure_client_id",
+            AZURE_CLIENT_SECRET,
+            "azure_tenant_id",
+            "azure_subscription_id");
+    fields.put("azure_environment", azureEnvironment(text(content, "azure_provider")));
     return Optional.of(
         new LegacyCredential(
             CREDENTIAL_TYPE.CLOUD_AZURE,
             CREDENTIAL_AUTH_METHOD.AZURE_SERVICE_PRINCIPAL,
-            Arrays.asList("azure", environment, clientId, secret, tenantId, subscriptionId),
-            request,
-            List.of(AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID)));
+            fields,
+            null,
+            List.of("azure_client_id", AZURE_CLIENT_SECRET, "azure_tenant_id")));
   }
 
-  private static Optional<LegacyCredential> gcp(ObjectNode content) {
+  private Optional<LegacyCredential> gcp(ObjectNode content) {
     String privateKeyJson = gcpKey(content);
     if (privateKeyJson == null) {
       return Optional.empty();
     }
-    String projectId = text(content, GCP_PROJECT_ID);
-    SecretStoreRequest request =
-        SecretStoreRequest.builder()
-            .gcpPrivateKeyJson(privateKeyJson.getBytes(StandardCharsets.UTF_8))
-            .gcpProjectId(projectId)
-            .build();
     return Optional.of(
         new LegacyCredential(
             CREDENTIAL_TYPE.CLOUD_GCP,
             CREDENTIAL_AUTH_METHOD.GCP_SERVICE_ACCOUNT,
-            Arrays.asList("gcp", privateKeyJson, projectId),
-            request,
+            pick(content, "gcp_project_id"),
+            privateKeyJson,
             List.of(GCP_SERVICE_ACCOUNT_JSON, GCP_SERVICE_ACCOUNT_KEY)));
   }
 
@@ -338,17 +396,6 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
   private static String gcpKey(ObjectNode content) {
     String json = text(content, GCP_SERVICE_ACCOUNT_JSON);
     return json != null ? json : text(content, GCP_SERVICE_ACCOUNT_KEY);
-  }
-
-  private static AwsRegion awsRegion(String value) {
-    if (value == null) {
-      return DEFAULT_AWS_REGION;
-    }
-    try {
-      return AwsRegion.fromJson(value);
-    } catch (IllegalArgumentException e) {
-      return DEFAULT_AWS_REGION;
-    }
   }
 
   /** The legacy field held the portal URL of the cloud, the credential holds its name. */
@@ -374,8 +421,19 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
     return DEFAULT_AZURE_ENVIRONMENT;
   }
 
-  private static boolean hasValue(ObjectNode content, String key) {
-    return text(content, key) != null;
+  private static ObjectNode pick(ObjectNode content, String... keys) {
+    ObjectNode fields = content.objectNode();
+    copy(content, fields, keys);
+    return fields;
+  }
+
+  private static void copy(ObjectNode content, ObjectNode fields, String... keys) {
+    for (String key : keys) {
+      String value = text(content, key);
+      if (value != null) {
+        fields.put(key, value);
+      }
+    }
   }
 
   private static String text(ObjectNode content, String key) {

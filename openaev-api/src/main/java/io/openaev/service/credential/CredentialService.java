@@ -520,15 +520,9 @@ public class CredentialService {
     CredentialSecretReference persistedCredential =
         tenantTx.execute(
             TxCtx.forTenant(tenantId),
-            () -> {
-              CredentialSecretReference credential = new CredentialSecretReference();
-              applyCreateInputToCredential(credential, input, provider.getId(), tenantId);
-              return (CredentialSecretReference)
-                  provider.store(
-                      credential,
-                      convertCredentialInputToSecretStoreRequest(
-                          input, gcpPrivateKeyJson, azureRequestsCertificate));
-            });
+            () ->
+                storeCredential(
+                    input, provider, tenantId, gcpPrivateKeyJson, azureRequestsCertificate));
 
     // Phase 2 — validate connectivity after write, in a separate transaction to avoid any rollback
     // of the credential creation
@@ -536,6 +530,30 @@ public class CredentialService {
     return tenantTx.execute(
         TxCtx.forTenant(tenantId),
         () -> credentialMapper.toOutput(getCredentialById(persistedCredential.getId())));
+  }
+
+  /**
+   * Builds the credential reference and stores it with its secret, in the caller's transaction. No
+   * connectivity test is run.
+   *
+   * @param provider the provider holding the secret
+   * @param gcpPrivateKeyJson raw bytes of the GCP service account key, null when none
+   * @param azureRequestsCertificate raw bytes of the Azure requests certificate, null when none
+   * @return the stored credential reference
+   */
+  public CredentialSecretReference storeCredential(
+      CredentialInput input,
+      SecretsProvider provider,
+      String tenantId,
+      byte[] gcpPrivateKeyJson,
+      byte[] azureRequestsCertificate) {
+    CredentialSecretReference credential = new CredentialSecretReference();
+    applyCreateInputToCredential(credential, input, provider.getId(), tenantId);
+    return (CredentialSecretReference)
+        provider.store(
+            credential,
+            convertCredentialInputToSecretStoreRequest(
+                input, gcpPrivateKeyJson, azureRequestsCertificate));
   }
 
   private record UpdatedCredentialContext(
