@@ -885,9 +885,6 @@ export interface AssetLinkInput {
 export interface AssetLinkOutput {
   /** @format date-time */
   asset_link_created_at?: string;
-  /** @format date-time */
-  asset_link_last_seen_at?: string;
-  asset_link_origin?: "MANUAL" | "COLLECTOR" | "SYNC" | "AGENT";
   asset_link_source_id?: string;
   asset_link_source_name?: string;
   asset_link_source_type?: string;
@@ -1068,21 +1065,6 @@ export interface AssetOutput {
     | "Unknown";
   /** Whether the asset belongs to the asset group statically or dynamically */
   is_static?: boolean;
-}
-
-export interface AssetOwnerInput {
-  asset_owner_role: "OWNED_BY" | "MANAGED_BY";
-  asset_owner_team_id?: string;
-  asset_owner_user_id?: string;
-}
-
-export interface AssetOwnerOutput {
-  asset_id?: string;
-  asset_owner_id?: string;
-  asset_owner_kind?: "USER" | "TEAM";
-  asset_owner_name?: string;
-  asset_owner_role?: "OWNED_BY" | "MANAGED_BY";
-  asset_owner_target_id?: string;
 }
 
 /** Frozen asset composing a launched simulation's scope rule (display only). */
@@ -4676,6 +4658,11 @@ export interface Endpoint {
   listened?: boolean;
 }
 
+export interface EndpointImportReport {
+  endpoint_import_created_markings: MarkingDefinitionOutput[];
+  endpoint_import_report: ImportReport;
+}
+
 export interface EndpointInput {
   asset_category?:
     | "HOST"
@@ -6475,6 +6462,82 @@ export interface ExportOptionsInput {
   with_variable_values?: boolean;
 }
 
+export interface ExternalFindingCloseInput {
+  /**
+   * @maxItems 1000
+   * @minItems 0
+   */
+  external_ids: string[];
+  /**
+   * The source that reported them
+   * @minLength 1
+   */
+  source: string;
+}
+
+export interface ExternalFindingIngestInput {
+  /**
+   * @maxItems 1000
+   * @minItems 0
+   */
+  findings: ExternalFindingInput[];
+  /**
+   * The platform that pushes the batch, e.g. xtm_one: its loop guard key
+   * @minLength 0
+   * @maxLength 64
+   */
+  origin?: string;
+  /**
+   * The source, shown on the finding, e.g. "Tenable via XTM One"
+   * @minLength 0
+   * @maxLength 255
+   */
+  source: string;
+}
+
+export interface ExternalFindingInput {
+  /** OpenAEV asset id, when the source already knows it */
+  asset_id?: string;
+  /** Asset name, used when the asset is created */
+  asset_name?: string;
+  /** Cloud or scanner id of the asset, matched as its external reference */
+  cloud_id?: string;
+  /**
+   * The CVE identifier, e.g. CVE-2024-3094
+   * @minLength 1
+   */
+  cve: string;
+  /**
+   * The source's own key of this finding, the ingest is idempotent on it
+   * @minLength 1
+   */
+  external_id: string;
+  /** Hostname or FQDN of the asset */
+  hostname?: string;
+  /** IP addresses of the asset */
+  ips?: string[];
+  /** MAC addresses of the asset */
+  mac_addresses?: string[];
+  /** Display name; the CVE when absent */
+  name?: string;
+  /**
+   * When the source observed it; the ingest time when absent or later
+   * @format date-time
+   */
+  observed_at?: string;
+}
+
+export interface ExternalFindingResult {
+  asset_id?: string;
+  external_id?: string;
+  /** The finding it is recorded on, one per asset and CVE */
+  finding_id?: string;
+  finding_occurrence_id?: string;
+  finding_status?: "OPEN" | "NOT_REPRODUCED" | "RESOLVED";
+  /** created, unchanged, reopened, rejected, closed or not_found */
+  outcome?: string;
+}
+
 export interface FactOutput {
   fact_key?: string;
   fact_value?: string;
@@ -6583,6 +6646,15 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
+export interface FindingDeleteInput {
+  /**
+   * Ids of the findings to delete
+   * @maxItems 1000
+   * @minItems 0
+   */
+  finding_ids: string[];
+}
+
 export interface FindingFacetCountsOutput {
   /** Number of findings per type label, the type filter left out */
   types: Record<string, number>;
@@ -6595,15 +6667,33 @@ export interface FindingOccurrenceContext {
 }
 
 export interface FindingOccurrenceOutput {
+  /**
+   * When the source withdrew it; null while it stands
+   * @format date-time
+   */
+  finding_occurrence_closed_at?: string;
   /** @format date-time */
   finding_occurrence_date: string;
+  /** The source's own key of the occurrence, for a consumer's merge */
+  finding_occurrence_external_id?: string;
   finding_occurrence_field?: string;
   /** @minLength 1 */
   finding_occurrence_id: string;
   /** Null once the inject is deleted or its simulation reset */
   finding_occurrence_inject?: InjectSimple;
+  /** ACTIVE when an inject observed it, PASSIVE when a source reported it */
+  finding_occurrence_observation?: "ACTIVE" | "PASSIVE";
+  /**
+   * When the source observed it; null for an inject's detection
+   * @format date-time
+   */
+  finding_occurrence_observed_at?: string;
+  /** The platform that pushed it (xtm_one), null for an inject's detection */
+  finding_occurrence_origin?: string;
   finding_occurrence_scenario?: FindingOccurrenceContext;
   finding_occurrence_simulation?: FindingOccurrenceContext;
+  /** The external source that reported it, e.g. Tenable via XTM One */
+  finding_occurrence_source?: string;
 }
 
 export interface FindingOutput {
@@ -6654,11 +6744,15 @@ export interface FindingOutput {
   finding_location?: TargetSimple;
   /** Finding name */
   finding_name?: string;
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it */
+  finding_observation?: "ACTIVE" | "PASSIVE";
   /**
    * Number of occurrences, one per inject that detected the finding
    * @format int64
    */
   finding_occurrences_count?: number;
+  /** The platform that created it through the external ingest (xtm_one) */
+  finding_origin?: string;
   /** Re-test inject queued and not finished yet */
   finding_retest_inject_id?: string;
   /**
@@ -6821,6 +6915,10 @@ export interface FindingSimple {
   finding_inject?: InjectSimple;
   /** @format date-time */
   finding_last_seen: string;
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it: shown with its source, never read as proven */
+  finding_observation?: "ACTIVE" | "PASSIVE";
+  /** The platform that created it through the external ingest (xtm_one) */
+  finding_origin?: string;
   /**
    * Deprecated: scenario of the latest occurrence's simulation.
    * @deprecated
@@ -6831,6 +6929,8 @@ export interface FindingSimple {
    * @deprecated
    */
   finding_simulation?: ExerciseSimple;
+  /** Injectors that detected the finding, across every occurrence of the finding, in the order of their first detection */
+  finding_sources?: InjectorSimple[];
   /**
    * Deprecated: teams of the player the finding is located on.
    * @deprecated
@@ -7034,8 +7134,6 @@ export interface GraphEdgeOutput {
     | "IN_TEAM"
     | "TEAM_OF"
     | "LINKED_TO"
-    | "OWNED_BY"
-    | "MANAGED_BY"
     | "ATTACK_STEP";
 }
 
@@ -7721,6 +7819,7 @@ export interface InjectExpectationTrace {
   /** @minLength 1 */
   inject_expectation_trace_id: string;
   inject_expectation_trace_match_type?: "MARKER" | "SOURCE_IP" | "TARGET_IP";
+  inject_expectation_trace_metadata?: Record<string, any>;
   inject_expectation_trace_source_id?: string;
   /** @format date-time */
   inject_expectation_trace_updated_at: string;
@@ -7741,6 +7840,7 @@ export interface InjectExpectationTraceInput {
   /** @minLength 1 */
   inject_expectation_trace_expectation: string;
   inject_expectation_trace_match_type?: "marker" | "source_ip" | "target_ip";
+  inject_expectation_trace_metadata?: Record<string, any>;
   /** @minLength 1 */
   inject_expectation_trace_source_id: string;
 }
@@ -8577,6 +8677,27 @@ export interface InjectorOutput {
 export interface InjectorRegistration {
   connection?: BrokerConnectionInfo;
   listen?: string;
+}
+
+export interface InjectorSimple {
+  /**
+   * Injector id
+   * @minLength 1
+   * @example "49229430-b5b5-431f-ba5b-f36f599b0233"
+   */
+  injector_id: string;
+  /**
+   * Injector name
+   * @minLength 1
+   * @example "Nuclei"
+   */
+  injector_name: string;
+  /**
+   * Injector type
+   * @minLength 1
+   * @example "openaev_nuclei"
+   */
+  injector_type: string;
 }
 
 export interface InjectorUpdateInput {
@@ -9620,6 +9741,7 @@ export interface NotificationTriggerInput {
     | "USER_GROUP"
     | "INJECTOR"
     | "INJECT_SECRET"
+    | "INJECT_DOCUMENT"
     | "INJECTOR_CONTRACT"
     | "MAPPER"
     | "GROUP_ROLE"
@@ -9743,6 +9865,7 @@ export interface NotificationTriggerOutput {
     | "USER_GROUP"
     | "INJECTOR"
     | "INJECT_SECRET"
+    | "INJECT_DOCUMENT"
     | "INJECTOR_CONTRACT"
     | "MAPPER"
     | "GROUP_ROLE"
@@ -9978,25 +10101,6 @@ export interface PageAssetGroupOutput {
 
 export interface PageAssetOutput {
   content?: AssetOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
-export interface PageAssetOwnerOutput {
-  content?: AssetOwnerOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -11629,12 +11733,9 @@ export interface PlatformSettings {
     | "OPENAEV_TRIALS_XTMHUB"
     | "CREDENTIAL_ASSET"
     | "MARKING"
-    | "RATE_LIMITING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -11704,6 +11805,8 @@ export interface PlatformSettings {
   platform_commit?: string;
   /** Definition of the dark theme */
   platform_dark_theme?: ThemeInput;
+  /** True when the platform records the findings an external source reports (POST /api/tenants/{tenantId}/findings/external); absent on an older version */
+  platform_external_findings_ingest?: boolean;
   /** id of the platform */
   platform_id?: string;
   /**
@@ -12044,12 +12147,9 @@ export interface PublicPlatformSettings {
     | "OPENAEV_TRIALS_XTMHUB"
     | "CREDENTIAL_ASSET"
     | "MARKING"
-    | "RATE_LIMITING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "XTM_HUB_NEWS_FEED"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
-    | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;
@@ -12454,6 +12554,7 @@ export interface RoleInput {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"
@@ -12541,6 +12642,7 @@ export interface RoleOutput {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"
@@ -13586,13 +13688,13 @@ export interface SessionOutput {
    * @format date-time
    */
   session_expires_at?: string;
-  /** Identifier of the session */
-  session_id?: string;
   /**
    * Last time the session was used
    * @format date-time
    */
   session_last_access_at?: string;
+  /** Reference of the session, accepted by the kill routes */
+  session_reference?: string;
   /** Identifier of the user owning the session */
   session_user_id?: string;
   /** Display name of the user owning the session, or their email */
@@ -15099,6 +15201,7 @@ export interface User {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"

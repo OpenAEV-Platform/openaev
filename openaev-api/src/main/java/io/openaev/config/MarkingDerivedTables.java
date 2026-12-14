@@ -41,9 +41,7 @@ public final class MarkingDerivedTables {
           // A typed link between two assets (#9447) follows the asset it was added from; the
           // graph and the asset page also join the other end, which the inspector filters, so a
           // link is shown only when both of its assets are.
-          linkedTo("assets_links", "asset_id", "assets", "asset_id"),
-          // An owner of an asset is visible when its asset is.
-          linkedTo("assets_owners", "asset_id", "assets", "asset_id"));
+          linkedTo("assets_links", "asset_id", "assets", "asset_id"));
 
   /**
    * The objects a run produces on an asset: what an execution on a restricted asset leaves behind
@@ -61,15 +59,17 @@ public final class MarkingDerivedTables {
           // expectations have no asset_id, so they stay visible.
           linkedTo("injects_expectations", "asset_id", "assets", "asset_id"),
           // An agent belongs to its asset, and a trace (the agent's output) to its agent.
-          // Traces with no agent are the inject's global traces and stay visible.
+          // A trace with no agent follows the assets it names (agentless scans).
           linkedTo("agents", "agent_asset", "assets", "asset_id"),
-          linkedTo("execution_traces", "execution_agent_id", "agents", "agent_id"));
+          linkedTo("execution_traces", "execution_agent_id", "agents", "agent_id")
+              .alsoNamingAssets("execution_context_identifiers"));
 
   /*
    * attackpath_execution is deliberately NOT derived: it is a frozen run snapshot whose ingestion
    * rewrites rows by simulation, so a derived predicate would let a rewrite skip rows the writer
-   * cannot see and leave them stale. Its readers join both asset ends instead (the graph slices
-   * and the landing ranking), which the inspector filters through assets.
+   * cannot see and leave them stale. It carries its own frozen marking (marking_levels), and its
+   * readers also join both asset ends (the graph slices and the landing ranking), which the
+   * inspector filters through assets.
    */
 
   /** Every derived table, in no particular order: {@link MarkedTables} resolves the chains. */

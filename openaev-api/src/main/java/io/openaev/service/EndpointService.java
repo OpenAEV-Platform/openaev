@@ -30,8 +30,9 @@ import io.openaev.rest.asset.endpoint.form.EndpointOutput;
 import io.openaev.rest.asset.endpoint.form.EndpointRegisterInput;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.security.ssrf.HostResolver;
+import io.openaev.security.ssrf.PublicAddressPolicy;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
-import io.openaev.service.asset.AgentSessionReported;
 import io.openaev.service.settings.RuntimeSetting;
 import io.openaev.service.settings.RuntimeSettingsService;
 import io.openaev.utils.AgentUtils;
@@ -118,6 +119,9 @@ public class EndpointService implements AuditLoggedService {
       "${executor.openaev-agent.binaries.version:${executor.openaev.binaries.version:${info.app.version:unknown}}}")
   private String agentBinaryVersion;
 
+  @Value("${openaev.asset.hostname-resolution-allow-internal-targets:true}")
+  private boolean hostnameResolutionAllowInternalTargets;
+
   private final EndpointRepository endpointRepository;
   private final ExecutorRepository executorRepository;
   private final AssetGroupRepository assetGroupRepository;
@@ -131,6 +135,7 @@ public class EndpointService implements AuditLoggedService {
   private final ApplicationEventPublisher eventPublisher;
   // Max simultaneous jobs and agent auto-update: env var > Settings > Parameters > property.
   private final RuntimeSettingsService runtimeSettingsService;
+  private final HostResolver hostResolver;
 
   // -- CRUD --
   /**
@@ -270,10 +275,18 @@ public class EndpointService implements AuditLoggedService {
   /**
    * Resolves a hostname to its IP address(es) via DNS. Returns an empty list when the hostname
    * cannot be resolved so the caller can surface a friendly message rather than an error.
+   *
+   * <p>With {@code openaev.asset.hostname-resolution-allow-internal-targets} turned off, only the
+   * addresses that {@link PublicAddressPolicy} classifies as public are listed: a hostname with no
+   * public address resolves to an empty list.
    */
   public List<String> resolveHostnameToIps(@NotBlank final String hostname) {
     try {
-      return Arrays.stream(InetAddress.getAllByName(hostname))
+      return Arrays.stream(hostResolver.resolve(hostname))
+          .filter(
+              address ->
+                  hostnameResolutionAllowInternalTargets
+                      || !PublicAddressPolicy.isInternal(address))
           .map(InetAddress::getHostAddress)
           .distinct()
           .toList();
@@ -579,10 +592,6 @@ public class EndpointService implements AuditLoggedService {
       }
     }
 
-    // The account the agent runs as has a session on the endpoint, linked after the commit.
-    eventPublisher.publishEvent(
-        new AgentSessionReported(
-            tenantId, endpoint.getId(), input.getExecutedByUser(), Instant.now()));
     return endpoint;
   }
 
