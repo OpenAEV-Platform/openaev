@@ -279,6 +279,9 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
     if (!credentialIds.isEmpty()) {
       content.put(CREDENTIAL_SOURCE_KEY, CREDENTIAL_SOURCE_CREDENTIAL_MANAGER);
     }
+    if (hasLegacySecret(content)) {
+      log.warn("{} keeps a legacy secret that cannot become a credential.", owner);
+    }
     return credentialIds;
   }
 
@@ -296,27 +299,28 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
     fields.put("credential_type", legacy.type().name());
     fields.put("credential_auth_method", legacy.method().name());
     fields.putArray("credential_tags").add(migratedTagId(run, tenant));
+    CredentialInput input;
     try {
-      CredentialInput input = objectMapper.convertValue(fields, CredentialInput.class);
-      byte[] gcpKey =
-          legacy.gcpPrivateKey() == null
-              ? null
-              : legacy.gcpPrivateKey().getBytes(StandardCharsets.UTF_8);
-      String id =
-          credentialService
-              .storeCredential(input, run.provider, tenant.getId(), gcpKey, null)
-              .getId();
-      run.credentialIdsByIdentity.put(identity, id);
-      run.createdByType.put(legacy.type(), number);
-      return Optional.of(id);
-    } catch (IllegalArgumentException | NullPointerException e) {
-      // The message of a conversion error quotes the rejected value: keep it out of the log.
-      log.warn(
-          "{} holds a {} secret that cannot become a credential, it is left as is.",
-          owner,
-          legacy.type());
+      input = objectMapper.convertValue(fields, CredentialInput.class);
+    } catch (IllegalArgumentException e) {
+      // A value no credential field accepts (an AWS region it does not list). The message quotes
+      // the value: keep it out of the log.
+      log.warn("{} holds a {} value no credential accepts.", owner, legacy.type());
       return Optional.empty();
     }
+    // Outside any catch: an exception through the transactional credential service would mark the
+    // transaction of the whole datapack rollback-only.
+    byte[] gcpKey =
+        legacy.gcpPrivateKey() == null
+            ? null
+            : legacy.gcpPrivateKey().getBytes(StandardCharsets.UTF_8);
+    String id =
+        credentialService
+            .storeCredential(input, run.provider, tenant.getId(), gcpKey, null)
+            .getId();
+    run.credentialIdsByIdentity.put(identity, id);
+    run.createdByType.put(legacy.type(), number);
+    return Optional.of(id);
   }
 
   private String migratedTagId(Run run, Tenant tenant) {
@@ -340,7 +344,8 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
   }
 
   private Optional<LegacyCredential> aws(ObjectNode content) {
-    if (text(content, AWS_SECRET_ACCESS_KEY) == null) {
+    if (text(content, AWS_SECRET_ACCESS_KEY) == null
+        || text(content, "aws_access_key_id") == null) {
       return Optional.empty();
     }
     ObjectNode fields = pick(content, "aws_access_key_id", AWS_SECRET_ACCESS_KEY);
@@ -358,7 +363,9 @@ public class V20261208_Migrate_inject_legacy_credentials extends DataPack {
   }
 
   private Optional<LegacyCredential> azure(ObjectNode content) {
-    if (text(content, AZURE_CLIENT_SECRET) == null) {
+    if (text(content, AZURE_CLIENT_SECRET) == null
+        || text(content, "azure_client_id") == null
+        || text(content, "azure_tenant_id") == null) {
       return Optional.empty();
     }
     ObjectNode fields =
