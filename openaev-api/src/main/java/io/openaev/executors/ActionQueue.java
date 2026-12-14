@@ -46,7 +46,11 @@ class ActionQueue<A> {
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
-  private ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+  // Daemon: nothing shuts this queue down when the application context closes, and a live
+  // non-daemon thread would keep the JVM running
+  private ScheduledExecutorService scheduler =
+      Executors.newSingleThreadScheduledExecutor(
+          Thread.ofPlatform().name("edr-action-queue").daemon().factory());
 
   // For each busy device, the tasks waiting their turn. Only used from the scheduler thread.
   private final Map<String, Deque<Task<A>>> waitLists = new HashMap<>();
