@@ -16,6 +16,7 @@ import RoleScopeProvider from '../../roles/RoleScopeProvider';
 import GroupManageMarkings from '../GroupManageMarkings';
 import GroupManageRoles from '../GroupManageRoles';
 import GroupManageUsers from '../GroupManageUsers';
+import { PROTECTED_GROUP_MESSAGE } from '../protectedGroup';
 import GroupManageGrants from './grants/GroupManageGrants.tsx';
 import GroupForm from './GroupForm';
 
@@ -190,12 +191,14 @@ class GroupPopoverComponent extends Component {
       {
         label: 'Delete',
         action: this.handleOpenDelete.bind(this),
-        disabled: !canDelete,
+        disabled: !canDelete || !!group.group_protected,
+        // The administrators group is never deleted, whatever the caller may do
+        disabledMessage: group.group_protected ? PROTECTED_GROUP_MESSAGE : undefined,
       },
     ].map(entry => ({
       ...entry,
       userRight: true,
-      disabledMessage: PERMISSION_REQUIRED,
+      disabledMessage: entry.disabledMessage ?? PERMISSION_REQUIRED,
     }));
     const initialValues = pick(group, [
       'group_name',
