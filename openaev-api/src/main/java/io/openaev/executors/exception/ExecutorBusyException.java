@@ -25,4 +25,9 @@ public class ExecutorBusyException extends ExecutorException {
   public static ExecutorBusyException sessionOpen(String executorName) {
     return new ExecutorBusyException(SESSION_OPEN, executorName);
   }
+
+  /** True when another session holds the device, not when the EDR API limits the calls. */
+  public boolean isSessionOpen() {
+    return SESSION_OPEN.equals(reason);
+  }
 }

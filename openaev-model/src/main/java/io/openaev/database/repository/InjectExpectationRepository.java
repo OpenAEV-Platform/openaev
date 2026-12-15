@@ -22,6 +22,10 @@ public interface InjectExpectationRepository
     extends CrudRepository<BaseInjectExpectation, String>,
         JpaSpecificationExecutor<BaseInjectExpectation> {
 
+  // Native queries that return the entity must also return its formula column.
+  String SELECT_EXPECTATIONS_E =
+      "SELECT e.*, e.inject_expectation_score AS visibleScore FROM injects_expectations e ";
+
   // JSON predicates over inject_expectation_results: a result "fills" the expectation when its
   // result text is non-empty. Keys are the Java property names serialized by JsonType (camelCase).
   // LATERAL is a noise word for a function-call FROM item in PostgreSQL (same semantics and plan),
@@ -86,7 +90,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -103,7 +107,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -117,7 +121,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -136,7 +140,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -155,7 +159,7 @@ public interface InjectExpectationRepository
   // A pending expectation is an expectation without score.
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -185,7 +189,7 @@ public interface InjectExpectationRepository
   //    security platform matches one of those types receive it (empty/null means any platform).
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -221,7 +225,7 @@ public interface InjectExpectationRepository
   // lost.
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = 'LOGGING' "
@@ -244,7 +248,7 @@ public interface InjectExpectationRepository
   // session side effect is lost.
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = 'LOGGING' "
@@ -281,7 +285,7 @@ public interface InjectExpectationRepository
   // A pending expectation is an expectation without score (see findExpectationsNotFilledForSource)
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -313,7 +317,7 @@ public interface InjectExpectationRepository
   // session side effect is lost.
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_score IS NULL "
@@ -413,8 +417,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT i.* FROM injects_expectations i "
-              + "WHERE i.exercise_id = :exerciseId AND i.inject_id = :injectId",
+          SELECT_EXPECTATIONS_E + "WHERE e.exercise_id = :exerciseId AND e.inject_id = :injectId",
       nativeQuery = true)
   List<BaseInjectExpectation> findAllForExerciseAndInject(
       @Param("exerciseId") @NotBlank final String exerciseId,
@@ -536,28 +539,19 @@ public interface InjectExpectationRepository
       @Param("assetGroupId") @NotBlank final String assetGroupId);
 
   @Query(
-      value =
-          "SELECT "
-              + "i.inject_expectation_id AS inject_expectation_id, "
-              + "i.inject_id AS inject_id, "
-              + "i.exercise_id AS exercise_id, "
-              + "i.team_id AS team_id, "
-              + "i.agent_id AS agent_id, "
-              + "i.asset_id AS asset_id, "
-              + "i.asset_group_id AS asset_group_id, "
-              + "i.inject_expectation_type AS inject_expectation_type, "
-              + "i.user_id AS user_id, "
-              + "i.inject_expectation_score AS inject_expectation_score, "
-              + "'[]'::jsonb AS inject_expectation_results, "
-              + "i.inject_expectation_expected_score AS inject_expectation_expected_score, "
-              + "i.inject_expectation_group AS inject_expectation_group "
-              + "FROM injects_expectations i "
-              + "WHERE i.inject_id IN (:injectIds) "
-              + "AND i.user_id is null "
-              + "AND i.agent_id is null "
-              + "AND (i.asset_id IS NULL OR i.asset_group_id IS NULL "
-              + "  OR i.asset_id IN (SELECT ia.asset_id FROM injects_assets ia WHERE ia.inject_id = i.inject_id)) ;",
-      nativeQuery = true)
+      """
+      SELECT i.id AS inject_expectation_id, inj.id AS inject_id, ex.id AS exercise_id,
+        t.id AS team_id, ag.id AS agent_id, a.id AS asset_id, g.id AS asset_group_id,
+        cast(i.type AS String) AS inject_expectation_type, u.id AS user_id,
+        i.visibleScore AS inject_expectation_score,
+        i.expectedScore AS inject_expectation_expected_score,
+        i.expectationGroup AS inject_expectation_group
+      FROM InjectExpectation i JOIN i.inject inj LEFT JOIN i.exercise ex LEFT JOIN i.team t
+        LEFT JOIN i.agent ag LEFT JOIN i.asset a LEFT JOIN i.assetGroup g LEFT JOIN i.user u
+      WHERE inj.id IN :injectIds
+        AND u IS NULL AND ag IS NULL
+        AND (a IS NULL OR g IS NULL OR a MEMBER OF inj.assets)
+      """)
   // Global score aggregates primary (target-level) expectations only: team rows, asset-group
   // parent rows and directly-targeted asset rows. Player and agent rows are excluded, and so are
   // the per-asset children of a targeted asset group (asset_id and asset_group_id both set,
@@ -581,27 +575,19 @@ public interface InjectExpectationRepository
       @Param("injectIds") @NotBlank final Set<String> injectIds);
 
   @Query(
-      value =
-          "SELECT "
-              + "i.inject_expectation_id AS inject_expectation_id, "
-              + "i.inject_id AS inject_id, "
-              + "i.exercise_id AS exercise_id, "
-              + "i.team_id AS team_id, "
-              + "i.agent_id AS agent_id, "
-              + "i.asset_id AS asset_id, "
-              + "i.asset_group_id AS asset_group_id, "
-              + "i.inject_expectation_type AS inject_expectation_type, "
-              + "i.user_id AS user_id, "
-              + "i.inject_expectation_score AS inject_expectation_score, "
-              + "i.inject_expectation_expected_score AS inject_expectation_expected_score, "
-              + "i.inject_expectation_group AS inject_expectation_group "
-              + "FROM injects_expectations i "
-              + "WHERE i.exercise_id IN (:exerciseIds) "
-              + "AND i.user_id is null "
-              + "AND i.agent_id is null "
-              + "AND (i.asset_id IS NULL OR i.asset_group_id IS NULL "
-              + "  OR i.asset_id IN (SELECT ia.asset_id FROM injects_assets ia WHERE ia.inject_id = i.inject_id)) ;",
-      nativeQuery = true)
+      """
+      SELECT i.id AS inject_expectation_id, inj.id AS inject_id, ex.id AS exercise_id,
+        t.id AS team_id, ag.id AS agent_id, a.id AS asset_id, g.id AS asset_group_id,
+        cast(i.type AS String) AS inject_expectation_type, u.id AS user_id,
+        i.visibleScore AS inject_expectation_score,
+        i.expectedScore AS inject_expectation_expected_score,
+        i.expectationGroup AS inject_expectation_group
+      FROM InjectExpectation i JOIN i.inject inj LEFT JOIN i.exercise ex LEFT JOIN i.team t
+        LEFT JOIN i.agent ag LEFT JOIN i.asset a LEFT JOIN i.assetGroup g LEFT JOIN i.user u
+      WHERE ex.id IN :exerciseIds
+        AND u IS NULL AND ag IS NULL
+        AND (a IS NULL OR g IS NULL OR a MEMBER OF inj.assets)
+      """)
   // Same primary-expectation filtering as rawForComputeGlobalByInjectIds (see comment there).
   List<RawInjectExpectationIndexing> rawForComputeGlobalByExerciseIds(
       @Param("exerciseIds") Set<String> exerciseIds);

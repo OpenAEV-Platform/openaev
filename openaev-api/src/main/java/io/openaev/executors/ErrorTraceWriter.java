@@ -9,8 +9,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.TransactionException;
 
 /**
- * Writes an error trace on the agent of an inject when its payload was not sent. When saving fails
- * for a moment, it tries again later.
+ * Writes an error trace on the agent of an inject when its payload was not sent, or a waiting trace
+ * when it is late. When saving fails for a moment, it tries again later.
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -24,14 +24,25 @@ class ErrorTraceWriter {
   private final ActionQueue<?> queue;
 
   void write(InjectAgent injectAgent, String message) {
-    save(injectAgent, message, 1);
+    save(injectAgent, message, true, 1);
   }
 
-  private void save(InjectAgent injectAgent, String message, int attempt) {
+  // Does not end the agent: it says why its payload is not sent yet.
+  void writeWaiting(InjectAgent injectAgent, String message) {
+    save(injectAgent, message, false, 1);
+  }
+
+  private void save(InjectAgent injectAgent, String message, boolean error, int attempt) {
     try {
-      edr.executorService()
-          .saveErrorTrace(
-              injectAgent.tenantId(), injectAgent.injectId(), injectAgent.agentId(), message);
+      if (error) {
+        edr.executorService()
+            .saveErrorTrace(
+                injectAgent.tenantId(), injectAgent.injectId(), injectAgent.agentId(), message);
+      } else {
+        edr.executorService()
+            .saveWaitingTrace(
+                injectAgent.tenantId(), injectAgent.injectId(), injectAgent.agentId(), message);
+      }
     } catch (RuntimeException e) {
       if (isTemporary(e) && attempt < MAX_ATTEMPTS) {
         log.warn(
@@ -41,7 +52,7 @@ class ErrorTraceWriter {
             MAX_ATTEMPTS - 1,
             edr.retryDelay().toSeconds(),
             e.getMessage());
-        queue.schedule(() -> save(injectAgent, message, attempt + 1), edr.retryDelay());
+        queue.schedule(() -> save(injectAgent, message, error, attempt + 1), edr.retryDelay());
         return;
       }
       log.error(
