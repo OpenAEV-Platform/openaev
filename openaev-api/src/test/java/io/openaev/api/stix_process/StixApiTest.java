@@ -57,6 +57,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockserver.configuration.Configuration;
 import org.mockserver.integration.ClientAndServer;
 import org.mockserver.socket.PortFactory;
@@ -1223,10 +1226,8 @@ class StixApiTest extends IntegrationTest {
     }
 
     private void givenRuleTurnedOnIn(String tenantId) {
-      Setting setting =
-          new Setting(TenantSettingKeys.SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(), "true");
-      setting.setTenant(new Tenant(tenantId));
-      settingRepository.save(setting);
+      settingRepository.save(SettingFixture.getSocApprovalSetting(tenantId, true));
+      entityManager.flush();
     }
 
     private String requestTenantId() {
@@ -1251,15 +1252,22 @@ class StixApiTest extends IntegrationTest {
       return scenarioRepository.findById(scenarioId).orElseThrow();
     }
 
-    @Test
+    @ParameterizedTest(name = "auto_enrichment_disable = {0}")
+    @NullSource
+    @ValueSource(booleans = false)
     @DisplayName("given the rule on and an automatic coverage should create the scenario waiting")
-    void given_ruleOnAndAutomaticCoverage_should_createTheScenarioWaiting() throws Exception {
+    void given_ruleOnAndAutomaticCoverage_should_createTheScenarioWaiting(
+        Boolean autoEnrichmentDisable) throws Exception {
       // Arrange
       givenLicense(true);
       givenRuleTurnedOnIn(requestTenantId());
+      JsonNode bundle =
+          autoEnrichmentDisable == null
+              ? stixSecurityCoverage
+              : withAutoEnrichmentDisable(stixSecurityCoverage, autoEnrichmentDisable);
 
       // Act
-      Scenario scenario = importScenario(stixSecurityCoverage);
+      Scenario scenario = importScenario(bundle);
 
       // Assert
       assertThat(scenario.isAwaitingApproval()).isTrue();
@@ -1292,22 +1300,6 @@ class StixApiTest extends IntegrationTest {
 
       // Assert
       assertThat(scenario.isAwaitingApproval()).isFalse();
-    }
-
-    @Test
-    @DisplayName(
-        "given the rule on and auto enrichment explicitly enabled should create the scenario"
-            + " waiting")
-    void given_ruleOnAndAutoEnrichmentEnabled_should_createTheScenarioWaiting() throws Exception {
-      // Arrange
-      givenLicense(true);
-      givenRuleTurnedOnIn(requestTenantId());
-
-      // Act
-      Scenario scenario = importScenario(withAutoEnrichmentDisable(stixSecurityCoverage, false));
-
-      // Assert
-      assertThat(scenario.isAwaitingApproval()).isTrue();
     }
 
     @Test

@@ -15,15 +15,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.api.tenant_settings.dto.SecurityCoverageSettingsInput;
 import io.openaev.database.model.Capability;
+import io.openaev.database.repository.SettingRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.fixtures.SettingFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.Set;
-import java.util.UUID;
 import org.hibernate.Session;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -46,6 +47,7 @@ class SecurityCoverageSettingsApiTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private SettingRepository settingRepository;
   @MockitoBean private PreviewFeatureService previewFeatureService;
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
 
@@ -78,23 +80,9 @@ class SecurityCoverageSettingsApiTest extends IntegrationTest {
             .with(csrf()));
   }
 
-  /** Writes the rule of a tenant straight to the table: no request scope is set. */
-  private void seedStoredValue(String tenantId, boolean required) {
-    entityManager
-        .unwrap(Session.class)
-        .doWork(
-            connection -> {
-              try (PreparedStatement statement =
-                  connection.prepareStatement(
-                      "INSERT INTO parameters (parameter_id, parameter_key, parameter_value,"
-                          + " tenant_id) VALUES (?, ?, ?, ?)")) {
-                statement.setString(1, UUID.randomUUID().toString());
-                statement.setString(2, KEY);
-                statement.setString(3, String.valueOf(required));
-                statement.setString(4, tenantId);
-                statement.executeUpdate();
-              }
-            });
+  private void givenStoredRule(String tenantId) {
+    settingRepository.save(SettingFixture.getSocApprovalSetting(tenantId, true));
+    entityManager.flush();
   }
 
   /** Reads the stored rule of a tenant straight from the table, unfiltered by the inspector. */
@@ -155,7 +143,7 @@ class SecurityCoverageSettingsApiTest extends IntegrationTest {
       // Arrange
       givenFlagAndLicense(true, false);
       String tenantId = tenantHelper.createTenantWithCurrentUser("soc-approval-read-ce").getId();
-      seedStoredValue(tenantId, true);
+      givenStoredRule(tenantId);
 
       // Act + Assert
       mvc.perform(get(uriOf(tenantId)).accept(MediaType.APPLICATION_JSON))
@@ -246,7 +234,7 @@ class SecurityCoverageSettingsApiTest extends IntegrationTest {
     void given_otherTenantTurnedTheRuleOn_should_stillReadFalse() throws Exception {
       // Arrange
       String otherTenantId = tenantHelper.createTenant("soc-approval-iso-other").getId();
-      seedStoredValue(otherTenantId, true);
+      givenStoredRule(otherTenantId);
       String uri = uriOfNewTenant("soc-approval-iso-mine");
 
       // Act + Assert
