@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
+import io.openaev.aop.audit_log.AuditLogger;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -134,6 +135,7 @@ class ScenarioServiceTest extends IntegrationTest {
   @Autowired private BulkDeleteExecutor bulkDeleteExecutor;
   @Mock private ObjectProvider<AutonomousRunService> autonomousRunServiceProvider;
   @Autowired private ObjectProvider<PermissionService> permissionServiceProvider;
+  @Autowired private ObjectProvider<AuditLogger> auditLoggerProvider;
 
   private static String USER_ID;
   private static String TEAM_ID;
@@ -180,7 +182,8 @@ class ScenarioServiceTest extends IntegrationTest {
         workflowExportInitializer,
         bulkDeleteExecutor,
         autonomousRunServiceProvider,
-        permissionServiceProvider);
+        permissionServiceProvider,
+        auditLoggerProvider);
   }
 
   @AfterAll

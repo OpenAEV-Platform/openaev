@@ -80,6 +80,7 @@ public class ScenarioMapper {
         .recurrence(rawScenario.getScenario_recurrence())
         .recurrenceStart(rawScenario.getScenario_recurrence_start())
         .recurrenceEnd(rawScenario.getScenario_recurrence_end())
+        .awaitingApproval(rawScenario.getScenario_awaiting_approval())
         .subtitle(rawScenario.getScenario_subtitle())
         .dependencies(rawScenario.getScenario_dependencies())
         .severity(rawScenario.getScenario_severity())

@@ -28,9 +28,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.aop.audit_log.AuditEvent;
+import io.openaev.aop.audit_log.AuditEventOrigin;
+import io.openaev.aop.audit_log.AuditEventScope;
+import io.openaev.aop.audit_log.AuditLogger;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.scenario.ScenarioIdentity;
@@ -89,6 +94,7 @@ import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.author.AuthorJoins;
 import io.openaev.utils.mapper.ExerciseMapper;
 import io.openaev.utils.mapper.ScenarioMapper;
+import io.openaev.utils.object.ObjectDiffUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
@@ -101,6 +107,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
@@ -186,6 +193,9 @@ public class ScenarioService {
   // Lazy for the same cycle: PermissionService reaches AutonomousRunService.
   private final org.springframework.beans.factory.ObjectProvider<PermissionService>
       permissionServiceProvider;
+
+  // Absent when no audit transport is configured.
+  private final org.springframework.beans.factory.ObjectProvider<AuditLogger> auditLoggerProvider;
 
   // -- CREATE --
 
@@ -436,7 +446,8 @@ public class ScenarioService {
             // One author per scenario: the aggregate only lets the grouped query read it.
             cb.greatest(author.name(cb)).alias("scenario_author_name"),
             scenarioRoot.get("catalogVersion").alias("scenario_version"),
-            buildLastRunSubquery(cq, cb, scenarioRoot).alias("scenario_last_run_at"))
+            buildLastRunSubquery(cq, cb, scenarioRoot).alias("scenario_last_run_at"),
+            scenarioRoot.get("awaitingApproval").alias("scenario_awaiting_approval"))
         .distinct(true);
     // Group By
     cq.groupBy(scenarioRoot.get("id"));
@@ -479,7 +490,8 @@ public class ScenarioService {
                         tuple.get("scenario_workflow_id", String.class),
                         tuple.get("scenario_author_name", String.class),
                         tuple.get("scenario_version", String.class),
-                        tuple.get("scenario_last_run_at", Instant.class)))
+                        tuple.get("scenario_last_run_at", Instant.class),
+                        tuple.get("scenario_awaiting_approval", Boolean.class)))
             .toList();
 
     // -- Count Query --
@@ -571,6 +583,57 @@ public class ScenarioService {
       return;
     }
     scenario.getInjects().forEach(injectService::throwIfInjectNotLaunchable);
+  }
+
+  /**
+   * The Launch approves a scenario awaiting approval: it no longer waits, and a kept schedule
+   * starts from the Launch, its end shifted by the same amount, so waiting does not consume its
+   * duration. Records an approval event; a scenario that was not waiting is left as it is, with no
+   * event.
+   */
+  public void releaseFromApproval(
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId, @NotNull Instant launchedAt) {
+    Scenario scenario = scenario(ctx, scenarioId);
+    if (!scenario.isAwaitingApproval()) {
+      return;
+    }
+    scenario.setAwaitingApproval(false);
+    if (scenario.getRecurrenceStart() != null) {
+      Duration shift = Duration.between(scenario.getRecurrenceStart(), launchedAt);
+      scenario.setRecurrenceStart(launchedAt);
+      if (scenario.getRecurrenceEnd() != null) {
+        scenario.setRecurrenceEnd(scenario.getRecurrenceEnd().plus(shift));
+      }
+    }
+    scenarioRepository.save(scenario);
+    logApproval(scenarioId);
+  }
+
+  private void logApproval(String scenarioId) {
+    AuditLogger auditLogger = auditLoggerProvider.getIfAvailable();
+    if (auditLogger == null) {
+      return;
+    }
+    auditLogger.logEvent(
+        AuditEvent.builder()
+            .eventType(EventType.MUTATION)
+            .eventScope(AuditEventScope.UPDATE)
+            .eventStatus(EventStatus.SUCCESS)
+            .resourceType(ResourceType.SCENARIO)
+            .resourceId(scenarioId)
+            .entityDiffs(
+                ObjectDiffUtils.computeEntityDiffsNode(
+                    Map.of(
+                        scenarioId,
+                        new AuditLogContext.EntitySnapshot(
+                            Scenario.class.getSimpleName(),
+                            "update",
+                            Map.of(Scenario.AWAITING_APPROVAL, true),
+                            Map.of(Scenario.AWAITING_APPROVAL, false))),
+                    objectMapper))
+            .message("Scenario approved by its launch")
+            .origin(AuditEventOrigin.REQUEST)
+            .build());
   }
 
   // -- RECURRENCE --
