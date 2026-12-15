@@ -1,27 +1,30 @@
 package io.openaev.service.stix;
 
+import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAsset;
+import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAssetGroup;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.database.model.Capability;
-import io.openaev.database.model.StixBundleQueueItem;
-import io.openaev.database.model.StixBundleQueueItemProcessingStatus;
-import io.openaev.database.model.Tenant;
+import io.openaev.database.model.*;
 import io.openaev.database.repository.StixBundleQueueItemRepository;
 import io.openaev.opencti.dto.CTIEvent;
-import io.openaev.utils.fixtures.StixBundleQueueItemFixture;
-import io.openaev.utils.fixtures.composers.StixBundleQueueItemComposer;
+import io.openaev.utils.fixtures.*;
+import io.openaev.utils.fixtures.composers.*;
+import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockserver.configuration.Configuration;
@@ -35,6 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(autoJoinDefaultTenant = true, withCapabilities = Capability.MANAGE_STIX_BUNDLE)
 public class StixBundleQueueServiceTest extends IntegrationTest {
+  public static final String T_1531 = "T1531";
+  public static final String T_1003 = "T1003";
+
   private final String stixSecurityCoverageFilePath =
       "src/test/resources/stix-bundles/security-coverage.json";
 
@@ -44,6 +50,19 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
   @Autowired private EntityManager entityManager;
   @Autowired private ObjectMapper mapper;
   @Autowired private TestUserHolder testUserHolder;
+
+  @Autowired private AttackPatternComposer attackPatternComposer;
+  @Autowired private VulnerabilityComposer vulnerabilityComposer;
+  @Autowired private TagRuleComposer tagRuleComposer;
+  @Autowired private AssetGroupComposer assetGroupComposer;
+  @Autowired private EndpointComposer endpointComposer;
+  @Autowired private PayloadComposer payloadComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private TagComposer tagComposer;
+  @Autowired private DomainComposer domainComposer;
+  @Autowired private UserComposer userComposer;
+  @Autowired private InjectorFixture injectorFixture;
+  @Autowired private InjectorContractFixture injectorContractFixture;
 
   private static ClientAndServer mockServer;
 
@@ -65,6 +84,75 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
     if (mockServer != null) {
       mockServer.stop();
     }
+  }
+
+  @BeforeEach
+  void setUp() throws Exception {
+
+    attackPatternComposer.reset();
+    vulnerabilityComposer.reset();
+    tagRuleComposer.reset();
+    endpointComposer.reset();
+    assetGroupComposer.reset();
+    payloadComposer.reset();
+    injectorContractComposer.reset();
+    tagComposer.reset();
+    userComposer.reset();
+
+    attackPatternComposer
+        .forAttackPattern(AttackPatternFixture.createAttackPatternsWithExternalId(T_1003))
+        .persist();
+
+    Asset hostname =
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpointOnlyWithHostname())
+            .persist()
+            .get();
+    Asset seenIp =
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpointOnlyWithSeenIP())
+            .persist()
+            .get();
+    Asset localIp =
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpointOnlyWithLocalIP())
+            .persist()
+            .get();
+
+    assetGroupComposer
+        .forAssetGroup(AssetGroupFixture.createAssetGroupWithAssets("no assets", new ArrayList<>()))
+        .persist();
+
+    assetGroupComposer
+        .forAssetGroup(
+            AssetGroupFixture.createAssetGroupWithAssets(
+                "Complete", new ArrayList<>(Arrays.asList(hostname, seenIp, localIp))))
+        .persist();
+
+    injectorContractComposer
+        .forInjectorContract(
+            InjectorContractFixture.createInjectorContract(createContentWithFieldAsset()))
+        .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+        .withVulnerability(
+            vulnerabilityComposer.forVulnerability(
+                VulnerabilityFixture.createVulnerabilityInput("CVE-2025-56785")))
+        .persist();
+
+    injectorContractComposer
+        .forInjectorContract(
+            InjectorContractFixture.createInjectorContract(createContentWithFieldAssetGroup()))
+        .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+        .withVulnerability(
+            vulnerabilityComposer.forVulnerability(
+                VulnerabilityFixture.createVulnerabilityInput("CVE-2025-56786")))
+        .persist();
+
+    injectorContractComposer
+        .forInjectorContract(injectorContractFixture.getWellKnownSingleManualContract())
+        .persist();
+
+    entityManager.flush();
+    entityManager.clear();
   }
 
   @Test
