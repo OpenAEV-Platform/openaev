@@ -15066,6 +15066,10 @@ export interface ThreatArsenalRemediationInput {
     | "LOW"
     | "UNKNOWN";
   threat_arsenal_remediation_impact?: string;
+  /** Why there is no patch: required with NO_PATCH, refused otherwise */
+  threat_arsenal_remediation_no_patch_reason?: string;
+  /** PATCH by default */
+  threat_arsenal_remediation_patch_status?: "PATCH" | "NO_PATCH";
   threat_arsenal_remediation_prerequisites?: string[];
   threat_arsenal_remediation_references?: GuidanceReference[];
   threat_arsenal_remediation_rollback?: string;
@@ -15088,6 +15092,8 @@ export interface ThreatArsenalRemediationOutput {
   /** @minLength 1 */
   threat_arsenal_remediation_id: string;
   threat_arsenal_remediation_impact?: string;
+  threat_arsenal_remediation_no_patch_reason?: string;
+  threat_arsenal_remediation_patch_status: "PATCH" | "NO_PATCH";
   threat_arsenal_remediation_prerequisites: string[];
   threat_arsenal_remediation_references: GuidanceReference[];
   threat_arsenal_remediation_rollback?: string;

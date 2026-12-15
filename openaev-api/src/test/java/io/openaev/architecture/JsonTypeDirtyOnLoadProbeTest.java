@@ -28,7 +28,6 @@ import io.openaev.database.model.Filters;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.InjectorContract;
-import io.openaev.database.model.InjectorContractId;
 import io.openaev.database.model.Notification;
 import io.openaev.database.model.NotificationTrigger;
 import io.openaev.database.model.NotificationTriggerEventType;
@@ -80,15 +79,17 @@ import io.openaev.database.model.scenario.ScenarioRevision;
 import io.openaev.engine.api.DateHistogramWidget;
 import io.openaev.engine.api.HistogramInterval;
 import io.openaev.engine.api.WidgetType;
-import io.openaev.injectors.manual.ManualContract;
 import io.openaev.utils.CustomDashboardTimeRange;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -202,6 +203,8 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
   @Autowired private ObjectMapper objectMapper;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private InjectComposer injectComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private InjectorFixture injectorFixture;
 
   // -- payloads: the known-positive control, fixed by #8236 --
 
@@ -487,10 +490,13 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
   @Test
   @DisplayName("given an action remediation with steps and references, when loaded, then no update")
   void given_a_threat_arsenal_remediation_with_json_fields_should_not_update_on_load() {
+    injectorContractComposer.reset();
     InjectorContract action =
-        entityManager.find(
-            InjectorContract.class,
-            new InjectorContractId(ManualContract.MANUAL_DEFAULT, Tenant.DEFAULT_TENANT_UUID));
+        injectorContractComposer
+            .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .persist()
+            .get();
     ThreatArsenalRemediation remediation = new ThreatArsenalRemediation();
     remediation.setTenant(defaultTenant());
     remediation.setInjectorContract(action);
