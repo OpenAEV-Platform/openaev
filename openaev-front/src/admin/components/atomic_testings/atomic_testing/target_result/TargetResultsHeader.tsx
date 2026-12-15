@@ -157,7 +157,6 @@ const TargetResultsHeader: FunctionComponent<Props> = ({ target, position, total
             </Tooltip>
           </Box>
         )}
-        {/* Contract v3, rule 6: the asset's OpenCTI counterpart beside its overview, only when found. */}
         {isAssets(target) && <OpenCtiRowMark kind="assets" objectKey={target.target_name} />}
         {overviewUrl && (
           <Button asChild priority="secondary">

@@ -72,9 +72,6 @@ const NewTargetListItem: React.FC<Props> = ({ onClick, target, selected }) => {
         >
           {target?.target_name}
         </Text>
-        {/* Contract v3, rule 6: the asset's OpenCTI counterpart sits on the asset line, beside its
-            name, only when the connected OpenCTI holds it; nothing otherwise, so the row's other
-            controls never move. */}
         {isAssets(target) && <OpenCtiRowMark kind="assets" objectKey={target.target_name} />}
         {markingIds.length > 0 && <ItemMarkings markingIds={markingIds} limit={1} />}
       </div>
