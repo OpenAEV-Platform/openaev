@@ -39,16 +39,16 @@ Two groups are concerned:
    unchanged.
 3. The API refuses its deletion: `400` with the message "The administrators group is protected
    (Danger Zone) and cannot be deleted". The UI cannot be bypassed.
-4. On upgrade, every tenant's administrators group is flagged. Where it was deleted, it is recreated
-   with its default configuration: name "Admin", the tenant's Admin role (full privileges), receiving
-   every marking. Where it exists, its configuration is left as it is.
+4. On upgrade, every tenant's "Admin" group is flagged, found as in markings (see below). Only the
+   flag changes: its markings, automatic assignment of new markings, roles and members are kept.
+   Nothing is created, and the way the admin group is resolved elsewhere (startup, SSO) is unchanged.
 
 ## Decisions on the open points of the issue
 
 | Open point | Decision |
 |---|---|
-| Members of a restored group | None: the members of a deleted group cannot be recovered. On the default tenant, the platform administrator is enrolled again at startup, as today. |
-| Name conflicts | An existing group holding a BYPASS role is adopted as the administrators group, whatever its name. A group named "Admin" without BYPASS is left alone; a new "Admin" group is created next to it. |
+| Members of a restored group | Out of scope: this PR restores nothing (see [Open problem](#-open-problem-next-chunk-not-in-this-pr)). |
+| Name conflicts | Out of scope: the group is found exactly as the markings datapack finds it. |
 | Editing | Only deletion is blocked. Renaming and changing roles, members and markings stay allowed. |
 
 # 🏗️ Design
@@ -56,7 +56,8 @@ Two groups are concerned:
 ## Data model
 
 `groups.group_protected BOOLEAN NOT NULL DEFAULT false`, mapped on `Group.protectedGroup`. It is set
-by the backend only (`AdminPrivilegeService`, `PlatformGroupService`), never read from an input.
+by the backend only (the datapack through `TenantGroupService.protect`, and `PlatformGroupService`),
+never read from an input.
 
 Why a flag rather than a check on the id or the name:
 
@@ -69,25 +70,20 @@ Why a flag rather than a check on the id or the name:
 | Step | Kind | What it does |
 |---|---|---|
 | `V6_20261214100000000__Add_group_protected` | Flyway | Adds the column and flags the platform group by its fixed id (one row at most). |
-| `V20261214_Protected_admin_group` | Datapack, once per tenant, also for tenants created later | Calls `AdminPrivilegeService.ensureProtectedAdminGroup`. |
+| `V20261214_Protected_admin_group` | Datapack, once per tenant, also for tenants created later | Flags the tenant's "Admin" group, if there is one. |
 
-The tenant group cannot be flagged in SQL: it has no fixed id. So the datapack resolves it, in this
-order:
-
-1. the well-known id derived from the tenant;
-2. a group already flagged protected;
-3. a group holding a BYPASS role, whatever its name (it may have been renamed): the one named "Admin"
-   first, else the lowest id (groups have no creation date);
-4. none found: a new "Admin" group on the tenant's Admin role, receiving every marking.
-
-An adopted group only gets the flag: its markings and its automatic assignment of new markings are
-left as configured, so no revoked clearance comes back.
+The tenant group cannot be flagged in SQL: it has no fixed id. The datapack finds it the way
+`V20261028_Groups_receiving_every_marking` finds the group that receives every marking:
+`tenantGroupService.findByNameAndTenantId("Admin", tenantId)`. It is the same group: the one
+seeded by the starter pack, with the BYPASS role, receiving every marking (`group_auto_new_marking`).
+When found, `TenantGroupService.protect(tenantId, group)` sets the flag and nothing else. When not
+found, nothing happens.
 
 ## Startup
 
 - `PlatformGroupService.ensureInternalPlatformGroupWithRoles` keeps the platform group flagged.
-- `AdminPrivilegeService.ensureAdminGroup` (default tenant) flags the group it resolves, on top of
-  its existing behaviour.
+- `AdminPrivilegeService` is unchanged: the startup resolution of the default tenant's admin group
+  stays as it is. That group is the "Admin" group the datapack flags.
 
 ## Shared protection
 
@@ -141,13 +137,6 @@ and `PlatformGroupService.delete`, the only two ways to delete a group (there is
 runs before the privilege checks, so a caller allowed to delete groups gets the clear `400` rather than
 a `403` caused by the group's BYPASS role.
 
-## SSO mapping
-
-`UserMappingService.mapAdminGroup` looked the admin group up by name with a single-result query. Now
-that two groups named "Admin" can coexist (name-conflict case), it calls
-`TenantGroupService.findAdminGroup`: the protected group first, else the group named "Admin" with the
-lowest id.
-
 ## API
 
 | Output | New field |
@@ -167,22 +156,29 @@ No new endpoint.
 - `fds-migration/migration-state.json`: tracks `GroupPopover.tsx`.
 - `GroupPopover.tsx` (migrated from `.jsx`), `PlatformGroupPopover.tsx`: Delete disabled with the
   tooltip, as `TenantPopover` does for the default tenant.
-- `en.json`: the new string. The other languages go through DeepL (`yarn auto-translation:all`).
+- `en.json` and the 8 other language files: the new tooltip.
 
 # 🧪 Tests
 
 | Area | Test |
 |---|---|
-| Datapack | restores a deleted group; adopts the seeded group, renamed with a random id; leaves a same-name group without BYPASS alone; keeps the markings of an adopted group |
+| Datapack | protects the "Admin" group and keeps its markings, automatic assignment and members; creates no group when there is no "Admin" group; leaves another group unprotected |
 | API | `TenantGroupApiTest`, `PlatformGroupApiTest`: the flag is read, delete returns `400` and the group remains |
 | Startup | `InitAdminCommandLineRunnerTest`: the platform group is protected |
-| SSO | admin mapping with a second group named "Admin" |
 | Shared check | `ProtectableTest`: message and refusal for each implementer, nothing refused when not protected |
 | Markings, tag rules | `MarkingDefinitionApiTest`: deleting a protected definition returns `400` with the message; `TagRuleServiceTest`: a reserved rule is refused with `ProtectedEntityException` |
 | Front | `nameWithDangerZone` renders the chip only when protected; Delete disabled only on a protected group, in both menus |
 
 # ⚠️ Risks
 
-- A tenant whose administrators group was deleted gets an empty "Admin" group: someone has to add its
-  members back.
-- If a tenant holds several BYPASS groups, only one is protected (the one named "Admin", else the lowest id).
+- A tenant whose "Admin" group was deleted or renamed before this version gets no protected group
+  (see the open problem below).
+- The datapack keeps the single-result lookup of the markings datapack: like it, it expects at most
+  one group named "Admin" per tenant.
+
+# 🔓 Open problem (next chunk, not in this PR)
+
+Instances where the "Admin" group was already deleted or renamed before this version end up with no
+protected administrators group. Restoring or recreating it (which name, which role, which members,
+what to do with a customer group of the same name) is left for a later chunk; this PR does nothing
+there.
