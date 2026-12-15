@@ -76,6 +76,7 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
 
   private String injectId;
   private String assetGroupId;
+  private String greenEndpointId;
   private String exerciseId;
 
   @BeforeEach
@@ -142,6 +143,7 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
     Inject inject = injectWrapper.persist().get();
     injectId = inject.getId();
     assetGroupId = assetGroupWrapper.get().getId();
+    greenEndpointId = greenEndpointWrapper.get().getId();
     exerciseId = inject.getExercise().getId();
 
     entityManager.flush();
@@ -320,6 +322,43 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("with a TLP:GREEN clearance when only the hidden member has expectations")
+  class GreenClearedHiddenMemberOnly {
+
+    @BeforeEach
+    void grantGreenAndDropVisibleMemberRows() {
+      grant(tlpGreen);
+      jdbc.update(
+          "DELETE FROM injects_expectations WHERE inject_id = ? AND asset_id = ?",
+          injectId,
+          greenEndpointId);
+      entityManager.clear();
+    }
+
+    @Test
+    @DisplayName("inject overview: stays pending, the hidden member's verdict is not leaked")
+    void given_injectOverview_should_stayPending() throws Exception {
+      // -- ACT --
+      String response = injectOverview();
+
+      // -- ASSERT --
+      assertThat(overviewStatus(response, "DETECTION")).isEqualTo("PENDING");
+      assertThat(overviewStatus(response, "PREVENTION")).isEqualTo("PENDING");
+    }
+
+    @Test
+    @DisplayName("target results: stay pending, the hidden member's verdict is not leaked")
+    void given_targetResults_should_stayPending() throws Exception {
+      // -- ACT --
+      String response = targetResults("");
+
+      // -- ASSERT --
+      assertThat(targetStatus(response, "DETECTION")).isEqualTo("PENDING");
+      assertThat(targetStatus(response, "PREVENTION")).isEqualTo("PENDING");
+    }
+  }
+
   // -- HELPERS --
 
   private String searchAssetGroupTargets() throws Exception {
@@ -348,6 +387,21 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
         .andReturn()
         .getResponse()
         .getContentAsString();
+  }
+
+  private String injectOverview() throws Exception {
+    return mvc.perform(get(ATOMIC_TESTING_URI + "/" + injectId))
+        .andExpect(status().isOk())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
+  }
+
+  private String overviewStatus(String response, String type) {
+    List<String> results =
+        JsonPath.read(
+            response, "$.inject_expectation_results[?(@.type=='" + type + "')].avgResult");
+    return results.get(0);
   }
 
   private String targetResults(String suffix) throws Exception {
