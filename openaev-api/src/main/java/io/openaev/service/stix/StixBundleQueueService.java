@@ -17,7 +17,6 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -51,8 +50,7 @@ public class StixBundleQueueService {
     return stixBundleQueueItemRepository.save(fromRawStixBundle(rawStixBundle, tenantId));
   }
 
-  @Transactional(propagation = Propagation.MANDATORY)
-  public StixBundleQueueItem fetchNextItemFromTenant(String tenantId) {
+  private StixBundleQueueItem fetchNextItemFromTenant(String tenantId) {
     return stixBundleQueueItemRepository.fetchNextItemFromTenant(tenantId);
   }
 

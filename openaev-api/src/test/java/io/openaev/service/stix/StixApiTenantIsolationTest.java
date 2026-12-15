@@ -1,30 +1,28 @@
-package io.openaev.api.stix_process;
+package io.openaev.service.stix;
 
-import static io.openaev.api.stix_process.StixApi.TENANT_STIX_URI;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.api.stix_process.StixApi;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.DnsResolution;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.repository.InjectRepository;
-import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.annotation.Resource;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.Set;
@@ -33,9 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -56,10 +52,10 @@ class StixApiTenantIsolationTest extends IntegrationTest {
 
   @Resource protected ObjectMapper mapper;
 
-  @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
-  @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private InjectRepository injectRepository;
+  @Autowired private StixService stixService;
+  @Autowired private TestUserHolder testUserHolder;
 
   // The real bean only exposes connectors configured at context startup (one per
   // openaev.xtm.opencti.{tenantId} property, bound in @PostConstruct), so a freshly-seeded
@@ -92,19 +88,11 @@ class StixApiTenantIsolationTest extends IntegrationTest {
           + " payload's contract to A's injector")
   void processingBundleUnderTenantPathLinksDnsResolutionContractToTenantInjector()
       throws Exception {
-    String createdResponse =
-        mvc.perform(
-                post(TENANT_STIX_URI + "/process-bundle", tenantA)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(mapper.writeValueAsString(stixSecurityCoverageWithDomainName))
-                    .with(csrf()))
-            .andExpect(status().isOk())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-
-    String scenarioId = JsonPath.read(createdResponse, "$.scenarioId");
-    Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+    Scenario createdScenario =
+        stixService.processBundle(
+            TxCtx.forTenant(tenantA),
+            stixSecurityCoverageWithDomainName.asText(),
+            testUserHolder.get());
     Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
 
     assertThat(injects)
@@ -115,17 +103,19 @@ class StixApiTenantIsolationTest extends IntegrationTest {
                     && inject.getPayload().get() instanceof DnsResolution);
   }
 
-  private JsonNode loadJsonWithStixObjects(String filePath) throws Exception {
+  private JsonNode loadJsonWithStixObjects(String filePath) throws IOException {
     String rawJson = IOUtils.toString(new FileInputStream(filePath), StandardCharsets.UTF_8);
     JsonNode rootNode = mapper.readTree(rawJson);
 
     JsonNode eventNode = rootNode.get("event");
     if (eventNode != null && eventNode.has("stix_objects")) {
       JsonNode stixObjectsNode = eventNode.get("stix_objects");
+
       if (!stixObjectsNode.isTextual()) {
         ((ObjectNode) eventNode).put("stix_objects", mapper.writeValueAsString(stixObjectsNode));
       }
     }
-    return rootNode;
+
+    return rootNode.get("event").get("stix_objects");
   }
 }
