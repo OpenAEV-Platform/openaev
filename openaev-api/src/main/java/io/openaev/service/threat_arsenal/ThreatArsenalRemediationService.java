@@ -12,6 +12,8 @@ import io.openaev.database.repository.ThreatArsenalRemediationRepository;
 import io.openaev.ee.EnterpriseEditionException;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +29,7 @@ public class ThreatArsenalRemediationService {
   private final EnterpriseEditionService enterpriseEditionService;
   private final LicenseCacheManager licenseCacheManager;
   private final InjectorContractService injectorContractService;
+  private final PreviewFeatureService previewFeatureService;
 
   // -- LIST --
 
@@ -37,12 +40,12 @@ public class ThreatArsenalRemediationService {
   }
 
   /**
-   * The remediation to show to the user. Empty without an Enterprise Edition license: the
-   * remediation stays saved, but is not sent.
+   * The remediation to show to the user. Empty while the remediation preview feature is off, or
+   * without an Enterprise Edition license: the remediation stays saved, but is not sent.
    */
   @Transactional(readOnly = true)
   public Optional<ThreatArsenalRemediation> findVisibleForAction(InjectorContract action) {
-    if (isLicenseInactive()) {
+    if (!isFeatureEnabled() || isLicenseInactive()) {
       return Optional.empty();
     }
     return findForAction(action);
@@ -51,15 +54,16 @@ public class ThreatArsenalRemediationService {
   // -- UPDATE --
 
   /**
-   * Creates or replaces the remediation of the action. Does nothing when the input is absent or the
-   * same as the saved one. A change of content makes the remediation human-written.
+   * Creates or replaces the remediation of the action. Does nothing when the input is absent, when
+   * the remediation preview feature is off, or when the input is the same as the saved one. A change
+   * of content makes the remediation human-written.
    *
    * @throws EnterpriseEditionException when a remediation is sent without an Enterprise Edition
    *     license
    */
   @Transactional(rollbackFor = Exception.class)
   public void saveForAction(InjectorContract action, ThreatArsenalRemediationInput input) {
-    if (input == null) {
+    if (input == null || !isFeatureEnabled()) {
       return;
     }
     if (isLicenseInactive()) {
@@ -100,6 +104,10 @@ public class ThreatArsenalRemediationService {
   public void deleteForAction(String actionId) {
     findForAction(injectorContractService.injectorContract(actionId))
         .ifPresent(threatArsenalRemediationRepository::delete);
+  }
+
+  private boolean isFeatureEnabled() {
+    return previewFeatureService.isFeatureEnabled(PreviewFeature.REMEDIATION);
   }
 
   private boolean isLicenseInactive() {

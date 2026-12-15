@@ -370,6 +370,9 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // caller-search procedure).
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#deleteAction",
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#bulkDeleteActions",
+          // threat arsenal remediation delete: reads the action and its remediation, both in
+          // tenant tables (injectors_contracts, threat_arsenal_remediations)
+          "io.openaev.api.threat_arsenal.ThreatArsenalApi#deleteActionRemediation",
           // scenario "add threat arsenal to scenario(s)": InjectService#buildInject resolves the
           // injector via InjectUtils#resolveInjector, v2 tenant-scoped through injectors. Same
           // #6410 re-inventory gap: InjectUtils#resolveInjector was never re-walked as a shared
