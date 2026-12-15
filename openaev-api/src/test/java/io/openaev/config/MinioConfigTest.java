@@ -47,7 +47,8 @@ class MinioConfigTest {
   // The openaev.s3 names of the packaged application.properties (the test one shadows it on the
   // classpath, so it is read from the sources of the module)
   private static final Map<String, Object> PACKAGED =
-      packagedProperties(Path.of("src/main/resources/application.properties"));
+      packagedProperties(
+          Path.of(System.getProperty("basedir", "."), "src/main/resources/application.properties"));
 
   // The packaged application.properties before the rename (minio.* section)
   private static final Map<String, Object> FORMER_PACKAGED =
@@ -544,6 +545,31 @@ class MinioConfigTest {
       // Assert
       assertThat(config.getAccessKey()).isEqualTo("new-access");
       assertThat(config.getAccessSecret()).isEqualTo("new-secret");
+    }
+
+    @Test
+    @DisplayName("given openaev.s3 environment variables with dashes should read them before minio")
+    void given_newVariablesWithDashes_should_readThemBeforeMinio() {
+      // Arrange: the spelling given by the documentation, next to the former one
+      ConfigurableEnvironment environment =
+          environment(
+              Map.of(
+                  "OPENAEV_S3_ACCESS-KEY", "new-access",
+                  "OPENAEV_S3_ACCESS-SECRET", "new-secret",
+                  "MINIO_ACCESS-KEY", "legacy-access",
+                  "MINIO_ACCESS-SECRET", "legacy-secret"),
+              Map.of());
+
+      // Act
+      MinioConfig config = new MinioConfig(environment);
+
+      // Assert
+      assertThat(config.getAccessKey()).isEqualTo("new-access");
+      assertThat(config.getAccessSecret()).isEqualTo("new-secret");
+      RenamedConfigurationSection.Deprecations deprecations =
+          section(environment).deprecations(MinioConfig.KEYS);
+      assertThat(deprecations.used()).isEmpty();
+      assertThat(deprecations.ignored()).containsExactly("minio.access-key", "minio.access-secret");
     }
 
     @Test

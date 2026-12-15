@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>This configuration class manages connection settings for the S3-compatible object storage used
  * to store documents, images, and other binary files. Properties are loaded from the application
- * configuration with the {@code openaev.s3.*} prefix. The former {@code minio.*} prefix is still
+ * configuration with the {@code openaev.s3.*} prefix. The former {@code minio.*} prefix is also
  * read as an alias (see {@link RenamedConfigurationSection}), and a warning lists the former names
  * at startup.
  *

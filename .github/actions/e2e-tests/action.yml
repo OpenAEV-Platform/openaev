@@ -7,7 +7,7 @@ description: >
   Requires job-level env vars: SPRING_DATASOURCE_URL,
   SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD,
   MINIO_ENDPOINT, MINIO_PORT, MINIO_ACCESS_KEY, MINIO_ACCESS_SECRET (former
-  names of openaev.s3.*, kept on purpose to check they are still read), ENGINE_URL, OPENBAS_RABBITMQ_HOSTNAME, OPENAEV_ADMIN_EMAIL,
+  names of openaev.s3.*, kept on purpose to check the platform reads them), ENGINE_URL, OPENBAS_RABBITMQ_HOSTNAME, OPENAEV_ADMIN_EMAIL,
   OPENAEV_ADMIN_PASSWORD, OPENAEV_ADMIN_TOKEN,
   OPENAEV_ADMIN_ENCRYPTION_KEY, OPENAEV_ADMIN_ENCRYPTION_SALT,
   SPRING_PROFILES_ACTIVE, GH_TOKEN.
@@ -262,18 +262,23 @@ runs:
       shell: bash
       run: |
         # The packaged logging config must let the warning through, and it must list every former
-        # name the job sets, without values.
-        WARNING=$(docker logs openaev-app 2>&1 | grep 'The minio configuration section is deprecated' || true)
+        # name the job sets, without values. The log is read once: grep -q on a pipe can stop the
+        # writer early, and pipefail would then turn a match into a failure.
+        LOGS=$(docker logs openaev-app 2>&1)
+        WARNING=$(grep 'The minio configuration section is deprecated' <<<"$LOGS" || true)
         echo "${WARNING:-no deprecation warning}"
-        echo "$WARNING" | grep -qF '[minio.endpoint, minio.port, minio.access-key, minio.access-secret]' \
+        grep -qF '[minio.endpoint, minio.port, minio.access-key, minio.access-secret]' <<<"$WARNING" \
           || { echo "❌ The former minio names are not all reported as read"; exit 1; }
-        if echo "$WARNING" | grep -qF -e "$MINIO_ACCESS_SECRET" -e "$MINIO_ACCESS_KEY" -e "$MINIO_ENDPOINT"; then
-          echo "❌ The warning contains a value"; exit 1
-        fi
+        # An empty pattern matches every line: only the values the job sets are looked for
+        for value in "$MINIO_ACCESS_SECRET" "$MINIO_ACCESS_KEY" "$MINIO_ENDPOINT"; do
+          if [ -n "$value" ] && grep -qF -e "$value" <<<"$WARNING"; then
+            echo "❌ The warning contains a value"; exit 1
+          fi
+        done
         # Only former names are set: no name may be reported as ignored or hidden
-        if docker logs openaev-app 2>&1 | grep -qF -e 'the openaev.s3 name is set' -e 'a minio name of higher priority is set'; then
+        if grep -qF -e 'the openaev.s3 name is set' -e 'a minio name of higher priority is set' <<<"$LOGS"; then
           echo "❌ Unexpected storage configuration warning"
-          docker logs openaev-app 2>&1 | grep -F '[S3]' || true
+          grep -F '[S3]' <<<"$LOGS" || true
           exit 1
         fi
         echo "✅ Former storage names read and reported"
