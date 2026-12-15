@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditEventScope;
@@ -34,6 +35,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -42,6 +44,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -63,6 +66,7 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private ScenarioComposer scenarioComposer;
   @Autowired private ScenarioRepository scenarioRepository;
+  @Autowired private DataSource dataSource;
   @MockitoSpyBean private AuditLogger auditLogger;
 
   @BeforeEach
@@ -109,9 +113,11 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
     ArgumentCaptor<AuditEvent> events = ArgumentCaptor.forClass(AuditEvent.class);
     verify(auditLogger, atLeast(0)).logEvent(events.capture());
     return events.getAllValues().stream()
-        .filter(event -> event.getEventScope() == AuditEventScope.UPDATE)
+        .filter(event -> event.getEventScope() == AuditEventScope.STATUS_CHANGE)
         .filter(event -> event.getResourceType() == ResourceType.SCENARIO)
         .filter(event -> scenarioId.equals(event.getResourceId()))
+        .filter(event -> event.getEntityDiffs() != null)
+        .filter(event -> event.getEntityDiffs().toString().contains(AWAITING_APPROVAL))
         .toList();
   }
 
@@ -132,7 +138,14 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
       Instant beforeLaunch = Instant.now();
 
       // Act
-      launch(tenantId, waiting.getId()).andExpect(status().isOk());
+      String simulationId =
+          JsonPath.read(
+              launch(tenantId, waiting.getId())
+                  .andExpect(status().isOk())
+                  .andReturn()
+                  .getResponse()
+                  .getContentAsString(),
+              "$.simulation_id");
 
       // Assert
       Scenario approved = reload(waiting.getId());
@@ -143,7 +156,8 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
           .isEqualTo(Duration.between(start, end));
       List<AuditEvent> approvals = approvalEventsOf(waiting.getId());
       assertThat(approvals).hasSize(1);
-      assertThat(approvals.getFirst().getEntityDiffs().toString()).contains(AWAITING_APPROVAL);
+      assertThat(approvals.getFirst().getContextData())
+          .containsEntry("simulation_id", simulationId);
     }
 
     @Test
@@ -196,6 +210,33 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
 
       // Assert
       assertThat(reload(waiting.getId()).isAwaitingApproval()).isTrue();
+      assertThat(approvalEventsOf(waiting.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "given a Launch in another tenant of a waiting scenario should keep it waiting and log no"
+            + " approval")
+    void given_launchInAnotherTenant_should_keepTheScenarioWaiting() throws Exception {
+      // Arrange
+      String callerTenantId = tenantWith("approval-caller", LAUNCH);
+      String otherTenantId = tenantHelper.createTenant("approval-other").getId();
+      Scenario waiting = seedScenario(otherTenantId, true, null, null);
+
+      // Act
+      launch(callerTenantId, waiting.getId()).andExpect(status().is4xxClientError());
+
+      // Assert
+      entityManager.flush();
+      entityManager.clear();
+      // Raw JDBC: the tenant inspector would hide the row of the other tenant.
+      Boolean stillWaiting =
+          new JdbcTemplate(dataSource)
+              .queryForObject(
+                  "SELECT scenario_awaiting_approval FROM scenarios WHERE scenario_id = ?",
+                  Boolean.class,
+                  waiting.getId());
+      assertThat(stillWaiting).isTrue();
       assertThat(approvalEventsOf(waiting.getId())).isEmpty();
     }
 

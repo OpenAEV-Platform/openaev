@@ -588,11 +588,14 @@ public class ScenarioService {
   /**
    * The Launch approves a scenario awaiting approval: it no longer waits, and a kept schedule
    * starts from the Launch, its end shifted by the same amount, so waiting does not consume its
-   * duration. Records an approval event; a scenario that was not waiting is left as it is, with no
-   * event.
+   * duration. Records an approval event naming the simulation of the Launch; a scenario that was
+   * not waiting is left as it is, with no event.
    */
   public void releaseFromApproval(
-      @NotNull final TxCtx ctx, @NotBlank final String scenarioId, @NotNull Instant launchedAt) {
+      @NotNull final TxCtx ctx,
+      @NotBlank final String scenarioId,
+      @NotBlank final String simulationId,
+      @NotNull Instant launchedAt) {
     Scenario scenario = scenario(ctx, scenarioId);
     if (!scenario.isAwaitingApproval()) {
       return;
@@ -606,10 +609,10 @@ public class ScenarioService {
       }
     }
     scenarioRepository.save(scenario);
-    logApproval(scenarioId);
+    logApproval(scenarioId, simulationId);
   }
 
-  private void logApproval(String scenarioId) {
+  private void logApproval(String scenarioId, String simulationId) {
     AuditLogger auditLogger = auditLoggerProvider.getIfAvailable();
     if (auditLogger == null) {
       return;
@@ -617,10 +620,11 @@ public class ScenarioService {
     auditLogger.logEvent(
         AuditEvent.builder()
             .eventType(EventType.MUTATION)
-            .eventScope(AuditEventScope.UPDATE)
+            .eventScope(AuditEventScope.STATUS_CHANGE)
             .eventStatus(EventStatus.SUCCESS)
             .resourceType(ResourceType.SCENARIO)
             .resourceId(scenarioId)
+            .contextData(Map.of("simulation_id", simulationId))
             .entityDiffs(
                 ObjectDiffUtils.computeEntityDiffsNode(
                     Map.of(
