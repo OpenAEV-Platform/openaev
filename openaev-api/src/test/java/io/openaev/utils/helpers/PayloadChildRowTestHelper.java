@@ -157,8 +157,8 @@ public class PayloadChildRowTestHelper {
    * version.
    */
   public void keepInPlace(String tenant, String payload) {
-    read(
-        tenant,
+    tenantTx.execute(
+        TxCtx.forTenant(tenant),
         () -> {
           CollectorType type = new CollectorType("collector-" + UUID.randomUUID());
           type.setTenant(new Tenant(tenant));
@@ -166,9 +166,7 @@ public class PayloadChildRowTestHelper {
               .findById(payload)
               .orElseThrow(() -> new AssertionError("payload not readable: " + payload))
               .setCollectorType(collectorTypeRepository.save(type));
-          return null;
         });
-    entityManager.flush();
   }
 
   /** The rows of a payload holding one row at each output level and at most one remediation. */
