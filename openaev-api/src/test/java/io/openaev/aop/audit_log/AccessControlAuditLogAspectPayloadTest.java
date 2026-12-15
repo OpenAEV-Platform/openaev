@@ -91,9 +91,9 @@ class AccessControlAuditLogAspectPayloadTest {
     @AccessControl(actionPerformed = Action.DELETE, resourceType = ResourceType.INJECTOR)
     void deleteWithRequestBody(@RequestBody PayloadInput input) {}
 
-    // Mirrors DocumentApi.downloadDocument
-    @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.DOCUMENT)
-    void downloadDocument(String documentId) {}
+    // Mirrors InjectApi.resolveInjectAttachmentDocument
+    @AccessControl(actionPerformed = Action.RESOLVE, resourceType = ResourceType.INJECT_DOCUMENT)
+    void resolveInjectAttachmentDocument(String injectId) {}
   }
 
   @BeforeEach
@@ -257,7 +257,10 @@ class AccessControlAuditLogAspectPayloadTest {
 
       // Act
       invokeAspectReturning(
-          wrap.apply(resource), "downloadDocument", new String[] {"documentId"}, "doc-id");
+          wrap.apply(resource),
+          "resolveInjectAttachmentDocument",
+          new String[] {"injectId"},
+          "inject-id");
 
       // Assert
       assertThat(outputCaptor.getValue()).isNull();
