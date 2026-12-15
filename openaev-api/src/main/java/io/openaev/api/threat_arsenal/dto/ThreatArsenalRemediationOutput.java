@@ -18,8 +18,7 @@ public record ThreatArsenalRemediationOutput(
     @JsonProperty("threat_arsenal_remediation_impact") String impact,
     @JsonProperty("threat_arsenal_remediation_rollback") String rollback,
     @NotNull @JsonProperty("threat_arsenal_remediation_prerequisites") List<String> prerequisites,
-    @NotNull @JsonProperty("threat_arsenal_remediation_steps")
-        List<GuidanceStep> steps,
+    @NotNull @JsonProperty("threat_arsenal_remediation_steps") List<GuidanceStep> steps,
     @NotNull @JsonProperty("threat_arsenal_remediation_references")
         List<GuidanceReference> references,
     @NotNull @JsonProperty("threat_arsenal_remediation_base_criticality")

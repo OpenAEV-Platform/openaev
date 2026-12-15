@@ -83,9 +83,9 @@ public class ThreatArsenalRemediationService {
   }
 
   /**
-   * Copies the remediation of an action onto its new version, marked outdated whoever wrote it:
-   * the content of the action changed, so the remediation may no longer fit. Does nothing when the
-   * new version already has one.
+   * Copies the remediation of an action onto its new version, marked outdated whoever wrote it: the
+   * content of the action changed, so the remediation may no longer fit. Does nothing when the new
+   * version already has one.
    */
   @Transactional(rollbackFor = Exception.class)
   public void copyToNewVersion(InjectorContract from, InjectorContract to) {

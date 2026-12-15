@@ -25,10 +25,10 @@ import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
-import io.openaev.database.repository.CollectorRepository;
-import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.remediation.ThreatArsenalRemediation;
+import io.openaev.database.repository.CollectorRepository;
+import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.InjectorRepository;
@@ -2431,7 +2431,9 @@ public class ThreatArsenalApiTest extends IntegrationTest {
 
     @BeforeEach
     void enableRemediation() {
-      doReturn(true).when(previewFeatureService).isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
+      doReturn(true)
+          .when(previewFeatureService)
+          .isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
     }
 
     private String createActionWithRemediation() throws Exception {
@@ -2491,7 +2493,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Reading an action without an Enterprise Edition license should hide its remediation")
+    @DisplayName(
+        "Reading an action without an Enterprise Edition license should hide its remediation")
     void given_noEnterpriseLicense_should_notSendTheRemediation() throws Exception {
       // Arrange
       String actionId = createActionWithRemediation();
@@ -2505,10 +2508,13 @@ public class ThreatArsenalApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("With the preview feature off, the remediation should be ignored and not deletable")
+    @DisplayName(
+        "With the preview feature off, the remediation should be ignored and not deletable")
     void given_previewFeatureOff_should_ignoreTheRemediation() throws Exception {
       // Arrange
-      doReturn(false).when(previewFeatureService).isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
+      doReturn(false)
+          .when(previewFeatureService)
+          .isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
 
       // Act
       String actionId = createActionWithRemediation();

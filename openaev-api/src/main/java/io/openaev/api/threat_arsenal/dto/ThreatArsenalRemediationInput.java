@@ -21,7 +21,6 @@ public record ThreatArsenalRemediationInput(
     @Schema(description = "Steps to apply, in order")
         @JsonProperty("threat_arsenal_remediation_steps")
         List<GuidanceStep> steps,
-    @JsonProperty("threat_arsenal_remediation_references")
-        List<GuidanceReference> references,
+    @JsonProperty("threat_arsenal_remediation_references") List<GuidanceReference> references,
     @JsonProperty("threat_arsenal_remediation_base_criticality")
         AssetCriticality baseCriticality) {}
