@@ -25,11 +25,14 @@ import io.openaev.database.model.FindingStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.repository.FindingRepository;
+import io.openaev.rest.inject.service.InjectService;
 import java.time.Instant;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
 class FindingRetestSettlementTest {
 
@@ -42,7 +45,18 @@ class FindingRetestSettlementTest {
   private static final String ASSET_B = "asset-b";
 
   private final FindingRepository findingRepository = mock(FindingRepository.class);
-  private final FindingRetestSettlement settlement = new FindingRetestSettlement(findingRepository);
+
+  @SuppressWarnings("unchecked")
+  private final ObjectProvider<InjectService> injectServiceProvider = mock(ObjectProvider.class);
+
+  private final FindingRetestSettlement settlement =
+      new FindingRetestSettlement(findingRepository, injectServiceProvider);
+
+  /** The launcher of every inject here may see every asset: the service hides none. */
+  @BeforeEach
+  void provideInjectService() {
+    when(injectServiceProvider.getObject()).thenReturn(mock(InjectService.class));
+  }
 
   // -- FIXTURES --
 

@@ -869,6 +869,26 @@ public class InjectService {
   }
 
   /**
+   * The ids, among {@code assetIds}, of the assets of the inject's tenant that its launcher may not
+   * see, by the clearance its dispatch applies ({@link #launchableUnderClearance}). An id that
+   * names no asset of the tenant is not in the answer.
+   *
+   * <p>Empty when the MARKING preview feature is off: {@code launchableUnderClearance} accepts
+   * every asset then.
+   */
+  public Set<String> findAssetIdsHiddenFromLauncher(
+      @NotNull final Inject inject, @NotNull final Collection<String> assetIds) {
+    if (assetIds.isEmpty()) {
+      return Set.of();
+    }
+    java.util.function.Predicate<Asset> launchable = launchableUnderClearance(inject);
+    return assetService.assets(List.copyOf(assetIds), inject.getTenant().getId()).stream()
+        .filter(asset -> !launchable.test(asset))
+        .map(Asset::getId)
+        .collect(Collectors.toSet());
+  }
+
+  /**
    * Resolve the AI target ({@link Asset} with {@code category = AI_TARGET}) referenced from the
    * inject content, if any. The key parsing is shared with {@code AiTargetSearchAdaptor} (via
    * {@link InjectContentUtils}) so display and execution agree on which AI target the inject
