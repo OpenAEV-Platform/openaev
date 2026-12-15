@@ -46,10 +46,15 @@ class ActionQueue<A> {
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
+  private final StaleActionCleaner<A> staleActions;
   private ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
 
   // For each busy device, the tasks waiting their turn. Only used from the scheduler thread.
   private final Map<String, Deque<Task<A>>> waitLists = new HashMap<>();
+
+  // Why the EDR last refused each task, shown when it gives up. Only used from the scheduler
+  // thread.
+  private final Map<Task<A>, String> busyReasons = new IdentityHashMap<>();
 
   // The tasks not sent yet: they end in error when the executor stops.
   private final Set<Task<A>> notSent =
@@ -58,6 +63,7 @@ class ActionQueue<A> {
   ActionQueue(BatchExecutorContextService<A> edr) {
     this.edr = edr;
     this.errorTraces = new ErrorTraceWriter(edr, this);
+    this.staleActions = new StaleActionCleaner<>(edr);
   }
 
   // -- BATCHES --
@@ -125,17 +131,24 @@ class ActionQueue<A> {
       return Optional.empty();
     }
     A action = task.action();
+    String busyReason = busyReasons.remove(task);
     if (isTooLate(task)) {
       log.error("Gave up on device {}: its time limit is reached", edr.deviceId(action));
-      writeErrorTrace(task, TOO_LATE);
+      writeErrorTrace(
+          task,
+          busyReason == null
+              ? TOO_LATE
+              : TOO_LATE + " (" + edr.executorName() + ": " + busyReason + ")");
       sendNext(task);
       return Optional.empty();
     }
+    staleActions.clean(edr.deviceId(action));
     try {
       edr.send(action)
           .ifPresentOrElse(actionId -> waitUntilDone(task, actionId), () -> sendNext(task));
     } catch (ExecutorBusyException e) {
       notSent.add(task);
+      busyReasons.put(task, e.getReason());
       log.warn(
           "{} on device {}, retry in {}s",
           e.getMessage(),
@@ -196,7 +209,7 @@ class ActionQueue<A> {
       // A cleanup is never cancelled: it would leave payloads on the device.
       if (task.injectAgent().isPresent()
           && status != null
-          && status.state() == BatchExecutorContextService.ActionState.PENDING) {
+          && status.state() == ActionState.PENDING) {
         log.warn("EDR action {} on device {} not started at the deadline", actionId, deviceId);
         writeErrorTrace(task, edr.executorName() + NOT_STARTED);
         cancel(actionId, deviceId, true);

@@ -36,7 +36,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -58,8 +57,10 @@ public class MdeExecutorClient implements Closeable {
 
   private static final String MACHINES_URI = "/machines";
   private static final String MACHINE_ACTIONS_URI = "/machineactions";
-  private static final String STALE_PENDING_COMMENT = "OpenAEV: cancel stale pending Live Response";
-  private static final String THRESHOLD_COMMENT = "OpenAEV: inject execution threshold reached";
+  // Set on every session OpenAEV starts: tells them from the sessions of an analyst.
+  public static final String PAYLOAD_EXECUTION_COMMENT = "OpenAEV payload execution";
+  public static final String STALE_COMMENT = "OpenAEV: cancel a stale Live Response session";
+  public static final String THRESHOLD_COMMENT = "OpenAEV: inject execution threshold reached";
   private static final String ADVANCED_QUERIES_URI = "/advancedqueries/run";
   private static final String ACTIVE_REQUEST_ALREADY_EXISTS = "ActiveRequestAlreadyExists";
   private static final Pattern ERROR_CODE_FORMAT = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
@@ -187,7 +188,6 @@ public class MdeExecutorClient implements Closeable {
   public String executeAction(
       @NotBlank String deviceId, @NotBlank String scriptName, @NotBlank String encodedCommand) {
     try {
-      cancelStalePendingLiveResponse(deviceId);
       Map<String, Object> param1 = new HashMap<>();
       param1.put("key", "ScriptName");
       param1.put("value", scriptName);
@@ -202,7 +202,7 @@ public class MdeExecutorClient implements Closeable {
 
       Map<String, Object> body = new HashMap<>();
       body.put("Commands", List.of(command));
-      body.put("Comment", "OpenAEV payload execution");
+      body.put("Comment", PAYLOAD_EXECUTION_COMMENT);
 
       log.debug(
           "Dispatching MDE Live Response RunScript: deviceId={}, scriptName='{}'",
@@ -240,67 +240,37 @@ public class MdeExecutorClient implements Closeable {
     }
   }
 
-  /**
-   * Cancels old Pending sessions on the device: MDE allows one session per device, so a session the
-   * device never picked up would block every later inject. Recent sessions are kept. A failure here
-   * is only logged.
-   */
-  private void cancelStalePendingLiveResponse(@NotBlank final String deviceId) {
+  /** The Live Response sessions MDE still holds on the device: Pending or InProgress. */
+  public List<MdeMachineAction> openLiveResponseActions(@NotBlank String deviceId) {
     try {
       String filter =
           URLEncoder.encode(
-              "machineId eq '" + deviceId + "' and type eq 'LiveResponse' and status eq 'Pending'",
+              "machineId eq '"
+                  + deviceId
+                  + "' and type eq 'LiveResponse' and (status eq 'Pending' or status eq"
+                  + " 'InProgress')",
               StandardCharsets.UTF_8);
       String json = get(MACHINE_ACTIONS_URI + "?$filter=" + filter + "&$top=50", EDR_SEND_TIMEOUT);
       MdeMachineActionListResponse response =
           objectMapper.readValue(json, new TypeReference<>() {});
-      if (response.getValue() == null || response.getValue().isEmpty()) {
-        return;
-      }
-      Integer thresholdMinutes = config.getStalePendingThresholdMinutes();
-      long thresholdSeconds =
-          (thresholdMinutes != null
-                  ? thresholdMinutes
-                  : MdeExecutorConfig.DEFAULT_STALE_PENDING_THRESHOLD_MINUTES)
-              * 60L;
-      Instant staleBefore = Instant.now().minusSeconds(thresholdSeconds);
-      for (MdeMachineAction action : response.getValue()) {
-        if (isStalePendingAction(action, staleBefore)) {
-          cancelMachineAction(action.getId(), STALE_PENDING_COMMENT);
-        }
-      }
-    } catch (Exception e) {
-      // Best-effort cleanup: never let a failure here block the actual dispatch below.
-      log.warn(
-          "Could not clear stale pending Live Response on device {}: {}", deviceId, e.getMessage());
-    }
-  }
-
-  private static boolean isStalePendingAction(MdeMachineAction action, Instant staleBefore) {
-    if (action.getId() == null || action.getCreationDateTimeUtc() == null) {
-      return false;
-    }
-    try {
-      return Instant.parse(action.getCreationDateTimeUtc()).isBefore(staleBefore);
-    } catch (DateTimeParseException e) {
-      return false;
-    }
-  }
-
-  /** Cancels an action OpenAEV started. Throws {@link ExecutorException} when MDE refuses. */
-  public void cancelAtThreshold(@NotBlank String actionId) {
-    try {
-      cancelMachineAction(actionId, THRESHOLD_COMMENT);
+      return response.getValue() != null ? response.getValue() : List.of();
     } catch (IOException e) {
       throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
     }
   }
 
-  private void cancelMachineAction(@NotBlank final String actionId, String comment)
-      throws IOException {
+  /**
+   * Cancels an action, with the comment MDE shows in Action center. Throws {@link
+   * ExecutorException} when MDE refuses.
+   */
+  public void cancelAction(@NotBlank String actionId, String comment) {
     Map<String, Object> body = new HashMap<>();
     body.put("Comment", comment);
-    post(MACHINE_ACTIONS_URI + "/" + actionId + "/cancel", body, EDR_SEND_TIMEOUT);
+    try {
+      post(MACHINE_ACTIONS_URI + "/" + actionId + "/cancel", body, EDR_SEND_TIMEOUT);
+    } catch (IOException e) {
+      throw new ExecutorException(e, e.getMessage(), MDE_EXECUTOR_NAME);
+    }
     log.info("Cancelled MDE action {}: {}", actionId, comment);
   }
 
@@ -331,7 +301,8 @@ public class MdeExecutorClient implements Closeable {
       String errorCode = errorCode(response.body());
       // MDE runs one Live Response session per device.
       if (ACTIVE_REQUEST_ALREADY_EXISTS.equals(errorCode)) {
-        throw new ExecutorBusyException(failure, MDE_EXECUTOR_NAME);
+        log.debug(failure);
+        throw ExecutorBusyException.sessionOpen(MDE_EXECUTOR_NAME);
       }
       failOnErrorStatus(response.status(), errorCode, failure, MDE_EXECUTOR_NAME);
     }

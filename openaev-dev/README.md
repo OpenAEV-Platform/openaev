@@ -129,6 +129,26 @@ To use them, copy the `*.run.xml` files to your `.idea/runConfigurations/` folde
 |--------|----------|-------------|
 | `setup-auto-db.sh` | Linux / macOS / Git Bash | Installs the auto-start database feature |
 | `setup-auto-db.ps1` | Windows PowerShell | Same as above |
+| `review-pr.sh` | Linux / macOS / Git Bash | Runs a pull request locally on its own database |
+
+### Test a pull request (`review-pr`)
+
+Builds a pull request in its own folder (`../openaev-review/pr-<n>`, or `$OPENAEV_REVIEW_DIR`) and starts
+the back and the front on a database made for it, so the shared dev database is not touched. The dev
+containers must be up and `application-dev.properties` must exist.
+
+Pull requests are fetched from `https://github.com/OpenAEV-Platform/openaev.git`; set
+`OPENAEV_REVIEW_REMOTE` to use a fork. `clean` reads `engine.url` from `application-dev.properties`.
+
+> **Warning:** `start` runs the pull request's code (Maven plugins, yarn scripts, the app) with a copy of
+> `application-dev.properties` and its secrets. Only use it on code you have read or trust.
+> `stop` kills whatever listens on 8080 and 3001, including a backend started from the IDE.
+
+```bash
+openaev-dev/review-pr.sh start 1234   # prints the URL and a generated admin password
+openaev-dev/review-pr.sh stop         # stops the back and the front
+openaev-dev/review-pr.sh clean 1234   # deletes the database, indexes, queues, bucket and folder
+```
 
 ### Auto-Start Database (`setup-auto-db`)
 

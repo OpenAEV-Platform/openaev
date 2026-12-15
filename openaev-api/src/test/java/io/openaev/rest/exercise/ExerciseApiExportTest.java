@@ -1,6 +1,7 @@
 package io.openaev.rest.exercise;
 
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
+import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
 import static io.openaev.utils.fixtures.FileFixture.WELL_KNOWN_FILES;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static net.javacrumbs.jsonunit.core.Option.IGNORING_ARRAY_ORDER;
@@ -185,8 +186,8 @@ class ExerciseApiExportTest extends IntegrationTest {
     return exercise.get();
   }
 
-  private String getJsonExportFromZip(byte[] zipBytes, String entryName) throws IOException {
-    return ZipUtils.getZipEntry(zipBytes, "%s.json".formatted(entryName), ZipUtils::streamToString);
+  private String getJsonExportFromZip(byte[] zipBytes) throws IOException {
+    return ZipUtils.getZipEntry(zipBytes, EXERCISE_ENTRY, ZipUtils::streamToString);
   }
 
   @DisplayName("Given a valid simulation, the export file is found in zip and correct")
@@ -203,7 +204,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
     ObjectMapper exportMapper = mapper.copy();
     String expectedJson =
         exportMapper.writeValueAsString(
@@ -250,7 +251,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
     JsonNode exerciseInfo = mapper.readTree(actualJson).get("exercise_information");
     assertTrue(exerciseInfo.get("exercise_lessons_enabled").asBoolean());
     assertTrue(exerciseInfo.get("exercise_lessons_anonymized").asBoolean());
@@ -280,7 +281,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
     ObjectMapper exportMapper = mapper.copy();
     String expectedJson =
         exportMapper.writeValueAsString(
@@ -317,7 +318,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Tag.class, Mixins.Tag.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -353,7 +354,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Objective.class, Mixins.Objective.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -380,7 +381,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Challenge.class, Mixins.Challenge.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -407,7 +408,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Article.class, Mixins.Article.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -434,7 +435,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Channel.class, Mixins.Channel.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -461,7 +462,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Document.class, Mixins.Document.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -488,7 +489,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Exercise.class, Mixins.Exercise.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -515,7 +516,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Variable.class, VariableMixin.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -546,7 +547,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Variable.class, VariableWithValueMixin.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -572,7 +573,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     assertThatJson(actualJson).when(IGNORING_ARRAY_ORDER).node("exercise_teams").isEqualTo("[]");
   }
@@ -596,7 +597,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Team.class, Mixins.EmptyTeam.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -624,7 +625,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     assertThatJson(actualJson).when(IGNORING_ARRAY_ORDER).node("exercise_users").isAbsent();
   }
@@ -648,7 +649,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(User.class, Mixins.User.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -679,7 +680,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     assertThatJson(actualJson).when(IGNORING_ARRAY_ORDER).node("exercise_users").isAbsent();
   }
@@ -703,7 +704,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Organization.class, Mixins.Organization.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -765,7 +766,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsByteArray();
-    String actualJson = getJsonExportFromZip(response, exercise.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     // Assert
     assertThatJson(actualJson).node("exercise_injects").isArray().isEqualTo("[]");

@@ -31,6 +31,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
+  private static final Duration DEFAULT_STALE_ACTION_AGE = Duration.ofMinutes(30);
   private static final int DEFAULT_BATCH_SIZE = 100;
   private static final Set<Endpoint.PLATFORM_TYPE> SUPPORTED_PLATFORMS =
       Set.of(
@@ -106,16 +107,6 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** Sends one action. Returns its EDR id when the device must finish it before the next one. */
   protected abstract Optional<String> send(A action);
 
-  /** Where an action stands on its device. */
-  protected enum ActionState {
-    RUNNING,
-    // The device has not picked it up: the payload never ran, so it is safe to cancel.
-    PENDING,
-    // Whether or not the payload ran: the implant report decides.
-    ENDED,
-    NOT_RUN
-  }
-
   /** The state of an action, with the EDR status it was read from. */
   protected record ActionStatus(ActionState state, String edrStatus) {
 
@@ -143,6 +134,26 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   protected void cancel(String actionId) {}
 
   protected abstract String deviceId(A action);
+
+  // -- CLEAN: actions an earlier send left open on a device --
+
+  /**
+   * The actions the EDR still holds on the device, read before each send: an EDR that runs one
+   * action at a time on a device is blocked by one it never ended. None by default.
+   */
+  protected List<OpenAction> openActions(String deviceId) {
+    return List.of();
+  }
+
+  /** The age above which an open action is cancelled before a send. */
+  protected Duration staleActionAge() {
+    return DEFAULT_STALE_ACTION_AGE;
+  }
+
+  /** Cancels an action left open on the device. */
+  protected void cancelStale(String actionId) {
+    cancel(actionId);
+  }
 
   // -- PACE: batch size, time between batches and between tries --
 

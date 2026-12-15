@@ -377,7 +377,7 @@ class XtmOneChatApiTest extends IntegrationTest {
     void given_upstreamAccepts_should_returnPayload() throws Exception {
       // -- ARRANGE --
       when(xtmOneConfig.isConfigured()).thenReturn(true);
-      when(xtmOneClient.steerChatMessage("hello", CONVERSATION_ID))
+      when(xtmOneClient.steerChatMessage(eq("hello"), eq(CONVERSATION_ID), isNull()))
           .thenReturn(Map.of("status", "queued"));
 
       // -- ACT & ASSERT --
@@ -397,7 +397,7 @@ class XtmOneChatApiTest extends IntegrationTest {
     void given_upstreamConflict_should_return409() throws Exception {
       // -- ARRANGE --
       when(xtmOneConfig.isConfigured()).thenReturn(true);
-      when(xtmOneClient.steerChatMessage("hello", CONVERSATION_ID))
+      when(xtmOneClient.steerChatMessage(eq("hello"), eq(CONVERSATION_ID), isNull()))
           .thenThrow(
               new ResponseStatusException(
                   HttpStatus.CONFLICT, "No response is currently being generated"));
@@ -613,7 +613,7 @@ class XtmOneChatApiTest extends IntegrationTest {
     void given_rejectionWithReason_should_forwardReason() throws Exception {
       // -- ARRANGE --
       when(xtmOneConfig.isConfigured()).thenReturn(true);
-      when(xtmOneClient.approveToolCalls(anyString(), anyList()))
+      when(xtmOneClient.approveToolCalls(anyString(), anyList(), isNull()))
           .thenReturn(Map.of("status", "accepted", "decided", 1));
 
       // -- ACT --
@@ -631,7 +631,7 @@ class XtmOneChatApiTest extends IntegrationTest {
 
       // -- ASSERT --
       ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.captor();
-      verify(xtmOneClient).approveToolCalls(eq(CONVERSATION_ID), captor.capture());
+      verify(xtmOneClient).approveToolCalls(eq(CONVERSATION_ID), captor.capture(), isNull());
       assertThat(captor.getValue())
           .singleElement()
           .isEqualTo(
@@ -650,7 +650,7 @@ class XtmOneChatApiTest extends IntegrationTest {
     void given_approvalWithReason_should_dropReason() throws Exception {
       // -- ARRANGE --
       when(xtmOneConfig.isConfigured()).thenReturn(true);
-      when(xtmOneClient.approveToolCalls(anyString(), anyList()))
+      when(xtmOneClient.approveToolCalls(anyString(), anyList(), isNull()))
           .thenReturn(Map.of("status", "accepted"));
 
       // -- ACT --
@@ -667,7 +667,7 @@ class XtmOneChatApiTest extends IntegrationTest {
 
       // -- ASSERT --
       ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.captor();
-      verify(xtmOneClient).approveToolCalls(eq(CONVERSATION_ID), captor.capture());
+      verify(xtmOneClient).approveToolCalls(eq(CONVERSATION_ID), captor.capture(), isNull());
       assertThat(captor.getValue())
           .singleElement()
           .isEqualTo(Map.of("tool_call_id", "toolu_1", "decision", "approve"));
@@ -679,7 +679,7 @@ class XtmOneChatApiTest extends IntegrationTest {
     void given_approveAlways_should_forwardVerdict() throws Exception {
       // -- ARRANGE --
       when(xtmOneConfig.isConfigured()).thenReturn(true);
-      when(xtmOneClient.approveToolCalls(anyString(), anyList()))
+      when(xtmOneClient.approveToolCalls(anyString(), anyList(), isNull()))
           .thenReturn(Map.of("status", "accepted"));
 
       // -- ACT --
@@ -696,7 +696,7 @@ class XtmOneChatApiTest extends IntegrationTest {
 
       // -- ASSERT --
       ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.captor();
-      verify(xtmOneClient).approveToolCalls(eq(CONVERSATION_ID), captor.capture());
+      verify(xtmOneClient).approveToolCalls(eq(CONVERSATION_ID), captor.capture(), isNull());
       assertThat(captor.getValue().getFirst())
           .containsEntry("decision", "approve_always")
           .doesNotContainKey("rejection_reason");
@@ -708,7 +708,7 @@ class XtmOneChatApiTest extends IntegrationTest {
     void given_severalDecisions_should_forwardAll() throws Exception {
       // -- ARRANGE --
       when(xtmOneConfig.isConfigured()).thenReturn(true);
-      when(xtmOneClient.approveToolCalls(anyString(), anyList()))
+      when(xtmOneClient.approveToolCalls(anyString(), anyList(), isNull()))
           .thenReturn(Map.of("status", "accepted", "decided", 2));
 
       // -- ACT --
@@ -727,7 +727,7 @@ class XtmOneChatApiTest extends IntegrationTest {
 
       // -- ASSERT --
       ArgumentCaptor<List<Map<String, Object>>> captor = ArgumentCaptor.captor();
-      verify(xtmOneClient).approveToolCalls(eq(CONVERSATION_ID), captor.capture());
+      verify(xtmOneClient).approveToolCalls(eq(CONVERSATION_ID), captor.capture(), isNull());
       assertThat(captor.getValue()).hasSize(2);
       assertThat(captor.getValue().get(0)).containsEntry("tool_call_id", "toolu_1");
       assertThat(captor.getValue().get(1)).containsEntry("tool_call_id", "toolu_2");
@@ -739,7 +739,7 @@ class XtmOneChatApiTest extends IntegrationTest {
     void given_upstreamConflict_should_return409() throws Exception {
       // -- ARRANGE --
       when(xtmOneConfig.isConfigured()).thenReturn(true);
-      when(xtmOneClient.approveToolCalls(anyString(), anyList()))
+      when(xtmOneClient.approveToolCalls(anyString(), anyList(), isNull()))
           .thenThrow(
               new ResponseStatusException(
                   HttpStatus.CONFLICT,

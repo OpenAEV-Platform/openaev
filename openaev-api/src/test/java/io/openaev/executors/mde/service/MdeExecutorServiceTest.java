@@ -426,7 +426,7 @@ public class MdeExecutorServiceTest {
     mdeExecutorContextService.cancel("action-1");
 
     // Assert
-    verify(client).cancelAtThreshold("action-1");
+    verify(client).cancelAction("action-1", MdeExecutorClient.THRESHOLD_COMMENT);
   }
 
   @Test

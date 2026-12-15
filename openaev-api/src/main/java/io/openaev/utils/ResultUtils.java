@@ -98,10 +98,12 @@ public class ResultUtils {
    * in grouped results suitable for MITRE ATT&CK matrix visualization.
    *
    * @param injects the list of injects to process (must not be null)
+   * @param visibleStatusByInjectId the status each inject shows the reader, by inject id
    * @return a list of expectation results grouped by attack pattern
    */
   public List<InjectExpectationResultsByAttackPattern> computeInjectExpectationResults(
-      @NotNull final List<Inject> injects) {
+      @NotNull final List<Inject> injects,
+      @NotNull final Map<String, ExecutionStatus> visibleStatusByInjectId) {
 
     Map<AttackPattern, List<Inject>> groupedByAttackPattern =
         injects.stream()
@@ -123,7 +125,7 @@ public class ResultUtils {
         .map(
             entry ->
                 injectExpectationMapper.toInjectExpectationResultsByAttackPattern(
-                    entry.getKey(), entry.getValue()))
+                    entry.getKey(), entry.getValue(), visibleStatusByInjectId))
         .toList();
   }
 }
