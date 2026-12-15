@@ -88,6 +88,15 @@ public class ThreatArsenalRemediation implements TenantBase, Auditable {
   @Column(name = "threat_arsenal_remediation_rollback")
   private String rollback;
 
+  @NotNull
+  @Enumerated(EnumType.STRING)
+  @Column(name = "threat_arsenal_remediation_patch_status", nullable = false)
+  private RemediationPatchStatus patchStatus = RemediationPatchStatus.PATCH;
+
+  // Filled when there is no patch, and only then.
+  @Column(name = "threat_arsenal_remediation_no_patch_reason")
+  private String noPatchReason;
+
   @Type(JsonType.class)
   @Column(name = "threat_arsenal_remediation_prerequisites", nullable = false)
   private List<String> prerequisites = new ArrayList<>();

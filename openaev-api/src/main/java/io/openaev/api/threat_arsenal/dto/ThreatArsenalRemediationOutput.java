@@ -5,6 +5,7 @@ import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.remediation.RemediationPatchStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -17,6 +18,9 @@ public record ThreatArsenalRemediationOutput(
     @JsonProperty("threat_arsenal_remediation_summary") String summary,
     @JsonProperty("threat_arsenal_remediation_impact") String impact,
     @JsonProperty("threat_arsenal_remediation_rollback") String rollback,
+    @NotNull @JsonProperty("threat_arsenal_remediation_patch_status")
+        RemediationPatchStatus patchStatus,
+    @JsonProperty("threat_arsenal_remediation_no_patch_reason") String noPatchReason,
     @NotNull @JsonProperty("threat_arsenal_remediation_prerequisites") List<String> prerequisites,
     @NotNull @JsonProperty("threat_arsenal_remediation_steps") List<GuidanceStep> steps,
     @NotNull @JsonProperty("threat_arsenal_remediation_references")

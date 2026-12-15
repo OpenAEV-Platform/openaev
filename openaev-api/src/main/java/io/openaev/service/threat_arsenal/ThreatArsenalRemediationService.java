@@ -140,6 +140,8 @@ public class ThreatArsenalRemediationService {
         && Objects.equals(a.getSummary(), b.getSummary())
         && Objects.equals(a.getImpact(), b.getImpact())
         && Objects.equals(a.getRollback(), b.getRollback())
+        && a.getPatchStatus() == b.getPatchStatus()
+        && Objects.equals(a.getNoPatchReason(), b.getNoPatchReason())
         && Objects.equals(a.getPrerequisites(), b.getPrerequisites())
         && Objects.equals(a.getSteps(), b.getSteps())
         && Objects.equals(a.getReferences(), b.getReferences())

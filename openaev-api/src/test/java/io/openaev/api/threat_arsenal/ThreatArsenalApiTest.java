@@ -26,6 +26,7 @@ import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.guidance.GuidanceAuthor;
+import io.openaev.database.model.remediation.RemediationPatchStatus;
 import io.openaev.database.model.remediation.ThreatArsenalRemediation;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
@@ -2473,6 +2474,66 @@ public class ThreatArsenalApiTest extends IntegrationTest {
                   .value(ThreatArsenalRemediationFixture.REMEDIATION_TITLE))
           .andExpect(
               jsonPath("$.action_remediation.threat_arsenal_remediation_author").value("HUMAN"));
+    }
+
+    @Test
+    @DisplayName("A remediation without a patch should be saved with its reason")
+    void given_noPatchRemediation_should_saveTheReason() throws Exception {
+      // Arrange
+      ThreatArsenalActionCreateInput input =
+          ThreatArsenalInputFixture.createCommandLineActionWithRemediation(
+              List.of(), ThreatArsenalRemediationFixture.createNoPatchRemediationInput());
+
+      // Act
+      String response =
+          mvc.perform(
+                  post(THREAT_ARSENAL_URI)
+                      .with(csrf())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(asJsonString(input)))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      String actionId = JsonPath.read(response, "$.injector_contract_id");
+      mvc.perform(get(tenantUri(TENANT_THREAT_ARSENAL_URI + "/" + actionId)))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$.action_remediation.threat_arsenal_remediation_patch_status")
+                  .value("NO_PATCH"))
+          .andExpect(
+              jsonPath("$.action_remediation.threat_arsenal_remediation_no_patch_reason")
+                  .value(ThreatArsenalRemediationFixture.NO_PATCH_REASON));
+    }
+
+    static Stream<Arguments> inconsistentNoPatchReasons() {
+      return Stream.of(
+          Arguments.of(RemediationPatchStatus.NO_PATCH, null),
+          Arguments.of(RemediationPatchStatus.NO_PATCH, "  "),
+          Arguments.of(RemediationPatchStatus.PATCH, "A reason without a missing patch"),
+          Arguments.of(null, "A reason without a missing patch"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("inconsistentNoPatchReasons")
+    @DisplayName("A no-patch reason should be required without a patch, and refused with one")
+    void given_inconsistentNoPatchReason_should_refuseTheRemediation(
+        RemediationPatchStatus patchStatus, String noPatchReason) throws Exception {
+      // Arrange
+      ThreatArsenalActionCreateInput input =
+          ThreatArsenalInputFixture.createCommandLineActionWithRemediation(
+              List.of(),
+              ThreatArsenalRemediationFixture.withPatchStatus(patchStatus, noPatchReason));
+
+      // Act & Assert
+      mvc.perform(
+              post(THREAT_ARSENAL_URI)
+                  .with(csrf())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input)))
+          .andExpect(status().isBadRequest());
     }
 
     @Test
