@@ -190,8 +190,6 @@ const Root = () => {
                       <Route path="lessons/simulation/:exerciseId" element={errorWrapper(ExerciseViewLessons)()} />
                       <Route path="lessons/scenario/:scenarioId" element={errorWrapper(ScenarioViewLessons)()} />
                       <Route path="url/access" element={errorWrapper(UrlAccess)()} />
-                      {/* Login screen links, such as the emailed password setup link: already logged in, go to the app */}
-                      <Route path="login" element={<Navigate to="/" replace={true} />} />
                       {/* Benign, tenant-less phishing landing route (tenant resolved server-side from token) */}
                       <Route path="auth/:token" element={errorWrapper(PhishingPage)()} />
                       <Route path="phishing/:tenantId/:token" element={errorWrapper(PhishingPage)()} />

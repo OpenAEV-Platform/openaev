@@ -55,7 +55,7 @@ const Reset = ({ code: codeFromLink, onCancel }) => {
       })
       .catch(onUnusableCode);
   }, [dispatch]);
-  // The account activation and password reset emails link to the login screen with the code,
+  // The account activation and password reset emails link to the app root with the code,
   // so their recipient lands on the password form instead of retyping a 64-character code.
   useEffect(() => {
     if (codeFromLink) {

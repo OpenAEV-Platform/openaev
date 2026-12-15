@@ -100,8 +100,10 @@ public class UserService {
   private static final long tenMinutes = 1000L * 60L * 10L;
   private static final long TOKEN_VALIDITY_MINUTES = Math.ceilDivExact(tenMinutes, 60000);
 
-  /** Front route of the password setup form, which reads the code from the query string. */
-  private static final String PASSWORD_SETUP_URI = "/login?code=";
+  /**
+   * App root: logged out, the login screen opens the password setup form on the code it carries.
+   */
+  private static final String PASSWORD_SETUP_URI = "/?code=";
 
   private final Map<String, String> resetTokenMap = new PassiveExpiringMap<>(tenMinutes);
   private final Map<String, EmailChangeRequest> emailChangeConfirmationTokenMap =
