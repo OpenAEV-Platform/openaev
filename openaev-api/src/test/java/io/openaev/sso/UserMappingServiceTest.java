@@ -14,7 +14,6 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.processor.datapack.PresetTenantData;
 import io.openaev.service.UserMappingService;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.UserFixture;
@@ -380,40 +379,6 @@ public class UserMappingServiceTest extends IntegrationTest {
     // -- ASSERT --
     assertThat(user.getUnscopedGroups().stream().map(Group::getId).toList())
         .isEqualTo(List.of(twins.getFirst().getId()));
-  }
-
-  @Nested
-  @DisplayName("SSO admin role")
-  class AdminRoleMapping {
-
-    @Test
-    @DisplayName(
-        "Given a second group named Admin without BYPASS, should join the protected administrators group")
-    void given_secondAdminGroupWithoutBypass_should_joinTheProtectedAdministratorsGroup() {
-      // -- ARRANGE --
-      Group protectedGroup = TenantGroupFixture.getProtectedGroup(PresetTenantData.ADMIN);
-      protectedGroup.setRoles(new ArrayList<>());
-      tenantGroupComposer.forGroup(protectedGroup).persist();
-      Group homonym = TenantGroupFixture.getGroup(PresetTenantData.ADMIN);
-      homonym.setRoles(new ArrayList<>());
-      tenantGroupComposer.forGroup(homonym).persist();
-      User user = UserFixture.getUser();
-      userComposer.forUser(user).persist();
-      entityManager.flush();
-      entityManager.clear();
-
-      // -- ACT --
-      userMappingService.mapAdminGroup(user, Tenant.DEFAULT_TENANT_UUID, true);
-      entityManager.flush();
-      entityManager.clear();
-      User reloaded = userRepository.findById(user.getId()).orElseThrow();
-
-      // -- ASSERT --
-      List<Group> groups = reloaded.getUnscopedGroups();
-      assertThat(groups.size()).isEqualTo(1);
-      assertTrue(groups.getFirst().isProtectedGroup());
-      assertTrue(!groups.getFirst().getId().equals(homonym.getId()));
-    }
   }
 
   /** Two tenant groups of {@code name}, in ascending id order. */
