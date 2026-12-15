@@ -175,17 +175,26 @@ class ActionQueue<A> {
 
   // -- BUSY DEVICE --
 
-  // Once the device has been busy for a while, the inject says once why its agent waits.
+  // Once the device has been busy for a while, each inject waiting on it says once why its agent
+  // waits: the task in progress and the tasks queued behind it, those added later included.
   private void traceWaitingOnce(Task<A> task, ExecutorBusyException busy) {
     Instant now = Instant.now();
     Instant since = busySince.computeIfAbsent(task, t -> now);
-    if (Duration.between(since, now).compareTo(edr.busyWarning()) >= 0 && warnedBusy.add(task)) {
-      writeWaitingTrace(task, WAITING + withReason(busy));
+    if (Duration.between(since, now).compareTo(edr.busyWarning()) < 0) {
+      return;
+    }
+    String message = WAITING + withReason(busy);
+    if (warnedBusy.add(task)) {
+      writeWaitingTrace(task, message);
+    }
+    Deque<Task<A>> waitList = waitLists.get(edr.deviceId(task.action()));
+    if (waitList != null) {
+      waitList.stream().filter(warnedBusy::add).forEach(next -> writeWaitingTrace(next, message));
     }
   }
 
-  // Another session still holds the device: the injects waiting behind would wait as long, so
-  // they end now with the same reason. A cleanup keeps its turn.
+  // Another session still holds the device: the injects waiting behind it whose own threshold has
+  // passed end now with the same reason. The others keep their turn, as does a cleanup.
   private void endWaitingInjects(Task<A> task, String message) {
     Deque<Task<A>> waitList = waitLists.get(edr.deviceId(task.action()));
     if (waitList == null) {
@@ -194,7 +203,7 @@ class ActionQueue<A> {
     Iterator<Task<A>> waiting = waitList.iterator();
     while (waiting.hasNext()) {
       Task<A> next = waiting.next();
-      if (next.injectAgent().isPresent() && notSent.remove(next)) {
+      if (next.injectAgent().isPresent() && isTooLate(next) && notSent.remove(next)) {
         waiting.remove();
         forgetBusy(next);
         writeErrorTrace(next, message);

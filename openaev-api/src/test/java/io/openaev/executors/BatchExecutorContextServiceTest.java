@@ -253,6 +253,45 @@ class BatchExecutorContextServiceTest {
     assertThat(executor.attempts("device-1#b")).isZero();
   }
 
+  @Test
+  @DisplayName("Tells once on each inject queued behind a busy device why its agent waits")
+  void given_injectQueuedBehindBusyDevice_should_traceWaitingOnce() {
+    // Arrange
+    executor.busyWarning = Duration.ofMillis(20);
+    executor.busyTimes("device-1#a", 10);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    verify(executor.executorService, times(1))
+        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), anyString());
+    verify(executor.executorService, times(1))
+        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), anyString());
+  }
+
+  @Test
+  @DisplayName("Keeps waiting an inject queued behind a held device until its own threshold")
+  void given_queuedInjectWithLaterThreshold_should_keepItsTurn() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.busyTimes("device-1#a", Integer.MAX_VALUE);
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.attempts("device-1#a") > 0);
+    executor.timeLimit = Duration.ofMinutes(1);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    verify(executor.executorService)
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), anyString());
+    verify(executor.executorService, never())
+        .saveErrorTrace(any(), any(), eq("agent-device-1#b"), any());
+  }
+
   static Stream<Arguments> openActionsOnDevice() {
     return Stream.of(
         Arguments.of(
