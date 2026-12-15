@@ -5,6 +5,7 @@ import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecu
 
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
+import io.openaev.executors.ActionState;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
