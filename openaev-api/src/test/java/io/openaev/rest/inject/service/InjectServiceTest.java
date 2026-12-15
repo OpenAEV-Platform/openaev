@@ -1641,7 +1641,8 @@ class InjectServiceTest {
     }
 
     @Test
-    @DisplayName("Inject with documents and no secret reference should persist an authorisation code")
+    @DisplayName(
+        "Inject with documents and no secret reference should persist an authorisation code")
     void given_documentsWithoutSecretReferences_should_persistInjectAuthorisation() {
       // Arrange
       Document document = new Document();
