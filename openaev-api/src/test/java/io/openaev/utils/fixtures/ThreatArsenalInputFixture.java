@@ -7,6 +7,7 @@ import static io.openaev.utils.fixtures.payload_fixture.RegexGroupInputFixture.c
 import static io.openaev.utils.fixtures.payload_fixture.RegexGroupInputFixture.createDefaultRegexGroupInputIPV6;
 
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
+import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.database.model.*;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.Payload.PAYLOAD_EXECUTION_ARCH;
@@ -275,6 +276,12 @@ public class ThreatArsenalInputFixture {
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithRemediation(
       List<String> domainIds) {
+    return createCommandLineActionWithRemediation(
+        domainIds, ThreatArsenalRemediationFixture.createDefaultRemediationInput());
+  }
+
+  public static ThreatArsenalActionCreateInput createCommandLineActionWithRemediation(
+      List<String> domainIds, ThreatArsenalRemediationInput remediation) {
     return new ThreatArsenalActionCreateInput(
         Command.COMMAND_TYPE,
         "Command line payload",
@@ -299,6 +306,6 @@ public class ThreatArsenalInputFixture {
         null,
         null,
         domainIds,
-        ThreatArsenalRemediationFixture.createDefaultRemediationInput());
+        remediation);
   }
 }

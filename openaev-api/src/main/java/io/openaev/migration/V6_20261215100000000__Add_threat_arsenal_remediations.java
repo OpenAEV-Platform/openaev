@@ -40,6 +40,8 @@ public class V6_20261215100000000__Add_threat_arsenal_remediations extends BaseJ
             threat_arsenal_remediation_summary TEXT,
             threat_arsenal_remediation_impact TEXT,
             threat_arsenal_remediation_rollback TEXT,
+            threat_arsenal_remediation_patch_status VARCHAR(255) NOT NULL DEFAULT 'PATCH',
+            threat_arsenal_remediation_no_patch_reason TEXT,
             threat_arsenal_remediation_prerequisites JSONB NOT NULL DEFAULT '[]',
             threat_arsenal_remediation_steps JSONB NOT NULL DEFAULT '[]',
             threat_arsenal_remediation_references JSONB NOT NULL DEFAULT '[]',
@@ -51,7 +53,12 @@ public class V6_20261215100000000__Add_threat_arsenal_remediations extends BaseJ
               FOREIGN KEY (threat_arsenal_remediation_injector_contract_id, tenant_id)
               REFERENCES injectors_contracts (injector_contract_id, tenant_id) ON DELETE CASCADE,
             CONSTRAINT threat_arsenal_remediations_injector_contract_unique
-              UNIQUE (tenant_id, threat_arsenal_remediation_injector_contract_id)
+              UNIQUE (tenant_id, threat_arsenal_remediation_injector_contract_id),
+            -- A remediation without a patch says why, and only such a remediation has a reason.
+            CONSTRAINT threat_arsenal_remediations_no_patch_reason_check
+              CHECK ((threat_arsenal_remediation_patch_status = 'NO_PATCH')
+                = (threat_arsenal_remediation_no_patch_reason IS NOT NULL
+                  AND btrim(threat_arsenal_remediation_no_patch_reason) <> ''))
           );
           """);
     }
