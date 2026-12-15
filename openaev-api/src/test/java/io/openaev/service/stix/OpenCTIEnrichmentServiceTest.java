@@ -15,8 +15,6 @@ import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.service.OpenCTIEnrichmentService;
-import io.openaev.service.AssetGroupService;
-import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
@@ -38,7 +36,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(PER_CLASS)
@@ -51,15 +48,11 @@ class OpenCTIEnrichmentServiceTest extends IntegrationTest {
   public static final String T_1003 = "T1003";
 
   @Resource protected ObjectMapper mapper;
-  @Autowired private MockMvc mvc;
   @Autowired private EntityManager entityManager;
 
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private InjectRepository injectRepository;
-  @Autowired private DocumentRepository documentRepository;
-  @Autowired private TagRepository tagRepository;
   @Autowired private SecurityCoverageRepository securityCoverageRepository;
-  @Autowired private AssetGroupService assetGroupService;
 
   @Autowired private AttackPatternComposer attackPatternComposer;
   @Autowired private VulnerabilityComposer vulnerabilityComposer;
@@ -76,8 +69,6 @@ class OpenCTIEnrichmentServiceTest extends IntegrationTest {
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private InjectorContractFixture injectorContractFixture;
   @MockitoSpyBean private SecurityCoverageService securityCoverageService;
-  @Autowired private StixService stixService;
-  @Autowired private ScenarioService scenarioService;
   @Autowired private OpenCTIEnrichmentService openCTIEnrichmentService;
 
   private String stixSecurityCoverageFilePath =

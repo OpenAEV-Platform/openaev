@@ -13,9 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.mockserver.model.HttpRequest.request;
 import static org.mockserver.model.HttpResponse.response;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -23,9 +20,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.api.stix_process.StixApi;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
@@ -59,12 +54,10 @@ import org.mockserver.configuration.Configuration;
 import org.mockserver.integration.ClientAndServer;
 import org.mockserver.socket.PortFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(PER_CLASS)
@@ -1197,76 +1190,6 @@ class StixServiceTest extends IntegrationTest {
       assertThat(injects).hasSize(1);
       assertEquals(injects.iterator().next().getTitle(), "[artifact-file-test2.txt] Placeholder");
     }
-
-    @Test
-    @Disabled("Move: API layer")
-    @DisplayName(
-        "Should build nothing and acknowledge the work when the coverage is in an OpenCTI draft")
-    void shouldBuildNothingWhenSecurityCoverageIsInOpenCtiDraft() throws Exception {
-      // PREPARE
-      JsonNode draftEvent = stixSecurityCoverage.deepCopy();
-      ObjectNode internal = (ObjectNode) draftEvent.path("internal");
-      internal.put("draft_id", "8f1c1b52-0a3c-4c6f-9a55-2d0f3f1f7a10");
-      internal.put("trigger", "create");
-      long scenariosBefore = scenarioRepository.count();
-      long coveragesBefore = securityCoverageRepository.count();
-      long injectsBefore = injectRepository.count();
-
-      // EXECUTE
-      String response =
-          mvc.perform(processBundleRequest(mapper.writeValueAsString(draftEvent)))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // VERIFY
-      JsonNode report = mapper.readTree(response);
-      assertThat(report.path("scenarioId").isNull() || report.path("scenarioId").isMissingNode())
-          .isTrue();
-      assertThat(report.path("importSummary").asText()).isEqualTo(StixApi.DRAFT_SKIPPED_MESSAGE);
-      entityManager.flush();
-      entityManager.clear();
-      assertThat(scenarioRepository.count()).isEqualTo(scenariosBefore);
-      assertThat(securityCoverageRepository.count()).isEqualTo(coveragesBefore);
-      assertThat(injectRepository.count()).isEqualTo(injectsBefore);
-    }
-
-    @Test
-    @Disabled("Move: API layer")
-    @DisplayName("Should build the scenario when the draft id is blank (live graph)")
-    void shouldBuildScenarioWhenDraftIdIsBlank() throws Exception {
-      // PREPARE
-      JsonNode liveEvent = stixSecurityCoverage.deepCopy();
-      ObjectNode internal = (ObjectNode) liveEvent.path("internal");
-      internal.put("draft_id", "");
-      internal.put("trigger", "create");
-
-      // EXECUTE
-      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(liveEvent));
-
-      // VERIFY
-      assertThat(scenarioRepository.findById(scenarioId)).isPresent();
-      assertThat(injectRepository.findByScenarioId(scenarioId)).isNotEmpty();
-    }
-  }
-
-  private String getScenarioIdResponse(String content) throws Exception {
-    String response =
-        mvc.perform(processBundleRequest(content))
-            .andExpect(status().isOk())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    assertThat(response).isNotBlank();
-    return JsonPath.read(response, "$.scenarioId");
-  }
-
-  private MockHttpServletRequestBuilder processBundleRequest(String content) {
-    return post(tenantUri("/api/tenants/{tenantId}/stix/process-bundle"))
-        .contentType(MediaType.APPLICATION_JSON)
-        .content(content)
-        .with(csrf());
   }
 
   private JsonNode loadJsonWithStixObjects(String filePath) throws IOException {
