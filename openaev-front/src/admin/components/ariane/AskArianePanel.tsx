@@ -40,10 +40,7 @@ const CHAT_API_ENDPOINTS = {
   // a plain assistant message instead of pausing the turn.
   approve: '/messages/approve',
   pendingApprovals: '/conversations',
-  // The conversation's event stream ('/conversations/{id}/events'): a turn whose
-  // own stream dropped (a background tab, back online) is followed there
-  // instead of staying on "thinking" until a reload. Naming it also makes the
-  // panel send X-Chat-Client-Id, so its own turns are never relayed back.
+  // Lets the chatbot finish a turn whose own stream dropped.
   events: '/conversations',
   sessions: '/sessions',
   upload: '/upload',

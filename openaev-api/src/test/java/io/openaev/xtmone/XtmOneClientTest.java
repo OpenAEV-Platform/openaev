@@ -1,5 +1,6 @@
 package io.openaev.xtmone;
 
+import static io.openaev.xtmone.XtmOneClient.CHAT_CLIENT_ID_HEADER;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -661,8 +662,10 @@ class XtmOneClientTest {
     @Test
     @DisplayName("Given not configured should throw SERVICE_UNAVAILABLE")
     void given_notConfigured_should_throwServiceUnavailable() {
+      // -- ARRANGE --
       when(config.isConfigured()).thenReturn(false);
 
+      // -- ACT & ASSERT --
       ResponseStatusException ex =
           assertThrows(
               ResponseStatusException.class,
@@ -690,7 +693,7 @@ class XtmOneClientTest {
               .getUri()
               .toString()
               .endsWith("/api/v1/platform/chat/conversations/conv-1/events?client_id=panel-1"));
-      assertEquals("panel-1", request.getFirstHeader("X-Chat-Client-Id").getValue());
+      assertEquals("panel-1", request.getFirstHeader(CHAT_CLIENT_ID_HEADER).getValue());
       assertEquals("Bearer fake-jwt", request.getFirstHeader("Authorization").getValue());
       assertTrue(called[0]);
     }
@@ -718,59 +721,71 @@ class XtmOneClientTest {
     @Test
     @DisplayName("Given a client id on a steer should send the header")
     void given_clientIdOnSteer_should_sendHeader() throws Exception {
+      // -- ARRANGE --
       configureClientCommon();
       ArgumentCaptor<Object> requestCaptor = mockExchange(200);
       when(objectMapper.writeValueAsString(any())).thenReturn("{}");
 
+      // -- ACT --
       xtmOneClient.steerChatMessage("hello", "conv-1", "panel-1");
 
+      // -- ASSERT --
       org.apache.hc.core5.http.ClassicHttpRequest request =
           (org.apache.hc.core5.http.ClassicHttpRequest) requestCaptor.getValue();
-      assertEquals("panel-1", request.getFirstHeader("X-Chat-Client-Id").getValue());
+      assertEquals("panel-1", request.getFirstHeader(CHAT_CLIENT_ID_HEADER).getValue());
     }
 
     @Test
     @DisplayName("Given no client id on a steer should send no header")
     void given_noClientIdOnSteer_should_sendNoHeader() throws Exception {
+      // -- ARRANGE --
       configureClientCommon();
       ArgumentCaptor<Object> requestCaptor = mockExchange(200);
       when(objectMapper.writeValueAsString(any())).thenReturn("{}");
 
+      // -- ACT --
       xtmOneClient.steerChatMessage("hello", "conv-1");
 
+      // -- ASSERT --
       org.apache.hc.core5.http.ClassicHttpRequest request =
           (org.apache.hc.core5.http.ClassicHttpRequest) requestCaptor.getValue();
-      assertNull(request.getFirstHeader("X-Chat-Client-Id"));
+      assertNull(request.getFirstHeader(CHAT_CLIENT_ID_HEADER));
     }
 
     @Test
     @DisplayName("Given a client id on an approval should send the header")
     void given_clientIdOnApprove_should_sendHeader() throws Exception {
+      // -- ARRANGE --
       configureClientCommon();
       ArgumentCaptor<Object> requestCaptor = mockExchange(200);
       when(objectMapper.writeValueAsString(any())).thenReturn("{}");
 
+      // -- ACT --
       xtmOneClient.approveToolCalls(
           "conv-1", List.of(Map.of("tool_call_id", "t", "decision", "approve")), "panel-1");
 
+      // -- ASSERT --
       org.apache.hc.core5.http.ClassicHttpRequest request =
           (org.apache.hc.core5.http.ClassicHttpRequest) requestCaptor.getValue();
-      assertEquals("panel-1", request.getFirstHeader("X-Chat-Client-Id").getValue());
+      assertEquals("panel-1", request.getFirstHeader(CHAT_CLIENT_ID_HEADER).getValue());
     }
 
     @Test
     @DisplayName("Given a client id on a send should send the header")
     void given_clientIdOnSend_should_sendHeader() throws Exception {
+      // -- ARRANGE --
       configureClientCommon();
       ArgumentCaptor<Object> requestCaptor = mockExchange(200);
       when(objectMapper.writeValueAsString(any())).thenReturn("{}");
 
+      // -- ACT --
       xtmOneClient.streamChatMessage(
           "hello", null, "agent-1", null, false, false, "panel-1", stream -> {});
 
+      // -- ASSERT --
       org.apache.hc.core5.http.ClassicHttpRequest request =
           (org.apache.hc.core5.http.ClassicHttpRequest) requestCaptor.getValue();
-      assertEquals("panel-1", request.getFirstHeader("X-Chat-Client-Id").getValue());
+      assertEquals("panel-1", request.getFirstHeader(CHAT_CLIENT_ID_HEADER).getValue());
     }
   }
 

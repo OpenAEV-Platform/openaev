@@ -224,13 +224,7 @@ public class XtmOneChatApi extends RestBehavior {
         client.approveToolCalls(conversationId, decisions, validClientIdOrNull(clientId)));
   }
 
-  /**
-   * The conversation's event stream (XTM One #5560): the turns this panel did not start (another
-   * tab, a reload mid-turn, its own turn handed over once its send stream dropped), with the
-   * snapshot replay of a running turn first. Streamed through unbuffered; XTM One's keepalive
-   * comments pass through as they come. Upstream status codes reach the chatbot as-is: 404 or 405
-   * stops it, 401 or 403 until the headers change, anything else is retried with backoff.
-   */
+  /** Relays the conversation's event stream so the chatbot can finish turns it did not stream. */
   @GetMapping(
       path = XTM_ONE_URI + "/chat/conversations/{conversationId}/events",
       produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -254,21 +248,9 @@ public class XtmOneChatApi extends RestBehavior {
         outputStream -> {
           try {
             client.streamConversationEvents(
-                conversationId,
-                clientId,
-                sseStream -> {
-                  byte[] buf = new byte[4096];
-                  int n;
-                  while ((n = sseStream.read(buf)) != -1) {
-                    // Spring 7 makes outputStream.flush() a no-op: flush the response itself.
-                    outputStream.write(buf, 0, n);
-                    response.flushBuffer();
-                  }
-                });
+                conversationId, clientId, SseRelay.to(outputStream, response));
           } catch (ResponseStatusException e) {
-            // Nothing written yet: the chatbot reads the upstream status (404 or 405 stops the
-            // stream, 401 or 403 until the headers change). Once frames flowed, the stream just
-            // ends and the chatbot reopens it.
+            // The chatbot decides from the upstream status whether to stop or retry.
             if (!response.isCommitted()) {
               response.setStatus(e.getStatusCode().value());
             }
@@ -425,15 +407,7 @@ public class XtmOneChatApi extends RestBehavior {
                 supportsToolApproval,
                 supportsArtifacts,
                 panelClientId,
-                sseStream -> {
-                  byte[] buf = new byte[4096];
-                  int n;
-                  while ((n = sseStream.read(buf)) != -1) {
-                    // Spring 7 makes outputStream.flush() a no-op: flush the response itself.
-                    outputStream.write(buf, 0, n);
-                    response.flushBuffer();
-                  }
-                });
+                SseRelay.to(outputStream, response));
           } catch (ResponseStatusException e) {
             String detail =
                 e.getReason() != null && !e.getReason().isBlank()

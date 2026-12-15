@@ -103,14 +103,7 @@ class XtmOneChatApiUnitTest {
     // -- ASSERT --
     verify(client)
         .streamChatMessage(
-            eq("hello"),
-            isNull(),
-            eq("agent-1"),
-            isNull(),
-            eq(false),
-            eq(false),
-            isNull(),
-            any());
+            eq("hello"), isNull(), eq("agent-1"), isNull(), eq(false), eq(false), isNull(), any());
   }
 
   @Test
@@ -131,14 +124,7 @@ class XtmOneChatApiUnitTest {
     // -- ASSERT --
     verify(client)
         .streamChatMessage(
-            eq("hello"),
-            isNull(),
-            eq("agent-1"),
-            isNull(),
-            eq(true),
-            eq(false),
-            isNull(),
-            any());
+            eq("hello"), isNull(), eq("agent-1"), isNull(), eq(true), eq(false), isNull(), any());
   }
 
   @Test
@@ -158,14 +144,7 @@ class XtmOneChatApiUnitTest {
     // -- ASSERT --
     verify(client)
         .streamChatMessage(
-            eq("hello"),
-            isNull(),
-            isNull(),
-            isNull(),
-            eq(false),
-            eq(false),
-            isNull(),
-            any());
+            eq("hello"), isNull(), isNull(), isNull(), eq(false), eq(false), isNull(), any());
   }
 
   @Test
@@ -185,14 +164,7 @@ class XtmOneChatApiUnitTest {
     // -- ASSERT --
     verify(client)
         .streamChatMessage(
-            eq("hello"),
-            isNull(),
-            isNull(),
-            isNull(),
-            eq(false),
-            eq(false),
-            isNull(),
-            any());
+            eq("hello"), isNull(), isNull(), isNull(), eq(false), eq(false), isNull(), any());
   }
 
   @Nested
@@ -592,12 +564,15 @@ class XtmOneChatApiUnitTest {
     @MethodSource("invalidRequests")
     @DisplayName("Given an invalid conversation or client id should answer 400 without a call")
     void given_invalidIds_should_answer400(String conversationId, String clientId) {
+      // -- ARRANGE --
       when(config.isConfigured()).thenReturn(true);
 
+      // -- ACT --
       ResponseEntity<StreamingResponseBody> response =
           api.conversationEvents(
               TxCtx.missing(), conversationId, clientId, new MockHttpServletResponse());
 
+      // -- ASSERT --
       assertEquals(400, response.getStatusCode().value());
       verifyNoInteractions(client);
     }
@@ -605,14 +580,17 @@ class XtmOneChatApiUnitTest {
     @Test
     @DisplayName("Given X-Chat-Client-Id on a send should forward it upstream")
     void given_clientIdOnSend_should_forwardIt() throws Exception {
+      // -- ARRANGE --
       when(config.isConfigured()).thenReturn(true);
       Map<String, Object> body = new HashMap<>();
       body.put("content", "hello");
 
+      // -- ACT --
       ResponseEntity<StreamingResponseBody> response =
           api.sendMessage(TxCtx.missing(), body, CLIENT_ID, new MockHttpServletResponse());
       response.getBody().writeTo(new ByteArrayOutputStream());
 
+      // -- ASSERT --
       verify(client)
           .streamChatMessage(
               eq("hello"),
@@ -628,45 +606,45 @@ class XtmOneChatApiUnitTest {
     @Test
     @DisplayName("Given a malformed X-Chat-Client-Id on a send should drop it")
     void given_malformedClientIdOnSend_should_dropIt() throws Exception {
+      // -- ARRANGE --
       when(config.isConfigured()).thenReturn(true);
       Map<String, Object> body = new HashMap<>();
       body.put("content", "hello");
 
+      // -- ACT --
       ResponseEntity<StreamingResponseBody> response =
           api.sendMessage(TxCtx.missing(), body, "bad id", new MockHttpServletResponse());
       response.getBody().writeTo(new ByteArrayOutputStream());
 
+      // -- ASSERT --
       verify(client)
           .streamChatMessage(
-              eq("hello"),
-              isNull(),
-              isNull(),
-              isNull(),
-              eq(false),
-              eq(false),
-              isNull(),
-              any());
+              eq("hello"), isNull(), isNull(), isNull(), eq(false), eq(false), isNull(), any());
     }
 
     @Test
     @DisplayName("Given X-Chat-Client-Id on a steer should forward it upstream")
     void given_clientIdOnSteer_should_forwardIt() {
+      // -- ARRANGE --
       when(config.isConfigured()).thenReturn(true);
       when(client.steerChatMessage("hello", CONVERSATION_ID, CLIENT_ID))
           .thenReturn(Map.of("status", "queued"));
 
+      // -- ACT --
       ResponseEntity<Map<String, Object>> response =
           api.steerMessage(
               TxCtx.missing(),
               Map.of("content", "hello", "conversation_id", CONVERSATION_ID),
               CLIENT_ID);
 
+      // -- ASSERT --
       assertEquals("queued", response.getBody().get("status"));
     }
 
     @Test
     @DisplayName("Given X-Chat-Client-Id on an approval should forward it upstream")
     void given_clientIdOnApprove_should_forwardIt() {
+      // -- ARRANGE --
       when(config.isConfigured()).thenReturn(true);
       Map<String, Object> body =
           Map.of(
@@ -675,8 +653,10 @@ class XtmOneChatApiUnitTest {
               "decisions",
               List.of(Map.of("tool_call_id", "toolu_1", "decision", "approve")));
 
+      // -- ACT --
       api.approveToolCalls(TxCtx.missing(), body, CLIENT_ID);
 
+      // -- ASSERT --
       verify(client)
           .approveToolCalls(
               eq(CONVERSATION_ID),

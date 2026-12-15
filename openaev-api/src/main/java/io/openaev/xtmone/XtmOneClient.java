@@ -1274,15 +1274,7 @@ public class XtmOneClient {
     }
   }
 
-  /**
-   * Opens the event stream of one of the current user's conversations ({@code GET
-   * /api/v1/platform/chat/conversations/{id}/events?client_id=<id>}, XTM One #5560): the turns this
-   * panel did not start (another tab, a reload mid-turn, a turn handed over after its own stream
-   * dropped), with the snapshot replay of a running turn first. The consumer receives the raw SSE
-   * bytes; keepalive comments pass through. XTM One may end the stream at any time and the chatbot
-   * reopens it. Upstream status codes are propagated as-is ({@code 404} for an unknown or foreign
-   * conversation, or an XTM One without the route), which the chatbot reads to stop or retry.
-   */
+  /** Streams a conversation's events, keeping the upstream status the chatbot reads to retry. */
   public void streamConversationEvents(
       String conversationId, String clientId, StreamConsumer streamConsumer) {
     if (!config.isConfigured()) {
@@ -1299,8 +1291,7 @@ public class XtmOneClient {
       HttpGet httpGet = chatGetBuilder(path, jwt);
       httpGet.addHeader("Accept", "text/event-stream");
       addClientIdHeader(httpGet, clientId);
-      // Keepalive comments arrive well within this bound; it only frees the reader thread when
-      // the connection dies without a FIN.
+      // Frees the reader thread when the connection dies silently.
       httpGet.setConfig(
           RequestConfig.custom().setResponseTimeout(CHAT_STREAM_RESPONSE_TIMEOUT).build());
 
