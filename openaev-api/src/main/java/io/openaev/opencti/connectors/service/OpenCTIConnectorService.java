@@ -35,7 +35,7 @@ public class OpenCTIConnectorService {
       new ConcurrentHashMap<>();
   private final UserService userService;
 
-    /** Creates one {@link SecurityCoverageConnector} per tenant entry in the config map. */
+  /** Creates one {@link SecurityCoverageConnector} per tenant entry in the config map. */
   @PostConstruct
   public void initializeConnectors() {
     if (xtmConfig.getOpencti() == null || xtmConfig.getOpencti().isEmpty()) {
@@ -80,10 +80,12 @@ public class OpenCTIConnectorService {
   }
 
   public Optional<User> getConnectorAssociatedUser(String tenantId) {
-    return getConnectorBase(tenantId).flatMap(connector ->
-            userService.findByTokenAndTenantId(connector.getToken(), connector.getTenantId()));
-
+    return getConnectorBase(tenantId)
+        .flatMap(
+            connector ->
+                userService.findByTokenAndTenantId(connector.getToken(), connector.getTenantId()));
   }
+
   /**
    * Register or pings all loaded connectors. Does not crash if registering or pinging a connector
    * raises an exception, but logs a warning.

@@ -43,8 +43,6 @@ import org.springframework.transaction.annotation.Transactional;
 @WithMockUser(withCapabilities = {Capability.MANAGE_STIX_BUNDLE})
 @DisplayName("STIX API Integration Tests")
 class OpenCTIEnrichmentServiceTest extends IntegrationTest {
-
-  public static final String T_1531 = "T1531";
   public static final String T_1003 = "T1003";
 
   @Resource protected ObjectMapper mapper;
@@ -71,7 +69,7 @@ class OpenCTIEnrichmentServiceTest extends IntegrationTest {
   @MockitoSpyBean private SecurityCoverageService securityCoverageService;
   @Autowired private OpenCTIEnrichmentService openCTIEnrichmentService;
 
-  private String stixSecurityCoverageFilePath =
+  private final String stixSecurityCoverageFilePath =
       "src/test/resources/stix-bundles/security-coverage.json";
 
   private static ClientAndServer mockServer;

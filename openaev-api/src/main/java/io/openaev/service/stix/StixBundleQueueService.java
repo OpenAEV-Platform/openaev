@@ -8,18 +8,15 @@ import io.openaev.database.model.StixBundleQueueItemProcessingStatus;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.StixBundleQueueItemRepository;
-import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.service.OpenCTIEnrichmentService;
-import io.openaev.service.UserService;
+import io.openaev.utils.TriVoid;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.opensearch.client.util.TriFunction;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,17 +33,16 @@ public class StixBundleQueueService {
   @Getter
   private class HandlerForClass<C> {
     private final Class<C> cls;
-    private final TriFunction<C, String, StixBundleQueueItem, StixBundleQueueItem> handler;
+    private final TriVoid<C, String, User> handler;
 
-    public HandlerForClass(
-        Class<C> cls, TriFunction<C, String, StixBundleQueueItem, StixBundleQueueItem> handler) {
+    public HandlerForClass(Class<C> cls, TriVoid<C, String, User> handler) {
       this.cls = cls;
       this.handler = handler;
     }
 
-    public StixBundleQueueItem handle(String tenantId, StixBundleQueueItem inputItem)
+    public void handle(String tenantId, StixBundleQueueItem inputItem, User caller)
         throws JsonProcessingException {
-      return handler.apply(mapper.readValue(inputItem.getContents(), cls), tenantId, inputItem);
+      handler.apply(mapper.readValue(inputItem.getContents(), cls), tenantId, caller);
     }
   }
 
@@ -63,36 +59,37 @@ public class StixBundleQueueService {
   }
 
   @Transactional
-  public StixBundleQueueItem processQueuedBundle(String tenantId) {
+  public StixBundleQueueItem popAndProcessQueuedBundleAs(String tenantId, User caller) {
     StixBundleQueueItem item = fetchNextItemFromTenant(tenantId);
     if (item != null) {
+      // try every handler until one processes the input successfully
+      // FIXME: review this pattern when adding more handlers to avoid selecting one that only
+      // accidentally succeeds.
       for (HandlerForClass<?> handler : handlers) {
         try {
-          item = handler.handle(tenantId, item);
+          handler.handle(tenantId, item, caller);
+          item.setProcessingStatus(StixBundleQueueItemProcessingStatus.PROCESSED);
           break;
         } catch (Exception e) {
-          log.info("Could not process bundle");
+          log.info("Could not process bundle with handler", e);
+          item.setProcessingStatus(StixBundleQueueItemProcessingStatus.ERROR);
         }
       }
       item.setLastProcessedAt(Instant.now());
+      item = stixBundleQueueItemRepository.save(item);
     }
     return item;
   }
 
-  private StixBundleQueueItem processCTIEvent(
-      CTIEvent ctiEvent, String tenantId, StixBundleQueueItem item) {
-    try {
-      // assume the opencti connector user if dealing with a CTIEvent
-      Optional<User> caller = openCTIConnectorService.getConnectorAssociatedUser(tenantId);
-      if(caller.isEmpty()) {
-        return  item;
-      }
-      openCTIEnrichmentService.processBundle(TxCtx.forTenant(tenantId), ctiEvent, tenantId, caller.get());
-      item.setProcessingStatus(StixBundleQueueItemProcessingStatus.PROCESSED);
-    } catch (Exception e) {
-      item.setProcessingStatus(StixBundleQueueItemProcessingStatus.ERROR);
-    }
-    return item;
+  /**
+   * Handler for CTIEvent objects (deserialised from an OpenCTI input CTI event)
+   *
+   * @param ctiEvent the event to process
+   * @param tenantId the tenant in which the event should be processed
+   * @param caller the user to associate to the ingestion
+   */
+  private void processCTIEvent(CTIEvent ctiEvent, String tenantId, User caller) {
+    openCTIEnrichmentService.processBundle(TxCtx.forTenant(tenantId), ctiEvent, tenantId, caller);
   }
 
   private StixBundleQueueItem fromRawStixBundle(String rawStixBundle, String tenantId) {
