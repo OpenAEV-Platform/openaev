@@ -11736,7 +11736,6 @@ export interface PlatformSettings {
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
-    | "CATALOG"
     | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
@@ -12150,7 +12149,6 @@ export interface PublicPlatformSettings {
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
-    | "CATALOG"
     | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
