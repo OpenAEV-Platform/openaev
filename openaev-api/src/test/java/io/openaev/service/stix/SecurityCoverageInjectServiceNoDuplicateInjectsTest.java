@@ -42,10 +42,13 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("SecurityCoverageInjectService does not duplicate the injects a scenario already has")
@@ -130,26 +133,31 @@ class SecurityCoverageInjectServiceNoDuplicateInjectsTest extends IntegrationTes
         scenarioComposer.forScenario(ScenarioFixture.getScenario()).withTag(tag).persist().get();
   }
 
-  @Test
-  @DisplayName(
-      "given an attack pattern already covered on Windows, when another attack pattern is added to"
-          + " the coverage, should keep one inject per contract")
-  void
-      given_attackPatternAlreadyCoveredOnWindows_when_anotherAttackPatternIsAdded_should_keepOneInjectPerContract() {
-    // Arrange: a first synchronisation covers the first attack pattern on Windows
-    synchronise(attackPatternRefs(ATTACK_PATTERN_COVERED_ON_WINDOWS));
-    assertThat(injectCountPerContract())
-        .containsOnly(Map.entry(windowsContractOfFirstAttackPattern.getId(), 1L));
+  @Nested
+  @DisplayName("When the coverage grows")
+  class WhenCoverageGrows {
 
-    // Act: the coverage now also holds the second attack pattern, missing on both platforms
-    synchronise(attackPatternRefs(ATTACK_PATTERN_COVERED_ON_WINDOWS, ATTACK_PATTERN_ADDED_LATER));
+    @Test
+    @DisplayName(
+        "given an attack pattern already covered on Windows, when another attack pattern is added to"
+            + " the coverage, should keep one inject per contract")
+    void
+        given_attackPatternAlreadyCoveredOnWindows_when_anotherAttackPatternIsAdded_should_keepOneInjectPerContract() {
+      // Arrange: a first synchronisation covers the first attack pattern on Windows
+      synchronise(attackPatternRefs(ATTACK_PATTERN_COVERED_ON_WINDOWS));
+      assertThat(injectCountPerContract())
+          .containsOnly(Map.entry(windowsContractOfFirstAttackPattern.getId(), 1L));
 
-    // Assert: the first attack pattern is not generated again on Windows
-    assertThat(injectCountPerContract())
-        .containsOnly(
-            Map.entry(windowsContractOfFirstAttackPattern.getId(), 1L),
-            Map.entry(windowsContractOfSecondAttackPattern.getId(), 1L),
-            Map.entry(linuxContractOfSecondAttackPattern.getId(), 1L));
+      // Act: the coverage now also holds the second attack pattern, missing on both platforms
+      synchronise(attackPatternRefs(ATTACK_PATTERN_COVERED_ON_WINDOWS, ATTACK_PATTERN_ADDED_LATER));
+
+      // Assert: the first attack pattern is not generated again on Windows
+      assertThat(injectCountPerContract())
+          .containsOnly(
+              Map.entry(windowsContractOfFirstAttackPattern.getId(), 1L),
+              Map.entry(windowsContractOfSecondAttackPattern.getId(), 1L),
+              Map.entry(linuxContractOfSecondAttackPattern.getId(), 1L));
+    }
   }
 
   private InjectorContract persistContract(
