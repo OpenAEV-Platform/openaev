@@ -4791,6 +4791,7 @@
   "Token key": "Jeton",
   "Token must not be null or empty.": "Le jeton ne doit pas être nul ou vide.",
   "Tone": "Ton",
+  "Too many live update connections are open for this account. Live updates will resume automatically.": "Il y a trop de connexions de mise à jour en temps réel ouvertes pour ce compte. Les mises à jour en temps réel reprendront automatiquement.",
   "Tool definitions": "Définitions des outils",
   "Tool results": "Résultats des outils",
   "Tools": "Outils",

@@ -4791,6 +4791,7 @@
   "Token key": "Token key",
   "Token must not be null or empty.": "Token must not be null or empty.",
   "Tone": "Tone",
+  "Too many live update connections are open for this account. Live updates will resume automatically.": "Too many live update connections are open for this account. Live updates will resume automatically.",
   "Tool definitions": "Tool definitions",
   "Tool results": "Tool results",
   "Tools": "Tools",

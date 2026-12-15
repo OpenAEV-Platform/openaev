@@ -4791,6 +4791,7 @@
   "Token key": "トークンキー",
   "Token must not be null or empty.": "トークンはnullまたは空であってはなりません。",
   "Tone": "トーン",
+  "Too many live update connections are open for this account. Live updates will resume automatically.": "このアカウントでは、ライブ更新の接続が多数開かれています。ライブ更新は自動的に再開されます。",
   "Tool definitions": "ツール定義",
   "Tool results": "ツールの実行結果",
   "Tools": "ツール",
