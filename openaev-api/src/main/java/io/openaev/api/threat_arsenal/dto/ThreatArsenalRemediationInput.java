@@ -2,8 +2,8 @@ package io.openaev.api.threat_arsenal.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.AssetCriticality;
-import io.openaev.database.model.remediation.ThreatArsenalRemediationReference;
-import io.openaev.database.model.remediation.ThreatArsenalRemediationStep;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceStep;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
@@ -20,8 +20,8 @@ public record ThreatArsenalRemediationInput(
     @JsonProperty("threat_arsenal_remediation_prerequisites") List<String> prerequisites,
     @Schema(description = "Steps to apply, in order")
         @JsonProperty("threat_arsenal_remediation_steps")
-        List<ThreatArsenalRemediationStep> steps,
+        List<GuidanceStep> steps,
     @JsonProperty("threat_arsenal_remediation_references")
-        List<ThreatArsenalRemediationReference> references,
+        List<GuidanceReference> references,
     @JsonProperty("threat_arsenal_remediation_base_criticality")
         AssetCriticality baseCriticality) {}

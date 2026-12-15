@@ -3,8 +3,8 @@ package io.openaev.api.threat_arsenal.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.DetectionRemediation;
-import io.openaev.database.model.remediation.ThreatArsenalRemediationReference;
-import io.openaev.database.model.remediation.ThreatArsenalRemediationStep;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceStep;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -19,9 +19,9 @@ public record ThreatArsenalRemediationOutput(
     @JsonProperty("threat_arsenal_remediation_rollback") String rollback,
     @NotNull @JsonProperty("threat_arsenal_remediation_prerequisites") List<String> prerequisites,
     @NotNull @JsonProperty("threat_arsenal_remediation_steps")
-        List<ThreatArsenalRemediationStep> steps,
+        List<GuidanceStep> steps,
     @NotNull @JsonProperty("threat_arsenal_remediation_references")
-        List<ThreatArsenalRemediationReference> references,
+        List<GuidanceReference> references,
     @NotNull @JsonProperty("threat_arsenal_remediation_base_criticality")
         AssetCriticality baseCriticality,
     @Schema(description = "Who wrote it: a person, XTM One, or XTM One before the action changed")
