@@ -622,6 +622,7 @@
   "Available connectors": "Доступные коннекторы",
   "Available modules": "Доступные модули",
   "Available variables": "Доступные переменные",
+  "Awaiting approval": "Ожидается утверждение",
   "Awaiting the next event": "Ожидание следующего события",
   "Aws": "AWS",
   "AWS default region, access key id and secret are required": "Требуются регион AWS по умолчанию, идентификатор ключа доступа и секретный ключ",

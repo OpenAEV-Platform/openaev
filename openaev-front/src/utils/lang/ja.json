@@ -622,6 +622,7 @@
   "Available connectors": "利用可能なコネクター",
   "Available modules": "利用可能なモジュール",
   "Available variables": "利用可能な変数",
+  "Awaiting approval": "承認待ち",
   "Awaiting the next event": "次のイベントを待機中",
   "Aws": "AWS",
   "AWS default region, access key id and secret are required": "AWSのデフォルトリージョン、アクセスキーID、およびシークレットが必要です",

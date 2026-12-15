@@ -6,7 +6,8 @@ const MarketplaceGrid: FunctionComponent<{ children: ReactNode }> = ({ children 
   return (
     <div style={{
       display: 'grid',
-      gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+      // Wide enough for a footer holding a status chip, three platforms and the Launch action.
+      gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
       gridAutoRows: '1fr',
       gap: theme.spacing(2),
     }}

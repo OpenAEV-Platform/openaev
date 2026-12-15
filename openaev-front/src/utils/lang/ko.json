@@ -622,6 +622,7 @@
   "Available connectors": "사용 가능한 커넥터",
   "Available modules": "사용 가능한 모듈",
   "Available variables": "사용 가능한 변수",
+  "Awaiting approval": "승인 대기 중",
   "Awaiting the next event": "다음 이벤트 대기 중",
   "Aws": "AWS",
   "AWS default region, access key id and secret are required": "AWS 기본 리전, 액세스 키 ID 및 시크릿이 필수입니다",
