@@ -40,6 +40,8 @@ const CHAT_API_ENDPOINTS = {
   // a plain assistant message instead of pausing the turn.
   approve: '/messages/approve',
   pendingApprovals: '/conversations',
+  // Lets the chatbot finish a turn whose own stream dropped.
+  events: '/conversations',
   sessions: '/sessions',
   upload: '/upload',
   download: '/files',
