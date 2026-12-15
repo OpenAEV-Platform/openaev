@@ -12,7 +12,6 @@ import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -23,6 +22,7 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.guidance.GuidanceAuthor;
@@ -42,7 +42,6 @@ import io.openaev.rest.payload.contract_output_element.ContractOutputElementInpu
 import io.openaev.rest.payload.output_parser.OutputParserInput;
 import io.openaev.rest.payload.service.PayloadService;
 import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -52,21 +51,25 @@ import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utils.pagination.SortField;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -101,8 +104,9 @@ public class ThreatArsenalApiTest extends IntegrationTest {
   @Autowired private InjectRepository injectRepository;
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
-  // A spy, so that the other preview features keep their test configuration.
-  @MockitoSpyBean private PreviewFeatureService previewFeatureService;
+  @Autowired private OpenAEVConfig openAEVConfig;
+  @Autowired private CacheManager cacheManager;
+  private String originalDevFeatures;
 
   @BeforeEach
   void beforeEach() throws Exception {
@@ -2432,9 +2436,13 @@ public class ThreatArsenalApiTest extends IntegrationTest {
 
     @BeforeEach
     void enableRemediation() {
-      doReturn(true)
-          .when(previewFeatureService)
-          .isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
+      originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
+      enableDevFeatures(PreviewFeature.MITIGATION_REMEDIATION);
+    }
+
+    @AfterEach
+    void restoreDevFeatures() {
+      setDevFeatures(originalDevFeatures);
     }
 
     private String createActionWithRemediation() throws Exception {
@@ -2573,9 +2581,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
         "With the preview feature off, the remediation should be ignored and not deletable")
     void given_previewFeatureOff_should_ignoreTheRemediation() throws Exception {
       // Arrange
-      doReturn(false)
-          .when(previewFeatureService)
-          .isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
+      setDevFeatures(originalDevFeatures);
 
       // Act
       String actionId = createActionWithRemediation();
@@ -2647,7 +2653,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
     @DisplayName("A new version of an action should get its remediation marked as outdated")
     void given_humanRemediation_should_beOutdatedOnTheNewVersion() throws Exception {
       // Arrange: with the catalog preview on, a content change of a local payload adds a version.
-      doReturn(true).when(previewFeatureService).isFeatureEnabled(PreviewFeature.CATALOG);
+      enableDevFeatures(PreviewFeature.MITIGATION_REMEDIATION, PreviewFeature.CATALOG);
       String actionId = createActionWithRemediation();
       entityManager.flush();
       entityManager.clear();
@@ -2712,5 +2718,25 @@ public class ThreatArsenalApiTest extends IntegrationTest {
               jsonPath("$.inject_remediation.threat_arsenal_remediation_title")
                   .value(ThreatArsenalRemediationFixture.REMEDIATION_TITLE));
     }
+  }
+
+  // Sets the preview features as the platform configuration would and clears the cache in front of
+  // isFeatureEnabled, so the change is seen. A Mockito spy cannot do it: the cache answers before
+  // it.
+  private void setDevFeatures(String value) {
+    openAEVConfig.setEnabledDevFeatures(value);
+    Cache global = cacheManager.getCache("global");
+    if (global != null) {
+      global.clear();
+    }
+  }
+
+  private void enableDevFeatures(PreviewFeature... features) {
+    StringJoiner value = new StringJoiner(",");
+    if (originalDevFeatures != null && !originalDevFeatures.isBlank()) {
+      value.add(originalDevFeatures);
+    }
+    Arrays.stream(features).map(PreviewFeature::name).forEach(value::add);
+    setDevFeatures(value.toString());
   }
 }
