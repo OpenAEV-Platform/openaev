@@ -39,10 +39,16 @@ const ActionTabs: FunctionComponent<Props> = ({ workflowId, injectorContractId, 
     // Attack pattern and domain chips resolve through the Redux maps.
     dispatch(fetchAttackPatterns());
     dispatch(fetchDomains());
-    const detailsLoaded = fetchWorkflowActionDetails(workflowId, injectorContractId).then(setDetails);
-    const documentsLoaded = fetchWorkflowActionPayloadDocuments(workflowId, injectorContractId)
-      .then(documents => setDocumentsMap(arrayToRecord<Document, 'document_id'>(documents, 'document_id')));
-    Promise.all([detailsLoaded, documentsLoaded]).finally(() => setLoading(false));
+    Promise.all([
+      fetchWorkflowActionDetails(workflowId, injectorContractId),
+      fetchWorkflowActionPayloadDocuments(workflowId, injectorContractId),
+    ])
+      .then(([loadedDetails, documents]) => {
+        setDocumentsMap(arrayToRecord<Document, 'document_id'>(documents, 'document_id'));
+        setDetails(loadedDetails);
+      })
+      .catch(() => setDetails(null))
+      .finally(() => setLoading(false));
   };
 
   const handleTabChange = (tab: string) => {
