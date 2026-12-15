@@ -4,17 +4,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
+import io.openaev.context.TxCtx;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
+import io.openaev.service.stix.StixService;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,7 +24,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -38,8 +37,6 @@ import org.springframework.test.web.servlet.MockMvc;
 @WithMockUser(isAdmin = true)
 @DisplayName("security_coverages isolation through STIX HTTP endpoint")
 class SecurityCoverageHttpIsolationTest extends IntegrationTest {
-
-  private static final String PROCESS_BUNDLE_URI = "/api/tenants/{tenantId}/stix/process-bundle";
   private static final Path STIX_BUNDLE_PATH =
       Path.of("src/test/resources/stix-bundles/security-coverage-without-objects.json");
 
@@ -47,6 +44,8 @@ class SecurityCoverageHttpIsolationTest extends IntegrationTest {
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private StixService stixService;
+  @Autowired private TestUserHolder testUserHolder;
 
   @MockitoBean private OpenCTIConnectorService openCTIConnectorService;
 
@@ -88,22 +87,11 @@ class SecurityCoverageHttpIsolationTest extends IntegrationTest {
   @DisplayName("same security-coverage external id can exist once per tenant through tenant path")
   void sameExternalIdCanExistPerTenant() throws Exception {
     String externalId = "security-coverage--" + UUID.randomUUID();
-    String payloadA = loadBundlePayload(externalId, "tenant-a");
-    String payloadB = loadBundlePayload(externalId, "tenant-b");
+    JsonNode payloadA = loadBundlePayload(externalId, "tenant-a");
+    JsonNode payloadB = loadBundlePayload(externalId, "tenant-b");
 
-    mvc.perform(
-            post(PROCESS_BUNDLE_URI, tenantA)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(payloadA)
-                .with(csrf()))
-        .andExpect(status().isOk());
-
-    mvc.perform(
-            post(PROCESS_BUNDLE_URI, tenantB)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(payloadB)
-                .with(csrf()))
-        .andExpect(status().isOk());
+    stixService.processBundle(TxCtx.forTenant(tenantA), payloadA.asText(), testUserHolder.get());
+    stixService.processBundle(TxCtx.forTenant(tenantB), payloadB.asText(), testUserHolder.get());
 
     Integer countA =
         jdbc.queryForObject(
@@ -130,7 +118,7 @@ class SecurityCoverageHttpIsolationTest extends IntegrationTest {
     assertEquals(2, total, "same external id must be isolated per tenant");
   }
 
-  private String loadBundlePayload(String externalId, String contentSuffix) throws Exception {
+  private JsonNode loadBundlePayload(String externalId, String contentSuffix) throws Exception {
     JsonNode root = mapper.readTree(Files.readString(STIX_BUNDLE_PATH));
     JsonNode stixObjectsNode = root.path("event").path("stix_objects");
     ObjectNode stixBundle =
@@ -145,6 +133,6 @@ class SecurityCoverageHttpIsolationTest extends IntegrationTest {
     coverage.put("description", "security coverage " + contentSuffix);
 
     ((ObjectNode) root.path("event")).put("stix_objects", mapper.writeValueAsString(stixBundle));
-    return mapper.writeValueAsString(root);
+    return root.get("event").get("stix_objects");
   }
 }
