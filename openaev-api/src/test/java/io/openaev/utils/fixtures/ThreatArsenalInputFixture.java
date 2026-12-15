@@ -272,4 +272,33 @@ public class ThreatArsenalInputFixture {
         domainIds,
         null);
   }
+
+  public static ThreatArsenalActionCreateInput createCommandLineActionWithRemediation(
+      List<String> domainIds) {
+    return new ThreatArsenalActionCreateInput(
+        Command.COMMAND_TYPE,
+        "Command line payload",
+        PAYLOAD_SOURCE.MANUAL,
+        PAYLOAD_STATUS.VERIFIED,
+        new Endpoint.PLATFORM_TYPE[] {Endpoint.PLATFORM_TYPE.Linux},
+        PAYLOAD_EXECUTION_ARCH.ALL_ARCHITECTURES,
+        new EXPECTATION_TYPE[] {},
+        Collections.emptyMap(),
+        "This does something, maybe",
+        "bash",
+        "echo hello",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        Collections.emptyList(),
+        Collections.emptyList(),
+        null,
+        null,
+        domainIds,
+        ThreatArsenalRemediationFixture.createDefaultRemediationInput());
+  }
 }

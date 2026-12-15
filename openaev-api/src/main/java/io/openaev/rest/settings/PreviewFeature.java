@@ -27,7 +27,9 @@ public enum PreviewFeature {
   LOGGING_EXPECTATION("LOGGING_EXPECTATION"),
   // The cross-product counterparts (the XTM One emblem and its surface): the /xtm routes and every
   // outbound counterpart call. Off by default.
-  XTM_COUNTERPARTS("XTM_COUNTERPARTS");
+  XTM_COUNTERPARTS("XTM_COUNTERPARTS"),
+  // The remediation of a threat arsenal action (how to fix the weakness the action exploits).
+  REMEDIATION("REMEDIATION");
 
   private final String value;
 

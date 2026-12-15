@@ -1,5 +1,6 @@
 package io.openaev.api.threat_arsenal;
 
+import static io.openaev.rest.atomic_testing.AtomicTestingApi.ATOMIC_TESTING_URI;
 import static io.openaev.service.UserService.buildAuthenticationToken;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.StringUtils.DUPLICATE_SUFFIX;
@@ -10,6 +11,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -23,15 +27,20 @@ import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
+import io.openaev.database.model.remediation.ThreatArsenalRemediation;
+import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.database.repository.PayloadRepository;
+import io.openaev.database.repository.ThreatArsenalRemediationRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.injector_contract.input.InjectorContractSearchPaginationInput;
 import io.openaev.rest.payload.contract_output_element.ContractOutputElementInput;
 import io.openaev.rest.payload.output_parser.OutputParserInput;
 import io.openaev.rest.payload.service.PayloadService;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -55,6 +64,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -85,7 +95,12 @@ public class ThreatArsenalApiTest extends IntegrationTest {
   @Autowired private UserTestHelper userTestHelper;
   @Autowired private TenantIsolationTestHelper tenantHelper;
 
+  @Autowired private ThreatArsenalRemediationRepository threatArsenalRemediationRepository;
+  @Autowired private InjectRepository injectRepository;
+
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
+  // A spy, so that the other preview features keep their test configuration.
+  @MockitoSpyBean private PreviewFeatureService previewFeatureService;
 
   @BeforeEach
   void beforeEach() throws Exception {
@@ -2405,6 +2420,179 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       List<String> securityPlatformNames = JsonPath.read(response, "$[*].asset_name");
       assertThat(securityPlatformNames)
           .containsExactlyInAnyOrder("CrowdStrike Falcon", "Microsoft Defender");
+    }
+  }
+
+  @Nested
+  @WithMockUser(isAdmin = true)
+  @DisplayName("Action remediation")
+  class ActionRemediation {
+
+    @BeforeEach
+    void enableRemediation() {
+      doReturn(true).when(previewFeatureService).isFeatureEnabled(PreviewFeature.REMEDIATION);
+    }
+
+    private String createActionWithRemediation() throws Exception {
+      ThreatArsenalActionCreateInput input =
+          ThreatArsenalInputFixture.createCommandLineActionWithRemediation(List.of());
+      String response =
+          mvc.perform(
+                  post(THREAT_ARSENAL_URI)
+                      .with(csrf())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(asJsonString(input)))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      return JsonPath.read(response, "$.injector_contract_id");
+    }
+
+    private ThreatArsenalRemediation savedRemediation(String actionId) {
+      entityManager.flush();
+      return threatArsenalRemediationRepository
+          .findByTenantIdAndInjectorContractId(Tenant.DEFAULT_TENANT_UUID, actionId)
+          .orElse(null);
+    }
+
+    @Test
+    @DisplayName("Creating an action with a remediation should save it as written by a human")
+    void given_remediationInInput_should_saveItAsHumanWritten() throws Exception {
+      // Arrange
+      String actionId = createActionWithRemediation();
+
+      // Act & Assert
+      mvc.perform(get(tenantUri(TENANT_THREAT_ARSENAL_URI + "/" + actionId)))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$.action_remediation.threat_arsenal_remediation_title")
+                  .value(ThreatArsenalRemediationFixture.REMEDIATION_TITLE))
+          .andExpect(
+              jsonPath("$.action_remediation.threat_arsenal_remediation_author").value("HUMAN"));
+    }
+
+    @Test
+    @DisplayName("Writing a remediation without an Enterprise Edition license should be refused")
+    void given_noEnterpriseLicense_should_refuseTheRemediation() throws Exception {
+      // Arrange
+      when(enterpriseEditionService.isEnterpriseLicenseInactive(any())).thenReturn(true);
+      ThreatArsenalActionCreateInput input =
+          ThreatArsenalInputFixture.createCommandLineActionWithRemediation(List.of());
+
+      // Act & Assert
+      mvc.perform(
+              post(THREAT_ARSENAL_URI)
+                  .with(csrf())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input)))
+          .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Reading an action without an Enterprise Edition license should hide its remediation")
+    void given_noEnterpriseLicense_should_notSendTheRemediation() throws Exception {
+      // Arrange
+      String actionId = createActionWithRemediation();
+      when(enterpriseEditionService.isEnterpriseLicenseInactive(any())).thenReturn(true);
+
+      // Act & Assert
+      mvc.perform(get(tenantUri(TENANT_THREAT_ARSENAL_URI + "/" + actionId)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.action_remediation").value(nullValue()));
+      assertNotNull(savedRemediation(actionId));
+    }
+
+    @Test
+    @DisplayName("With the preview feature off, the remediation should be ignored and not deletable")
+    void given_previewFeatureOff_should_ignoreTheRemediation() throws Exception {
+      // Arrange
+      doReturn(false).when(previewFeatureService).isFeatureEnabled(PreviewFeature.REMEDIATION);
+
+      // Act
+      String actionId = createActionWithRemediation();
+
+      // Assert
+      assertNull(savedRemediation(actionId));
+      mvc.perform(
+              delete(tenantUri(TENANT_THREAT_ARSENAL_URI + "/" + actionId + "/remediation"))
+                  .with(csrf()))
+          .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Deleting the remediation of an action should remove it")
+    void given_actionWithRemediation_should_deleteIt() throws Exception {
+      // Arrange
+      String actionId = createActionWithRemediation();
+
+      // Act
+      mvc.perform(
+              delete(tenantUri(TENANT_THREAT_ARSENAL_URI + "/" + actionId + "/remediation"))
+                  .with(csrf()))
+          .andExpect(status().isNoContent());
+
+      // Assert
+      assertNull(savedRemediation(actionId));
+    }
+
+    @Test
+    @DisplayName("Duplicating an action should mark its AI remediation as outdated on the copy")
+    void given_aiRemediation_should_beOutdatedOnTheDuplicate() throws Exception {
+      // Arrange
+      String actionId =
+          JsonPath.read(
+              mvc.perform(
+                      post(THREAT_ARSENAL_URI)
+                          .with(csrf())
+                          .contentType(MediaType.APPLICATION_JSON)
+                          .content(
+                              asJsonString(
+                                  ThreatArsenalInputFixture.createDefaultCommandLineAction(
+                                      List.of()))))
+                  .andExpect(status().is2xxSuccessful())
+                  .andReturn()
+                  .getResponse()
+                  .getContentAsString(),
+              "$.injector_contract_id");
+      InjectorContract action = injectorContractRepository.findById(actionId).orElseThrow();
+      threatArsenalRemediationRepository.save(
+          ThreatArsenalRemediationFixture.createAiRemediation(action));
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      String duplicateResponse =
+          mvc.perform(post(THREAT_ARSENAL_URI + "/" + actionId + "/duplicate").with(csrf()))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      String duplicateId = JsonPath.read(duplicateResponse, "$.injector_contract_id");
+      assertEquals(
+          DetectionRemediation.AUTHOR_RULE.AI_OUTDATED, savedRemediation(duplicateId).getAuthor());
+      assertEquals(DetectionRemediation.AUTHOR_RULE.AI, savedRemediation(actionId).getAuthor());
+    }
+
+    @Test
+    @DisplayName("Reading an atomic testing should send the remediation of its action")
+    void given_injectOfActionWithRemediation_should_sendTheRemediation() throws Exception {
+      // Arrange
+      String actionId = createActionWithRemediation();
+      InjectorContract action = injectorContractRepository.findById(actionId).orElseThrow();
+      Inject inject =
+          injectRepository.save(InjectFixture.createInject(action, "Inject with a remediation"));
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act & Assert
+      mvc.perform(get(ATOMIC_TESTING_URI + "/" + inject.getId()))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$.inject_remediation.threat_arsenal_remediation_title")
+                  .value(ThreatArsenalRemediationFixture.REMEDIATION_TITLE));
     }
   }
 }

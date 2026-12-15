@@ -10,11 +10,13 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
+import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.rest.injector_contract.input.InjectorContractSearchPaginationInput;
 import io.openaev.rest.injector_contract.output.InjectorContractAuthorCountOutput;
 import io.openaev.rest.injector_contract.output.InjectorContractBaseOutput;
 import io.openaev.rest.injector_contract.output.InjectorContractDomainCountOutput;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.schema.model.PropertySchemaDTO;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.threat_arsenal.ThreatArsenalRemediationService;
@@ -263,6 +265,9 @@ public class ThreatArsenalApi {
       isEnterpriseEdition = true)
   public void deleteActionRemediation(
       @RequireTenantSelector TxCtx ctx, @PathVariable @NotBlank String actionId) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.REMEDIATION)) {
+      throw new ElementNotFoundException("Remediation is not available");
+    }
     threatArsenalRemediationService.deleteForAction(actionId);
   }
 

@@ -2,6 +2,7 @@ package io.openaev.rest.atomic_testing.form;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationOutput;
 import io.openaev.api.users.dto.UserSimple;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -97,6 +98,13 @@ public class InjectResultOverviewOutput {
   @Schema(description = "User who last configured this inject's recurrence")
   @JsonProperty("inject_scheduled_by_user")
   private UserSimple scheduledBy;
+
+  @Schema(
+      description =
+          "Remediation of the inject's action; empty without an Enterprise Edition license or while"
+              + " the remediation preview feature is off")
+  @JsonProperty("inject_remediation")
+  private ThreatArsenalRemediationOutput remediation;
 
   // -- COMPUTED ATTRIBUTES --
 
