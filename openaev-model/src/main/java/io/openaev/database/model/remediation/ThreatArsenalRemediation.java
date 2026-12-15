@@ -10,6 +10,8 @@ import io.openaev.database.model.DetectionRemediation;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceStep;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -91,11 +93,11 @@ public class ThreatArsenalRemediation implements TenantBase, Auditable {
 
   @Type(JsonType.class)
   @Column(name = "threat_arsenal_remediation_steps", nullable = false)
-  private List<ThreatArsenalRemediationStep> steps = new ArrayList<>();
+  private List<GuidanceStep> steps = new ArrayList<>();
 
   @Type(JsonType.class)
   @Column(name = "threat_arsenal_remediation_references", nullable = false)
-  private List<ThreatArsenalRemediationReference> references = new ArrayList<>();
+  private List<GuidanceReference> references = new ArrayList<>();
 
   @Enumerated(EnumType.STRING)
   @Column(name = "threat_arsenal_remediation_base_criticality", nullable = false)

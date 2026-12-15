@@ -1,9 +1,9 @@
-package io.openaev.database.model.remediation;
+package io.openaev.database.model.guidance;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** One step of a remediation, in the order the list gives. */
-public record ThreatArsenalRemediationStep(
+/** One step of a remediation or a mitigation, in the order the list gives. */
+public record GuidanceStep(
     @JsonProperty("step_title") String title,
     @JsonProperty("step_description") String description,
     @JsonProperty("step_command") String command,
