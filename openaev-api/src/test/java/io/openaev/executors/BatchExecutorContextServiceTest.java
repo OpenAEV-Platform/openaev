@@ -198,20 +198,24 @@ class BatchExecutorContextServiceTest {
   }
 
   @Test
-  @DisplayName("Tells once on the inject why its agent waits on a busy device")
+  @DisplayName("Tells once on each inject waiting on a busy device why its agent waits")
   void given_deviceBusyPastTheWarning_should_traceWaitingOnce() {
     // Arrange
     executor.busyWarning = Duration.ofMillis(20);
-    executor.busyTimes("device-1", 10);
+    executor.busyTimes("device-1#a", 10);
 
     // Act
-    executor.dispatch(inject(), List.of(agentAction("device-1")));
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
 
     // Assert
-    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
     ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
     verify(executor.executorService, times(1))
-        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
+        .saveWaitingTrace(
+            eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
+    verify(executor.executorService, times(1))
+        .saveWaitingTrace(
+            eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), eq(message.getValue()));
     String reason = ExecutorBusyException.sessionOpen("fake").getReason();
     assertThat(message.getValue()).endsWith("(fake: " + reason + ")");
     verify(executor.executorService, never()).saveErrorTrace(any(), any(), any(), any());
@@ -251,24 +255,6 @@ class BatchExecutorContextServiceTest {
     String reason = ExecutorBusyException.sessionOpen("fake").getReason();
     assertThat(message.getValue()).endsWith("(fake: " + reason + ")");
     assertThat(executor.attempts("device-1#b")).isZero();
-  }
-
-  @Test
-  @DisplayName("Tells once on each inject queued behind a busy device why its agent waits")
-  void given_injectQueuedBehindBusyDevice_should_traceWaitingOnce() {
-    // Arrange
-    executor.busyWarning = Duration.ofMillis(20);
-    executor.busyTimes("device-1#a", 10);
-
-    // Act
-    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
-
-    // Assert
-    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
-    verify(executor.executorService, times(1))
-        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), anyString());
-    verify(executor.executorService, times(1))
-        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), anyString());
   }
 
   @Test

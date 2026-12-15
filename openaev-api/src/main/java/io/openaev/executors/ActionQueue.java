@@ -175,8 +175,7 @@ class ActionQueue<A> {
 
   // -- BUSY DEVICE --
 
-  // Once the device has been busy for a while, each inject waiting on it says once why its agent
-  // waits: the task in progress and the tasks queued behind it, those added later included.
+  // Queued tasks never reach trySend, so they get their waiting trace here.
   private void traceWaitingOnce(Task<A> task, ExecutorBusyException busy) {
     Instant now = Instant.now();
     Instant since = busySince.computeIfAbsent(task, t -> now);
@@ -193,8 +192,7 @@ class ActionQueue<A> {
     }
   }
 
-  // Another session still holds the device: the injects waiting behind it whose own threshold has
-  // passed end now with the same reason. The others keep their turn, as does a cleanup.
+  // Only past their own threshold, so the threshold message stays true.
   private void endWaitingInjects(Task<A> task, String message) {
     Deque<Task<A>> waitList = waitLists.get(edr.deviceId(task.action()));
     if (waitList == null) {
