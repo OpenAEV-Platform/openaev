@@ -171,7 +171,8 @@ class ChallengeFindBulkDocumentsTest extends IntegrationTest {
             // Counted on the documents collection alone: the statistics are shared by the whole
             // session factory, so statements a background job runs on another thread would add to
             // a global statement count and break the comparison of the two counts.
-            return stats.getCollectionStatistics(Challenge.class.getName() + ".documents")
+            return stats
+                .getCollectionStatistics(Challenge.class.getName() + ".documents")
                 .getFetchCount();
           });
     }
