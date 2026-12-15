@@ -27,4 +27,4 @@ durable content promoted to `docs/`.
 | Folder | Feature | Decision |
 | --- | --- | --- |
 | [`marking/`](./marking/) | Marking-based access control (STIX TLP/PAP) for assets | [ADR-009](../adr/ADR-009-marking-based-access-control.md) — Proposed |
-| [`soc-approval/`](./soc-approval/) | SOC approval for scenarios from OpenCTI Security Coverages | None yet, no ADR |
+| [`issue-8470-soc-approval/`](./issue-8470-soc-approval/) | SOC approval for scenarios from OpenCTI Security Coverages | None yet, no ADR |
