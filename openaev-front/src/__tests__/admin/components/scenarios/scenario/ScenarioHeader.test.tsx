@@ -4,9 +4,7 @@ import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  launchScenario: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ launchScenario: vi.fn() }));
 
 // A real hook, so a flag read outside render fails the way it does in the browser.
 vi.mock('../../../../../store', async () => {

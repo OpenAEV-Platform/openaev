@@ -1,9 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  search: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ search: vi.fn() }));
 
 const { default: useCatalogStat } = await import('../../../../../components/common/marketplace/page/useCatalogStat');
 
