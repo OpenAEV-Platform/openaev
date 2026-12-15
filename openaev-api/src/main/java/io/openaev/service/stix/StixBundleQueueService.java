@@ -59,7 +59,7 @@ public class StixBundleQueueService {
   }
 
   @Transactional
-  public StixBundleQueueItem popAndProcessQueuedBundleAs(String tenantId, User caller) {
+  public void popAndProcessQueuedBundleAs(String tenantId, User caller) {
     StixBundleQueueItem item = fetchNextItemFromTenant(tenantId);
     if (item != null) {
       // try every handler until one processes the input successfully
@@ -76,9 +76,8 @@ public class StixBundleQueueService {
         }
       }
       item.setLastProcessedAt(Instant.now());
-      item = stixBundleQueueItemRepository.save(item);
+      stixBundleQueueItemRepository.save(item);
     }
-    return item;
   }
 
   /**
