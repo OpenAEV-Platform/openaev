@@ -210,11 +210,17 @@ public final class ChainingMarkings {
    * The paths a JSON value holds: a list of paths, or a flat list of ids (one path). Unmarked when
    * the value is null.
    *
-   * @throws IllegalStateException when it is neither, or an empty list: unmarked is always stored
-   *     as null, and {@code marking_level_paths_allowed} hides a row holding an empty list
+   * @throws IllegalStateException when it is neither, or holds an empty list, an empty path or a
+   *     blank id: unmarked is always stored as null, and {@code marking_level_paths_allowed} hides
+   *     such a row
    */
   public static MarkingPaths fromJsonArray(String json) {
     return json == null ? MarkingPaths.UNMARKED : fromJsonArray(JsonParser.parseString(json));
+  }
+
+  /** Same as {@link #fromJsonArray(String)} for paths already read from a jsonb column. */
+  public static MarkingPaths fromStoredPaths(List<List<String>> paths) {
+    return paths == null ? MarkingPaths.UNMARKED : checked(paths);
   }
 
   private static MarkingPaths fromJsonArray(JsonElement markings) {
@@ -225,11 +231,8 @@ public final class ChainingMarkings {
       throw new IllegalStateException("Unreadable " + KEY + ": not an array");
     }
     List<JsonElement> elements = markings.getAsJsonArray().asList();
-    if (elements.isEmpty()) {
-      throw new IllegalStateException("Unreadable " + KEY + ": no path");
-    }
-    if (elements.stream().allMatch(JsonElement::isJsonPrimitive)) {
-      return MarkingPaths.single(elements.stream().map(JsonElement::getAsString).toList());
+    if (!elements.isEmpty() && elements.stream().allMatch(JsonElement::isJsonPrimitive)) {
+      return checked(List.of(elements.stream().map(JsonElement::getAsString).toList()));
     }
     List<List<String>> paths = new ArrayList<>();
     for (JsonElement path : elements) {
@@ -238,6 +241,19 @@ public final class ChainingMarkings {
         throw new IllegalStateException("Unreadable " + KEY + ": not a list of paths");
       }
       paths.add(path.getAsJsonArray().asList().stream().map(JsonElement::getAsString).toList());
+    }
+    return checked(paths);
+  }
+
+  /** The paths, refused when one of them could read as "no marking required". */
+  private static MarkingPaths checked(List<List<String>> paths) {
+    if (paths.isEmpty()) {
+      throw new IllegalStateException("Unreadable " + KEY + ": no path");
+    }
+    for (List<String> path : paths) {
+      if (path.isEmpty() || path.stream().anyMatch(id -> id == null || id.isBlank())) {
+        throw new IllegalStateException("Unreadable " + KEY + ": a path with no marking");
+      }
     }
     return MarkingPaths.of(paths);
   }

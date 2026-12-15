@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestExecutionListeners;
@@ -260,7 +261,6 @@ class MarkingLevelFunctionsTest {
 
     @ParameterizedTest(name = "{0} holding {1}")
     @CsvSource({
-      "'', ''",
       "LVL:X:1, lvl-mid",
       "LVL:X:2, lvl-mid",
       "LVL:X:3, lvl-mid",
@@ -286,6 +286,30 @@ class MarkingLevelFunctionsTest {
 
       // Assert
       assertThat(visible).isEqualTo(allowed(TENANT, rowLevels));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"[]", "[[]]"})
+    @DisplayName("hides a row whose marking holds no path or an empty one, never written")
+    void given_emptyPathOrList_should_hideTheRow(String levels) {
+      // Arrange
+      inScope(TENANT);
+      holding("lvl-top");
+
+      // Act
+      Object visible =
+          entityManager
+              .createNativeQuery(
+                  "SELECT "
+                      + predicate
+                      + " FROM (SELECT CAST(:levels AS jsonb) AS marking_levels,"
+                      + " CAST(:t AS text) AS tenant_id) r")
+              .setParameter("levels", levels)
+              .setParameter("t", TENANT)
+              .getSingleResult();
+
+      // Assert
+      assertThat(visible).isEqualTo(false);
     }
 
     @Test

@@ -25,7 +25,8 @@ import org.springframework.stereotype.Component;
  *   <li>{@code marking_level_paths_allowed(paths, allowed, denied, row_tenant_id)}: the read
  *       predicate of a table with level paths. The row is visible when it is unmarked or when one
  *       path is: all its levels in {@code allowed}, or none in {@code denied} and {@code
- *       is_marking_level_set_allowed} accepts them. {@code allowed} and {@code denied} are the
+ *       is_marking_level_set_allowed} accepts them. A path with no level, never written, opens
+ *       nothing: it is refused like a malformed value. {@code allowed} and {@code denied} are the
  *       lists of {@code marking_allowed_levels()} and {@code marking_denied_levels()}, computed
  *       once per statement by the caller.
  * </ul>
@@ -85,10 +86,10 @@ public class V6_20261214100000000__Add_marking_paths_functions extends BaseJavaM
               FROM jsonb_array_elements(paths) AS j(path)
               CROSS JOIN LATERAL (
                 SELECT ARRAY(SELECT jsonb_array_elements_text(j.path)) AS levels) AS l
-              WHERE cardinality(l.levels) = 0
-                 OR l.levels <@ allowed
-                 OR (NOT l.levels && denied
-                     AND is_marking_level_set_allowed(l.levels, row_tenant_id)))
+              WHERE cardinality(l.levels) > 0
+                AND (l.levels <@ allowed
+                     OR (NOT l.levels && denied
+                         AND is_marking_level_set_allowed(l.levels, row_tenant_id))))
           $$;
           """);
     }

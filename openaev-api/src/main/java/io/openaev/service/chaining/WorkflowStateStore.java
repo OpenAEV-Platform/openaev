@@ -259,9 +259,7 @@ public class WorkflowStateStore {
         view.putMarking(
             row.getEntryKey(),
             row.getEntryValue(),
-            row.getMarkingPaths() == null
-                ? MarkingPaths.UNMARKED
-                : MarkingPaths.of(row.getMarkingPaths()));
+            ChainingMarkings.fromStoredPaths(row.getMarkingPaths()));
       }
       if (withCorrelated) {
         List<String> candidateHashes =
@@ -309,9 +307,13 @@ public class WorkflowStateStore {
               hash ->
                   new WorkflowStateEntries.Correlated(new HashSet<>(), row.getCorrelationType()));
       tuple.getValues().add(new WorkflowStateEntries.Pair(row.getEntryKey(), row.getEntryValue()));
-      // Every field of a tuple holds the tuple's marking: the first one read is enough.
+      // Every field of a tuple holds the tuple's marking; should two ever differ, all of them are
+      // required rather than the lowest.
+      MarkingPaths marking = ChainingMarkings.fromJsonArray(row.getMarkingPaths());
       if (tuple.getValues().size() == 1) {
-        tuple.setMarking(ChainingMarkings.fromJsonArray(row.getMarkingPaths()));
+        tuple.setMarking(marking);
+      } else if (!marking.equals(tuple.getMarking())) {
+        tuple.setMarking(tuple.getMarking().and(marking));
       }
     }
     return new ArrayList<>(byHash.values());

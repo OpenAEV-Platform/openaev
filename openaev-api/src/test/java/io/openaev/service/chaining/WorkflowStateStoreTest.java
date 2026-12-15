@@ -283,6 +283,33 @@ class WorkflowStateStoreTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("a tuple whose fields hold different markings requires all of them")
+    void given_tupleFieldsWithDifferentMarkings_should_requireThemAll() {
+      // Arrange
+      String stateId = workflowStateStore.getOrCreateGlobalStateId(workflowRun);
+      workflowStateStore.append(
+          stateId,
+          delta(
+              Map.of(), tuple("PortsScan", new Pair("Host", "10.0.0.9"), new Pair("Port", "445"))),
+          MarkingPaths.single(List.of("red")));
+      entityManager
+          .createNativeQuery(
+              "UPDATE workflow_state_entries SET chaining_marking_ids = CAST(:paths AS jsonb)"
+                  + " WHERE workflow_state_id = :stateId AND entry_type = 'CORRELATED'"
+                  + " AND entry_key = 'Port'")
+          .setParameter("paths", "[[\"green\"]]")
+          .setParameter("stateId", stateId)
+          .executeUpdate();
+
+      // Act
+      WorkflowStateEntries view = workflowStateStore.load(stateId, Set.of("Port"), true, false);
+
+      // Assert
+      assertThat(view.getCorrelated().getFirst().getMarking().paths())
+          .containsExactly(List.of("green", "red"));
+    }
+
+    @Test
     @DisplayName("appending again an input or a tuple already stored adds nothing")
     void given_entriesAppendedTwice_should_storeThemOnce() {
       // Arrange

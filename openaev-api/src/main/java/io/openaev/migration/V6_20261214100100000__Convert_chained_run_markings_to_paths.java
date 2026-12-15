@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
@@ -23,26 +24,32 @@ import org.springframework.stereotype.Component;
  * the columns exist hold a value; the others stay {@code NULL}.
  *
  * <p>The three tables grow with use, so the column is not retyped in place (a full rewrite under an
- * exclusive lock). Per ADR-023, for each table:
+ * exclusive lock). Per ADR-023:
  *
  * <ol>
- *   <li>a {@code jsonb} column is added next to the old one, with a trigger that fills it on every
- *       insert or update written meanwhile by a node still on the previous version;
- *   <li>the existing rows are filled by ranges of pages in physical order, one commit per range,
- *       {@link WalLagPacer} before the first range and after each, then a last pass for the rows
- *       the walk missed;
- *   <li>under a short exclusive lock, the trigger and the old column are dropped and the new column
- *       takes its name: catalog changes only.
+ *   <li>for each table, a {@code jsonb} column is added next to the old one, with a trigger that
+ *       fills it on every insert or update written meanwhile by a node still on the previous
+ *       version;
+ *   <li>for each table, the existing rows are filled by ranges of pages in physical order, one
+ *       commit per range, {@link WalLagPacer} before the first range and after each, then a last
+ *       pass for the rows the walk missed;
+ *   <li>then, table after table with no walk in between, under a short exclusive lock, the trigger
+ *       and the old column are dropped and the new column takes its name: catalog changes only. A
+ *       node still on the previous version fails on these columns from then on (ADR-027), so the
+ *       three swaps are kept together.
  * </ol>
+ *
+ * <p>Dropping the old column in the same release is the exception ADR-027 accepts to the
+ * deprecation rule: the data moves to the new column, nothing is lost.
  *
  * <p>Every lock request runs under a short {@code lock_timeout} with retry, and so does a range
  * that a concurrent writer deadlocks; a change of the table's definition waits {@value
- * #DDL_LOCK_TIMEOUT} at most, as every later query of the table waits behind it, and the swap takes
- * its lock with {@code NOWAIT}. Every step is resumable: a table whose column is already {@code
- * jsonb} is skipped, the fill only writes rows still empty, and each change of definition is one
- * transaction, rolled back whatever stops it. Hence {@link #canExecuteInTransaction()}. A run that
- * fails on another error leaves a failed Flyway row, and the next start needs {@code flyway repair}
- * (a hard kill resumes by itself).
+ * #DDL_LOCK_TIMEOUT} at most, as every later query of the table waits behind it. A lock still
+ * refused after {@value #WARN_AFTER_ATTEMPTS} attempts logs the sessions holding the table. Every
+ * step is resumable: a table whose column is already {@code jsonb} is skipped, the fill only writes
+ * rows still empty, and each change of definition is one transaction, rolled back whatever stops
+ * it. Hence {@link #canExecuteInTransaction()}. A run that fails on another error leaves a failed
+ * Flyway row, and the next start needs {@code flyway repair} (a hard kill resumes by itself).
  */
 @Slf4j
 @Component
@@ -67,6 +74,7 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
   static final String LOCK_TIMEOUT = "5s";
   static final int LOCK_RETRY_MILLIS = 5_000;
   static final String DDL_LOCK_TIMEOUT = "500ms";
+  static final int WARN_AFTER_ATTEMPTS = 12;
   private static final Set<String> LOCK_CONFLICTS =
       Set.of(
           "55P03", // lock_not_available: NOWAIT, or lock_timeout expired
@@ -130,20 +138,26 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
       statement.execute(TO_PATHS_FUNCTION);
     }
     try {
+      List<MarkingColumn> pending = new ArrayList<>();
       for (MarkingColumn marking : columns) {
-        if ("jsonb".equals(udtName(connection, marking.table(), marking.column()))) {
-          continue; // converted by an earlier run
+        // A table already swapped by an earlier run is done.
+        if (!"jsonb".equals(udtName(connection, marking.table(), marking.column()))) {
+          pending.add(marking);
         }
+      }
+      for (MarkingColumn marking : pending) {
         addPathsColumn(connection, marking);
         WalLagPacer pacer = WalLagPacer.start(connection, marking.table());
         // A restart lands here: no write until the WAL left by the last run is archived or replayed
         pacer.await();
         long written = walk(connection, marking, pacer);
         try (PreparedStatement update = connection.prepareStatement(fill(marking, "true"))) {
-          written += withLockRetry(marking, "the final pass", update::executeUpdate);
+          written += withLockRetry(connection, marking, "the final pass", update::executeUpdate);
         }
         pacer.await();
         log.info("{}: {} marking(s) turned into paths", marking.table(), written);
+      }
+      for (MarkingColumn marking : pending) {
         swap(connection, marking);
       }
       try (Statement statement = connection.createStatement()) {
@@ -213,7 +227,7 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
         connection,
         marking,
         "swapping " + marking.column(),
-        "LOCK TABLE " + marking.table() + " IN ACCESS EXCLUSIVE MODE NOWAIT",
+        "LOCK TABLE " + marking.table() + " IN ACCESS EXCLUSIVE MODE",
         "DROP TRIGGER IF EXISTS " + marking.trigger() + " ON " + marking.table(),
         "ALTER TABLE " + marking.table() + " DROP COLUMN " + marking.column(),
         "ALTER TABLE "
@@ -233,6 +247,7 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
       Connection connection, MarkingColumn marking, String what, String... statements)
       throws SQLException {
     withLockRetry(
+        connection,
         marking,
         what,
         () -> {
@@ -295,7 +310,7 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
       for (long page = 0; page < size.pages(); page += pagesPerBatch) {
         update.setString(1, tid(page));
         update.setString(2, tid(page + pagesPerBatch));
-        total += withLockRetry(marking, "page " + page, update::executeUpdate);
+        total += withLockRetry(connection, marking, "page " + page, update::executeUpdate);
         if (System.nanoTime() - nextLogAt >= 0) {
           log.info(
               "{}: page {} of {} walked, {} row(s) filled",
@@ -330,8 +345,9 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
    * concurrent writer deadlocks it: a waiting lock request makes the next session on that table
    * wait behind it.
    */
-  private long withLockRetry(MarkingColumn marking, String what, SqlWork work) throws SQLException {
-    while (true) {
+  private long withLockRetry(
+      Connection connection, MarkingColumn marking, String what, SqlWork work) throws SQLException {
+    for (int attempt = 1; ; attempt++) {
       try {
         return work.run();
       } catch (SQLException e) {
@@ -343,8 +359,49 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
             marking.table(),
             what,
             e.getSQLState());
+        if (attempt % WARN_AFTER_ATTEMPTS == 0) {
+          logLockHolders(connection, marking.table(), what, attempt);
+        }
         sleep(lockRetryMillis);
       }
+    }
+  }
+
+  /** Names the sessions holding a lock on {@code table}, so whoever runs the upgrade can act. */
+  private static void logLockHolders(
+      Connection connection, String table, String what, int attempt) {
+    try (PreparedStatement query =
+        connection.prepareStatement(
+            "SELECT a.pid, l.mode, a.application_name, a.state, a.query_start"
+                + " FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid"
+                + " WHERE l.granted AND l.pid <> pg_backend_pid()"
+                + " AND l.relation = to_regclass(?) ORDER BY a.query_start LIMIT 10")) {
+      query.setString(1, table);
+      List<String> holders = new ArrayList<>();
+      try (ResultSet row = query.executeQuery()) {
+        while (row.next()) {
+          holders.add(
+              "pid "
+                  + row.getInt(1)
+                  + " ("
+                  + row.getString(2)
+                  + ", "
+                  + row.getString(3)
+                  + ", "
+                  + row.getString(4)
+                  + " since "
+                  + row.getTimestamp(5)
+                  + ")");
+        }
+      }
+      log.warn(
+          "{}: {} still waits after {} attempts; sessions holding the table: {}",
+          table,
+          what,
+          attempt,
+          holders.isEmpty() ? "none left" : String.join("; ", holders));
+    } catch (SQLException e) {
+      log.warn("{}: {} still waits after {} attempts", table, what, attempt, e);
     }
   }
 
