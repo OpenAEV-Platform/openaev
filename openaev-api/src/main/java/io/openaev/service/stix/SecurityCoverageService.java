@@ -42,7 +42,6 @@ import io.openaev.stix.objects.constants.ObjectTypes;
 import io.openaev.stix.parsing.Parser;
 import io.openaev.stix.parsing.ParsingException;
 import io.openaev.stix.types.*;
-import io.openaev.stix.types.BaseType;
 import io.openaev.stix.types.Boolean;
 import io.openaev.stix.types.Dictionary;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
