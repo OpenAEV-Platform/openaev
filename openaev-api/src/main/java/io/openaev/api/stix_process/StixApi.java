@@ -7,12 +7,12 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.database.model.User;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.errors.ConnectorError;
 import io.openaev.opencti.service.OpenCTIEnrichmentService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.service.UserService;
+import io.openaev.service.stix.StixBundleQueueService;
 import io.openaev.stix.parsing.ParsingException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -39,6 +39,7 @@ public class StixApi extends RestBehavior {
   public static final String DRAFT_SKIPPED_MESSAGE =
       "Coverage is in an OpenCTI draft: OpenAEV builds its scenario when the draft is validated";
   private final OpenCTIEnrichmentService openCTIEnrichmentService;
+  private final StixBundleQueueService stixBundleQueueService;
   private final TenantWriteScopeResolver writeScopeResolver;
   private final UserService userService;
 
@@ -62,13 +63,7 @@ public class StixApi extends RestBehavior {
   public ResponseEntity<?> processBundle(TxCtx ctx, @RequestBody @Validated CTIEvent ctiEvent)
       throws ParsingException, ConnectorError, IOException {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    // Resolved here, where the caller is authenticated: the service records it as the scheduler of
-    // the scenario and must not read it from the security context, which a background worker lacks.
-    User caller = userService.currentUser();
-
-    OpenCTIEnrichmentService.BundleImportReport report =
-        openCTIEnrichmentService.processBundle(ctx, ctiEvent, tenantId, caller);
-
-    return ResponseEntity.ok(report);
+    stixBundleQueueService.enqueueRawStixBundle(mapper.writeValueAsString(ctiEvent), tenantId);
+    return ResponseEntity.ok().build();
   }
 }

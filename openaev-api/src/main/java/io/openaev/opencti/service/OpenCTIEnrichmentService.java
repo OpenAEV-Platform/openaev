@@ -39,8 +39,7 @@ public class OpenCTIEnrichmentService {
    */
   @Deprecated
   public BundleImportReport processBundle(
-      TxCtx ctx, @RequestBody @Validated CTIEvent ctiEvent, String tenantId, User caller)
-      throws ParsingException, ConnectorError, IOException {
+      TxCtx ctx, @RequestBody @Validated CTIEvent ctiEvent, String tenantId, User caller) {
     String workId = ctiEvent.getInternal().getWorkId();
     String stixBundle = ctiEvent.getEvent().getStixObjects();
 

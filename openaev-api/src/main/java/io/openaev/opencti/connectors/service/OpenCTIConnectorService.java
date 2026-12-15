@@ -1,11 +1,13 @@
 package io.openaev.opencti.connectors.service;
 
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.database.model.User;
 import io.openaev.opencti.config.XtmConfig;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.impl.SecurityCoverageConnector;
 import io.openaev.opencti.errors.ConnectorError;
 import io.openaev.opencti.service.OpenCTIService;
+import io.openaev.service.UserService;
 import io.openaev.stix.objects.Bundle;
 import jakarta.annotation.PostConstruct;
 import jakarta.validation.constraints.NotNull;
@@ -31,8 +33,9 @@ public class OpenCTIConnectorService {
   private final OpenCTIService openCTIService;
   private final ConcurrentHashMap<String, Instant> registerOrPingBackoffUntil =
       new ConcurrentHashMap<>();
+  private final UserService userService;
 
-  /** Creates one {@link SecurityCoverageConnector} per tenant entry in the config map. */
+    /** Creates one {@link SecurityCoverageConnector} per tenant entry in the config map. */
   @PostConstruct
   public void initializeConnectors() {
     if (xtmConfig.getOpencti() == null || xtmConfig.getOpencti().isEmpty()) {
@@ -76,10 +79,11 @@ public class OpenCTIConnectorService {
         .findFirst();
   }
 
-  public List<ConnectorBase> getRegisterConnectors() {
-    return connectors.stream().filter(ConnectorBase::isRegistered).toList();
-  }
+  public Optional<User> getConnectorAssociatedUser(String tenantId) {
+    return getConnectorBase(tenantId).flatMap(connector ->
+            userService.findByTokenAndTenantId(connector.getToken(), connector.getTenantId()));
 
+  }
   /**
    * Register or pings all loaded connectors. Does not crash if registering or pinging a connector
    * raises an exception, but logs a warning.

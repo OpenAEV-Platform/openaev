@@ -128,6 +128,17 @@ public class PlatformTriggers {
 
   @Bean
   @Profile("!test")
+  public Trigger stixBundleQueueItemProcessingJobTrigger() {
+    SimpleScheduleBuilder _5_seconds = simpleSchedule().withIntervalInSeconds(5).repeatForever();
+    return newTrigger()
+        .forJob(this.platformJobs.stixBundleQueueItemProcessing())
+        .withIdentity("stixBundleQueueItemProcessing")
+        .withSchedule(_5_seconds.withMisfireHandlingInstructionNextWithRemainingCount())
+        .build();
+  }
+
+  @Bean
+  @Profile("!test")
   public Trigger securityCoverageTrigger() {
     SimpleScheduleBuilder _15_seconds = simpleSchedule().withIntervalInSeconds(15).repeatForever();
     return newTrigger()

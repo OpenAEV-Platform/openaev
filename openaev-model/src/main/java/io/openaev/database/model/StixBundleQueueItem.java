@@ -19,7 +19,7 @@ import org.hibernate.annotations.UuidGenerator;
 @EntityListeners(ModelBaseListener.class)
 @Getter
 @Setter
-public class StixBundleQueueItem {
+public class StixBundleQueueItem implements TenantBase {
   @Id
   @Column(name = "stix_bundle_queue_item_id")
   @GeneratedValue(generator = "UUID")
@@ -49,13 +49,11 @@ public class StixBundleQueueItem {
   @CreationTimestamp
   @Column(name = "stix_bundle_queue_item_created_at", updatable = false)
   @JsonProperty("stix_bundle_queue_item_created_at")
-  @NotNull
   private Instant createdAt;
 
   @UpdateTimestamp
   @Column(name = "stix_bundle_queue_item_updated_at")
   @JsonProperty("stix_bundle_queue_item_updated_at")
-  @NotNull
   private Instant updatedAt;
 
   @ManyToOne

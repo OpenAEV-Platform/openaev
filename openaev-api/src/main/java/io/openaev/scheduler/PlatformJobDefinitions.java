@@ -83,6 +83,14 @@ public class PlatformJobDefinitions {
   }
 
   @Bean
+  public JobDetail stixBundleQueueItemProcessing() {
+    return JobBuilder.newJob(StixBundleQueueItemProcessingJob.class)
+        .storeDurably()
+        .withIdentity(jobKey("stixBundleQueueItemProcessing"))
+        .build();
+  }
+
+  @Bean
   public JobDetail getSecurityCoverageJobExecution() {
     return JobBuilder.newJob(SecurityCoverageJob.class)
         .storeDurably()
