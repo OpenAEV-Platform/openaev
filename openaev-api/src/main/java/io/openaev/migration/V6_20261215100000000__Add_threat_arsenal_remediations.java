@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
  * contract. The table is new and empty, so nothing is backfilled.
  */
 @Component
-public class V6_20261214100000000__Add_threat_arsenal_remediations extends BaseJavaMigration {
+public class V6_20261215100000000__Add_threat_arsenal_remediations extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
