@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -47,6 +48,12 @@ public class XtmOneChatApi extends RestBehavior {
           "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
   private static final Pattern CONVERSATION_ID_PATTERN = FILE_ID_PATTERN;
   private static final Pattern MESSAGE_ID_PATTERN = FILE_ID_PATTERN;
+
+  /**
+   * The id a chat panel names itself with ({@code X-Chat-Client-Id}, {@code client_id}): opaque,
+   * random, bounded so it cannot carry anything else upstream.
+   */
+  private static final Pattern CLIENT_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
 
   private static final String REJECT_VERDICT = "reject";
   private static final Set<String> ALLOWED_VERDICTS =
@@ -141,7 +148,10 @@ public class XtmOneChatApi extends RestBehavior {
   // skipRBAC: see listSessions — per-user scoping is enforced upstream by the minted JWT.
   @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<Map<String, Object>> steerMessage(
-      TxCtx ctx, @RequestBody Map<String, Object> body) {
+      TxCtx ctx,
+      @RequestBody Map<String, Object> body,
+      @RequestHeader(value = XtmOneClient.CHAT_CLIENT_ID_HEADER, required = false)
+          String clientId) {
     if (!config.isConfigured()) {
       return ResponseEntity.badRequest().build();
     }
@@ -153,7 +163,8 @@ public class XtmOneChatApi extends RestBehavior {
         || !CONVERSATION_ID_PATTERN.matcher(conversationId).matches()) {
       return ResponseEntity.badRequest().build();
     }
-    return ResponseEntity.ok(client.steerChatMessage(content, conversationId));
+    return ResponseEntity.ok(
+        client.steerChatMessage(content, conversationId, validClientIdOrNull(clientId)));
   }
 
   @PostMapping(XTM_ONE_URI + "/chat/messages/approve")
@@ -161,7 +172,10 @@ public class XtmOneChatApi extends RestBehavior {
   // skipRBAC: see listSessions — per-user scoping is enforced upstream by the minted JWT.
   @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<Map<String, Object>> approveToolCalls(
-      TxCtx ctx, @RequestBody Map<String, Object> body) {
+      TxCtx ctx,
+      @RequestBody Map<String, Object> body,
+      @RequestHeader(value = XtmOneClient.CHAT_CLIENT_ID_HEADER, required = false)
+          String clientId) {
     if (!config.isConfigured()) {
       return ResponseEntity.badRequest().build();
     }
@@ -206,7 +220,69 @@ public class XtmOneChatApi extends RestBehavior {
       }
       decisions.add(forwarded);
     }
-    return ResponseEntity.ok(client.approveToolCalls(conversationId, decisions));
+    return ResponseEntity.ok(
+        client.approveToolCalls(conversationId, decisions, validClientIdOrNull(clientId)));
+  }
+
+  /**
+   * The conversation's event stream (XTM One #5560): the turns this panel did not start (another
+   * tab, a reload mid-turn, its own turn handed over once its send stream dropped), with the
+   * snapshot replay of a running turn first. Streamed through unbuffered; XTM One's keepalive
+   * comments pass through as they come. Upstream status codes reach the chatbot as-is: 404 or 405
+   * stops it, 401 or 403 until the headers change, anything else is retried with backoff.
+   */
+  @GetMapping(
+      path = XTM_ONE_URI + "/chat/conversations/{conversationId}/events",
+      produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: see listSessions — per-user scoping is enforced upstream by the minted JWT.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
+  public ResponseEntity<StreamingResponseBody> conversationEvents(
+      TxCtx ctx,
+      @PathVariable String conversationId,
+      @RequestParam(name = "client_id") String clientId,
+      HttpServletResponse response) {
+    if (!config.isConfigured()) {
+      return ResponseEntity.badRequest().build();
+    }
+    if (conversationId == null
+        || !CONVERSATION_ID_PATTERN.matcher(conversationId).matches()
+        || validClientIdOrNull(clientId) == null) {
+      return ResponseEntity.badRequest().build();
+    }
+    StreamingResponseBody responseBody =
+        outputStream -> {
+          try {
+            client.streamConversationEvents(
+                conversationId,
+                clientId,
+                sseStream -> {
+                  byte[] buf = new byte[4096];
+                  int n;
+                  while ((n = sseStream.read(buf)) != -1) {
+                    // Spring 7 makes outputStream.flush() a no-op: flush the response itself.
+                    outputStream.write(buf, 0, n);
+                    response.flushBuffer();
+                  }
+                });
+          } catch (ResponseStatusException e) {
+            // Nothing written yet: the chatbot reads the upstream status (404 or 405 stops the
+            // stream, 401 or 403 until the headers change). Once frames flowed, the stream just
+            // ends and the chatbot reopens it.
+            if (!response.isCommitted()) {
+              response.setStatus(e.getStatusCode().value());
+            }
+          }
+        };
+    return ResponseEntity.ok()
+        .contentType(MediaType.TEXT_EVENT_STREAM)
+        .header("Cache-Control", "no-cache")
+        .header("X-Accel-Buffering", "no")
+        .body(responseBody);
+  }
+
+  private static String validClientIdOrNull(String clientId) {
+    return clientId != null && CLIENT_ID_PATTERN.matcher(clientId).matches() ? clientId : null;
   }
 
   @GetMapping(XTM_ONE_URI + "/chat/conversations/{conversationId}/pending-approvals")
@@ -314,7 +390,10 @@ public class XtmOneChatApi extends RestBehavior {
   // skipRBAC: see listSessions — per-user scoping is enforced upstream by the minted JWT.
   @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<StreamingResponseBody> sendMessage(
-      TxCtx ctx, @RequestBody Map<String, Object> body, HttpServletResponse response) {
+      TxCtx ctx,
+      @RequestBody Map<String, Object> body,
+      @RequestHeader(value = XtmOneClient.CHAT_CLIENT_ID_HEADER, required = false) String clientId,
+      HttpServletResponse response) {
     if (!config.isConfigured()) {
       return ResponseEntity.badRequest().build();
     }
@@ -333,6 +412,7 @@ public class XtmOneChatApi extends RestBehavior {
     boolean supportsToolApproval = Boolean.TRUE.equals(body.get("supports_tool_approval"));
     // The chatbot renders the decks, reports and videos of the answer itself.
     boolean supportsArtifacts = Boolean.TRUE.equals(body.get("supports_artifacts"));
+    String panelClientId = validClientIdOrNull(clientId);
 
     StreamingResponseBody responseBody =
         outputStream -> {
@@ -344,6 +424,7 @@ public class XtmOneChatApi extends RestBehavior {
                 context,
                 supportsToolApproval,
                 supportsArtifacts,
+                panelClientId,
                 sseStream -> {
                   byte[] buf = new byte[4096];
                   int n;

@@ -168,6 +168,15 @@ public class XtmOneClient {
     return httpGet;
   }
 
+  /** Header naming the chat panel, so XTM One never relays a panel's own turn back to it. */
+  public static final String CHAT_CLIENT_ID_HEADER = "X-Chat-Client-Id";
+
+  private static void addClientIdHeader(HttpMessage request, String clientId) {
+    if (clientId != null && !clientId.isBlank()) {
+      request.addHeader(CHAT_CLIENT_ID_HEADER, clientId);
+    }
+  }
+
   // URLEncoder targets query strings ('+' for spaces) - normalize to %20 for a path segment
   // (same approach as DocumentService.encodeFileName).
   private static String encodePathSegment(String value) {
@@ -440,8 +449,17 @@ public class XtmOneClient {
    * codes are propagated as {@link ResponseStatusException} — the chatbot rolls back its optimistic
    * bubble on any non-2xx (e.g. 409 when no response is currently being generated).
    */
-  @SuppressWarnings("unchecked")
   public Map<String, Object> steerChatMessage(String content, String conversationId) {
+    return steerChatMessage(content, conversationId, null);
+  }
+
+  /**
+   * Same as {@link #steerChatMessage(String, String)}, naming the chat panel ({@code
+   * X-Chat-Client-Id}) when the caller follows the conversation's event stream.
+   */
+  @SuppressWarnings("unchecked")
+  public Map<String, Object> steerChatMessage(
+      String content, String conversationId, String clientId) {
     if (!config.isConfigured()) {
       throw new ResponseStatusException(
           HttpStatus.SERVICE_UNAVAILABLE, "[XTM One] Service is not configured");
@@ -454,6 +472,7 @@ public class XtmOneClient {
       String json = objectMapper.writeValueAsString(body);
 
       HttpPost httpPost = chatPostBuilder("/api/v1/platform/chat/messages/steer", jwt, json);
+      addClientIdHeader(httpPost, clientId);
       httpPost.setConfig(RequestConfig.custom().setResponseTimeout(Timeout.ofSeconds(10)).build());
 
       return httpClient.execute(
@@ -485,9 +504,18 @@ public class XtmOneClient {
    *     rejection_reason}}. Every proposal must be decided: resuming with an undecided call leaves
    *     a {@code tool_use} block without its {@code tool_result}, which the model providers reject.
    */
-  @SuppressWarnings("unchecked")
   public Map<String, Object> approveToolCalls(
       String conversationId, List<Map<String, Object>> decisions) {
+    return approveToolCalls(conversationId, decisions, null);
+  }
+
+  /**
+   * Same as {@link #approveToolCalls(String, List)}, naming the chat panel ({@code
+   * X-Chat-Client-Id}) when the caller follows the conversation's event stream.
+   */
+  @SuppressWarnings("unchecked")
+  public Map<String, Object> approveToolCalls(
+      String conversationId, List<Map<String, Object>> decisions, String clientId) {
     if (!config.isConfigured()) {
       throw new ResponseStatusException(
           HttpStatus.SERVICE_UNAVAILABLE, "[XTM One] Service is not configured");
@@ -500,6 +528,7 @@ public class XtmOneClient {
       String json = objectMapper.writeValueAsString(body);
 
       HttpPost httpPost = chatPostBuilder("/api/v1/platform/chat/messages/approve", jwt, json);
+      addClientIdHeader(httpPost, clientId);
       httpPost.setConfig(RequestConfig.custom().setResponseTimeout(Timeout.ofSeconds(10)).build());
 
       return httpClient.execute(
@@ -1175,6 +1204,31 @@ public class XtmOneClient {
       boolean supportsToolApproval,
       boolean supportsArtifacts,
       StreamConsumer streamConsumer) {
+    streamChatMessage(
+        content,
+        conversationId,
+        agentSlug,
+        context,
+        supportsToolApproval,
+        supportsArtifacts,
+        null,
+        streamConsumer);
+  }
+
+  /**
+   * Same as {@link #streamChatMessage(String, String, String, Map, boolean, boolean,
+   * StreamConsumer)}, naming the chat panel ({@code X-Chat-Client-Id}) so XTM One never relays the
+   * turn back to the panel that sent it on the conversation's event stream.
+   */
+  public void streamChatMessage(
+      String content,
+      String conversationId,
+      String agentSlug,
+      Map<String, Object> context,
+      boolean supportsToolApproval,
+      boolean supportsArtifacts,
+      String clientId,
+      StreamConsumer streamConsumer) {
     if (!config.isConfigured()) {
       log.warn("[XTM One] Chat message skipped: not configured");
       return;
@@ -1191,6 +1245,7 @@ public class XtmOneClient {
       String json = objectMapper.writeValueAsString(body);
 
       HttpPost httpPost = chatPostBuilder("/api/v1/platform/chat/messages", jwt, json);
+      addClientIdHeader(httpPost, clientId);
       httpPost.setConfig(
           RequestConfig.custom().setResponseTimeout(CHAT_STREAM_RESPONSE_TIMEOUT).build());
 
@@ -1216,6 +1271,59 @@ public class XtmOneClient {
       log.warn("[XTM One] Chat message error, agent={}.", agentSlug, e);
       throw new ResponseStatusException(
           HttpStatus.SERVICE_UNAVAILABLE, "[XTM One] Chat message failed", e);
+    }
+  }
+
+  /**
+   * Opens the event stream of one of the current user's conversations ({@code GET
+   * /api/v1/platform/chat/conversations/{id}/events?client_id=<id>}, XTM One #5560): the turns this
+   * panel did not start (another tab, a reload mid-turn, a turn handed over after its own stream
+   * dropped), with the snapshot replay of a running turn first. The consumer receives the raw SSE
+   * bytes; keepalive comments pass through. XTM One may end the stream at any time and the chatbot
+   * reopens it. Upstream status codes are propagated as-is ({@code 404} for an unknown or foreign
+   * conversation, or an XTM One without the route), which the chatbot reads to stop or retry.
+   */
+  public void streamConversationEvents(
+      String conversationId, String clientId, StreamConsumer streamConsumer) {
+    if (!config.isConfigured()) {
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, "[XTM One] Service is not configured");
+    }
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientNoRetry()) {
+      String jwt = issueJwtForCurrentUser();
+      String path =
+          "/api/v1/platform/chat/conversations/"
+              + encodePathSegment(conversationId)
+              + "/events?client_id="
+              + URLEncoder.encode(clientId, StandardCharsets.UTF_8);
+      HttpGet httpGet = chatGetBuilder(path, jwt);
+      httpGet.addHeader("Accept", "text/event-stream");
+      addClientIdHeader(httpGet, clientId);
+      // Keepalive comments arrive well within this bound; it only frees the reader thread when
+      // the connection dies without a FIN.
+      httpGet.setConfig(
+          RequestConfig.custom().setResponseTimeout(CHAT_STREAM_RESPONSE_TIMEOUT).build());
+
+      httpClient.execute(
+          httpGet,
+          response -> {
+            if (response.getCode() == 200) {
+              try (InputStream stream = response.getEntity().getContent()) {
+                streamConsumer.accept(stream);
+              }
+              return null;
+            }
+            throw mapUpstreamErrorPreservingStatus(response);
+          });
+    } catch (ResponseStatusException e) {
+      throw e;
+    } catch (Exception e) {
+      if (e.getCause() instanceof ResponseStatusException rse) {
+        throw rse;
+      }
+      log.debug("[XTM One] Conversation events stream ended: {}", e.getClass().getSimpleName());
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, "[XTM One] Conversation events stream failed", e);
     }
   }
 
