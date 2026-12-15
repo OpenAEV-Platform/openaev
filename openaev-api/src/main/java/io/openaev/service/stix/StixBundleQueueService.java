@@ -8,7 +8,6 @@ import io.openaev.database.model.StixBundleQueueItemProcessingStatus;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.StixBundleQueueItemRepository;
-import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.service.OpenCTIEnrichmentService;
 import io.openaev.utils.TriVoid;
@@ -27,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class StixBundleQueueService {
   private final StixBundleQueueItemRepository stixBundleQueueItemRepository;
   private final OpenCTIEnrichmentService openCTIEnrichmentService;
-  private final OpenCTIConnectorService openCTIConnectorService;
   private final ObjectMapper mapper;
 
   @Getter
@@ -71,7 +69,12 @@ public class StixBundleQueueService {
           item.setProcessingStatus(StixBundleQueueItemProcessingStatus.PROCESSED);
           break;
         } catch (Exception e) {
-          log.info("Could not process bundle with handler", e);
+          log.info(
+              "Could not process bundle from queue item ID '{}' with handler for object class {}; tenant {}",
+              item.getId(),
+              handler.getCls(),
+              tenantId,
+              e);
           item.setProcessingStatus(StixBundleQueueItemProcessingStatus.ERROR);
         }
       }

@@ -2,6 +2,7 @@ package io.openaev.service.stix;
 
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAsset;
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAssetGroup;
+import static io.openaev.opencti.service.OpenCTIEnrichmentService.DRAFT_SKIPPED_MESSAGE;
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
@@ -9,7 +10,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.api.stix_process.StixApi;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
@@ -189,7 +189,7 @@ class OpenCTIEnrichmentServiceTest extends IntegrationTest {
 
       // VERIFY
       assertThat(report.scenarioId()).isNull();
-      assertThat(report.importSummary()).isEqualTo(StixApi.DRAFT_SKIPPED_MESSAGE);
+      assertThat(report.importSummary()).isEqualTo(DRAFT_SKIPPED_MESSAGE);
       entityManager.flush();
       entityManager.clear();
       assertThat(scenarioRepository.count()).isEqualTo(scenariosBefore);
