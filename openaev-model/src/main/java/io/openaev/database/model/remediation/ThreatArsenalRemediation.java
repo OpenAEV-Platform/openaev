@@ -116,4 +116,12 @@ public class ThreatArsenalRemediation implements TenantBase, Auditable {
 
   @Column(name = "threat_arsenal_remediation_updated_at", nullable = false)
   private Instant updatedAt;
+
+  // Not sent on the live stream: the stream would skip the license and preview feature checks
+  // that hide a remediation in the API.
+  @Override
+  @JsonIgnore
+  public boolean isListened() {
+    return false;
+  }
 }
