@@ -39,4 +39,14 @@ public class LoggingBehavior extends AbstractTechnicalBehavior {
   protected TechnicalInjectExpectation newTechnicalExpectation() {
     return new LoggingInjectExpectation();
   }
+
+  /**
+   * A collector that does not declare LOGGING may still hold the telemetry: with none able to
+   * answer, nothing was measured, so no result is created rather than a false "Not Logged" (ADR-018
+   * §2, driver 1).
+   */
+  @Override
+  protected boolean skipsCreationWithoutCollector() {
+    return true;
+  }
 }

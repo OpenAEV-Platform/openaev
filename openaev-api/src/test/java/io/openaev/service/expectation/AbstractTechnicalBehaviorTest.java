@@ -47,6 +47,7 @@ import org.springframework.transaction.annotation.Transactional;
 class AbstractTechnicalBehaviorTest extends IntegrationTest {
 
   @Autowired private DetectionBehavior detectionBehavior;
+  @Autowired private LoggingBehavior loggingBehavior;
   @Autowired private VulnerabilityBehavior vulnerabilityBehavior;
   @Autowired private InjectExpectationService injectExpectationService;
   @Autowired private InjectExpectationRepository injectExpectationRepository;
@@ -848,6 +849,83 @@ class AbstractTechnicalBehaviorTest extends IntegrationTest {
       assertThat(concluded.getResults())
           .extracting(InjectExpectationResult::getSourceName, InjectExpectationResult::getResult)
           .containsExactly(tuple("Nuclei", "Not vulnerable"));
+    }
+  }
+
+  @Nested
+  @DisplayName("Logging expectation and the collectors able to answer it")
+  class LoggingCollectors {
+
+    private List<BaseInjectExpectation> actOnLogging(Endpoint endpoint) {
+      Inject inject =
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withEndpoint(endpointComposer.forEndpoint(endpoint))
+              .withExercise(exerciseComposer.forExercise(persistDefaultExercise()))
+              .withInjectorContract(
+                  injectorContractComposer.forInjectorContract(
+                      InjectorContractFixture.createDefaultInjectorContract()))
+              .persist()
+              .get();
+      LoggingInjectExpectation template = new LoggingInjectExpectation();
+      template.setExpectedScore(100.0);
+      template.setExpirationTime(21600L);
+      template.setInject(inject);
+      ExecutableInject executableInject =
+          new ExecutableInject(
+              false, false, inject, List.of(), List.of(endpoint), List.of(), List.of(), List.of());
+
+      loggingBehavior.initializeAndSaveInjectExpectationsFromExecutableInject(
+          executableInject, template, "oaev");
+      entityManager.flush();
+      return injectExpectationRepository.findAllByInjectId(inject.getId());
+    }
+
+    @Test
+    @DisplayName("given_no_collector_declaring_logging_should_not_create_logging_expectations")
+    void given_no_collector_declaring_logging_should_not_create_logging_expectations() {
+      // Arrange: the only collector (see setUp) declares no type, so DETECTION and PREVENTION only
+      Endpoint endpoint = persistEndpointWithOneAgent();
+
+      // Act
+      List<BaseInjectExpectation> saved = actOnLogging(endpoint);
+
+      // Assert
+      assertThat(saved).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_collector_declaring_logging_should_create_pending_logging_expectations")
+    void given_collector_declaring_logging_should_create_pending_logging_expectations() {
+      // Arrange
+      Collector loggingCollector = CollectorFixture.createDefaultCollector("collector-logging");
+      loggingCollector.setSupportedExpectationTypes(
+          new BaseInjectExpectation.EXPECTATION_TYPE[] {
+            BaseInjectExpectation.EXPECTATION_TYPE.LOGGING
+          });
+      collectorComposer
+          .forCollector(loggingCollector)
+          .withSecurityPlatform(
+              securityPlatformComposer.forSecurityPlatform(
+                  SecurityPlatformFixture.createDefault("collector-logging", "SIEM")))
+          .persist();
+      Endpoint endpoint = persistEndpointWithOneAgent();
+
+      // Act
+      List<BaseInjectExpectation> saved = actOnLogging(endpoint);
+
+      // Assert: one agent leaf and its asset, still pending on the collector declaring LOGGING
+      assertThat(saved).hasSize(2);
+      assertThat(saved).allSatisfy(e -> assertThat(e.getScore()).isNull());
+      TechnicalInjectExpectation agentExpectation =
+          (TechnicalInjectExpectation)
+              saved.stream()
+                  .filter(e -> ((TechnicalInjectExpectation) e).getAgent() != null)
+                  .findFirst()
+                  .orElseThrow();
+      assertThat(agentExpectation.getResults())
+          .extracting(InjectExpectationResult::getSourceId)
+          .contains(loggingCollector.getId());
     }
   }
 

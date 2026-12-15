@@ -94,6 +94,9 @@ public abstract class AbstractTechnicalBehavior
     // take
     // this path (see requiresCollectorToInitialize).
     List<Collector> collectors = resolveCollectors(inject.getTenant().getId(), expectationTemplate);
+    if (collectors.isEmpty() && skipsCreationWithoutCollector()) {
+      return;
+    }
     boolean requiresCollectorToInitialize = computeCollectorMissingAtInit(collectors);
 
     List<TechnicalInjectExpectation> allExpectations = new ArrayList<>();
@@ -253,6 +256,14 @@ public abstract class AbstractTechnicalBehavior
    */
   protected boolean requiresCollectorToInitialize() {
     return true;
+  }
+
+  /**
+   * Whether no expectation is created when no collector can answer this template. Detection and
+   * prevention fail instead (see {@link #requiresCollectorToInitialize()}).
+   */
+  protected boolean skipsCreationWithoutCollector() {
+    return false;
   }
 
   /**
