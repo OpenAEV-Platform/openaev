@@ -1,12 +1,13 @@
 package io.openaev.service.threat_arsenal;
 
 import static io.openaev.api.threat_arsenal.ThreatArsenalRemediationMapper.copyContent;
-import static io.openaev.database.model.guidance.GuidanceAuthor.AI_OUTDATED;
 import static io.openaev.database.model.guidance.GuidanceAuthor.HUMAN;
+import static io.openaev.database.model.guidance.GuidanceAuthor.OUTDATED;
 
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.remediation.ThreatArsenalRemediation;
 import io.openaev.database.repository.ThreatArsenalRemediationRepository;
 import io.openaev.ee.EnterpriseEditionException;
@@ -82,20 +83,22 @@ public class ThreatArsenalRemediationService {
   }
 
   /**
-   * Copies the remediation of one action onto another, for a new version or a duplicate. An
-   * AI-written remediation is marked outdated, since the action it was written for changed. Does
-   * nothing when the target already has one.
+   * Copies the remediation of an action onto its new version, marked outdated whoever wrote it:
+   * the content of the action changed, so the remediation may no longer fit. Does nothing when the
+   * new version already has one.
    */
   @Transactional(rollbackFor = Exception.class)
-  public void copyToAction(InjectorContract from, InjectorContract to) {
-    Optional<ThreatArsenalRemediation> source = findForAction(from);
-    if (source.isEmpty() || findForAction(to).isPresent()) {
-      return;
-    }
-    ThreatArsenalRemediation copy = newRemediation(to);
-    copyContent(source.get(), copy);
-    copy.setAuthor(source.get().getAuthor() == HUMAN ? HUMAN : AI_OUTDATED);
-    threatArsenalRemediationRepository.save(copy);
+  public void copyToNewVersion(InjectorContract from, InjectorContract to) {
+    findForAction(from).ifPresent(source -> copy(source, to, OUTDATED));
+  }
+
+  /**
+   * Copies the remediation of an action onto its duplicate, with the same author: the duplicate has
+   * the same content. Does nothing when the duplicate already has one.
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void copyToDuplicate(InjectorContract from, InjectorContract to) {
+    findForAction(from).ifPresent(source -> copy(source, to, source.getAuthor()));
   }
 
   // -- DELETE --
@@ -113,6 +116,16 @@ public class ThreatArsenalRemediationService {
   private boolean isLicenseInactive() {
     return enterpriseEditionService.isEnterpriseLicenseInactive(
         licenseCacheManager.getEnterpriseEditionInfo());
+  }
+
+  private void copy(ThreatArsenalRemediation source, InjectorContract to, GuidanceAuthor author) {
+    if (findForAction(to).isPresent()) {
+      return;
+    }
+    ThreatArsenalRemediation copy = newRemediation(to);
+    copyContent(source, copy);
+    copy.setAuthor(author);
+    threatArsenalRemediationRepository.save(copy);
   }
 
   private ThreatArsenalRemediation newRemediation(InjectorContract action) {

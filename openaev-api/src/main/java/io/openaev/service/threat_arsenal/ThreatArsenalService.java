@@ -302,7 +302,7 @@ public class ThreatArsenalService {
     // A change of a payload-based action can make a new version, with its own contract: the
     // remediation follows it before the input, if any, is applied.
     if (!updated.getId().equals(injectorContract.getId())) {
-      threatArsenalRemediationService.copyToAction(injectorContract, updated);
+      threatArsenalRemediationService.copyToNewVersion(injectorContract, updated);
     }
     threatArsenalRemediationService.saveForAction(updated, actionInput.remediation());
     return threatArsenalMapper.toThreatArsenalAction(updated);
@@ -374,7 +374,7 @@ public class ThreatArsenalService {
 
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadService.duplicate(payload.getId());
-    threatArsenalRemediationService.copyToAction(injectorContract, result.injectorContract());
+    threatArsenalRemediationService.copyToDuplicate(injectorContract, result.injectorContract());
     return threatArsenalMapper.toThreatArsenalAction(result.injectorContract());
   }
 
