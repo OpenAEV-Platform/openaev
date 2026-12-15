@@ -15,6 +15,18 @@ public class V6_20261215100000000__Add_threat_arsenal_remediations extends BaseJ
   @Override
   public void migrate(Context context) throws Exception {
     try (Statement statement = context.getConnection().createStatement()) {
+      // Who wrote the remediation, shared with the mitigations. Not author_enum: that type holds
+      // AI_OUTDATED for the detection rules, while a remediation of either author gets outdated.
+      statement.execute(
+          """
+          DO $$
+          BEGIN
+            CREATE TYPE guidance_author_enum AS ENUM ('HUMAN', 'AI', 'OUTDATED');
+          EXCEPTION
+            WHEN duplicate_object THEN NULL;
+          END
+          $$;
+          """);
       // The contract key is (id, tenant): the foreign key names both, so a remediation can only
       // point to a contract of its own tenant. Deleting the action deletes its remediation.
       statement.execute(
@@ -32,7 +44,7 @@ public class V6_20261215100000000__Add_threat_arsenal_remediations extends BaseJ
             threat_arsenal_remediation_steps JSONB NOT NULL DEFAULT '[]',
             threat_arsenal_remediation_references JSONB NOT NULL DEFAULT '[]',
             threat_arsenal_remediation_base_criticality VARCHAR(255) NOT NULL DEFAULT 'UNKNOWN',
-            threat_arsenal_remediation_author author_enum NOT NULL DEFAULT 'HUMAN',
+            threat_arsenal_remediation_author guidance_author_enum NOT NULL DEFAULT 'HUMAN',
             threat_arsenal_remediation_created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             threat_arsenal_remediation_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             CONSTRAINT threat_arsenal_remediations_injector_contract_fk

@@ -1,9 +1,12 @@
 package io.openaev.database.model.guidance;
 
-/** Who wrote a remediation or a mitigation. Stored in the database type author_enum. */
+/**
+ * Who wrote a remediation or a mitigation, or that it needs a check. Stored in the database type
+ * guidance_author_enum.
+ */
 public enum GuidanceAuthor {
   HUMAN,
   AI,
-  // Written by AI for an earlier state of the action, so it needs a human check.
-  AI_OUTDATED
+  // Written, by a human or by AI, for an earlier version of the action: it needs a human check.
+  OUTDATED
 }
