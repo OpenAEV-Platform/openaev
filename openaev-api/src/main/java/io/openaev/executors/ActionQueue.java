@@ -14,7 +14,6 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -44,8 +43,6 @@ class ActionQueue<A> {
   private static final String NOT_STARTED =
       " did not start the action before the inject execution threshold, OpenAEV asked to cancel it";
   private static final String NOT_RUN = " ended the action without running the payload";
-  private static final String WAITING =
-      "Waiting: the device is busy, the payload is sent once it is free";
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
@@ -57,12 +54,7 @@ class ActionQueue<A> {
 
   // Why the EDR last refused each task, shown when it gives up. Only used from the scheduler
   // thread.
-  private final Map<Task<A>, ExecutorBusyException> busyReasons = new IdentityHashMap<>();
-
-  // When each task was first refused as busy, and the tasks already traced as waiting. Only used
-  // from the scheduler thread.
-  private final Map<Task<A>, Instant> busySince = new IdentityHashMap<>();
-  private final Set<Task<A>> warnedBusy = Collections.newSetFromMap(new IdentityHashMap<>());
+  private final Map<Task<A>, String> busyReasons = new IdentityHashMap<>();
 
   // The tasks not sent yet: they end in error when the executor stops.
   private final Set<Task<A>> notSent =
@@ -139,14 +131,14 @@ class ActionQueue<A> {
       return Optional.empty();
     }
     A action = task.action();
-    ExecutorBusyException busy = busyReasons.remove(task);
+    String busyReason = busyReasons.remove(task);
     if (isTooLate(task)) {
       log.error("Gave up on device {}: its time limit is reached", edr.deviceId(action));
-      String message = busy == null ? TOO_LATE : TOO_LATE + withReason(busy);
-      writeErrorTrace(task, message);
-      if (busy != null && busy.isSessionOpen()) {
-        endWaitingInjects(task, message);
-      }
+      writeErrorTrace(
+          task,
+          busyReason == null
+              ? TOO_LATE
+              : TOO_LATE + " (" + edr.executorName() + ": " + busyReason + ")");
       sendNext(task);
       return Optional.empty();
     }
@@ -156,8 +148,7 @@ class ActionQueue<A> {
           .ifPresentOrElse(actionId -> waitUntilDone(task, actionId), () -> sendNext(task));
     } catch (ExecutorBusyException e) {
       notSent.add(task);
-      busyReasons.put(task, e);
-      traceWaitingOnce(task, e);
+      busyReasons.put(task, e.getReason());
       log.warn(
           "{} on device {}, retry in {}s",
           e.getMessage(),
@@ -171,51 +162,6 @@ class ActionQueue<A> {
       return apiDownMessage(e);
     }
     return Optional.empty();
-  }
-
-  // -- BUSY DEVICE --
-
-  // Queued tasks never reach trySend, so they get their waiting trace here.
-  private void traceWaitingOnce(Task<A> task, ExecutorBusyException busy) {
-    Instant now = Instant.now();
-    Instant since = busySince.computeIfAbsent(task, t -> now);
-    if (Duration.between(since, now).compareTo(edr.busyWarning()) < 0) {
-      return;
-    }
-    String message = WAITING + withReason(busy);
-    if (warnedBusy.add(task)) {
-      writeWaitingTrace(task, message);
-    }
-    Deque<Task<A>> waitList = waitLists.get(edr.deviceId(task.action()));
-    if (waitList != null) {
-      waitList.stream().filter(warnedBusy::add).forEach(next -> writeWaitingTrace(next, message));
-    }
-  }
-
-  // Only past their own threshold, so the threshold message stays true.
-  private void endWaitingInjects(Task<A> task, String message) {
-    Deque<Task<A>> waitList = waitLists.get(edr.deviceId(task.action()));
-    if (waitList == null) {
-      return;
-    }
-    Iterator<Task<A>> waiting = waitList.iterator();
-    while (waiting.hasNext()) {
-      Task<A> next = waiting.next();
-      if (next.injectAgent().isPresent() && isTooLate(next) && notSent.remove(next)) {
-        waiting.remove();
-        forgetBusy(next);
-        writeErrorTrace(next, message);
-      }
-    }
-  }
-
-  private String withReason(ExecutorBusyException busy) {
-    return " (" + edr.executorName() + ": " + busy.getReason() + ")";
-  }
-
-  private void forgetBusy(Task<A> task) {
-    busySince.remove(task);
-    warnedBusy.remove(task);
   }
 
   private void waitUntilDone(Task<A> task, String actionId) {
@@ -297,7 +243,6 @@ class ActionQueue<A> {
 
   // Sends the next task of the device, or frees the device when none is waiting.
   private void sendNext(Task<A> done) {
-    forgetBusy(done);
     String deviceId = edr.deviceId(done.action());
     Task<A> next = waitLists.get(deviceId).pollFirst();
     if (next == null) {
@@ -313,10 +258,6 @@ class ActionQueue<A> {
 
   private void writeErrorTrace(Task<A> task, String message) {
     task.injectAgent().ifPresent(injectAgent -> errorTraces.write(injectAgent, message));
-  }
-
-  private void writeWaitingTrace(Task<A> task, String message) {
-    task.injectAgent().ifPresent(injectAgent -> errorTraces.writeWaiting(injectAgent, message));
   }
 
   // -- SCHEDULER --
