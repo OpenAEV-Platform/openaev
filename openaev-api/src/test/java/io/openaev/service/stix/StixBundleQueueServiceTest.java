@@ -14,6 +14,7 @@ import io.openaev.database.repository.StixBundleQueueItemRepository;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.utils.fixtures.StixBundleQueueItemFixture;
 import io.openaev.utils.fixtures.composers.StixBundleQueueItemComposer;
+import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.io.FileInputStream;
@@ -42,6 +43,7 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
   @Autowired private StixBundleQueueItemComposer stixBundleQueueItemComposer;
   @Autowired private EntityManager entityManager;
   @Autowired private ObjectMapper mapper;
+  @Autowired private TestUserHolder testUserHolder;
 
   private static ClientAndServer mockServer;
 
@@ -72,7 +74,8 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
 
     // act
     StixBundleQueueItem item =
-        stixBundleQueueService.enqueueRawStixBundle(rawStixBundle, Tenant.DEFAULT_TENANT_UUID);
+        stixBundleQueueService.enqueueRawStixBundle(
+            rawStixBundle, Tenant.DEFAULT_TENANT_UUID, testUserHolder.get());
 
     // assert
     assertThat(stixBundleQueueItemRepository.findById(item.getId()))
@@ -89,10 +92,10 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
         stixBundleQueueItemComposer
             .forStixBundleQueueItem(
                 StixBundleQueueItemFixture.getDefaultStixBundleQueueItemWithContentsAndTenant(
-                    "{}", tenantId))
+                    "{}", tenantId, testUserHolder.get()))
             .persist();
 
-    stixBundleQueueService.popAndProcessQueuedBundleAs(tenantId, testUserHolder.get());
+    stixBundleQueueService.popAndProcessQueuedBundleInTenant(tenantId);
 
     entityManager.flush();
     entityManager.refresh(stixBundleQueueItemWrapper.get());
@@ -111,10 +114,11 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
                 StixBundleQueueItemFixture.getDefaultStixBundleQueueItemWithContentsAndTenant(
                     mapper.writeValueAsString(
                         loadJsonWithStixObjects(stixSecurityCoverageFilePath)),
-                    tenantId))
+                    tenantId,
+                    testUserHolder.get()))
             .persist();
 
-    stixBundleQueueService.popAndProcessQueuedBundleAs(tenantId, testUserHolder.get());
+    stixBundleQueueService.popAndProcessQueuedBundleInTenant(tenantId);
 
     entityManager.flush();
     entityManager.refresh(stixBundleQueueItemWrapper.get());

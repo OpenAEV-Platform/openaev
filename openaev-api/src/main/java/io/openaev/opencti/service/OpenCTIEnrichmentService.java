@@ -26,7 +26,7 @@ public class OpenCTIEnrichmentService {
   private final StixService stixService;
 
   /**
-   * DEPRECATED: use <> NOTE: this method swallows all exceptions.
+   * NOTE: this method swallows all exceptions.
    *
    * @param ctx
    * @param ctiEvent
@@ -37,7 +37,6 @@ public class OpenCTIEnrichmentService {
    * @throws ConnectorError
    * @throws IOException
    */
-  @Deprecated
   public BundleImportReport processBundle(
       TxCtx ctx, @RequestBody @Validated CTIEvent ctiEvent, String tenantId, User caller) {
     String workId = ctiEvent.getInternal().getWorkId();

@@ -2,7 +2,9 @@ package io.openaev.database.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.openaev.database.audit.ModelBaseListener;
+import io.openaev.helper.MonoIdSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
@@ -55,6 +57,14 @@ public class StixBundleQueueItem implements TenantBase {
   @Column(name = "stix_bundle_queue_item_updated_at")
   @JsonProperty("stix_bundle_queue_item_updated_at")
   private Instant updatedAt;
+
+  @ManyToOne
+  @JoinColumn(name = "stix_bundle_queue_item_user")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @Schema(type = "string")
+  @NotNull
+  @JsonProperty("stix_bundle_queue_item_user")
+  private User user;
 
   @ManyToOne
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)

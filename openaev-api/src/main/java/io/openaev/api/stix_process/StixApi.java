@@ -7,8 +7,10 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.model.User;
 import io.openaev.opencti.errors.ConnectorError;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.UserService;
 import io.openaev.service.stix.StixBundleQueueService;
 import io.openaev.stix.parsing.ParsingException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,6 +35,7 @@ public class StixApi extends RestBehavior {
   public static final String TENANT_STIX_URI = TENANT_PREFIX + "/stix";
   private final StixBundleQueueService stixBundleQueueService;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final UserService userService;
 
   @PostMapping(
       value = "/process-bundle",
@@ -50,7 +53,8 @@ public class StixApi extends RestBehavior {
   public ResponseEntity<?> processBundle(TxCtx ctx, @RequestBody @NotBlank String rawBody)
       throws ParsingException, ConnectorError, IOException {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    stixBundleQueueService.enqueueRawStixBundle(rawBody, tenantId);
+    User caller = userService.currentUser();
+    stixBundleQueueService.enqueueRawStixBundle(rawBody, tenantId, caller);
     return ResponseEntity.ok().build();
   }
 }

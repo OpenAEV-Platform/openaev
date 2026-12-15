@@ -23,11 +23,13 @@ public interface StixBundleQueueItemRepository extends JpaRepository<StixBundleQ
           , sbqi.stix_bundle_queue_item_last_processed_at
           , sbqi.stix_bundle_queue_item_created_at
           , sbqi.stix_bundle_queue_item_updated_at
+          , sbqi.stix_bundle_queue_item_user
           , sbqi.tenant_id
       FROM stix_bundle_queue_items sbqi
       WHERE sbqi.tenant_id = :tenantId
         AND sbqi.stix_bundle_queue_item_processing_status = 'PENDING'
       ORDER BY sbqi.stix_bundle_queue_item_last_processed_at ASC
+          , sbqi.stix_bundle_queue_item_created_at ASC
       LIMIT 1
       FOR UPDATE SKIP LOCKED
     """,

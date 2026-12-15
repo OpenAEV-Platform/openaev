@@ -1,13 +1,11 @@
 package io.openaev.scheduler.jobs;
 
 import io.openaev.database.model.Tenant;
-import io.openaev.database.model.User;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.stix.StixBundleQueueService;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.quartz.DisallowConcurrentExecution;
 import org.quartz.Job;
@@ -31,12 +29,7 @@ public class StixBundleQueueItemProcessingJob implements Job {
     for (Tenant tenant : activeTenants) {
       tenantScopedJobRunner.runInTenant(
           tenant.getId(),
-          () -> {
-            Optional<User> caller =
-                openCTIConnectorService.getConnectorAssociatedUser(tenant.getId());
-            caller.ifPresent(
-                user -> stixBundleQueueService.popAndProcessQueuedBundleAs(tenant.getId(), user));
-          });
+          () -> stixBundleQueueService.popAndProcessQueuedBundleInTenant(tenant.getId()));
     }
   }
 }

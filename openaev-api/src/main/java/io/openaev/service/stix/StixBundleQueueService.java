@@ -37,17 +37,18 @@ public class StixBundleQueueService {
       this.handler = handler;
     }
 
-    public void handle(String tenantId, StixBundleQueueItem inputItem, User caller)
+    public void handle(String tenantId, StixBundleQueueItem inputItem)
         throws JsonProcessingException {
-      handler.apply(mapper.readValue(inputItem.getContents(), cls), tenantId, caller);
+      handler.apply(mapper.readValue(inputItem.getContents(), cls), tenantId, inputItem.getUser());
     }
   }
 
   private final List<HandlerForClass<?>> handlers =
       List.of(new HandlerForClass<>(CTIEvent.class, this::processCTIEvent));
 
-  public StixBundleQueueItem enqueueRawStixBundle(String rawStixBundle, String tenantId) {
-    return stixBundleQueueItemRepository.save(fromRawStixBundle(rawStixBundle, tenantId));
+  public StixBundleQueueItem enqueueRawStixBundle(
+      String rawStixBundle, String tenantId, User caller) {
+    return stixBundleQueueItemRepository.save(fromRawStixBundle(rawStixBundle, tenantId, caller));
   }
 
   private StixBundleQueueItem fetchNextItemFromTenant(String tenantId) {
@@ -55,7 +56,7 @@ public class StixBundleQueueService {
   }
 
   @Transactional
-  public void popAndProcessQueuedBundleAs(String tenantId, User caller) {
+  public void popAndProcessQueuedBundleInTenant(String tenantId) {
     StixBundleQueueItem item = fetchNextItemFromTenant(tenantId);
     if (item != null) {
       // try every handler until one processes the input successfully
@@ -63,7 +64,7 @@ public class StixBundleQueueService {
       // accidentally succeeds.
       for (HandlerForClass<?> handler : handlers) {
         try {
-          handler.handle(tenantId, item, caller);
+          handler.handle(tenantId, item);
           item.setProcessingStatus(StixBundleQueueItemProcessingStatus.PROCESSED);
           break;
         } catch (Exception e) {
@@ -89,13 +90,19 @@ public class StixBundleQueueService {
    * @param caller the user to associate to the ingestion
    */
   private void processCTIEvent(CTIEvent ctiEvent, String tenantId, User caller) {
-    openCTIEnrichmentService.processBundle(TxCtx.forTenant(tenantId), ctiEvent, tenantId, caller);
+    if (openCTIEnrichmentService.processBundle(
+            TxCtx.forTenant(tenantId), ctiEvent, tenantId, caller)
+        == null) {
+      throw new IllegalStateException("OpenCTI bundle processing failed");
+    }
   }
 
-  private StixBundleQueueItem fromRawStixBundle(String rawStixBundle, String tenantId) {
+  private StixBundleQueueItem fromRawStixBundle(
+      String rawStixBundle, String tenantId, User caller) {
     StixBundleQueueItem item = new StixBundleQueueItem();
     item.setContents(rawStixBundle);
     item.setProcessingStatus(StixBundleQueueItemProcessingStatus.PENDING);
+    item.setUser(caller);
     item.setTenant(new Tenant(tenantId));
     return item;
   }
