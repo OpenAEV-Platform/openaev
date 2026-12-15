@@ -319,7 +319,7 @@ public class Scenario extends ModelBehaviour
    */
   @Column(name = "scenario_awaiting_approval")
   @JsonIgnore
-  private boolean awaitingApproval = false;
+  private boolean awaitingApproval;
 
   // -- AUTHOR --
 
