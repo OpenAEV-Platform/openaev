@@ -34,12 +34,6 @@ public class ThreatArsenalRemediationService {
 
   // -- LIST --
 
-  @Transactional(readOnly = true)
-  public Optional<ThreatArsenalRemediation> findForAction(InjectorContract action) {
-    return threatArsenalRemediationRepository.findByTenantIdAndInjectorContractId(
-        action.getTenant().getId(), action.getId());
-  }
-
   /**
    * The remediation to show to the user. Empty while the MITIGATION_REMEDIATION preview feature is
    * off, or without an Enterprise Edition license: the remediation stays saved, but is not sent.
@@ -111,6 +105,12 @@ public class ThreatArsenalRemediationService {
 
   private boolean isFeatureEnabled() {
     return previewFeatureService.isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
+  }
+
+  // Not transactional: only called from this class, whose callers already run in a transaction.
+  private Optional<ThreatArsenalRemediation> findForAction(InjectorContract action) {
+    return threatArsenalRemediationRepository.findByTenantIdAndInjectorContractId(
+        action.getTenant().getId(), action.getId());
   }
 
   private boolean isLicenseInactive() {
