@@ -590,7 +590,8 @@ class XtmOneClientTest {
 
       ResponseStatusException ex =
           assertThrows(
-              ResponseStatusException.class, () -> xtmOneClient.steerChatMessage("hi", "conv-1"));
+              ResponseStatusException.class,
+              () -> xtmOneClient.steerChatMessage("hi", "conv-1", null));
       assertEquals(503, ex.getStatusCode().value());
     }
 
@@ -607,7 +608,7 @@ class XtmOneClientTest {
       when(objectMapper.readValue(anyString(), any(Class.class))).thenReturn(payload);
 
       // -- ACT & ASSERT --
-      assertEquals(payload, xtmOneClient.steerChatMessage("hello", "conv-1"));
+      assertEquals(payload, xtmOneClient.steerChatMessage("hello", "conv-1", null));
       assertEquals("hello", bodyCaptor.getValue().get("content"));
       assertEquals("conv-1", bodyCaptor.getValue().get("conversation_id"));
     }
@@ -633,7 +634,7 @@ class XtmOneClientTest {
       ResponseStatusException ex =
           assertThrows(
               ResponseStatusException.class,
-              () -> xtmOneClient.steerChatMessage("hello", "conv-1"));
+              () -> xtmOneClient.steerChatMessage("hello", "conv-1", null));
       assertEquals(expectedStatus, ex.getStatusCode().value());
     }
 
@@ -650,7 +651,7 @@ class XtmOneClientTest {
       ResponseStatusException ex =
           assertThrows(
               ResponseStatusException.class,
-              () -> xtmOneClient.steerChatMessage("hello", "conv-1"));
+              () -> xtmOneClient.steerChatMessage("hello", "conv-1", null));
       assertEquals(500, ex.getStatusCode().value());
     }
   }
@@ -744,7 +745,7 @@ class XtmOneClientTest {
       when(objectMapper.writeValueAsString(any())).thenReturn("{}");
 
       // -- ACT --
-      xtmOneClient.steerChatMessage("hello", "conv-1");
+      xtmOneClient.steerChatMessage("hello", "conv-1", null);
 
       // -- ASSERT --
       org.apache.hc.core5.http.ClassicHttpRequest request =

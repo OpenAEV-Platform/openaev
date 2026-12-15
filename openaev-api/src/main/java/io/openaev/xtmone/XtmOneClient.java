@@ -448,14 +448,9 @@ public class XtmOneClient {
    * Injects a mid-run steering message into the conversation's running agent loop. Upstream status
    * codes are propagated as {@link ResponseStatusException} — the chatbot rolls back its optimistic
    * bubble on any non-2xx (e.g. 409 when no response is currently being generated).
-   */
-  public Map<String, Object> steerChatMessage(String content, String conversationId) {
-    return steerChatMessage(content, conversationId, null);
-  }
-
-  /**
-   * Same as {@link #steerChatMessage(String, String)}, naming the chat panel ({@code
-   * X-Chat-Client-Id}) when the caller follows the conversation's event stream.
+   *
+   * @param clientId the chat panel ({@code X-Chat-Client-Id}) following the conversation's event
+   *     stream, or {@code null}
    */
   @SuppressWarnings("unchecked")
   public Map<String, Object> steerChatMessage(
@@ -503,15 +498,8 @@ public class XtmOneClient {
    * @param decisions one entry per proposed call — {@code {tool_call_id, decision,
    *     rejection_reason}}. Every proposal must be decided: resuming with an undecided call leaves
    *     a {@code tool_use} block without its {@code tool_result}, which the model providers reject.
-   */
-  public Map<String, Object> approveToolCalls(
-      String conversationId, List<Map<String, Object>> decisions) {
-    return approveToolCalls(conversationId, decisions, null);
-  }
-
-  /**
-   * Same as {@link #approveToolCalls(String, List)}, naming the chat panel ({@code
-   * X-Chat-Client-Id}) when the caller follows the conversation's event stream.
+   * @param clientId the chat panel ({@code X-Chat-Client-Id}) following the conversation's event
+   *     stream, or {@code null}
    */
   @SuppressWarnings("unchecked")
   public Map<String, Object> approveToolCalls(
