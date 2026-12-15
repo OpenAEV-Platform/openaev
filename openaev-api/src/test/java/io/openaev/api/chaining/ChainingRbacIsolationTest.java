@@ -31,6 +31,7 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.injectors.manual.ManualContract;
 import io.openaev.utils.fixtures.ConditionFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ConditionComposer;
@@ -75,6 +76,7 @@ class ChainingRbacIsolationTest extends IntegrationTest {
   @Autowired private WorkflowRepository workflowRepository;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private StepComposer stepComposer;
+  @Autowired private InjectorContractFixture injectorContractFixture;
   @Autowired private ConditionComposer conditionComposer;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
@@ -97,6 +99,7 @@ class ChainingRbacIsolationTest extends IntegrationTest {
     workflow.setStatus(WorkflowStatus.TEMPLATE);
     Exercise exercise = ExerciseFixture.getExercise();
     ExerciseComposer.Composer simulation = exerciseComposer.forExercise(exercise);
+    injectorContractFixture.getWellKnownSingleManualContract();
     Step stepTemplate = StepFixture.getDefaultStepTemplate();
     stepTemplate.setData(
         "{\"inject_injector_contract\": \"" + ManualContract.MANUAL_DEFAULT + "\"}");
@@ -196,6 +199,16 @@ class ChainingRbacIsolationTest extends IntegrationTest {
   void given_noGrantOnSimulation_should_forbidActionDetailsRead() throws Exception {
     // Act, Assert
     mockMvc.perform(get(actionDetailsUri()).with(csrf())).andExpect(status().isForbidden());
+  }
+
+  @Test
+  @WithMockUser
+  @DisplayName(
+      "action details read: a READ grant on the simulation returns them without access to the"
+          + " threat arsenal (200)")
+  void given_readGrantOnSimulation_should_returnActionDetails() throws Exception {
+    grantReadOnSimulation();
+    mockMvc.perform(get(actionDetailsUri()).with(csrf())).andExpect(status().isOk());
   }
 
   // -- STEP read (resolves step -> workflow -> simulation) --
