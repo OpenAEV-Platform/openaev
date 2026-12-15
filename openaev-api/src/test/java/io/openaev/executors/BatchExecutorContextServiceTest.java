@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -176,6 +177,171 @@ class BatchExecutorContextServiceTest {
     // Assert
     verify(executor.executorService, timeout(5000))
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), anyString());
+  }
+
+  @Test
+  @DisplayName("Tells on the inject why the device stayed busy")
+  void given_alwaysBusyDeviceOfInject_should_showTheBusyReason() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.busyTimes("device-1", Integer.MAX_VALUE);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
+    String reason = ExecutorBusyException.sessionOpen("fake").getReason();
+    assertThat(message.getValue()).endsWith("(fake: " + reason + ")");
+  }
+
+  @Test
+  @DisplayName("Tells once on each inject waiting on a busy device why its agent waits")
+  void given_deviceBusyPastTheWarning_should_traceWaitingOnce() {
+    // Arrange
+    executor.busyWarning = Duration.ofMillis(20);
+    executor.busyTimes("device-1#a", 10);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, times(1))
+        .saveWaitingTrace(
+            eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), message.capture());
+    verify(executor.executorService, times(1))
+        .saveWaitingTrace(
+            eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), eq(message.getValue()));
+    String reason = ExecutorBusyException.sessionOpen("fake").getReason();
+    assertThat(message.getValue()).endsWith("(fake: " + reason + ")");
+    verify(executor.executorService, never()).saveErrorTrace(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("Writes no waiting trace when the device is free again before the warning")
+  void given_deviceBusyBriefly_should_notTraceWaiting() {
+    // Arrange
+    executor.busyTimes("device-1", 2);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    verify(executor.executorService, never()).saveWaitingTrace(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("Ends the injects waiting behind a device another session holds, with its reason")
+  void given_deviceHeldBySessionAtThreshold_should_endWaitingInjectsTogether() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.busyTimes("device-1#a", Integer.MAX_VALUE);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), message.capture());
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(
+            eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), eq(message.getValue()));
+    String reason = ExecutorBusyException.sessionOpen("fake").getReason();
+    assertThat(message.getValue()).endsWith("(fake: " + reason + ")");
+    assertThat(executor.attempts("device-1#b")).isZero();
+  }
+
+  @Test
+  @DisplayName("Keeps waiting an inject queued behind a held device until its own threshold")
+  void given_queuedInjectWithLaterThreshold_should_keepItsTurn() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.busyTimes("device-1#a", Integer.MAX_VALUE);
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.attempts("device-1#a") > 0);
+    executor.timeLimit = Duration.ofMinutes(1);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#b"));
+    verify(executor.executorService)
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), anyString());
+    verify(executor.executorService, never())
+        .saveErrorTrace(any(), any(), eq("agent-device-1#b"), any());
+  }
+
+  static Stream<Arguments> openActionsOnDevice() {
+    return Stream.of(
+        Arguments.of(
+            "an old pending action, whoever started it", ActionState.PENDING, 60, false, true),
+        Arguments.of("an old running action OpenAEV started", ActionState.RUNNING, 60, true, true),
+        Arguments.of("an old running action of an analyst", ActionState.RUNNING, 60, false, false),
+        Arguments.of(
+            "a recent running action OpenAEV started", ActionState.RUNNING, 5, true, false),
+        Arguments.of("a recent pending action", ActionState.PENDING, 5, false, false));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("openActionsOnDevice")
+  @DisplayName("Cancels only the stale actions left open on the device, before the send")
+  void given_openActionOnDevice_should_cancelOnlyStaleOnes(
+      String description, ActionState state, int ageMinutes, boolean ours, boolean stale) {
+    // Arrange
+    executor.openActions.put(
+        "device-1",
+        List.of(
+            new OpenAction(
+                "old-action", state, Instant.now().minus(Duration.ofMinutes(ageMinutes)), ours)));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    assertThat(executor.cancelledAtSend.get("device-1").contains("old-action")).isEqualTo(stale);
+  }
+
+  @Test
+  @DisplayName("Still sends when the open actions of the device cannot be read")
+  void given_unreadableOpenActions_should_stillSend() {
+    // Arrange
+    executor.openActionsFail = true;
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+  }
+
+  @Test
+  @DisplayName("Still sends when the cancel of a stale action fails")
+  void given_staleActionCancelFails_should_stillSend() {
+    // Arrange
+    executor.cancelFails = true;
+    executor.openActions.put(
+        "device-1",
+        List.of(
+            new OpenAction(
+                "old-action",
+                ActionState.PENDING,
+                Instant.now().minus(Duration.ofHours(1)),
+                true)));
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    assertThat(executor.cancelled).containsExactly("old-action");
   }
 
   @Test
@@ -513,6 +679,7 @@ class BatchExecutorContextServiceTest {
     // When true, the EDR runs each action until the test marks it finished or failed.
     private boolean followActions;
     private Duration timeLimit = Duration.ofMinutes(1);
+    private Duration busyWarning = Duration.ofHours(1);
     // The send to this device waits until the test releases it.
     private volatile String heldDevice;
     private final CountDownLatch release = new CountDownLatch(1);
@@ -527,10 +694,14 @@ class BatchExecutorContextServiceTest {
     private final AtomicInteger cancelBusyTimes = new AtomicInteger();
     private final AtomicInteger cancelCalls = new AtomicInteger();
 
+    private final Map<String, List<OpenAction>> openActions = new ConcurrentHashMap<>();
+    private volatile boolean openActionsFail;
     private final Map<String, Integer> busyLeft = new ConcurrentHashMap<>();
     private final Map<String, AtomicInteger> attempts = new ConcurrentHashMap<>();
     private final Map<String, RuntimeException> failures = new ConcurrentHashMap<>();
     private final Queue<String> sent = new ConcurrentLinkedQueue<>();
+    // What was cancelled when each device got its action.
+    private final Map<String, Set<String>> cancelledAtSend = new ConcurrentHashMap<>();
     private final ExecutorService executorService = mock(ExecutorService.class);
 
     FakeExecutor() {
@@ -571,9 +742,10 @@ class BatchExecutorContextServiceTest {
         throw failures.get(device);
       }
       if (busyLeft.merge(device, -1, Integer::sum) >= 0) {
-        throw new ExecutorBusyException("busy", "fake");
+        throw ExecutorBusyException.sessionOpen("fake");
       }
       sent.add(device);
+      cancelledAtSend.put(device, Set.copyOf(cancelled));
       return followActions ? Optional.of(device) : Optional.empty();
     }
 
@@ -603,12 +775,20 @@ class BatchExecutorContextServiceTest {
         throw refused(edrActionId);
       }
       if (cancelBusyTimes.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
-        throw new ExecutorBusyException("busy", "test");
+        throw ExecutorBusyException.rateLimited("test");
       }
       cancelled.add(edrActionId);
       if (cancelFails) {
         throw new IllegalStateException("cancel refused");
       }
+    }
+
+    @Override
+    protected List<OpenAction> openActions(String deviceId) {
+      if (openActionsFail) {
+        throw new IllegalStateException("listing refused");
+      }
+      return openActions.getOrDefault(deviceId, List.of());
     }
 
     // "device-1#a" is the action "a" on the device "device-1".
@@ -635,6 +815,11 @@ class BatchExecutorContextServiceTest {
     @Override
     protected Duration retryDelay() {
       return Duration.ofMillis(10);
+    }
+
+    @Override
+    protected Duration busyWarning() {
+      return busyWarning;
     }
 
     @Override

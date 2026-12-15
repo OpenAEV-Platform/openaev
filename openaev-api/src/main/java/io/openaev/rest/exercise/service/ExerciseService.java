@@ -129,6 +129,7 @@ public class ExerciseService {
 
   private final ExerciseMapper exerciseMapper;
   private final InjectMapper injectMapper;
+  private final InjectVisibleStatusService injectVisibleStatusService;
   private final ResultUtils resultUtils;
   private final ActionMetricCollector actionMetricCollector;
   private final LicenseCacheManager licenseCacheManager;
@@ -1117,7 +1118,9 @@ public class ExerciseService {
   public List<InjectExpectationResultsByAttackPattern> extractExpectationResultsByAttackPattern(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     Exercise exercise = exercise(ctx, exerciseId);
-    return resultUtils.computeInjectExpectationResults(exercise.getInjects());
+    List<Inject> injects = exercise.getInjects();
+    return resultUtils.computeInjectExpectationResults(
+        injects, injectVisibleStatusService.visibleStatuses(injects));
   }
 
   private record CriteriaBuilderAndExercises(CriteriaBuilder cb, List<ExerciseSimple> exercises) {}

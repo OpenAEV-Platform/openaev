@@ -714,30 +714,28 @@ public class SecurityCoverageInjectService {
     // 8. Delete injects
     removeInjectsNoLongerNecessary(injectCoverageMap, requiredCombinations);
 
-    // 9. Compute missing combinations
-    // 10. Filter AttackPatterns that are still missing
-    // 11. Filter AssetGroups based on missing (Platform × Arch)
-    MissingCombinations missingCombinations =
-        getMissingCombinations(requiredCombinations, coveredCombinations, assetsFromGroupMap);
+    // 9. Compute, for each AttackPattern, the endpoints of the asset groups it is still missing on
+    Map<String, Map<AssetGroup, List<Endpoint>>> missingAssetsByAttackPattern =
+        getMissingAssetsByAttackPattern(
+            requiredCombinations, coveredCombinations, assetsFromGroupMap);
 
-    // 12. Generate missing injects only for missing AttackPatterns and relevant asset groups
-    if (!missingCombinations.filteredAttackPatterns().isEmpty()) {
-      Set<AttackPattern> missingAttacks =
-          missingCombinations.filteredAttackPatterns().stream()
-              .map(attackPatterns::get)
-              .filter(Objects::nonNull)
-              .collect(Collectors.toSet());
-
-      injectService.saveAll(
-          injectAssistantService
-              .generateInjectsByAttackPatternsWithAssetGroups(
-                  scenario,
-                  missingAttacks,
-                  TARGET_NUMBER_OF_INJECTS,
-                  missingCombinations.filteredAssetsFromGroupMap(),
-                  contractForPlaceholder)
-              .stream()
-              .toList());
+    // 10. Generate each AttackPattern only where it is missing, never again where it is covered
+    List<Inject> injectsToCreate = new ArrayList<>();
+    missingAssetsByAttackPattern.forEach(
+        (attackPatternId, missingAssetsFromGroupMap) -> {
+          AttackPattern attackPattern = attackPatterns.get(attackPatternId);
+          if (attackPattern != null) {
+            injectsToCreate.addAll(
+                injectAssistantService.generateInjectsByAttackPatternsWithAssetGroups(
+                    scenario,
+                    Set.of(attackPattern),
+                    TARGET_NUMBER_OF_INJECTS,
+                    missingAssetsFromGroupMap,
+                    contractForPlaceholder));
+          }
+        });
+    if (!injectsToCreate.isEmpty()) {
+      injectService.saveAll(injectsToCreate);
     }
   }
 
@@ -788,16 +786,18 @@ public class SecurityCoverageInjectService {
   }
 
   /**
-   * Computes the missing combinations by comparing required vs. covered combinations. Filters the
-   * missing AttackPatterns and identifies the relevant asset groups.
+   * For each AttackPattern with a missing (Platform × Arch) combination, keeps only the endpoints
+   * of the asset groups that are missing it. An AttackPattern is never generated again for a group
+   * whose endpoints it already covers, even when another AttackPattern is missing on that group.
+   * Injects target the whole group, so a group mixing covered and missing endpoints is still
+   * targeted as a whole.
    *
    * @param requiredCombinations expected combinations to be covered
    * @param coveredCombinations currently covered combinations
    * @param assetsFromGroupMap map of asset groups to endpoints
-   * @return a {@link MissingCombinations} object containing uncovered AttackPatterns and relevant
-   *     assets
+   * @return the endpoints still to cover, by asset group, for each AttackPattern that misses some
    */
-  private MissingCombinations getMissingCombinations(
+  private Map<String, Map<AssetGroup, List<Endpoint>>> getMissingAssetsByAttackPattern(
       Set<Triple<String, Endpoint.PLATFORM_TYPE, String>> requiredCombinations,
       Set<Triple<String, Endpoint.PLATFORM_TYPE, String>> coveredCombinations,
       Map<AssetGroup, List<Endpoint>> assetsFromGroupMap) {
@@ -805,57 +805,49 @@ public class SecurityCoverageInjectService {
         new HashSet<>(requiredCombinations);
     missingCombinations.removeAll(coveredCombinations);
 
-    // 10. Filter AttackPatterns that are still missing
-    Set<String> filteredAttackPatterns =
-        missingCombinations.stream().map(Triple::getLeft).collect(Collectors.toSet());
-
-    // 11. Filter AssetGroups based on missing (Platform × Arch)
-    Map<AssetGroup, List<Endpoint>> filteredAssetsFromGroupMap =
-        computeMissingAssetGroups(missingCombinations, assetsFromGroupMap);
-
-    return new MissingCombinations(filteredAttackPatterns, filteredAssetsFromGroupMap);
-  }
-
-  /**
-   * Filters and returns asset groups whose endpoints match any of the missing platform-architecture
-   * combinations.
-   *
-   * @param missingCombinations set of missing AttackPattern-platform-architecture triples
-   * @param assetsFromGroupMap all asset groups and their endpoints
-   * @return filtered map of asset groups relevant to the missing combinations
-   */
-  private Map<AssetGroup, List<Endpoint>> computeMissingAssetGroups(
-      Set<Triple<String, Endpoint.PLATFORM_TYPE, String>> missingCombinations,
-      Map<AssetGroup, List<Endpoint>> assetsFromGroupMap) {
-    Set<Pair<Endpoint.PLATFORM_TYPE, String>> missingPlatformArchs =
+    Map<String, Set<Pair<Endpoint.PLATFORM_TYPE, String>>> missingPlatformArchsByAttackPattern =
         missingCombinations.stream()
-            .map(triple -> Pair.of(triple.getMiddle(), triple.getRight()))
-            .collect(Collectors.toSet());
+            .collect(
+                Collectors.groupingBy(
+                    Triple::getLeft,
+                    Collectors.mapping(
+                        triple -> Pair.of(triple.getMiddle(), triple.getRight()),
+                        Collectors.toSet())));
 
-    List<AssetGroup> filteredAssetGroups =
-        assetsFromGroupMap.entrySet().stream()
-            .filter(
-                entry ->
-                    extractPlatformArchPairs(entry.getValue()).stream()
-                        .anyMatch(missingPlatformArchs::contains))
-            .map(Map.Entry::getKey)
-            .toList();
-
-    return assetsFromGroupMap.entrySet().stream()
-        .filter(entry -> filteredAssetGroups.contains(entry.getKey()))
-        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    Map<String, Map<AssetGroup, List<Endpoint>>> missingAssetsByAttackPattern = new HashMap<>();
+    missingPlatformArchsByAttackPattern.forEach(
+        (attackPatternId, missingPlatformArchs) -> {
+          Map<AssetGroup, List<Endpoint>> missingAssetsFromGroupMap =
+              filterGroupsMissing(assetsFromGroupMap, missingPlatformArchs);
+          if (!missingAssetsFromGroupMap.isEmpty()) {
+            missingAssetsByAttackPattern.put(attackPatternId, missingAssetsFromGroupMap);
+          }
+        });
+    return missingAssetsByAttackPattern;
   }
 
-  /**
-   * Record representing the result of a missing combination analysis, containing uncovered
-   * AttackPatterns and the filtered asset groups relevant to them.
-   *
-   * @param filteredAttackPatterns set of uncovered AttackPatterns
-   * @param filteredAssetsFromGroupMap map of relevant asset groups with their endpoints
-   */
-  private record MissingCombinations(
-      Set<String> filteredAttackPatterns,
-      Map<AssetGroup, List<Endpoint>> filteredAssetsFromGroupMap) {}
+  private Map<AssetGroup, List<Endpoint>> filterGroupsMissing(
+      Map<AssetGroup, List<Endpoint>> assetsFromGroupMap,
+      Set<Pair<Endpoint.PLATFORM_TYPE, String>> missingPlatformArchs) {
+    Map<AssetGroup, List<Endpoint>> missingAssetsFromGroupMap = new HashMap<>();
+    assetsFromGroupMap.forEach(
+        (assetGroup, endpoints) -> {
+          List<Endpoint> missingEndpoints =
+              endpoints.stream()
+                  .filter(endpoint -> isMissingOn(endpoint, missingPlatformArchs))
+                  .toList();
+          if (!missingEndpoints.isEmpty()) {
+            missingAssetsFromGroupMap.put(assetGroup, missingEndpoints);
+          }
+        });
+    return missingAssetsFromGroupMap;
+  }
+
+  private boolean isMissingOn(
+      Endpoint endpoint, Set<Pair<Endpoint.PLATFORM_TYPE, String>> missingPlatformArchs) {
+    return extractPlatformArchPairs(List.of(endpoint)).stream()
+        .anyMatch(missingPlatformArchs::contains);
+  }
 
   /**
    * Retrieve an existing inject on the given scenario by Document id

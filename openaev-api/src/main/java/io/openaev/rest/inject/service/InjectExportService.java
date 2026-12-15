@@ -2,6 +2,9 @@ package io.openaev.rest.inject.service;
 
 import static io.openaev.service.ImportService.EXPORT_ENTRY_ATTACHMENT;
 import static io.openaev.service.ImportService.EXPORT_ENTRY_EXERCISE;
+import static io.openaev.utils.ExportFileNameUtils.INJECTS_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.buildDocumentEntryNames;
+import static io.openaev.utils.ExportFileNameUtils.rewriteDocumentTargets;
 import static java.time.Instant.now;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,6 +27,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -72,13 +76,24 @@ public class InjectExportService {
                 this.organizationService)
             .withOptions(exportOptionsMask);
 
+    List<Document> documents =
+        importExport.getAllDocumentIds().stream()
+            .distinct()
+            .map(
+                docId ->
+                    documentRepository.findById(docId).orElseThrow(ElementNotFoundException::new))
+            .toList();
+    Map<String, String> entryNames =
+        buildDocumentEntryNames(documents.stream().map(Document::getTarget).toList());
+
     ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
     ZipOutputStream zipExport = new ZipOutputStream(outputStream);
-    ZipEntry zipEntry = new ZipEntry("injects.json");
+    ZipEntry zipEntry = new ZipEntry(INJECTS_ENTRY);
     zipEntry.setComment(EXPORT_ENTRY_EXERCISE);
     zipExport.putNextEntry(zipEntry);
     ObjectNode exportNode = importExport.getObjectMapper().valueToTree(importExport);
     FileExportBase.dropForeignOrganizationReferences(exportNode, "inject");
+    rewriteDocumentTargets(exportNode, "inject_documents", entryNames);
     zipExport.write(
         importExport
             .getObjectMapper()
@@ -100,26 +115,22 @@ public class InjectExportService {
     }
     String owningTenantId = injectTenantIds.stream().findFirst().orElse(null);
     // Add the actual files for the documents
-    importExport.getAllDocumentIds().stream()
-        .distinct()
-        .forEach(
-            docId -> {
-              Document doc =
-                  documentRepository.findById(docId).orElseThrow(ElementNotFoundException::new);
-              Optional<InputStream> docStream = fileService.getFile(doc, owningTenantId);
-              if (docStream.isPresent()) {
-                try {
-                  ZipEntry zipDoc = new ZipEntry(doc.getTarget());
-                  zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
-                  byte[] data = docStream.get().readAllBytes();
-                  zipExport.putNextEntry(zipDoc);
-                  zipExport.write(data);
-                  zipExport.closeEntry();
-                } catch (IOException e) {
-                  log.error(e.getMessage(), e);
-                }
-              }
-            });
+    documents.forEach(
+        doc -> {
+          Optional<InputStream> docStream = fileService.getFile(doc, owningTenantId);
+          if (docStream.isPresent()) {
+            try {
+              ZipEntry zipDoc = new ZipEntry(entryNames.get(doc.getTarget()));
+              zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
+              byte[] data = docStream.get().readAllBytes();
+              zipExport.putNextEntry(zipDoc);
+              zipExport.write(data);
+              zipExport.closeEntry();
+            } catch (IOException e) {
+              log.error(e.getMessage(), e);
+            }
+          }
+        });
     zipExport.finish();
     zipExport.close();
 

@@ -20,6 +20,9 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.model.Asset;
+import io.openaev.database.model.BaseInjectExpectation;
+import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_STATUS;
+import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.ExecutionStatus;
@@ -43,6 +46,7 @@ import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExecutionTraceFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -50,14 +54,17 @@ import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.AgentComposer;
+import io.openaev.utils.fixtures.composers.AttackPatternComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.ExecutionTraceComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectExpectationComposer;
 import io.openaev.utils.fixtures.composers.InjectStatusComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.MarkingDefinitionComposer;
 import io.openaev.utils.fixtures.composers.TenantGroupComposer;
+import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -111,6 +118,8 @@ class InjectVisibleStatusTest extends IntegrationTest {
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private AgentComposer agentComposer;
+  @Autowired private AttackPatternComposer attackPatternComposer;
+  @Autowired private InjectExpectationComposer injectExpectationComposer;
   @Autowired private InjectStatusComposer injectStatusComposer;
   @Autowired private ExecutionTraceComposer executionTraceComposer;
   @Autowired private ExerciseComposer exerciseComposer;
@@ -141,6 +150,8 @@ class InjectVisibleStatusTest extends IntegrationTest {
     injectorContractComposer.reset();
     endpointComposer.reset();
     agentComposer.reset();
+    attackPatternComposer.reset();
+    injectExpectationComposer.reset();
     injectStatusComposer.reset();
     executionTraceComposer.reset();
     exerciseComposer.reset();
@@ -266,6 +277,29 @@ class InjectVisibleStatusTest extends IntegrationTest {
       assertThat(statusInList(redInjects, onRedOnly)).isEqualTo("NOT_VISIBLE");
       assertThat(JsonPath.<String>read(single, "$.inject_status.status_name")).isEqualTo("ERROR");
       assertThat(JsonPath.<String>read(single, "$.inject_title")).isEqualTo(partial.getTitle());
+    }
+
+    @Test
+    @DisplayName(
+        "given the simulation results by attack pattern, should keep the inject run on hidden agents"
+            + " only, as NOT_VISIBLE and with no score")
+    void given_resultsByAttackPattern_should_maskTheNotVisibleInjects() throws Exception {
+      // Arrange: a PARTIAL inject on RED and GREEN, and a scored inject run on a RED agent only,
+      // each in its own simulation
+      ExerciseComposer.Composer simulation = simulation();
+      Inject partial = partialInjectOnRedAndGreen(simulation);
+      ExerciseComposer.Composer redSimulation = simulation();
+      Inject onRedOnly = scoredInjectOnRedOnly(redSimulation);
+
+      // Act
+      String results = getJson(resultsByAttackPatternUri(simulation.get()));
+      String redResults = getJson(resultsByAttackPatternUri(redSimulation.get()));
+
+      // Assert
+      assertThat(statusInResults(results, partial)).isEqualTo("ERROR");
+      assertThat(injectIdsIn(redResults)).containsExactly(onRedOnly.getId());
+      assertThat(statusInResults(redResults, onRedOnly)).isEqualTo("NOT_VISIBLE");
+      assertThat(scoresInResults(redResults, onRedOnly)).isEmpty();
     }
 
     @Test
@@ -396,6 +430,23 @@ class InjectVisibleStatusTest extends IntegrationTest {
       // Assert
       assertThat(statusInList(injects, inject)).isEqualTo("PARTIAL");
       assertThat(JsonPath.<String>read(single, "$.inject_status.status_name")).isEqualTo("PARTIAL");
+    }
+
+    @Test
+    @DisplayName(
+        "given the simulation results by attack pattern, should show the RED-only inject with its"
+            + " score")
+    void given_resultsByAttackPattern_should_showTheRedOnlyInject() throws Exception {
+      // Arrange
+      ExerciseComposer.Composer simulation = simulation();
+      Inject onRedOnly = scoredInjectOnRedOnly(simulation);
+
+      // Act
+      String results = getJson(resultsByAttackPatternUri(simulation.get()));
+
+      // Assert
+      assertThat(statusInResults(results, onRedOnly)).isEqualTo("EXECUTED");
+      assertThat(scoresInResults(results, onRedOnly)).isNotEmpty();
     }
 
     @Test
@@ -880,6 +931,49 @@ class InjectVisibleStatusTest extends IntegrationTest {
     return EXERCISE_URI + "/" + simulation.getId() + "/injects";
   }
 
+  private static String resultsByAttackPatternUri(Exercise simulation) {
+    return simulationInjectsUri(simulation) + "/results-by-attack-patterns";
+  }
+
+  private static List<String> injectIdsIn(String resultsByAttackPattern) {
+    return JsonPath.read(resultsByAttackPattern, "$[*].inject_expectation_results[*].inject_id");
+  }
+
+  private static String statusInResults(String resultsByAttackPattern, Inject inject) {
+    List<String> statuses =
+        JsonPath.read(
+            resultsByAttackPattern,
+            "$[*].inject_expectation_results[?(@.inject_id == '"
+                + inject.getId()
+                + "')].inject_status_name");
+    return statuses.getFirst();
+  }
+
+  private static List<Object> scoresInResults(String resultsByAttackPattern, Inject inject) {
+    return JsonPath.read(
+        resultsByAttackPattern,
+        "$[*].inject_expectation_results[?(@.inject_id == '" + inject.getId() + "')].results[*]");
+  }
+
+  /** An inject run on a RED agent only, with a successful detection over the whole inject. */
+  private Inject scoredInjectOnRedOnly(ExerciseComposer.Composer simulation) {
+    Inject inject =
+        injectWithRuns(
+            InjectStatusFixture.createSuccessStatus(),
+            List.of(new Run(tlpRed, ExecutionTraceFixture.createDefaultExecutionTraceComplete())),
+            null,
+            simulation);
+    BaseInjectExpectation detection =
+        InjectExpectationFixture.createExpectationWithTypeAndStatus(
+            EXPECTATION_TYPE.DETECTION, EXPECTATION_STATUS.SUCCESS);
+    detection.setInject(entityManager.getReference(Inject.class, inject.getId()));
+    detection.setExercise(entityManager.getReference(Exercise.class, simulation.get().getId()));
+    injectExpectationComposer.forExpectation(detection).persist();
+    entityManager.flush();
+    entityManager.clear();
+    return inject;
+  }
+
   /**
    * One agent on an endpoint of the given marking, and the COMPLETE trace it reported (null: none
    * yet).
@@ -919,7 +1013,11 @@ class InjectVisibleStatusTest extends IntegrationTest {
     InjectComposer.Composer injectComposerWrapper =
         injectComposer
             .forInject(InjectFixture.getDefaultInject())
-            .withInjectorContract(contract(true));
+            .withInjectorContract(
+                contract(true)
+                    .withAttackPattern(
+                        attackPatternComposer.forAttackPattern(
+                            AttackPatternFixture.createDefaultAttackPattern())));
     List<Runnable> markings = new ArrayList<>();
     for (Run run : runs) {
       AgentComposer.Composer agent =

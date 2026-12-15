@@ -1,5 +1,7 @@
 package io.openaev.rest.atomic_testing.form;
 
+import static io.openaev.database.model.InjectorContract.INJECTOR_CONTRACT_CONTENT;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.converter.ContentConverter;
@@ -21,7 +23,7 @@ public class InjectorContractSimple {
   @NotBlank
   private String id;
 
-  @JsonProperty("injector_contract_content")
+  @JsonProperty(INJECTOR_CONTRACT_CONTENT)
   @NotBlank
   private String content;
 
