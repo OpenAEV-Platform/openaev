@@ -264,11 +264,13 @@ public class ThreatArsenalApi {
       resourceType = ResourceType.THREAT_ARSENAL,
       isEnterpriseEdition = true)
   public void deleteActionRemediation(
-      @RequireTenantSelector TxCtx ctx, @PathVariable @NotBlank String actionId) {
+      @RequireTenantSelector TxCtx ctx,
+      @PathVariable @NotBlank String tenantId,
+      @PathVariable @NotBlank String actionId) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION)) {
       throw new ElementNotFoundException("Remediation is not available");
     }
-    threatArsenalRemediationService.deleteForAction(actionId);
+    threatArsenalRemediationService.deleteForAction(tenantId, actionId);
   }
 
   @DeleteMapping(TENANT_THREAT_ARSENAL_URL + "/{actionId}")

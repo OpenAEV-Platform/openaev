@@ -98,8 +98,8 @@ public class ThreatArsenalRemediationService {
   // -- DELETE --
 
   @Transactional(rollbackFor = Exception.class)
-  public void deleteForAction(String actionId) {
-    findForAction(injectorContractService.injectorContract(actionId))
+  public void deleteForAction(String tenantId, String actionId) {
+    findForAction(injectorContractService.injectorContractInTenant(actionId, tenantId))
         .ifPresent(threatArsenalRemediationRepository::delete);
   }
 
