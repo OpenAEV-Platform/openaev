@@ -1,0 +1,86 @@
+import { toBlob } from 'html-to-image';
+import { PDFDict, PDFDocument, PDFName, PDFStream } from 'pdf-lib';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type DashboardFormat, exportDashboard } from '../../../../../admin/components/workspaces/custom_dashboards/dashboard-export';
+import { download } from '../../../../../utils/utils';
+
+vi.mock('html-to-image', () => ({ toBlob: vi.fn() }));
+vi.mock('../../../../../utils/utils', () => ({ download: vi.fn() }));
+
+// A two-pixel RGB image, red then blue.
+const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4zwAE/wEHAAH/4iOeWQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+const png = new Blob([bytes], { type: 'image/png' });
+
+const capture = async (grid: HTMLElement, format: DashboardFormat) => {
+  const result = exportDashboard(grid, 1, 'Ops:East/West', format, '#123456', new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(0);
+  vi.advanceTimersByTime(2000);
+  await result;
+};
+
+describe('dashboard export', () => {
+  let grid: HTMLDivElement;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    grid = document.createElement('div');
+    grid.innerHTML = '<div data-widget-mounted><div><h4 class="MuiTypography-h4">Title</h4><span>Sample</span><button>Edit</button></div><button>42</button><span class="react-resizable-handle"></span></div>';
+    Object.defineProperties(grid, {
+      scrollWidth: { value: 800 },
+      scrollHeight: { value: 1200 },
+    });
+    vi.mocked(toBlob).mockResolvedValue(png);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.resetAllMocks();
+  });
+
+  it('keeps titles, badges and metrics while capturing the full grid as PNG', async () => {
+    vi.mocked(toBlob).mockImplementationOnce(async (node) => {
+      expect(node.getAttribute('xmlns:data')).toBe('ApexChartsNS');
+      return png;
+    });
+    await capture(grid, 'png');
+    expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    const options = vi.mocked(toBlob).mock.calls[0][1]!;
+    expect(options).toMatchObject({
+      width: 800,
+      height: 1200,
+      backgroundColor: '#123456',
+    });
+    const elements = Array.from(grid.querySelectorAll<HTMLElement>('h4, span, button'));
+    expect(elements.filter(options.filter!).map(el => el.textContent)).toEqual(['Title', 'Sample', '42']);
+    expect(download).toHaveBeenCalledWith(png, 'Ops_East_West.png', 'image/png');
+    const file = vi.mocked(download).mock.calls[0][0] as Blob;
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+  });
+
+  it('embeds the PNG on one proportional PDF page and preserves a preexisting namespace', async () => {
+    grid.setAttribute('xmlns:data', 'original');
+    await capture(grid, 'pdf');
+    expect(grid.getAttribute('xmlns:data')).toBe('original');
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(download).toHaveBeenCalledWith(expect.any(Blob), 'Ops_East_West.pdf', 'application/pdf');
+    const file = vi.mocked(download).mock.calls[0][0] as Blob;
+    expect(file.type).toBe('application/pdf');
+    const pdf = await PDFDocument.load(await file.arrayBuffer());
+    expect(pdf.getPageCount()).toBe(1);
+    const page = pdf.getPage(0);
+    expect(page.getWidth() / page.getHeight()).toBe(2);
+    const objects = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+    expect(objects.keys()).toHaveLength(1);
+    const image = objects.lookup(objects.keys()[0], PDFStream);
+    expect(image.dict.get(PDFName.of('Subtype'))).toBe(PDFName.of('Image'));
+  });
+
+  it('cleans up the namespace on rejection or null capture and skips invalid PDFs', async () => {
+    vi.mocked(toBlob).mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(null).mockResolvedValueOnce(new Blob(['invalid']));
+    await expect(capture(grid, 'png')).rejects.toThrow('failed');
+    expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    await expect(capture(grid, 'png')).rejects.toThrow();
+    expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    await expect(capture(grid, 'pdf')).rejects.toBeDefined();
+    expect(download).not.toHaveBeenCalled();
+  });
+});

@@ -1,15 +1,22 @@
-import { Paper } from '@filigran/design-system';
-import { type CSSProperties, type FunctionComponent, memo, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Menu, MenuContent, MenuItem, MenuTrigger, Paper } from '@filigran/design-system';
+import { useTheme } from '@mui/material/styles';
+import { type CSSProperties, type FunctionComponent, memo, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactGridLayout, { type Layout, type LayoutItem } from 'react-grid-layout';
 
 import { updateCustomDashboardWidgetLayout } from '../../../../actions/custom_dashboards/customdashboardwidget-action';
+import { useFormatter } from '../../../../components/i18n';
 import { type Widget, type WidgetLayout } from '../../../../utils/api-types';
+import { MESSAGING$ } from '../../../../utils/Environment';
 import { CustomDashboardContext } from './CustomDashboardContext';
+import { type DashboardFormat, exportDashboard } from './dashboard-export';
 import WidgetWrapper from './widgets/WidgetWrapper';
 
-interface LazyWidgetProps { children: ReactNode }
+interface LazyWidgetProps {
+  children: ReactNode;
+  exporting: boolean;
+}
 
-const LazyWidget = memo(function LazyWidget({ children }: LazyWidgetProps) {
+const LazyWidget = memo(function LazyWidget({ children, exporting }: LazyWidgetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = useState(
     typeof IntersectionObserver === 'undefined',
@@ -31,9 +38,10 @@ const LazyWidget = memo(function LazyWidget({ children }: LazyWidgetProps) {
     return () => observer.disconnect();
   }, [isVisible]);
 
+  const mounted = isVisible || exporting;
   return (
-    <div ref={ref} style={{ height: '100%' }}>
-      {isVisible ? children : null}
+    <div ref={ref} data-widget-mounted={mounted || undefined} style={{ height: '100%' }}>
+      {mounted ? children : null}
     </div>
   );
 });
@@ -44,8 +52,15 @@ const CustomDashboardReactLayout: FunctionComponent<{
 }> = ({ readOnly, style = {} }) => {
   const { customDashboard, setCustomDashboard, setGridReady } = useContext(CustomDashboardContext);
 
+  const { t } = useFormatter();
+  const theme = useTheme();
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState<{ dashboardId: string; format: DashboardFormat } | null>(null);
+  const dashboardId = customDashboard?.custom_dashboard_id;
+  const exporting = pending !== null && pending.dashboardId === dashboardId;
+
   // Track container width for responsive grid
-  const [containerWidth, setContainerWidth] = useState(1200);
+  const [containerWidth, setContainerWidth] = useState(0);
 
   // Hide grid until container has been measured (prevents initial layout animation)
   const [isReady, setIsReady] = useState(false);
@@ -59,7 +74,7 @@ const CustomDashboardReactLayout: FunctionComponent<{
 
   // Measure container width on mount and resize
   useEffect(() => {
-    const container = document.querySelector('.dashboard-container');
+    const container = gridRef.current;
     if (!container) return undefined;
 
     const updateWidth = () => {
@@ -90,6 +105,33 @@ const CustomDashboardReactLayout: FunctionComponent<{
     () => customDashboard?.custom_dashboard_widgets ?? [],
     [customDashboard?.custom_dashboard_widgets],
   );
+
+  const retryMessage = t('Something went wrong. Please refresh the page or try again later.');
+  const dashboardName = customDashboard?.custom_dashboard_name;
+  const background = theme.palette.background.default;
+  useLayoutEffect(() => {
+    if (!pending) return undefined;
+    const grid = gridRef.current;
+    if (!grid || !exporting || !dashboardName || !widgetsArray.length) {
+      setPending(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    exportDashboard(grid, widgetsArray.length, dashboardName, pending.format, background, signal)
+      .catch(() => {
+        if (!signal.aborted) MESSAGING$.notifyError(retryMessage);
+      })
+      .finally(() => {
+        if (!signal.aborted) setPending(null);
+      });
+    return () => controller.abort();
+  }, [pending, exporting, dashboardName, widgetsArray.length, background, retryMessage]);
+
+  const disabled = !isReady || !containerWidth || !widgetsArray.length || !!pending || !dashboardId;
+  const startExport = (format: DashboardFormat) => {
+    if (!disabled && dashboardId) setPending({ dashboardId, format });
+  };
 
   useEffect(() => {
     setWidgetsLayouts(
@@ -226,55 +268,67 @@ const CustomDashboardReactLayout: FunctionComponent<{
 
   return (
     <div
-      className="dashboard-container"
       style={{
         ...style,
         width: '100%',
         visibility: isReady ? 'visible' : 'hidden',
       }}
     >
-      <ReactGridLayout
-        className="layout"
-        width={containerWidth}
-        gridConfig={{
-          margin: [20, 20],
-          containerPadding: [0, 0],
-          rowHeight: 50,
-          cols: 12,
-        }}
-        dragConfig={{
-          cancel: '.noDrag,.MuiAutocomplete-paper,.MuiModal-backdrop,.MuiPopover-paper,.MuiDialog-paper',
-          enabled: !readOnly,
-        }}
-        resizeConfig={{ enabled: !readOnly }}
-        onLayoutChange={!readOnly ? onLayoutChange : undefined}
-        onResizeStart={!readOnly ? (_layout, _oldItem, newItem) => handleResize(newItem?.i ?? null) : undefined}
-        onResizeStop={!readOnly ? () => handleResize(null) : undefined}
-      >
-        {widgetsArray.map((widget) => {
-          const layout = getWidgetLayout(widget);
-          return (
-            <Paper
-              key={widget.widget_id}
-              data-grid={layout}
-              padding={0}
-              style={paperStyle}
-            >
-              <LazyWidget>
-                <WidgetWrapper
-                  widget={widget}
-                  fullscreen={fullscreenWidgets[widget.widget_id] ?? false}
-                  setFullscreen={onSetFullscreen}
-                  handleWidgetUpdate={handleWidgetUpdate}
-                  handleWidgetDelete={handleWidgetDelete}
-                  readOnly={readOnly}
-                  idToResize={idToResize}
-                />
-              </LazyWidget>
-            </Paper>
-          );
-        })}
-      </ReactGridLayout>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+        <Menu>
+          <MenuTrigger asChild>
+            <Button priority="secondary" disabled={disabled}>{t('Export')}</Button>
+          </MenuTrigger>
+          <MenuContent align="end">
+            <MenuItem onSelect={() => startExport('png')}>{t('Export as PNG')}</MenuItem>
+            <MenuItem onSelect={() => startExport('pdf')}>{t('Export to PDF')}</MenuItem>
+          </MenuContent>
+        </Menu>
+      </div>
+      <div ref={gridRef} className="dashboard-container">
+        <ReactGridLayout
+          className="layout"
+          width={containerWidth || 1200}
+          gridConfig={{
+            margin: [20, 20],
+            containerPadding: [0, 0],
+            rowHeight: 50,
+            cols: 12,
+          }}
+          dragConfig={{
+            cancel: '.noDrag,.MuiAutocomplete-paper,.MuiModal-backdrop,.MuiPopover-paper,.MuiDialog-paper',
+            enabled: !readOnly,
+          }}
+          resizeConfig={{ enabled: !readOnly }}
+          onLayoutChange={!readOnly ? onLayoutChange : undefined}
+          onResizeStart={!readOnly ? (_layout, _oldItem, newItem) => handleResize(newItem?.i ?? null) : undefined}
+          onResizeStop={!readOnly ? () => handleResize(null) : undefined}
+        >
+          {widgetsArray.map((widget) => {
+            const layout = getWidgetLayout(widget);
+            return (
+              <Paper
+                key={widget.widget_id}
+                data-grid={layout}
+                padding={0}
+                style={paperStyle}
+              >
+                <LazyWidget exporting={exporting}>
+                  <WidgetWrapper
+                    widget={widget}
+                    fullscreen={fullscreenWidgets[widget.widget_id] ?? false}
+                    setFullscreen={onSetFullscreen}
+                    handleWidgetUpdate={handleWidgetUpdate}
+                    handleWidgetDelete={handleWidgetDelete}
+                    readOnly={readOnly}
+                    idToResize={idToResize}
+                  />
+                </LazyWidget>
+              </Paper>
+            );
+          })}
+        </ReactGridLayout>
+      </div>
     </div>
   );
 };
