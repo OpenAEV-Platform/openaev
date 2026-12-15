@@ -1,5 +1,6 @@
 package io.openaev.rest.inject;
 
+import static io.openaev.rest.atomic_testing.AtomicTestingApi.ATOMIC_TESTING_URI;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.inject.InjectApi.INJECT_URI;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
@@ -74,6 +75,7 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
   private MarkingDefinition tlpRed;
 
   private String injectId;
+  private String assetGroupId;
   private String exerciseId;
 
   @BeforeEach
@@ -139,6 +141,7 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
     expectations.forEach(injectWrapper::withExpectation);
     Inject inject = injectWrapper.persist().get();
     injectId = inject.getId();
+    assetGroupId = assetGroupWrapper.get().getId();
     exerciseId = inject.getExercise().getId();
 
     entityManager.flush();
@@ -239,6 +242,28 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
       assertThat(avgResultForType(response, "DETECTION")).isEqualTo("SUCCESS");
       assertThat(avgResultForType(response, "PREVENTION")).isEqualTo("FAILED");
     }
+
+    @Test
+    @DisplayName("target results: the group row shows the visible score only")
+    void given_targetResults_should_showVisibleStatusOnly() throws Exception {
+      // -- ACT --
+      String response = targetResults("");
+
+      // -- ASSERT --
+      assertThat(targetStatus(response, "DETECTION")).isEqualTo("SUCCESS");
+      assertThat(targetStatus(response, "PREVENTION")).isEqualTo("FAILED");
+    }
+
+    @Test
+    @DisplayName("merged target results: the group row shows the visible score only")
+    void given_mergedTargetResults_should_showVisibleStatusOnly() throws Exception {
+      // -- ACT --
+      String response = targetResults("/merged");
+
+      // -- ASSERT --
+      assertThat(targetStatus(response, "DETECTION")).isEqualTo("SUCCESS");
+      assertThat(targetStatus(response, "PREVENTION")).isEqualTo("FAILED");
+    }
   }
 
   @Nested
@@ -271,6 +296,28 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
       assertThat(avgResultForType(response, "DETECTION")).isEqualTo("FAILED");
       assertThat(avgResultForType(response, "PREVENTION")).isEqualTo("SUCCESS");
     }
+
+    @Test
+    @DisplayName("target results: the group row shows the score of every member")
+    void given_targetResults_should_showEveryMemberStatus() throws Exception {
+      // -- ACT --
+      String response = targetResults("");
+
+      // -- ASSERT --
+      assertThat(targetStatus(response, "DETECTION")).isEqualTo("FAILED");
+      assertThat(targetStatus(response, "PREVENTION")).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    @DisplayName("merged target results: the group row shows the score of every member")
+    void given_mergedTargetResults_should_showEveryMemberStatus() throws Exception {
+      // -- ACT --
+      String response = targetResults("/merged");
+
+      // -- ASSERT --
+      assertThat(targetStatus(response, "DETECTION")).isEqualTo("FAILED");
+      assertThat(targetStatus(response, "PREVENTION")).isEqualTo("SUCCESS");
+    }
   }
 
   // -- HELPERS --
@@ -301,6 +348,30 @@ class InjectExpectationMarkingScoreTest extends IntegrationTest {
         .andReturn()
         .getResponse()
         .getContentAsString();
+  }
+
+  private String targetResults(String suffix) throws Exception {
+    return mvc.perform(
+            get(
+                ATOMIC_TESTING_URI
+                    + "/"
+                    + injectId
+                    + "/target_results/"
+                    + assetGroupId
+                    + "/types/"
+                    + TargetType.ASSETS_GROUPS.name()
+                    + suffix))
+        .andExpect(status().isOk())
+        .andReturn()
+        .getResponse()
+        .getContentAsString();
+  }
+
+  private String targetStatus(String response, String type) {
+    List<String> statuses =
+        JsonPath.read(
+            response, "$[?(@.inject_expectation_type=='" + type + "')].inject_expectation_status");
+    return statuses.get(0);
   }
 
   private String detailStatus(String response, String node) {

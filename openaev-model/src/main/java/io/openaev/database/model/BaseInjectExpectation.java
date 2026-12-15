@@ -203,6 +203,7 @@ public class BaseInjectExpectation implements Base, Cloneable {
   // Asset group rows: rolled up from the tested assets the reader may see (marking filter)
   @JsonIgnore
   @Getter(AccessLevel.NONE)
+  @Setter
   @Formula(AssetGroupScoreFormula.VISIBLE_SCORE)
   private Double visibleScore;
 
@@ -218,7 +219,17 @@ public class BaseInjectExpectation implements Base, Cloneable {
 
   @JsonProperty("inject_expectation_status")
   public EXPECTATION_STATUS getResponse() {
-    EXPECTATION_STATUS status = computeStatus(this.getScore(), this.getExpectedScore());
+    return statusOf(this.getScore());
+  }
+
+  /** The status the reader may see. */
+  @JsonIgnore
+  public EXPECTATION_STATUS getVisibleResponse() {
+    return statusOf(getVisibleScore());
+  }
+
+  private EXPECTATION_STATUS statusOf(Double scoreToRead) {
+    EXPECTATION_STATUS status = computeStatus(scoreToRead, this.getExpectedScore());
     // Expired without any proof that a test completed on the target: neither vulnerable nor not
     // vulnerable, and no longer waiting for an answer
     if (status == EXPECTATION_STATUS.PENDING && isUntested()) {

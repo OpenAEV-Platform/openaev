@@ -80,11 +80,13 @@ public class ResultUtils {
                   .filter(r -> r.getSourceId().equals(securityPlatform.getId()))
                   .toList());
 
-          exp.setScore(
+          Double platformScore =
               exp.getResults().stream()
                   .max(Comparator.comparing(InjectExpectationResult::getScore))
                   .map(InjectExpectationResult::getScore)
-                  .orElse(null));
+                  .orElse(null);
+          exp.setScore(platformScore);
+          exp.setVisibleScore(platformScore);
         });
 
     return injectExpectationMapper.extractExpectationResultByTypes(injectIds, expectations);
