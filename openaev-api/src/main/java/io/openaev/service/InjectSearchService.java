@@ -1,6 +1,7 @@
 package io.openaev.service;
 
 import static io.openaev.database.criteria.GenericCriteria.countQuery;
+import static io.openaev.database.model.InjectorContract.INJECTOR_CONTRACT_CONTENT;
 import static io.openaev.utils.JpaUtils.createJoinArrayAggOnId;
 import static io.openaev.utils.JpaUtils.createJoinArrayAggOnIdForJoin;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
@@ -757,7 +758,7 @@ public class InjectSearchService {
         injectRoot.get("content").alias("inject_content"),
         injectorJoin.get("type").alias("inject_type"),
         injectorContractJoin.get("compositeId").get("id").alias("injector_contract_id"),
-        injectorContractJoin.get("content").alias("injector_contract_content"),
+        injectorContractJoin.get("content").alias(INJECTOR_CONTRACT_CONTENT),
         injectorContractJoin.get("convertedContent").alias("convertedContent"),
         injectorContractJoin.get("platforms").alias("injector_contract_platforms"),
         injectorContractJoin.get("labels").alias("injector_contract_labels"),
@@ -828,7 +829,7 @@ public class InjectSearchService {
                 injectorContractSimple =
                     InjectorContractSimple.builder()
                         .id(injectorContractId)
-                        .content(tuple.get("injector_contract_content", String.class))
+                        .content(tuple.get(INJECTOR_CONTRACT_CONTENT, String.class))
                         .convertedContent(tuple.get("convertedContent", ObjectNode.class))
                         .platforms(
                             tuple.get(

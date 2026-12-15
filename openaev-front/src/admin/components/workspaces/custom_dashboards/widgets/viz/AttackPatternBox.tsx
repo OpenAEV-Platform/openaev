@@ -3,6 +3,7 @@ import { Box, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { type CSSProperties, type FunctionComponent, memo } from 'react';
 
+import { useFormatter } from '../../../../../../components/i18n';
 import { getCoverageAccent } from './securityCoverageUtils';
 
 interface AttackPatternBoxProps {
@@ -10,6 +11,8 @@ interface AttackPatternBoxProps {
   attackPatternExternalId: string;
   successRate: number | null;
   total?: number;
+  /** Every inject of the technique ran on targets above the reader's clearance. */
+  notVisible?: boolean;
   style?: CSSProperties;
   onClick?: () => void;
 }
@@ -25,10 +28,12 @@ const AttackPatternBox: FunctionComponent<AttackPatternBoxProps> = ({
   attackPatternExternalId,
   successRate = null,
   total,
+  notVisible = false,
   style = {},
   onClick,
 }) => {
   const theme = useTheme();
+  const { t } = useFormatter();
 
   const tested = (total ?? 0) > 0 && successRate !== null;
   const accent = getCoverageAccent(tested ? successRate : null);
@@ -95,16 +100,14 @@ const AttackPatternBox: FunctionComponent<AttackPatternBoxProps> = ({
             >
               {attackPatternExternalId}
             </Typography>
-            {tested && (
+            {(tested || notVisible) && (
               <Typography sx={{
                 fontSize: 10.5,
                 fontWeight: 600,
-                color: 'text.primary',
+                color: notVisible ? 'text.secondary' : 'text.primary',
               }}
               >
-                {successCount}
-                /
-                {total}
+                {notVisible ? t('Not visible') : `${successCount}/${total}`}
               </Typography>
             )}
           </div>
