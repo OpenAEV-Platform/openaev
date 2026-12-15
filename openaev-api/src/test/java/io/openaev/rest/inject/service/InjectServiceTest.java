@@ -1595,22 +1595,29 @@ class InjectServiceTest {
   @Nested
   @DisplayName("InjectAuthorisation")
   class InjectAuthorisationTests {
-    @Test
-    @DisplayName("Inject with secret references should persist an authorisation code")
-    void given_secretReferences_should_persistInjectAuthorisation() {
-      Inject inject = mock(Inject.class);
-      when(inject.getId()).thenReturn("inject-1");
-      when(injectAuthorisationRepository.save(any()))
-          .thenAnswer(invocation -> invocation.getArgument(0));
 
+    private ExecutableInject executableInject(Inject inject, List<String> secretReferenceIds) {
       ExecutableInject executableInject = mock(ExecutableInject.class);
       Injection injection = mock(Injection.class);
       when(injection.getInject()).thenReturn(inject);
       when(executableInject.getInjection()).thenReturn(injection);
-      when(executableInject.getSecretReferenceIds()).thenReturn(List.of("secret-1"));
+      when(executableInject.getSecretReferenceIds()).thenReturn(secretReferenceIds);
+      return executableInject;
+    }
 
-      String code = injectService.getAuthorisationCodeIfNeeded(executableInject);
+    private Inject injectWithDocuments(Document... documents) {
+      Inject inject = new Inject();
+      inject.setId("inject-1");
+      for (Document document : documents) {
+        InjectDocument injectDocument = new InjectDocument();
+        injectDocument.setInject(inject);
+        injectDocument.setDocument(document);
+        inject.getDocuments().add(injectDocument);
+      }
+      return inject;
+    }
 
+    private void assertAuthorisationPersisted(String code) {
       assertThat(code).isNotBlank();
       verify(injectAuthorisationRepository).deleteAllByInjectId("inject-1");
       ArgumentCaptor<InjectAuthorisation> authorisationCaptor =
@@ -1620,13 +1627,45 @@ class InjectServiceTest {
     }
 
     @Test
-    @DisplayName("Inject without secret references should not persist an authorisation code")
-    void given_noSecretReferences_should_notPersistInjectAuthorisation() {
-      ExecutableInject executableInject = mock(ExecutableInject.class);
-      when(executableInject.getSecretReferenceIds()).thenReturn(List.of());
+    @DisplayName("Inject with secret references should persist an authorisation code")
+    void given_secretReferences_should_persistInjectAuthorisation() {
+      // Arrange
+      ExecutableInject executableInject =
+          executableInject(injectWithDocuments(), List.of("secret-1"));
 
+      // Act
       String code = injectService.getAuthorisationCodeIfNeeded(executableInject);
 
+      // Assert
+      assertAuthorisationPersisted(code);
+    }
+
+    @Test
+    @DisplayName("Inject with documents and no secret reference should persist an authorisation code")
+    void given_documentsWithoutSecretReferences_should_persistInjectAuthorisation() {
+      // Arrange
+      Document document = new Document();
+      document.setId("document-1");
+      ExecutableInject executableInject =
+          executableInject(injectWithDocuments(document), List.of());
+
+      // Act
+      String code = injectService.getAuthorisationCodeIfNeeded(executableInject);
+
+      // Assert
+      assertAuthorisationPersisted(code);
+    }
+
+    @Test
+    @DisplayName("Inject without secret references nor documents should not persist a code")
+    void given_noSecretReferencesNorDocuments_should_notPersistInjectAuthorisation() {
+      // Arrange
+      ExecutableInject executableInject = executableInject(injectWithDocuments(), List.of());
+
+      // Act
+      String code = injectService.getAuthorisationCodeIfNeeded(executableInject);
+
+      // Assert
       assertThat(code).isNull();
       verifyNoInteractions(injectAuthorisationRepository);
     }

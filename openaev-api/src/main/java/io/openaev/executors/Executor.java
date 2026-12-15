@@ -27,6 +27,7 @@ import jakarta.annotation.Resource;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -98,9 +99,11 @@ public class Executor {
       ExecutableInject executableInject, Injector injector) throws Exception {
     Inject inject = executableInject.getInjection().getInject();
     String authorisationCode = injectService.getAuthorisationCodeIfNeeded(executableInject);
+    Set<String> documentIds = injectService.injectDocumentIds(inject);
     String jsonInject =
         mapper.writeValueAsString(
-            executableInjectDTOMapper.toExecutableInjectDTO(executableInject, authorisationCode));
+            executableInjectDTOMapper.toExecutableInjectDTO(
+                executableInject, authorisationCode, documentIds));
     InjectStatus injectStatus =
         this.injectStatusRepository.findByInjectId(inject.getId()).orElseThrow();
 

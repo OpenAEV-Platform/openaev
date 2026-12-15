@@ -2294,17 +2294,19 @@ public class InjectService {
   }
 
   /**
-   * Creates and stores a fresh authorisation code when the inject carries secret references.
+   * Creates and stores a fresh authorisation code when the inject carries secret references or
+   * documents; only its hash is stored.
    *
-   * @param executableInject the executable inject to check for secret references
-   * @return the raw authorisation code, or {@code null} when the inject has no secret references
+   * @return the raw authorisation code, or {@code null} when the inject has neither
    */
   public String getAuthorisationCodeIfNeeded(ExecutableInject executableInject) {
-    if (executableInject.getSecretReferenceIds() == null
-        || executableInject.getSecretReferenceIds().isEmpty()) {
+    Inject inject = executableInject.getInjection().getInject();
+    boolean hasSecretReferences =
+        executableInject.getSecretReferenceIds() != null
+            && !executableInject.getSecretReferenceIds().isEmpty();
+    if (!hasSecretReferences && injectDocumentIds(inject).isEmpty()) {
       return null;
     }
-    Inject inject = executableInject.getInjection().getInject();
     String rawCode = UUID.randomUUID().toString();
     String hashedCode = hashWithSHA256(rawCode);
 
@@ -2430,7 +2432,7 @@ public class InjectService {
   }
 
   /** Attached documents, the payload's file, and the document arguments of the inject content. */
-  private Set<String> injectDocumentIds(Inject inject) {
+  public Set<String> injectDocumentIds(Inject inject) {
     Set<String> ids = new HashSet<>();
     inject.getDocuments().stream()
         .filter(InjectDocument::isAttached)
