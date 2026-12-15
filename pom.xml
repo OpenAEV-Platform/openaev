@@ -51,6 +51,7 @@
         <rabbit-amqp-client.version>${amqp-client.version}</rabbit-amqp-client.version>
         <freemarker.version>2.3.35</freemarker.version>
         <postgresql.version>42.7.15</postgresql.version>
+        <glassfish-jaxb.version>4.0.10</glassfish-jaxb.version>
     </properties>
 
     <distributionManagement>
