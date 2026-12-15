@@ -7,8 +7,9 @@ import { Link } from 'react-router';
 
 import { useFormatter } from '../../../../../components/i18n';
 import ItemMarkings from '../../../../../components/ItemMarkings';
+import { OpenCtiRowMark } from '../../../../../components/xtm/XtmPivot';
 import { type InjectTarget } from '../../../../../utils/api-types';
-import { getTargetOverviewLabel, getTargetOverviewUrl } from '../../../../../utils/target/TargetUtils';
+import { getTargetOverviewLabel, getTargetOverviewUrl, isAssets } from '../../../../../utils/target/TargetUtils';
 import { useIsFeatureEnabled } from '../../../../../utils/utils';
 import NewAtomicTestingResult from '../NewAtomicTestingResult';
 import TargetIcon from '../TargetIcon';
@@ -156,6 +157,8 @@ const TargetResultsHeader: FunctionComponent<Props> = ({ target, position, total
             </Tooltip>
           </Box>
         )}
+        {/* Contract v3, rule 6: the asset's OpenCTI counterpart beside its overview, only when found. */}
+        {isAssets(target) && <OpenCtiRowMark kind="assets" objectKey={target.target_name} />}
         {overviewUrl && (
           <Button asChild priority="secondary">
             <Link to={overviewUrl}>
