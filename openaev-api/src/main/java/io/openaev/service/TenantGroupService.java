@@ -113,29 +113,6 @@ public class TenantGroupService {
   }
 
   /**
-   * The tenant's administrators group: the protected group, else the group named "Admin" (lowest id
-   * on a tie, as names are not unique). Never fails on a duplicate "Admin" name.
-   */
-  @Transactional(readOnly = true)
-  public Optional<Group> findAdminGroup(@NotBlank final String tenantId) {
-    return protectedGroup(tenantId).or(() -> firstByName(tenantId, PresetTenantData.ADMIN));
-  }
-
-  /** The protected group of the tenant, its administrators group; lowest id on a tie. */
-  @Transactional(readOnly = true)
-  public Optional<Group> findProtectedGroup(@NotBlank final String tenantId) {
-    return protectedGroup(tenantId);
-  }
-
-  /** The groups of the tenant holding a BYPASS role, whatever their name. */
-  @Transactional(readOnly = true)
-  public List<Group> findWithBypassRole(@NotBlank final String tenantId) {
-    return groupRepository.findAllByTenantId(tenantId).stream()
-        .filter(group -> group.getRoles().stream().anyMatch(Role::hasBypass))
-        .toList();
-  }
-
-  /**
    * Flags a group of the tenant as protected: shown as a Danger Zone, never deleted. Nothing else
    * changes. Only a tenant group is flagged here; the platform group is flagged by its bootstrap.
    */
@@ -172,11 +149,6 @@ public class TenantGroupService {
   }
 
   // PRIVATE
-
-  private Optional<Group> protectedGroup(String tenantId) {
-    return groupRepository.findAllByTenantIdAndProtectedGroupTrue(tenantId).stream()
-        .min(Comparator.comparing(Group::getId));
-  }
 
   private Optional<Group> firstByName(String tenantId, String name) {
     return groupRepository.findByTenantIdAndName(tenantId, name).stream()
