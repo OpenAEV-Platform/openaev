@@ -4,7 +4,10 @@ import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ launchScenario: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  launchScenario: vi.fn(),
+  scenario: {} as Record<string, unknown>,
+}));
 
 // A real hook, so a flag read outside render fails the way it does in the browser.
 vi.mock('../../../../../store', async () => {
@@ -14,6 +17,7 @@ vi.mock('../../../../../store', async () => {
       scenario_id: 'chained',
       scenario_name: 'Chained',
       scenario_workflow_id: 'workflow',
+      ...mocks.scenario,
     }),
     getPlatformSettings: () => ({ enabled_dev_features: [] }),
     logged: () => ({}),
@@ -82,7 +86,8 @@ const Header = () => {
   return <ScenarioHeader openInstantiateSimulationAndStart={open} setOpenInstantiateSimulationAndStart={setOpen} />;
 };
 
-const renderHeader = () => {
+const renderHeader = (scenario: Record<string, unknown> = {}) => {
+  mocks.scenario = scenario;
   mocks.launchScenario.mockResolvedValue({ simulation_id: 'simulation' });
   return render(
     <TooltipProvider>
@@ -111,5 +116,45 @@ describe('ScenarioHeader normal launch of a chained scenario', () => {
 
     // Assert
     expect(mocks.launchScenario).toHaveBeenCalledWith('chained', expect.anything(), false);
+  });
+});
+
+describe('ScenarioHeader status of a scheduled scenario', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  const scheduled = {
+    scenario_recurrence: '0 0 8 * * *',
+    scenario_scheduled_by: 'connector',
+    scenario_scheduled_by_user: {
+      user_id: 'connector',
+      user_name: 'OpenCTI connector',
+    },
+  };
+
+  it('shows a waiting scenario as awaiting approval, without its scheduler', () => {
+    // Arrange + Act
+    renderHeader({
+      ...scheduled,
+      scenario_awaiting_approval: true,
+    });
+
+    // Assert
+    expect(screen.getByText('Awaiting approval')).toBeTruthy();
+    expect(screen.queryByText('Scheduled by OpenCTI connector')).toBeNull();
+  });
+
+  it('shows the scheduler of a scenario that is not waiting', () => {
+    // Arrange + Act
+    renderHeader({
+      ...scheduled,
+      scenario_awaiting_approval: false,
+    });
+
+    // Assert
+    expect(screen.queryByText('Awaiting approval')).toBeNull();
+    expect(screen.getByText('Scheduled by OpenCTI connector')).toBeTruthy();
   });
 });

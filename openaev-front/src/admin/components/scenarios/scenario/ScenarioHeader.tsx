@@ -758,7 +758,7 @@ const ScenarioHeader = ({
                 </TooltipTrigger>
                 {(scheduleLabel ?? '') && <TooltipContent>{scheduleLabel ?? ''}</TooltipContent>}
               </Tooltip>
-              {scheduledByName && (
+              {scheduledByName && !scenario.scenario_awaiting_approval && (
                 <Chip
                   startIcon={<PersonOutlined sx={{ fontSize: 14 }} />}
                   label={`${t('Scheduled by')} ${scheduledByName}`}
