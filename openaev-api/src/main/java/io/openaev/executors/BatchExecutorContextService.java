@@ -32,6 +32,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   private static final Duration DEFAULT_BATCH_INTERVAL = Duration.ofSeconds(5);
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
   private static final Duration DEFAULT_STALE_ACTION_AGE = Duration.ofMinutes(30);
+  private static final Duration BUSY_WARNING = Duration.ofMinutes(2);
   private static final int DEFAULT_BATCH_SIZE = 100;
   private static final Set<Endpoint.PLATFORM_TYPE> SUPPORTED_PLATFORMS =
       Set.of(
@@ -178,6 +179,11 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
 
   Duration retryDelay() {
     return RETRY_DELAY;
+  }
+
+  // After this long busy, the inject says why its agent waits.
+  Duration busyWarning() {
+    return BUSY_WARNING;
   }
 
   // -- LIFECYCLE --

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -194,6 +195,62 @@ class BatchExecutorContextServiceTest {
         .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
     String reason = ExecutorBusyException.sessionOpen("fake").getReason();
     assertThat(message.getValue()).endsWith("(fake: " + reason + ")");
+  }
+
+  @Test
+  @DisplayName("Tells once on the inject why its agent waits on a busy device")
+  void given_deviceBusyPastTheWarning_should_traceWaitingOnce() {
+    // Arrange
+    executor.busyWarning = Duration.ofMillis(20);
+    executor.busyTimes("device-1", 10);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, times(1))
+        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1"), message.capture());
+    String reason = ExecutorBusyException.sessionOpen("fake").getReason();
+    assertThat(message.getValue()).endsWith("(fake: " + reason + ")");
+    verify(executor.executorService, never()).saveErrorTrace(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("Writes no waiting trace when the device is free again before the warning")
+  void given_deviceBusyBriefly_should_notTraceWaiting() {
+    // Arrange
+    executor.busyTimes("device-1", 2);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1")));
+
+    // Assert
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1"));
+    verify(executor.executorService, never()).saveWaitingTrace(any(), any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("Ends the injects waiting behind a device another session holds, with its reason")
+  void given_deviceHeldBySessionAtThreshold_should_endWaitingInjectsTogether() {
+    // Arrange
+    executor.timeLimit = Duration.ofMillis(200);
+    executor.busyTimes("device-1#a", Integer.MAX_VALUE);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), message.capture());
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(
+            eq("tenant-1"), eq("inject-1"), eq("agent-device-1#a"), eq(message.getValue()));
+    String reason = ExecutorBusyException.sessionOpen("fake").getReason();
+    assertThat(message.getValue()).endsWith("(fake: " + reason + ")");
+    assertThat(executor.attempts("device-1#b")).isZero();
   }
 
   static Stream<Arguments> openActionsOnDevice() {
@@ -597,6 +654,7 @@ class BatchExecutorContextServiceTest {
     // When true, the EDR runs each action until the test marks it finished or failed.
     private boolean followActions;
     private Duration timeLimit = Duration.ofMinutes(1);
+    private Duration busyWarning = Duration.ofHours(1);
     // The send to this device waits until the test releases it.
     private volatile String heldDevice;
     private final CountDownLatch release = new CountDownLatch(1);
@@ -732,6 +790,11 @@ class BatchExecutorContextServiceTest {
     @Override
     protected Duration retryDelay() {
       return Duration.ofMillis(10);
+    }
+
+    @Override
+    protected Duration busyWarning() {
+      return busyWarning;
     }
 
     @Override
