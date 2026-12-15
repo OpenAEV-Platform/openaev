@@ -507,7 +507,9 @@ Points the approval design has to take into account, to be discussed in §2 onwa
 
 ## 2. Goal
 
-_To write._
+_To write._ Exploration of the draft / maker-checker options: [draft-entity-spike.md](./draft-entity-spike.md);
+review of the prototype: [prototype-review.md](./prototype-review.md); reuse of the existing API and UI:
+[reuse-api-ui.md](./reuse-api-ui.md).
 
 ## 3. Data model
 
