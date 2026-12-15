@@ -14,9 +14,13 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.EventStatus;
 import io.openaev.database.model.ResourceType;
 import jakarta.persistence.EntityManager;
+import java.io.ByteArrayInputStream;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,9 +28,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -55,6 +64,7 @@ class AccessControlAuditLogAspectPayloadTest {
   private AccessControlAuditLogAspect aspect;
 
   private ArgumentCaptor<JsonNode> inputCaptor;
+  private ArgumentCaptor<JsonNode> outputCaptor;
 
   /** Payload DTO standing in for {@code InjectorCreateInput}. */
   record PayloadInput(String name, String type) {}
@@ -80,6 +90,10 @@ class AccessControlAuditLogAspectPayloadTest {
 
     @AccessControl(actionPerformed = Action.DELETE, resourceType = ResourceType.INJECTOR)
     void deleteWithRequestBody(@RequestBody PayloadInput input) {}
+
+    // Mirrors DocumentApi.downloadDocument
+    @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.DOCUMENT)
+    void downloadDocument(String documentId) {}
   }
 
   @BeforeEach
@@ -92,6 +106,7 @@ class AccessControlAuditLogAspectPayloadTest {
     ReflectionTestUtils.setField(aspect, "entityManager", entityManager);
 
     inputCaptor = ArgumentCaptor.forClass(JsonNode.class);
+    outputCaptor = ArgumentCaptor.forClass(JsonNode.class);
 
     lenient().when(auditLogger.isAuditLoggingEnabled()).thenReturn(true);
     lenient().when(auditLogger.isAuditLoggingValid(any())).thenReturn(true);
@@ -102,12 +117,18 @@ class AccessControlAuditLogAspectPayloadTest {
         .thenReturn(CompletableFuture.completedFuture(true));
   }
 
-  /**
-   * Wires the mocked join point onto the given fixture method and runs the aspect, then captures
-   * the {@code input} node handed to the audit logger.
-   */
   private void invokeAspect(String methodName, String[] paramNames, Object... args)
       throws Throwable {
+    invokeAspectReturning("ok", methodName, paramNames, args);
+  }
+
+  /**
+   * Wires the mocked join point onto the given fixture method, makes it return {@code result} and
+   * runs the aspect, then captures the {@code input} and {@code output} nodes handed to the audit
+   * logger.
+   */
+  private void invokeAspectReturning(
+      Object result, String methodName, String[] paramNames, Object... args) throws Throwable {
     Method method =
         java.util.Arrays.stream(SampleApi.class.getDeclaredMethods())
             .filter(m -> m.getName().equals(methodName))
@@ -118,7 +139,7 @@ class AccessControlAuditLogAspectPayloadTest {
     when(methodSignature.getMethod()).thenReturn(method);
     lenient().when(methodSignature.getParameterNames()).thenReturn(paramNames);
     when(joinPoint.getArgs()).thenReturn(args);
-    when(joinPoint.proceed()).thenReturn("ok");
+    when(joinPoint.proceed()).thenReturn(result);
 
     aspect.auditAround(joinPoint);
 
@@ -129,7 +150,7 @@ class AccessControlAuditLogAspectPayloadTest {
             any(ResourceType.class),
             anyString(),
             inputCaptor.capture(),
-            any(),
+            outputCaptor.capture(),
             any());
   }
 
@@ -211,6 +232,36 @@ class AccessControlAuditLogAspectPayloadTest {
 
       // Assert
       assertThat(inputCaptor.getValue()).isNull();
+    }
+  }
+
+  @Nested
+  @DisplayName("Output resolution")
+  class OutputResolution {
+
+    static Stream<Arguments> streamedResponses() {
+      return Stream.of(
+          Arguments.of(
+              "ResponseEntity body", (Function<InputStreamResource, Object>) ResponseEntity::ok),
+          Arguments.of("bare resource", (Function<InputStreamResource, Object>) r -> r));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("streamedResponses")
+    @DisplayName("a streamed resource is neither serialized nor consumed")
+    void given_streamedResource_should_notSerializeNorConsumeIt(
+        String shape, Function<InputStreamResource, Object> wrap) throws Throwable {
+      // Arrange
+      byte[] content = "document content".getBytes(StandardCharsets.UTF_8);
+      InputStreamResource resource = new InputStreamResource(new ByteArrayInputStream(content));
+
+      // Act
+      invokeAspectReturning(
+          wrap.apply(resource), "downloadDocument", new String[] {"documentId"}, "doc-id");
+
+      // Assert
+      assertThat(outputCaptor.getValue()).isNull();
+      assertThat(resource.getInputStream().readAllBytes()).isEqualTo(content);
     }
   }
 }
