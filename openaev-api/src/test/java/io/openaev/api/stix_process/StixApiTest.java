@@ -19,6 +19,7 @@ import static org.mockserver.model.HttpRequest.request;
 import static org.mockserver.model.HttpResponse.response;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -1343,6 +1344,61 @@ class StixApiTest extends IntegrationTest {
       assertThat(updated.getRecurrence()).isEqualTo(waiting.getRecurrence());
       assertThat(updated.getRecurrenceStart()).isEqualTo(waiting.getRecurrenceStart());
       assertThat(updated.getRecurrenceEnd()).isEqualTo(waiting.getRecurrenceEnd());
+    }
+
+    @Test
+    @DisplayName(
+        "given an OpenCTI update of a scenario not waiting with the rule on should keep it not"
+            + " waiting")
+    void given_openCtiUpdateOfScenarioNotWaitingWithRuleOn_should_keepItNotWaiting()
+        throws Exception {
+      // Arrange
+      givenLicense(true);
+      Scenario notWaiting = importScenario(stixSecurityCoverage);
+      givenRuleTurnedOnIn(requestTenantId());
+      JsonNode newerCoverage =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Act
+      Scenario updated = importScenario(newerCoverage);
+
+      // Assert
+      assertThat(updated.getId()).isEqualTo(notWaiting.getId());
+      assertThat(updated.isAwaitingApproval()).isFalse();
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.MANAGE_STIX_BUNDLE, Capability.MANAGE_ASSESSMENT})
+    @DisplayName(
+        "given a scenario update sending the waiting flag should keep the scenario waiting")
+    void given_scenarioUpdateSendingTheWaitingFlag_should_keepTheScenarioWaiting()
+        throws Exception {
+      // Arrange
+      givenLicense(true);
+      givenRuleTurnedOnIn(requestTenantId());
+      Scenario waiting = importScenario(stixSecurityCoverage);
+      ObjectNode input = mapper.createObjectNode();
+      input.put("scenario_name", waiting.getName());
+      input.put("scenario_awaiting_approval", false);
+
+      // Act
+      mvc.perform(
+              put(SCENARIO_URI + "/" + waiting.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(mapper.writeValueAsString(input))
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // Assert
+      entityManager.flush();
+      entityManager.clear();
+      assertThat(scenarioRepository.findById(waiting.getId()).orElseThrow().isAwaitingApproval())
+          .isTrue();
     }
 
     @Test
