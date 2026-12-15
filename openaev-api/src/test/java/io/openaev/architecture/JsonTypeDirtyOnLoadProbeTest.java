@@ -27,6 +27,8 @@ import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.InjectorContractId;
 import io.openaev.database.model.Notification;
 import io.openaev.database.model.NotificationTrigger;
 import io.openaev.database.model.NotificationTriggerEventType;
@@ -71,10 +73,14 @@ import io.openaev.database.model.autonomous.AutonomousEventType;
 import io.openaev.database.model.autonomous.AutonomousRun;
 import io.openaev.database.model.autonomous.AutonomousRunStatus;
 import io.openaev.database.model.autonomous.AutonomousScopeTarget;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.remediation.ThreatArsenalRemediation;
 import io.openaev.database.model.scenario.ScenarioRevision;
 import io.openaev.engine.api.DateHistogramWidget;
 import io.openaev.engine.api.HistogramInterval;
 import io.openaev.engine.api.WidgetType;
+import io.openaev.injectors.manual.ManualContract;
 import io.openaev.utils.CustomDashboardTimeRange;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
@@ -176,7 +182,10 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
           "WorkflowScopeRule.snapshotStart",
           "WorkflowScopeRule.snapshotEnd",
           "Scenario.autonomousConfig",
-          "ScenarioRevision.content");
+          "ScenarioRevision.content",
+          "ThreatArsenalRemediation.prerequisites",
+          "ThreatArsenalRemediation.steps",
+          "ThreatArsenalRemediation.references");
 
   /**
    * Fields measured although their table is not tenant-active yet, because a dirty-on-load defect
@@ -471,6 +480,37 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
     revision.setContent(content);
 
     assertNoUpdateOnLoad("scenario_revisions", revision, ScenarioRevision.class);
+  }
+
+  // -- threat arsenal remediations --
+
+  @Test
+  @DisplayName("given an action remediation with steps and references, when loaded, then no update")
+  void given_a_threat_arsenal_remediation_with_json_fields_should_not_update_on_load() {
+    InjectorContract action =
+        entityManager.find(
+            InjectorContract.class,
+            new InjectorContractId(ManualContract.MANUAL_DEFAULT, Tenant.DEFAULT_TENANT_UUID));
+    ThreatArsenalRemediation remediation = new ThreatArsenalRemediation();
+    remediation.setTenant(defaultTenant());
+    remediation.setInjectorContract(action);
+    remediation.setTitle("probe");
+    remediation.setPrerequisites(new ArrayList<>(List.of("Admin rights")));
+    remediation.setSteps(
+        new ArrayList<>(
+            List.of(
+                new GuidanceStep(
+                    "Install the update",
+                    "Run the vendor installer",
+                    "apt-get install --only-upgrade openssl",
+                    GuidanceStep.ChangeRisk.LOW,
+                    "Patch release only"))));
+    remediation.setReferences(
+        new ArrayList<>(
+            List.of(new GuidanceReference("Vendor advisory", "https://example.com/advisory"))));
+
+    assertNoUpdateOnLoad(
+        "threat_arsenal_remediations", remediation, ThreatArsenalRemediation.class);
   }
 
   // -- tables not active yet, probed ahead of their activation --
