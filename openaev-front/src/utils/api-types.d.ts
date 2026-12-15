@@ -885,9 +885,6 @@ export interface AssetLinkInput {
 export interface AssetLinkOutput {
   /** @format date-time */
   asset_link_created_at?: string;
-  /** @format date-time */
-  asset_link_last_seen_at?: string;
-  asset_link_origin?: "MANUAL" | "COLLECTOR" | "SYNC" | "AGENT";
   asset_link_source_id?: string;
   asset_link_source_name?: string;
   asset_link_source_type?: string;
@@ -1068,21 +1065,6 @@ export interface AssetOutput {
     | "Unknown";
   /** Whether the asset belongs to the asset group statically or dynamically */
   is_static?: boolean;
-}
-
-export interface AssetOwnerInput {
-  asset_owner_role: "OWNED_BY" | "MANAGED_BY";
-  asset_owner_team_id?: string;
-  asset_owner_user_id?: string;
-}
-
-export interface AssetOwnerOutput {
-  asset_id?: string;
-  asset_owner_id?: string;
-  asset_owner_kind?: "USER" | "TEAM";
-  asset_owner_name?: string;
-  asset_owner_role?: "OWNED_BY" | "MANAGED_BY";
-  asset_owner_target_id?: string;
 }
 
 /** Frozen asset composing a launched simulation's scope rule (display only). */
@@ -7152,8 +7134,6 @@ export interface GraphEdgeOutput {
     | "IN_TEAM"
     | "TEAM_OF"
     | "LINKED_TO"
-    | "OWNED_BY"
-    | "MANAGED_BY"
     | "ATTACK_STEP";
 }
 
@@ -7811,6 +7791,8 @@ export interface InjectExpectationResultsByAttackPattern {
 
 export interface InjectExpectationResultsByType {
   inject_id?: string;
+  /** The status the reader sees: NOT_VISIBLE when it comes with no result */
+  inject_status_name?: string;
   inject_title?: string;
   results?: ExpectationResultsByType[];
 }
@@ -10138,25 +10120,6 @@ export interface PageAssetOutput {
   totalPages?: number;
 }
 
-export interface PageAssetOwnerOutput {
-  content?: AssetOwnerOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageAttackPatternOutput {
   content?: AttackPatternOutput[];
   empty?: boolean;
@@ -11775,6 +11738,7 @@ export interface PlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
+    | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -12189,6 +12153,7 @@ export interface PublicPlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "CATALOG"
+    | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;
