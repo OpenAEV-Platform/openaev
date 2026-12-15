@@ -31,7 +31,7 @@ const ActionTabs: FunctionComponent<Props> = ({ workflowId, injectorContractId, 
   const dispatch = useAppDispatch();
   const [activeTab, setActiveTab] = useState(CONFIGURATION_TAB);
   const [details, setDetails] = useState<WorkflowActionDetailsOutput | null>(null);
-  const [documentsMap, setDocumentsMap] = useState<Record<string, Document>>();
+  const [documentsMap, setDocumentsMap] = useState<Record<string, Document> | null>(null);
   const [loading, setLoading] = useState(false);
 
   const loadDetails = () => {
@@ -80,7 +80,7 @@ const ActionTabs: FunctionComponent<Props> = ({ workflowId, injectorContractId, 
             // Expectations are already editable in the configuration tab.
             expectations={[]}
             providing={details.action_details.action_providing}
-            documentsMap={documentsMap}
+            documentsMap={documentsMap ?? undefined}
             loading={false}
           />
         )}
