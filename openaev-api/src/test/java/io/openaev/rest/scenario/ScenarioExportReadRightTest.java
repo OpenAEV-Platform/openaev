@@ -2,6 +2,7 @@ package io.openaev.rest.scenario;
 
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_EXPORT_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_EXPORT_URI;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
@@ -223,9 +224,7 @@ class ScenarioExportReadRightTest extends IntegrationTest {
       throws Exception {
     String json =
         ZipUtils.getZipEntry(
-            response.getContentAsByteArray(),
-            "%s.json".formatted(scenario.getName()),
-            ZipUtils::streamToString);
+            response.getContentAsByteArray(), SCENARIO_ENTRY, ZipUtils::streamToString);
     assertThatJson(json).node("scenario_information.scenario_id").isEqualTo(scenario.getId());
   }
 }
