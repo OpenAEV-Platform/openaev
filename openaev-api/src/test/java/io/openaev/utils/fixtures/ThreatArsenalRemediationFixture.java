@@ -2,8 +2,8 @@ package io.openaev.utils.fixtures;
 
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.database.model.AssetCriticality;
-import io.openaev.database.model.DetectionRemediation;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
 import io.openaev.database.model.remediation.ThreatArsenalRemediation;
@@ -37,7 +37,7 @@ public class ThreatArsenalRemediationFixture {
     remediation.setTenant(action.getTenant());
     remediation.setInjectorContract(action);
     remediation.setTitle(REMEDIATION_TITLE);
-    remediation.setAuthor(DetectionRemediation.AUTHOR_RULE.AI);
+    remediation.setAuthor(GuidanceAuthor.AI);
     return remediation;
   }
 }
