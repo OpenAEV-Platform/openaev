@@ -8,15 +8,24 @@
 
 ## 1. Context
 
-ADR-026 gives a value the least restrictive marking among its producers, and keeps the stored one when two
-producers' markings are incomparable. Two markings of different types (`TLP:RED` and `PAP:PURPLE`), or of the
-same types ordered the other way round, are incomparable.
+ADR-026 gives a value the least restrictive marking among its producers. When two producers' markings are
+incomparable, it keeps the one stored first. Two markings are incomparable when neither is lower or equal on
+every type: `TLP:RED` vs `PAP:PURPLE`, or `TLP:RED + PAP:GREEN` vs `TLP:GREEN + PAP:RED`.
 
-A port found by a `TLP:RED` scan, then by a `PAP:PURPLE` scan, stays `TLP:RED`. A reader cleared for
-`PAP:PURPLE` but not `TLP:RED` sees the PURPLE scan's result, yet not the step that consumes it, nor anything
-after it in the chain, although nothing there is above their clearance through the PURPLE path. Which reader
-loses the chain depends on which producer ran first, against ADR-026's driver "same result whatever the order of
-execution".
+Example: scan A (`TLP:RED`) finds port 443, then scan B (`PAP:PURPLE`) finds it too. The port keeps `TLP:RED`.
+Step 2, which uses the port, and every step after it are hidden from a reader cleared for `PAP:PURPLE` only,
+although that reader could reach step 2 through scan B. If B runs first, the port keeps `PAP:PURPLE` and the
+`TLP:RED`-only reader loses the chain instead: the result depends on the order of execution, against ADR-026's
+driver 4.
+
+Terms used below:
+
+- A **lineage** of a row is one chain of producers that leads to it (scan A → step 2, or scan B → step 2).
+- A **path** is the set of markings along one lineage, all required to see the row, e.g. `{TLP:RED, PAP:GREEN}`.
+- A reader **covers** a path when their clearance includes every marking in it: markings within a path are
+  required together (AND), paths are alternatives (OR).
+  - `[{TLP:RED}, {PAP:PURPLE}]` is visible to a reader cleared for `TLP:RED` or `PAP:PURPLE`.
+  - `[{TLP:RED, PAP:PURPLE}]` is visible only to a reader cleared for both `TLP:RED` and `PAP:PURPLE`.
 
 ## 2. Decision drivers
 
@@ -30,17 +39,16 @@ execution".
 
 ### Option A: keep the stored marking (ADR-026, do nothing)
 
-**Pros**: no change.
+**Pros**: no change.<br/>
 **Cons**: hides a whole chain from readers entitled to it, depending on the order of execution (drivers 2, 3).
 
 ### Option B: keep every incomparable path, in the engine and on the attack path rows
 
-A marking becomes a set of paths: a path is a set of markings, all required; a row is visible when the reader
-covers at least one path. The engine keeps the paths of each value and computes those of each step; the attack
-path rows freeze them.
+A row's marking becomes a list of paths; it is visible when the reader covers at least one. The engine keeps
+the paths of each value and computes those of each step; the attack path rows freeze them.
 
-**Pros**: drivers 1 to 5 together; the paths are computed where ADR-026 already computes the marking, the only
-place that sees a value found again.
+**Pros**: meets all five drivers (no leak, no over-hiding, order-independent, one predicate per row, snapshot);
+the paths are computed where ADR-026 already computes the marking, the only place that sees a value found again.<br/>
 **Cons**: the number of paths of a step is the product of those of the values it consumes; the engine, its state
 and the attack path rows change format.
 
@@ -48,7 +56,7 @@ and the attack path rows change format.
 
 The attack path writer looks for every producer of each consumed value and combines their markings.
 
-**Pros**: the engine state keeps its format.
+**Pros**: the engine state keeps its format.<br/>
 **Cons**: a second lineage computation, outside the engine, to keep aligned with it; the engine must still signal
 a value found again under an incomparable marking, which it ignores today.
 
@@ -65,6 +73,9 @@ order (driver 3), with one predicate per row (driver 4).
   path per consumed value, joined with the markings of its target and of the filters that open it. Within a path,
   one marking per type is kept (the highest); a path that another one makes redundant (lower or equal on every
   type) is removed. No cap: removing any other path would hide a row from entitled readers.
+  Example: a step uses the port (`[{TLP:RED}, {PAP:PURPLE}]`) and a credential (`[{TLP:AMBER}]`) on a
+  `TLP:GREEN` target. Its paths are `{TLP:RED}` (RED + AMBER + GREEN, highest TLP kept) and
+  `{PAP:PURPLE, TLP:AMBER}`.
 - **A value found again** with a path lower than a stored one replaces it (ADR-026's lowering); with an
   incomparable one, adds it; with a higher one, changes nothing. The new paths reach every step that consumed the
   value and their attack path rows, in one transaction. The marking stays out of the execution hash: nothing runs
