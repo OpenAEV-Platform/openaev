@@ -24,9 +24,7 @@ vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: 
 
 // Pure mapping, not this component's concern: stubbed so the overview's `payload` prop traces
 // back to a fixed field of the fetched details, without pulling in actionPayload.ts's own rules.
-vi.mock('../../../../../../admin/components/threat_arsenal/utils/actionPayload', () => ({
-  toPayload: (details: ThreatArsenalActionFullOutput) => ({ payload_id: details.action_id }),
-}));
+vi.mock('../../../../../../admin/components/threat_arsenal/utils/actionPayload', () => ({ toPayload: (details: ThreatArsenalActionFullOutput) => ({ payload_id: details.action_id }) }));
 
 // The real overview is a heavy, unrelated component (own tests cover it): a stand-in renders the
 // props ActionTabs feeds it, so assertions here stay about the wiring, not the overview's markup.
