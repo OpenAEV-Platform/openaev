@@ -48,6 +48,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -1543,7 +1545,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Detection and prevention of an inject that never ran (#10544)")
+  @DisplayName("Detection and prevention of an inject that never ran")
   class UntestedDetectionAndPreventionExpectations {
 
     private void saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE type) {
@@ -1627,66 +1629,70 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       em.clear();
     }
 
-    @Test
-    @DisplayName("1. Detection, payload never sent (error only): untested, no score")
-    void given_detectionAndPayloadNeverSent_should_expireToUntested() {
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = BaseInjectExpectation.EXPECTATION_TYPE.class,
+        names = {"DETECTION", "PREVENTION"})
+    @DisplayName("1. Detection or prevention, payload never sent (error only): untested, no score")
+    void given_payloadNeverSent_should_expireToUntested(
+        BaseInjectExpectation.EXPECTATION_TYPE type) {
+      // Arrange
       setNeedsExecutor(true);
-      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      saveExpectations(type);
       // "The payload could not be sent before the inject execution threshold": a COMPLETE trace in
       // error on each agent, nothing ran on the target
       seedTraces(ExecutionTraceStatus.ERROR, false);
 
+      // Act
       expire();
 
+      // Assert
       assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
     }
 
     @Test
-    @DisplayName("2. Prevention, payload never sent (error only): untested, no score")
-    void given_preventionAndPayloadNeverSent_should_expireToUntested() {
-      setNeedsExecutor(true);
-      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
-      seedTraces(ExecutionTraceStatus.ERROR, false);
-
-      expire();
-
-      assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
-    }
-
-    @Test
-    @DisplayName("3. Detection, payload executed and nothing detected: still failed")
+    @DisplayName("2. Detection, payload executed and nothing detected: still failed")
     void given_detectionAndPayloadExecuted_should_expireToFailed() {
+      // Arrange
       setNeedsExecutor(true);
       saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
       seedTraces(ExecutionTraceStatus.EXECUTED, false);
 
+      // Act
       expire();
 
+      // Assert
       assertFailed();
     }
 
     @Test
-    @DisplayName("4. Prevention, payload started then ended in error: still failed")
+    @DisplayName("3. Prevention, payload started then ended in error: still failed")
     void given_preventionAndPayloadStartedThenError_should_expireToFailed() {
+      // Arrange
       setNeedsExecutor(true);
       saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
       // The implant began running the payload: its error may be the security platform stopping it
       seedStartTraces();
       seedTraces(ExecutionTraceStatus.ERROR, false);
 
+      // Act
       expire();
 
+      // Assert
       assertFailed();
     }
 
     @Test
-    @DisplayName("5. Detection without any trace of the target: still failed")
+    @DisplayName("4. Detection without any trace of the target: still failed")
     void given_detectionAndNoTrace_should_expireToFailed() {
+      // Arrange
       setNeedsExecutor(true);
       saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
 
+      // Act
       expire();
 
+      // Assert
       assertFailed();
     }
   }

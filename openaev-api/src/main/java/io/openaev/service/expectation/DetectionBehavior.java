@@ -35,10 +35,10 @@ public class DetectionBehavior extends AbstractTechnicalBehavior {
     return type == BaseInjectExpectation.EXPECTATION_TYPE.DETECTION;
   }
 
-  /** An inject whose payload never ran tested no detection: untested, not failed (#10544). */
+  /** A payload that never ran on the target tested no detection: untested, not failed. */
   @Override
-  protected boolean closesUntestedWhenNeverRan() {
-    return true;
+  protected boolean isUntestedAtExpiration(BaseInjectExpectation leaf) {
+    return TargetExecutionProof.neverRanOnTarget(leaf);
   }
 
   @Override

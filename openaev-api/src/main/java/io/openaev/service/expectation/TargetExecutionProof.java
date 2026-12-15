@@ -39,8 +39,7 @@ final class TargetExecutionProof {
    *   <li>a payload run by an implant on the agent (the contract needs an executor): the leaf's own
    *       agent trace only;
    *   <li>an agentless scanner (e.g. Nuclei, the contract needs no executor): its agentless trace
-   *       counts for every leaf of the inject, agent leaves of a scanned endpoint included (#6997,
-   *       #9871);
+   *       counts for every leaf of the inject, agent leaves of a scanned endpoint included;
    *   <li>an agentless leaf (an asset without agent): the agentless trace.
    * </ul>
    */
@@ -53,13 +52,12 @@ final class TargetExecutionProof {
   }
 
   /**
-   * The payload provably never ran on the target of the leaf (#10544): no real source answered it,
-   * and the target only received closing traces in error, without any start, execution,
-   * prerequisite or cleanup trace (e.g. "The payload could not be sent before the inject execution
-   * threshold", or an agent that never picked the job up before the threshold). A target that
-   * started the payload and ended in error is not covered: the error may be the security platform
-   * stopping it. A target without any trace is not covered either: nothing says the inject ended on
-   * it.
+   * The payload provably never ran on the target of the leaf: no real source answered it, and the
+   * target only received closing traces in error, without any start, execution, prerequisite or
+   * cleanup trace (e.g. "The payload could not be sent before the inject execution threshold", or
+   * an agent that never picked the job up before the threshold). A target that started the payload
+   * and ended in error is not covered: the error may be the security platform stopping it. A target
+   * without any trace is not covered either: nothing says the inject ended on it.
    */
   static boolean neverRanOnTarget(BaseInjectExpectation leaf) {
     if (hasAnswerFromARealSource(leaf)) {
