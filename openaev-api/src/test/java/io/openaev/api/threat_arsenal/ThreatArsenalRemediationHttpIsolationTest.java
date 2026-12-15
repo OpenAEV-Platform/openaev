@@ -69,7 +69,7 @@ class ThreatArsenalRemediationHttpIsolationTest extends IntegrationTest {
 
   @BeforeEach
   void setup() throws Exception {
-    doReturn(true).when(previewFeatureService).isFeatureEnabled(PreviewFeature.REMEDIATION);
+    doReturn(true).when(previewFeatureService).isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
     jdbc = new JdbcTemplate(dataSource);
     rights = new ContractRightsFixture(dataSource);
     tenantA = tenantHelper.createTenantWithCurrentUser("remediation-iso-a").getId();

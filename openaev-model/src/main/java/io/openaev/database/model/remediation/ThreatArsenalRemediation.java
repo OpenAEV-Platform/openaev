@@ -10,6 +10,7 @@ import io.openaev.database.model.DetectionRemediation;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
+import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
 import jakarta.persistence.*;
@@ -108,7 +109,7 @@ public class ThreatArsenalRemediation implements TenantBase, Auditable {
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(name = "threat_arsenal_remediation_author", nullable = false)
-  private DetectionRemediation.AUTHOR_RULE author = DetectionRemediation.AUTHOR_RULE.HUMAN;
+  private GuidanceAuthor author = GuidanceAuthor.HUMAN;
 
   @Column(name = "threat_arsenal_remediation_created_at", updatable = false, nullable = false)
   private Instant createdAt;

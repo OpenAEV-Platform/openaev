@@ -2,7 +2,7 @@ package io.openaev.api.threat_arsenal.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.AssetCriticality;
-import io.openaev.database.model.DetectionRemediation;
+import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -27,5 +27,5 @@ public record ThreatArsenalRemediationOutput(
     @Schema(description = "Who wrote it: a person, XTM One, or XTM One before the action changed")
         @NotNull
         @JsonProperty("threat_arsenal_remediation_author")
-        DetectionRemediation.AUTHOR_RULE author,
+        GuidanceAuthor author,
     @NotNull @JsonProperty("threat_arsenal_remediation_updated_at") Instant updatedAt) {}

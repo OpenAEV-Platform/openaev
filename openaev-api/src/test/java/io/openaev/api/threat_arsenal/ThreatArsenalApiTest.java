@@ -27,6 +27,7 @@ import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
+import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.remediation.ThreatArsenalRemediation;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
@@ -2430,7 +2431,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
 
     @BeforeEach
     void enableRemediation() {
-      doReturn(true).when(previewFeatureService).isFeatureEnabled(PreviewFeature.REMEDIATION);
+      doReturn(true).when(previewFeatureService).isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
     }
 
     private String createActionWithRemediation() throws Exception {
@@ -2507,7 +2508,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
     @DisplayName("With the preview feature off, the remediation should be ignored and not deletable")
     void given_previewFeatureOff_should_ignoreTheRemediation() throws Exception {
       // Arrange
-      doReturn(false).when(previewFeatureService).isFeatureEnabled(PreviewFeature.REMEDIATION);
+      doReturn(false).when(previewFeatureService).isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
 
       // Act
       String actionId = createActionWithRemediation();
@@ -2572,8 +2573,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       // Assert
       String duplicateId = JsonPath.read(duplicateResponse, "$.injector_contract_id");
       assertEquals(
-          DetectionRemediation.AUTHOR_RULE.AI_OUTDATED, savedRemediation(duplicateId).getAuthor());
-      assertEquals(DetectionRemediation.AUTHOR_RULE.AI, savedRemediation(actionId).getAuthor());
+          GuidanceAuthor.AI_OUTDATED, savedRemediation(duplicateId).getAuthor());
+      assertEquals(GuidanceAuthor.AI, savedRemediation(actionId).getAuthor());
     }
 
     @Test

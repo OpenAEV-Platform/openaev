@@ -28,8 +28,9 @@ public enum PreviewFeature {
   // The cross-product counterparts (the XTM One emblem and its surface): the /xtm routes and every
   // outbound counterpart call. Off by default.
   XTM_COUNTERPARTS("XTM_COUNTERPARTS"),
-  // The remediation of a threat arsenal action (how to fix the weakness the action exploits).
-  REMEDIATION("REMEDIATION");
+  // Remediations (how to fix the weakness an action exploits) and mitigations (how to reduce the
+  // risk while it exists).
+  MITIGATION_REMEDIATION("MITIGATION_REMEDIATION");
 
   private final String value;
 

@@ -1,8 +1,8 @@
 package io.openaev.service.threat_arsenal;
 
 import static io.openaev.api.threat_arsenal.ThreatArsenalRemediationMapper.copyContent;
-import static io.openaev.database.model.DetectionRemediation.AUTHOR_RULE.AI_OUTDATED;
-import static io.openaev.database.model.DetectionRemediation.AUTHOR_RULE.HUMAN;
+import static io.openaev.database.model.guidance.GuidanceAuthor.AI_OUTDATED;
+import static io.openaev.database.model.guidance.GuidanceAuthor.HUMAN;
 
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.config.cache.LicenseCacheManager;
@@ -40,8 +40,8 @@ public class ThreatArsenalRemediationService {
   }
 
   /**
-   * The remediation to show to the user. Empty while the remediation preview feature is off, or
-   * without an Enterprise Edition license: the remediation stays saved, but is not sent.
+   * The remediation to show to the user. Empty while the MITIGATION_REMEDIATION preview feature is
+   * off, or without an Enterprise Edition license: the remediation stays saved, but is not sent.
    */
   @Transactional(readOnly = true)
   public Optional<ThreatArsenalRemediation> findVisibleForAction(InjectorContract action) {
@@ -55,8 +55,8 @@ public class ThreatArsenalRemediationService {
 
   /**
    * Creates or replaces the remediation of the action. Does nothing when the input is absent, when
-   * the remediation preview feature is off, or when the input is the same as the saved one. A change
-   * of content makes the remediation human-written.
+   * the MITIGATION_REMEDIATION preview feature is off, or when the input is the same as the saved
+   * one. A change of content makes the remediation human-written.
    *
    * @throws EnterpriseEditionException when a remediation is sent without an Enterprise Edition
    *     license
@@ -107,7 +107,7 @@ public class ThreatArsenalRemediationService {
   }
 
   private boolean isFeatureEnabled() {
-    return previewFeatureService.isFeatureEnabled(PreviewFeature.REMEDIATION);
+    return previewFeatureService.isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
   }
 
   private boolean isLicenseInactive() {

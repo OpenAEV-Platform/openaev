@@ -102,7 +102,7 @@ public class InjectResultOverviewOutput {
   @Schema(
       description =
           "Remediation of the inject's action; empty without an Enterprise Edition license or while"
-              + " the remediation preview feature is off")
+              + " the MITIGATION_REMEDIATION preview feature is off")
   @JsonProperty("inject_remediation")
   private ThreatArsenalRemediationOutput remediation;
 

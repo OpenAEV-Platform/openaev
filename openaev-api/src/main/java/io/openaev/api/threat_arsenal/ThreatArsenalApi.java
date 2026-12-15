@@ -265,7 +265,7 @@ public class ThreatArsenalApi {
       isEnterpriseEdition = true)
   public void deleteActionRemediation(
       @RequireTenantSelector TxCtx ctx, @PathVariable @NotBlank String actionId) {
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.REMEDIATION)) {
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION)) {
       throw new ElementNotFoundException("Remediation is not available");
     }
     threatArsenalRemediationService.deleteForAction(actionId);
