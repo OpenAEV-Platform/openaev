@@ -48,7 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("StixApi scopes the payload-supporting injector lookup to the caller's tenant")
-class StixApiTenantIsolationTest extends IntegrationTest {
+class StixServiceTenantIsolationTest extends IntegrationTest {
 
   @Resource protected ObjectMapper mapper;
 

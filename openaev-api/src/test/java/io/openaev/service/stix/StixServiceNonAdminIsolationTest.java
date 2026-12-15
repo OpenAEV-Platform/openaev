@@ -32,14 +32,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Non-admin counterpart of {@link StixApiTenantIsolationTest}: the injector-contract scoping fix
- * must not depend on RBAC being bypassed by {@code isAdmin = true}. Runs as a non-admin holding
+ * Non-admin counterpart of {@link StixServiceTenantIsolationTest}: the injector-contract scoping
+ * fix must not depend on RBAC being bypassed by {@code isAdmin = true}. Runs as a non-admin holding
  * only {@code MANAGE_STIX_BUNDLE} in the tenant.
  */
 @Transactional
 @WithMockUser(isAdmin = false)
 @DisplayName("StixApi scopes the payload-supporting injector lookup for a non-admin caller")
-class StixApiNonAdminIsolationTest extends IntegrationTest {
+class StixServiceNonAdminIsolationTest extends IntegrationTest {
 
   private static final Set<Capability> MANAGE_STIX_BUNDLE = Set.of(Capability.MANAGE_STIX_BUNDLE);
 

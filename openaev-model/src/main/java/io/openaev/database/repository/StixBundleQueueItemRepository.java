@@ -32,5 +32,5 @@ public interface StixBundleQueueItemRepository extends JpaRepository<StixBundleQ
       FOR UPDATE SKIP LOCKED
     """,
       nativeQuery = true)
-  public StixBundleQueueItem fetchNextItemFromTenant(@Param("tenantId") String tenantId);
+  StixBundleQueueItem fetchNextItemFromTenant(@Param("tenantId") String tenantId);
 }
