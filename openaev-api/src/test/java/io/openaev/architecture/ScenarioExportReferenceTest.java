@@ -1,0 +1,141 @@
+package io.openaev.architecture;
+
+import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.IntegrationTest;
+import io.openaev.database.model.Inject;
+import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Tenant;
+import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.ZipUtils;
+import io.openaev.utils.fixtures.DocumentFixture;
+import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
+import io.openaev.utils.fixtures.ScenarioFixture;
+import io.openaev.utils.fixtures.TagFixture;
+import io.openaev.utils.fixtures.TeamFixture;
+import io.openaev.utils.fixtures.VariableFixture;
+import io.openaev.utils.fixtures.composers.DocumentComposer;
+import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectorContractComposer;
+import io.openaev.utils.fixtures.composers.ScenarioComposer;
+import io.openaev.utils.fixtures.composers.TagComposer;
+import io.openaev.utils.fixtures.composers.TeamComposer;
+import io.openaev.utils.fixtures.composers.VariableComposer;
+import io.openaev.utils.mockUser.WithMockUser;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Pins the JSON of a scenario export. {@code ScenarioExportTest} builds its expected JSON with the
+ * mapper under test, so it cannot see a change of that mapper; this class compares with a reference
+ * file recorded before the move to Jackson 3, ids and instants masked.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Transactional
+@WithMockUser(isAdmin = true)
+@DisplayName("Scenario exports keep their reference JSON")
+class ScenarioExportReferenceTest extends IntegrationTest {
+
+  @Autowired private MockMvc mvc;
+  @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
+  @Autowired private ScenarioComposer scenarioComposer;
+  @Autowired private InjectComposer injectComposer;
+  @Autowired private TagComposer tagComposer;
+  @Autowired private DocumentComposer documentComposer;
+  @Autowired private TeamComposer teamComposer;
+  @Autowired private VariableComposer variableComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private InjectorFixture injectorFixture;
+
+  @BeforeEach
+  void setUp() {
+    tenantIsolationHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
+    scenarioComposer.reset();
+    injectComposer.reset();
+    tagComposer.reset();
+    documentComposer.reset();
+    teamComposer.reset();
+    variableComposer.reset();
+    injectorContractComposer.reset();
+  }
+
+  /** An inject with a fixed content: the fixture's content holds a date taken from the clock. */
+  private static Inject referenceInject() throws Exception {
+    Inject inject = InjectFixture.getDefaultInject();
+    inject.setTitle("reference-inject");
+    inject.setContent(
+        (ObjectNode)
+            new ObjectMapper()
+                .readTree(
+                    "{\"subject\": \"reference\", \"body\": \"<p>reference</p>\", \"expectations\": []}"));
+    return inject;
+  }
+
+  @Nested
+  @DisplayName("Export with every option")
+  class ExportWithEveryOption {
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_020")
+    @DisplayName("given a composed scenario, when exported, then its JSON matches the reference")
+    void given_a_composed_scenario_should_export_the_reference_json() throws Exception {
+      // Arrange
+      Scenario scenario =
+          scenarioComposer
+              .forScenario(ScenarioFixture.createDefaultCrisisScenario())
+              .withInject(
+                  injectComposer
+                      .forInject(referenceInject())
+                      .withInjectorContract(
+                          injectorContractComposer
+                              .forInjectorContract(
+                                  InjectorContractFixture.createDefaultInjectorContract())
+                              .withInjector(injectorFixture.getWellKnownOaevImplantInjector()))
+                      .withTag(tagComposer.forTag(TagFixture.getTagWithText("reference-tag")))
+                      .withDocument(documentComposer.forDocument(DocumentFixture.getDocumentJpeg()))
+                      .withTeam(teamComposer.forTeam(TeamFixture.getEmptyTeam())))
+              .withVariable(variableComposer.forVariable(VariableFixture.getVariable()))
+              .persist()
+              .get();
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      byte[] zip =
+          mvc.perform(
+                  get(tenantUri(TENANT_SCENARIO_URI) + "/" + scenario.getId() + "/export")
+                      .param("isWithTeams", "true")
+                      .param("isWithPlayers", "true")
+                      .param("isWithVariableValues", "true")
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsByteArray();
+      String json = ZipUtils.getZipEntry(zip, SCENARIO_ENTRY, ZipUtils::streamToString);
+
+      // Assert
+      assertFalse(
+          JsonReferenceFiles.exposesTenant(json), "a scenario export must not carry a tenant");
+      JsonReferenceFiles.assertSameJson(
+          "export/scenario-export.json",
+          JsonReferenceFiles.indent(JsonReferenceFiles.withoutVolatileValues(json)));
+    }
+  }
+}
