@@ -83,6 +83,7 @@ import io.openaev.database.model.WidgetLayout;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowScopeRule;
 import io.openaev.database.model.WorkflowStatus;
+import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.model.attackpath.AttackPathExecutionCollector;
 import io.openaev.database.model.autonomous.AutonomousEvent;
 import io.openaev.database.model.autonomous.AutonomousEventType;
@@ -725,26 +726,19 @@ class StoredJsonReferenceTest extends IntegrationTest {
   }
 
   private Object attackPathExecutionCollector() {
-    String executionId = FIXED_ID_1;
-    entityManager
-        .createNativeQuery(
-            "INSERT INTO attackpath_execution (attackpath_execution_id, tenant_id,"
-                + " attackpath_execution_simulation_id, attackpath_execution_source_kind,"
-                + " attackpath_execution_target_kind, attackpath_execution_target_key,"
-                + " attackpath_execution_executed_at)"
-                + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, now())")
-        .setParameter(1, executionId)
-        .setParameter(2, Tenant.DEFAULT_TENANT_UUID)
-        .setParameter(3, FIXED_ID_2)
-        .setParameter(4, "INJECT")
-        .setParameter(5, "ASSET")
-        .setParameter(6, "reference-target")
-        .executeUpdate();
+    AttackPathExecution execution = new AttackPathExecution();
+    execution.setTenant(defaultTenant());
+    execution.setSimulationId(FIXED_ID_2);
+    execution.setSourceKind("INJECT");
+    execution.setTargetKind("ASSET");
+    execution.setTargetKey("reference-target");
+    execution.setExecutedAt(Instant.now());
+    entityManager.persist(execution);
     AttackPathExecutionCollector collector = new AttackPathExecutionCollector();
     collector.setId(FIXED_ID_2);
     collector.setTenant(defaultTenant());
     collector.setSimulationId(FIXED_ID_2);
-    collector.setExecutionId(executionId);
+    collector.setExecutionId(execution.getId());
     collector.setExpectationType("DETECTION");
     collector.setResultStatusLabel("SUCCESS");
     collector.setAlerts(trickyTree());
