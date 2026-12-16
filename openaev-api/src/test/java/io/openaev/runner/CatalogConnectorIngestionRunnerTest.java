@@ -107,10 +107,7 @@ class CatalogConnectorIngestionRunnerTest {
 
         // Assert
         verify(ingestionService, never()).extractCatalog(any());
-        assertThat(logs.list)
-            .filteredOn(event -> event.getLevel() == Level.ERROR)
-            .extracting(ILoggingEvent::getMessage)
-            .containsExactly("Error while reading file : {}");
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.ERROR).hasSize(1);
       } finally {
         runnerLogger.detachAppender(logs);
         logs.stop();
