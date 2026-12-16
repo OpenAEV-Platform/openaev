@@ -2403,4 +2403,61 @@ public class InjectService {
       throw e;
     }
   }
+
+  /**
+   * Resolves a document of an inject in progress, for the holder of its authorisation code.
+   *
+   * @param ctx the request's tenant scope
+   * @param injectId the identifier of the owning inject
+   * @param input the document identifier and authorisation code received with the inject
+   * @return the document, in the inject's tenant
+   * @throws ElementNotFoundException when the inject cannot be found in this scope, or the document
+   *     is not one of the inject's documents
+   * @throws ForbiddenException when the inject is not in progress or the code is invalid
+   */
+  @Transactional(readOnly = true)
+  public Document getInjectDocumentOrThrow(
+      TxCtx ctx, String injectId, InjectAttachmentInput input) {
+    Inject inject = injectInScope(ctx, injectId);
+    if (!verifyInjectStatusIsInProgress(inject)
+        || !verifyAuthorisationCode(injectId, input.getAuthorisation())) {
+      throw new ForbiddenException("Access denied");
+    }
+    if (!injectDocumentIds(inject).contains(input.getAttachmentId())) {
+      throw new ElementNotFoundException("Document not found");
+    }
+    return documentService.documentInTenant(input.getAttachmentId(), inject.getTenant().getId());
+  }
+
+  /** Attached documents, the payload's file, and the document arguments of the inject content. */
+  private Set<String> injectDocumentIds(Inject inject) {
+    Set<String> ids = new HashSet<>();
+    inject.getDocuments().stream()
+        .filter(InjectDocument::isAttached)
+        .forEach(injectDocument -> ids.add(injectDocument.getDocument().getId()));
+    inject
+        .getPayload()
+        .ifPresent(
+            payload -> {
+              payload.getAttachedDocument().ifPresent(document -> ids.add(document.getId()));
+              documentArgumentIds(payload, inject.getContent()).forEach(ids::add);
+            });
+    return ids;
+  }
+
+  private Stream<String> documentArgumentIds(Payload payload, ObjectNode content) {
+    if (payload.getArguments() == null) {
+      return Stream.empty();
+    }
+    return payload.getArguments().stream()
+        .filter(argument -> PrimitiveType.Document == argument.getType())
+        .map(
+            argument -> {
+              JsonNode value = content == null ? null : content.get(argument.getKey());
+              return value != null && !value.asText().isEmpty()
+                  ? value.asText()
+                  : argument.getDefaultValue();
+            })
+        .filter(StringUtils::isNotBlank);
+  }
 }

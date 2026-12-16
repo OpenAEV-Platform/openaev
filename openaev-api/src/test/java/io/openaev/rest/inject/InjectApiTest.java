@@ -7,6 +7,7 @@ import static io.openaev.injectors.email.EmailContract.EMAIL_DEFAULT;
 import static io.openaev.rest.atomic_testing.AtomicTestingApi.ATOMIC_TESTING_URI;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.inject.InjectApi.INJECT_URI;
+import static io.openaev.rest.inject.InjectApi.TENANT_INJECT_URI;
 import static io.openaev.rest.inject.service.ExecutableInjectService.formatMultilineCommand;
 import static io.openaev.rest.inject.service.ExecutableInjectService.replaceCmdVariables;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
@@ -46,7 +47,6 @@ import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.inject.form.*;
 import io.openaev.rest.inject.service.InjectExecutionCallbackService;
 import io.openaev.rest.inject.service.InjectStatusService;
-import io.openaev.scheduler.jobs.InjectsExecutionJob;
 import io.openaev.secrets.provider.SecretResolvedValue;
 import io.openaev.secrets.provider.SecretsProvider;
 import io.openaev.secrets.provider.SecretsProviderResolver;
@@ -58,6 +58,7 @@ import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
+import io.openaev.utils.fixtures.files.PlainTextFile;
 import io.openaev.utils.helpers.InjectTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.KeepRabbit;
@@ -82,6 +83,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -117,7 +120,6 @@ class InjectApiTest extends IntegrationTest {
   @MockitoSpyBean private InjectStatusService injectStatusService;
 
   @Autowired private InjectExecutionCallbackService injectExecutionCallbackService;
-  @Autowired private InjectsExecutionJob injectsExecutionJob;
 
   @Autowired private AgentComposer agentComposer;
   @Autowired private EndpointComposer endpointComposer;
@@ -610,6 +612,236 @@ class InjectApiTest extends IntegrationTest {
 
       assertThat(credentialMetricCollector.collectResolutionSuccesses()).isEqualTo(1L);
       assertThat(credentialMetricCollector.collectResolutionFailures()).isEmpty();
+    }
+  }
+
+  @Nested
+  @Transactional
+  @DisplayName("Resolve inject attachment document")
+  class ResolveInjectAttachmentDocumentTest {
+
+    private static final String AUTHORISATION_CODE = "auth-code";
+
+    private String documentUri(Inject inject) {
+      return TENANT_INJECT_URI.replace("{tenantId}", Tenant.DEFAULT_TENANT_UUID)
+          + "/"
+          + inject.getId()
+          + "/attachment/document";
+    }
+
+    private DocumentComposer.Composer documentWithFile() {
+      PlainTextFile file = FileFixture.getPlainTextFileContent();
+      return documentComposer.forDocument(DocumentFixture.getDocument(file)).withInMemoryFile(file);
+    }
+
+    private Inject persistInProgressInject(InjectComposer.Composer injectComposerWithLinks) {
+      Inject inject =
+          injectComposerWithLinks
+              .withInjectStatus(
+                  injectStatusComposer.forInjectStatus(
+                      InjectStatusFixture.createPendingInjectStatus()))
+              .persist()
+              .get();
+      InjectAuthorisation authorisation = new InjectAuthorisation();
+      authorisation.setInject(inject);
+      authorisation.setCode(io.openaev.helper.CryptoHelper.hashWithSHA256(AUTHORISATION_CODE));
+      authorisation.setIssuedAt(Instant.now());
+      injectAuthorisationRepository.save(authorisation);
+      return inject;
+    }
+
+    private Inject persistInjectWithAttachedDocument(DocumentComposer.Composer document) {
+      return persistInProgressInject(
+          injectComposer.forInject(InjectFixture.getDefaultInject()).withDocument(document));
+    }
+
+    private ResultActions resolve(Inject inject, String documentId, String code) throws Exception {
+      InjectAttachmentInput input = new InjectAttachmentInput();
+      input.setAttachmentId(documentId);
+      input.setAuthorisation(code);
+      return mvc.perform(
+          post(documentUri(inject))
+              .content(asJsonString(input))
+              .contentType(MediaType.APPLICATION_JSON)
+              .with(csrf()));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document attached to the inject, should download its file")
+    void given_attachedDocument_should_downloadFile() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+
+      // -- ACT --
+      byte[] content =
+          resolve(inject, document.get().getId(), AUTHORISATION_CODE)
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsByteArray();
+
+      // -- ASSERT --
+      assertArrayEquals(FileFixture.getPlainTextFileContent().getContentBytes(), content);
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given the file of the inject's payload, should download it")
+    void given_payloadFile_should_downloadFile() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject =
+          persistInProgressInject(
+              injectComposer
+                  .forInject(InjectFixture.getDefaultInject())
+                  .withInjectorContract(
+                      injectorContractComposer
+                          .forInjectorContract(
+                              InjectorContractFixture.createDefaultInjectorContract())
+                          .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()))
+                          .withPayload(
+                              payloadComposer
+                                  .forPayload(PayloadFixture.createDefaultFileDrop())
+                                  .withFileDrop(document))));
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    private Inject persistInjectWithDocumentArgument(
+        ObjectNode content, String argumentDefaultValue) {
+      Inject injectWithContent = InjectFixture.getDefaultInject();
+      injectWithContent.setContent(content);
+      return persistInProgressInject(
+          injectComposer
+              .forInject(injectWithContent)
+              .withInjectorContract(
+                  injectorContractComposer
+                      .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                      .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()))
+                      .withPayload(
+                          payloadComposer.forPayload(
+                              PayloadFixture.createDefaultCommandWithArguments(
+                                  List.of(
+                                      PayloadFixture.createPayloadArgument(
+                                          "text_arg", PrimitiveType.Text, "not-a-document", null),
+                                      PayloadFixture.createPayloadArgument(
+                                          "doc_arg",
+                                          PrimitiveType.Document,
+                                          argumentDefaultValue,
+                                          null)))))));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document argument set in the inject content, should download its file")
+    void given_documentArgumentInContent_should_downloadFile() throws Exception {
+      // -- ARRANGE --
+      Document document = documentWithFile().persist().get();
+      Inject inject =
+          persistInjectWithDocumentArgument(
+              mapper.createObjectNode().put("doc_arg", document.getId()), "");
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest(name = "argument value in content: [{0}]")
+    @NullSource
+    @ValueSource(strings = {""})
+    @WithMockUser(isAdmin = true)
+    @DisplayName(
+        "given a document argument with no value in the inject content, should download its"
+            + " default document")
+    void given_documentArgumentWithoutValue_should_downloadDefaultDocument(String value)
+        throws Exception {
+      // -- ARRANGE --
+      Document document = documentWithFile().persist().get();
+      ObjectNode content = value == null ? null : mapper.createObjectNode().put("doc_arg", value);
+      Inject inject = persistInjectWithDocumentArgument(content, document.getId());
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.RESOLVE_INJECT_DOCUMENT})
+    @DisplayName("given the resolve inject document capability, should download the file")
+    void given_resolveInjectDocumentCapability_should_downloadFile() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("given no resolve inject document capability, should be forbidden")
+    void given_missingResolveInjectDocumentCapability_should_beForbidden() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given an invalid authorisation code, should be forbidden")
+    void given_invalidAuthorisation_should_beForbidden() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), "wrong-code").andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given an inject not in progress, should be forbidden")
+    void given_injectNotInProgress_should_beForbidden() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+      InjectStatus injectStatus = inject.getStatus().orElseThrow();
+      injectStatus.setName(ExecutionStatus.EXECUTED);
+      injectStatusRepository.save(injectStatus);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document of the tenant not linked to the inject, should be not found")
+    void given_documentNotLinkedToInject_should_returnNotFound() throws Exception {
+      // -- ARRANGE --
+      Inject inject = persistInjectWithAttachedDocument(documentWithFile());
+      Document otherDocument = documentWithFile().persist().get();
+
+      // -- ACT & ASSERT --
+      resolve(inject, otherDocument.getId(), AUTHORISATION_CODE).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document linked to the inject but not attached, should be not found")
+    void given_documentNotAttached_should_returnNotFound() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      InjectComposer.Composer injectWithDocument =
+          injectComposer.forInject(InjectFixture.getDefaultInject()).withDocument(document);
+      injectWithDocument.get().getDocuments().getFirst().setAttached(false);
+      Inject inject = persistInProgressInject(injectWithDocument);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isNotFound());
     }
   }
 
