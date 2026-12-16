@@ -33,13 +33,22 @@ public class MyTestClass extends IntegrationTest {}
 
 ### Given this, then that
 
-Name test methods with the "Given this, then that" pattern.
+Name test methods with the "Given this, then that" pattern: `given_X_should_Y`.
+
+Structure the test body with the **Arrange / Act / Assert (AAA)** pattern, one `// Arrange`, `// Act` and `// Assert` comment per block.
 
 ```java
 @DisplayName("Given existing assetGroup, should delete assetGroup successfully")
 @Test
 @WithMockAdminUser
-void given_existingAssetGroup_should_deleteAssetGroupSuccessfully()
+void given_existingAssetGroup_should_deleteAssetGroupSuccessfully() {
+  // Arrange
+  ...
+  // Act
+  ...
+  // Assert
+  ...
+}
 ```
 
 ## Unit testing

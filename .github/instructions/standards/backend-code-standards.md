@@ -337,16 +337,16 @@ This avoids repetitive code, improves maintainability, and keeps entities and DT
 
 ### Structure
 
-Use the **`given_when_then`** pattern for clarity and consistency:
+Name test methods with the **`given_X_should_Y`** pattern (see [Tests](backend-tests.md#given-this-then-that)), and structure the body with the **Arrange / Act / Assert (AAA)** pattern:
 
 ```java
 @Test
-void givenUserWithoutRole_whenSaving_thenDefaultRoleIsAssigned() {
-  // given
+void given_userWithoutRole_should_assignDefaultRoleOnSave() {
+  // Arrange
   ...
-  // when
+  // Act
   ...
-  // then
+  // Assert
   ...
 }
 ```
