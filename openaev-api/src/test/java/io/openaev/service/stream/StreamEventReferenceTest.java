@@ -241,8 +241,7 @@ class StreamEventReferenceTest {
     ArgumentCaptor<ServerSentEvent> captor = ArgumentCaptor.forClass(ServerSentEvent.class);
     verify(sink).next(captor.capture());
     String data = mapper.writeValueAsString(captor.getValue().data());
-    JsonReferenceFiles.assertSameJson(
-        path, JsonReferenceFiles.indent(JsonReferenceFiles.withoutVolatileValues(data)));
+    JsonReferenceFiles.assertSameOutboundJson(path, data);
   }
 
   private static Tenant tenant() {

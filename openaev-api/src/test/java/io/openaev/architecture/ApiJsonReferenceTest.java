@@ -6,7 +6,6 @@ import static io.openaev.rest.finding.FindingApi.TENANT_FINDING_URI;
 import static io.openaev.rest.inject.InjectApi.TENANT_INJECT_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -220,10 +219,6 @@ class ApiJsonReferenceTest extends IntegrationTest {
   }
 
   private static void assertMatchesReference(String file, String json) {
-    assertFalse(
-        JsonReferenceFiles.exposesTenant(json),
-        file + " exposes a tenant field, which no API response may carry");
-    JsonReferenceFiles.assertSameJson(
-        FOLDER + file, JsonReferenceFiles.indent(JsonReferenceFiles.withoutVolatileValues(json)));
+    JsonReferenceFiles.assertSameOutboundJson(FOLDER + file, json);
   }
 }

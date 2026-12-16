@@ -1,15 +1,11 @@
 package io.openaev.architecture;
 
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -17,8 +13,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,7 +44,7 @@ class RequestBodyReferenceTest extends IntegrationTest {
       String body = "{\"scenario_name\": \"reference-scenario\", \"scenario_undeclared\": 42}";
 
       // Act
-      String answer = postScenario(body);
+      String answer = PostedAnswers.answerTo(mvc, tenantUri(TENANT_SCENARIO_URI), body);
 
       // Assert
       assertMatchesReference("scenario-undeclared-property.json", answer);
@@ -65,37 +59,14 @@ class RequestBodyReferenceTest extends IntegrationTest {
           "{\"scenario_name\": \"reference-scenario\", \"scenario_severity\": \"extreme\"}";
 
       // Act
-      String answer = postScenario(body);
+      String answer = PostedAnswers.answerTo(mvc, tenantUri(TENANT_SCENARIO_URI), body);
 
       // Assert
       assertMatchesReference("scenario-unknown-severity.json", answer);
     }
   }
 
-  /** The status and the body of the answer, as one JSON document. */
-  private String postScenario(String body) throws Exception {
-    MockHttpServletResponse response =
-        mvc.perform(
-                post(tenantUri(TENANT_SCENARIO_URI))
-                    .with(csrf())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(body))
-            .andReturn()
-            .getResponse();
-    return "{\"status\": %d, \"body\": %s}".formatted(response.getStatus(), bodyOf(response));
-  }
-
   private static void assertMatchesReference(String file, String answer) {
-    assertFalse(
-        JsonReferenceFiles.exposesTenant(answer),
-        file + " exposes a tenant field, which no API response may carry");
-    JsonReferenceFiles.assertSameJson(
-        "api/" + file, JsonReferenceFiles.indent(JsonReferenceFiles.withoutVolatileValues(answer)));
-  }
-
-  /** The answer's body, or {@code null} when it has none, so the answer stays one JSON document. */
-  private static String bodyOf(MockHttpServletResponse response) throws Exception {
-    String body = response.getContentAsString(StandardCharsets.UTF_8);
-    return body.isEmpty() ? "null" : body;
+    JsonReferenceFiles.assertSameOutboundJson("api/" + file, answer);
   }
 }

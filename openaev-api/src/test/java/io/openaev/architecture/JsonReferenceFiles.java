@@ -2,6 +2,7 @@ package io.openaev.architecture;
 
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -72,6 +73,17 @@ public final class JsonReferenceFiles {
       assertion = assertion.when(options[0], Arrays.copyOfRange(options, 1, options.length));
     }
     assertion.isEqualTo(read(path));
+  }
+
+  /**
+   * Checks JSON the platform sends out: it carries no {@code tenant} or {@code tenant_id} key, and
+   * holds the same JSON as the reference once ids and instants are masked.
+   */
+  public static void assertSameOutboundJson(String path, String json) {
+    assertFalse(
+        exposesTenant(json),
+        path + " carries a tenant field, which no JSON the platform sends out may carry");
+    assertSameJson(path, indent(withoutVolatileValues(json)));
   }
 
   private static boolean record(String path, String actual) {
