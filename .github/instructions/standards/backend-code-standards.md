@@ -319,17 +319,25 @@ Lombok is essential to keep code clean and concise. It generates common methods:
 - `toString()`, `equals()` and `hashCode()` (`@ToString`, `@EqualsAndHashCode`)
 - Builders (`@Builder`)
 
+Example on a JPA entity:
+
 ```java
+@Entity
+@Table(name = "users")
 @Getter
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
-@Builder
-public class UserDto {
+public class User {
+  @Id
+  @Column(name = "user_id")
+  private String id;
+
+  @Column(name = "user_email")
   private String email;
-  private String name;
 }
 ```
+
+DTOs stay immutable: use `@Value` and `@Builder`, never `@Setter` (see [DTOs](#dtos-data-transfer-objects)).
 
 This avoids repetitive code, improves maintainability, and keeps entities and DTOs focused on their domain logic. See the [Lombok documentation](https://projectlombok.org/).
 
