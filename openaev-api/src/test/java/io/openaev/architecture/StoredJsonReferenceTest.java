@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -312,6 +313,25 @@ class StoredJsonReferenceTest extends IntegrationTest {
         }
       }
       assertThat(actual).usingRecursiveComparison().isEqualTo(expected);
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_003")
+    @DisplayName(
+        "given text that is not JSON in a converted column, when loaded, then the field is null")
+    void given_unreadable_converted_content_should_load_null() {
+      // Arrange
+      Object inject = inject();
+      Object id = persist(inject);
+      writeColumn(inject, id, storedColumns(Inject.class).getLast(), "not json {");
+      entityManager.clear();
+
+      // Act
+      Inject loaded = entityManager.find(Inject.class, id);
+
+      // Assert
+      assertNotNull(loaded);
+      assertNull(loaded.getContent());
     }
   }
 
