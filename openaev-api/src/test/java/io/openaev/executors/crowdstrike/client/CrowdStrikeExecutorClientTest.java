@@ -15,6 +15,7 @@ import io.openaev.architecture.SentRequests;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
 import io.openaev.executors.exception.ExecutorBusyException;
+import org.apache.hc.client5.http.ClientProtocolException;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -129,9 +130,9 @@ class CrowdStrikeExecutorClientTest {
       givenReplies(httpClient, AUTHENTICATED, SESSION, reply(201, "not json {"));
 
       // Act & Assert
-      assertNotRefused(() -> client.executeAction("device-1", "script", "whoami"));
-      assertThatThrownBy(() -> client.executeAction("device-1", "script", "whoami"))
-          .hasMessageContaining("Unexpected response for request on");
+      assertNotRefused(() -> client.executeAction("device-1", "script", "whoami"))
+          .isInstanceOf(ClientProtocolException.class)
+          .hasMessageContaining("/real-time-response/entities/active-responder-command/v1");
     }
 
     @Test

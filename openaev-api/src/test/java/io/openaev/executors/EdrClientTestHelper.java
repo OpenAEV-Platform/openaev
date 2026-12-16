@@ -1,7 +1,6 @@
 package io.openaev.executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -19,6 +18,7 @@ import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.http.message.BasicClassicHttpResponse;
 import org.apache.hc.core5.util.Timeout;
 import org.assertj.core.api.AbstractStringAssert;
+import org.assertj.core.api.AbstractThrowableAssert;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.mockito.stubbing.Answer;
 import org.mockito.stubbing.OngoingStubbing;
@@ -57,10 +57,14 @@ public final class EdrClientTestHelper {
   }
 
   // The payload may already run: the implant's report decides.
-  public static void assertNotRefused(ThrowingCallable call) {
-    assertThatThrownBy(call)
+  // Returns the cause, to check which request failed.
+  public static AbstractThrowableAssert<?, ? extends Throwable> assertNotRefused(
+      ThrowingCallable call) {
+    Throwable failure = catchThrowable(call);
+    assertThat(failure)
         .isInstanceOf(ExecutorException.class)
         .isNotInstanceOf(ExecutorRefusedException.class);
+    return assertThat(failure.getCause());
   }
 
   // Returns the reason shown on the agent, to check what it must not show.
