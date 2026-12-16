@@ -20,8 +20,8 @@
   "scenario_mails_reply_to": [
     "contact@openaev.io"
   ],
-  "scenario_created_at": "<instant>",
-  "scenario_updated_at": "<instant>",
+  "scenario_created_at": "<instant:frac:Z>",
+  "scenario_updated_at": "<instant:frac:Z>",
   "scenario_custom_dashboard": null,
   "scenario_teams_users": [],
   "scenario_tags": null,

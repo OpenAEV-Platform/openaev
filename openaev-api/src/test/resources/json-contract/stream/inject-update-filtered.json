@@ -16,8 +16,8 @@
     "inject_recurrence_start": null,
     "inject_recurrence_end": null,
     "inject_content": null,
-    "inject_created_at": "<instant>",
-    "inject_updated_at": "<instant>",
+    "inject_created_at": "<instant:frac:Z>",
+    "inject_updated_at": "<instant:frac:Z>",
     "inject_all_teams": false,
     "inject_exercise": null,
     "inject_scenario": null,
@@ -48,8 +48,8 @@
           "execution_status": null,
           "execution_time": null,
           "execution_context_identifiers": [],
-          "execution_created_at": "<instant>",
-          "execution_updated_at": "<instant>"
+          "execution_created_at": "<instant:frac:Z>",
+          "execution_updated_at": "<instant:frac:Z>"
         }
       ]
     },
@@ -65,16 +65,16 @@
     "inject_communications": [],
     "inject_expectations": [],
     "inject_authorisation": null,
-    "inject_communications_not_ack_number": 0,
+    "inject_type": null,
+    "inject_date": "<instant:frac:Z>",
+    "inject_attack_patterns": [],
+    "inject_kill_chain_phases": [],
     "inject_users_number": 0,
     "inject_testable": false,
-    "inject_kill_chain_phases": [],
-    "inject_attack_patterns": [],
-    "inject_communications_number": 0,
-    "inject_contract_domains": [],
     "inject_sent_at": null,
-    "inject_type": null,
-    "inject_date": "<instant>"
+    "inject_contract_domains": [],
+    "inject_communications_number": 0,
+    "inject_communications_not_ack_number": 0
   },
   "listened": true
 }

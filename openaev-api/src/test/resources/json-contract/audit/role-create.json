@@ -1,8 +1,8 @@
-[{
+[ {
   "id" : "<uuid>",
-  "timestamp" : "<instant>",
+  "timestamp" : "<instant:frac:Z>",
   "entity_type" : "Activity",
-  "created_at" : "<instant>",
+  "created_at" : "<instant:frac:Z>",
   "event_type" : "mutation",
   "event_status" : "success",
   "event_access" : "administration",
@@ -61,12 +61,12 @@
       }, {
         "field" : "role_created_at",
         "old_value" : null,
-        "new_value" : "<instant>"
+        "new_value" : "<instant:frac:Z>"
       }, {
         "field" : "role_updated_at",
         "old_value" : null,
-        "new_value" : "<instant>"
+        "new_value" : "<instant:frac:Z>"
       } ]
     } ]
   }
-}]
+} ]

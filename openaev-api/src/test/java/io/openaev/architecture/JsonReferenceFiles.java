@@ -132,11 +132,18 @@ public final class JsonReferenceFiles {
 
   /**
    * Replaces the values that change from one run to the next (generated ids, current dates) with a
-   * placeholder, keeping the keys and their order.
+   * placeholder. A date keeps its shape, {@code <instant:frac:Z>}: whether it has a fraction of a
+   * second, and its offset as written. The number of fraction digits follows the clock, so it is
+   * not kept.
    */
   public static String withoutVolatileValues(String json) {
     String withoutIds = UUID.matcher(json).replaceAll("<uuid>");
-    return ISO_INSTANT.matcher(withoutIds).replaceAll("<instant>");
+    return ISO_INSTANT
+        .matcher(withoutIds)
+        .replaceAll(
+            date ->
+                "<instant:%s:%s>"
+                    .formatted(date.group(1) == null ? "nofrac" : "frac", date.group(2)));
   }
 
   /** Whether the JSON carries a {@code tenant} or {@code tenant_id} key, at any depth. */

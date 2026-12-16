@@ -26,8 +26,8 @@
     "scenario_mails_reply_to": [
       "contact@openaev.io"
     ],
-    "scenario_created_at": "<instant>",
-    "scenario_updated_at": "<instant>",
+    "scenario_created_at": "<instant:frac:Z>",
+    "scenario_updated_at": "<instant:frac:Z>",
     "scenario_custom_dashboard": null,
     "scenario_injects": [],
     "scenario_teams": [],
@@ -40,6 +40,13 @@
     "scenario_lessons_anonymized": false,
     "scenario_lessons_enabled": false,
     "scenario_dependencies": null,
+    "scenario_platforms": [],
+    "scenario_kill_chain_phases": [],
+    "scenario_users_number": 0,
+    "scenario_observers": [],
+    "scenario_planners": [],
+    "scenario_all_users_number": 0,
+    "scenario_users": [],
     "scenario_injects_statistics": {
       "total_remaining": 0,
       "total_progress": 0,
@@ -48,13 +55,6 @@
       "total_future": 0,
       "total_past": 0
     },
-    "scenario_communications_number": 0,
-    "scenario_kill_chain_phases": [],
-    "scenario_users": [],
-    "scenario_platforms": [],
-    "scenario_observers": [],
-    "scenario_planners": [],
-    "scenario_all_users_number": 0,
-    "scenario_users_number": 0
+    "scenario_communications_number": 0
   }
 }
