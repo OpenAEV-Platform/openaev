@@ -1,8 +1,12 @@
 # Drafts: reusing the existing Threat Arsenal API and UI
 
-**Status**: spike notes, read-only exploration of `main` (HEAD `6bb3cd0fb8`). Complements
-[draft-entity-spike.md](./draft-entity-spike.md) §4.5 (API), §4.6 (frontend) and §4.9 (rebase): what drafts can
-take from the code already there, and what is new.
+> [!WARNING]
+> **Written for option E only** of the [draft spike](./draft-entity-spike.md): drafts in their own typed tables,
+> the design of [tech-design.md](./tech-design.md) §2 onward. With option A (tech design §10), a draft already is a
+> `payloads` row and the bridge of §1 would not be needed.
+
+**Status**: spike notes, read-only exploration of `main` (HEAD `6bb3cd0fb8`). Complements the spike's §4.5 (API),
+§4.6 (frontend) and §4.9 (rebase): what drafts can take from the code already there, and what is new.
 
 **Principle**: a draft **speaks the action's language**. Its content goes in and out in the shapes the Threat
 Arsenal already uses (`ThreatArsenalActionUpdateInput`, `ThreatArsenalActionFullOutput`,

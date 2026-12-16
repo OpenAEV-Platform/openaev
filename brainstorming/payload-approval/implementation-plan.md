@@ -1,8 +1,13 @@
 # Payload Approval: Implementation Plan
 
-**Status**: draft, to review with the team. It splits [tech-design.md](./tech-design.md) §2 onward (option E: drafts
-in their own typed tables) into tasks, **one reviewable PR each**, grouped by user story. The `split-tasks` skill
-reads it to create the issues under epic [#9797](https://github.com/OpenAEV-Platform/openaev/issues/9797).
+> [!WARNING]
+> **Details option E only** of the [draft spike](./draft-entity-spike.md): drafts in their own typed tables. Option A
+> (tech design §10) would need another plan: no draft tables or mirror, but a filter on drafts in every reader of
+> `payloads`.
+
+**Status**: draft, to review with the team. It splits [tech-design.md](./tech-design.md) §2 onward into tasks,
+**one reviewable PR each**, grouped by user story. The `split-tasks` skill reads it to create
+the issues under epic [#9797](https://github.com/OpenAEV-Platform/openaev/issues/9797).
 
 **Feature flag**: `PAYLOAD_APPROVAL` (`PreviewFeature`), from US1.3 to the last story. It hides the draft routes
 and UI, and keeps the "`APPROVE` required" gate of the existing write paths off (tech design §5), so every task can
