@@ -85,8 +85,8 @@ class IndexedDocumentReferenceTest extends IntegrationTest {
       String injectDocument = documentOf(injectHandler.fetch(before, ALL), inject.getId());
 
       // Assert
-      JsonReferenceFiles.assertSameJson("engine/scenario.json", scenarioDocument);
-      JsonReferenceFiles.assertSameJson("engine/inject.json", injectDocument);
+      JsonReferenceFiles.assertSameOutboundJson("engine/scenario.json", scenarioDocument);
+      JsonReferenceFiles.assertSameOutboundJson("engine/inject.json", injectDocument);
     }
 
     @Test
@@ -107,7 +107,7 @@ class IndexedDocumentReferenceTest extends IntegrationTest {
       String document = documentOf(simulationHandler.fetch(before, ALL), simulation.getId());
 
       // Assert
-      JsonReferenceFiles.assertSameJson("engine/simulation.json", document);
+      JsonReferenceFiles.assertSameOutboundJson("engine/simulation.json", document);
     }
   }
 
@@ -128,7 +128,6 @@ class IndexedDocumentReferenceTest extends IntegrationTest {
             .filter(candidate -> id.equals(candidate.getBase_id()))
             .findFirst()
             .orElseThrow(() -> new AssertionError("no document fetched for " + id));
-    return JsonReferenceFiles.indent(
-        JsonReferenceFiles.withoutVolatileValues(engineMapper.writeValueAsString(document)));
+    return engineMapper.writeValueAsString(document);
   }
 }

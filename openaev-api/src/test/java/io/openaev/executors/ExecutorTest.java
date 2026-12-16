@@ -704,10 +704,8 @@ class ExecutorTest {
 
       // Assert
       verify(rabbitmqService).publish(any(), jsonCaptor.capture());
-      JsonReferenceFiles.assertSameJson(
-          "rabbitmq/executable-inject.json",
-          JsonReferenceFiles.indent(
-              JsonReferenceFiles.withoutVolatileValues(jsonCaptor.getValue())));
+      JsonReferenceFiles.assertSameOutboundJson(
+          "rabbitmq/executable-inject.json", jsonCaptor.getValue());
     }
 
     private ExecutableInjectDTO referenceDto() {

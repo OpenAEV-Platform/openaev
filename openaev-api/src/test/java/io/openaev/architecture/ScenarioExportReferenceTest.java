@@ -2,7 +2,6 @@ package io.openaev.architecture;
 
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -127,11 +126,7 @@ class ScenarioExportReferenceTest extends IntegrationTest {
       String json = ZipUtils.getZipEntry(zip, SCENARIO_ENTRY, ZipUtils::streamToString);
 
       // Assert
-      assertFalse(
-          JsonReferenceFiles.exposesTenant(json), "a scenario export must not carry a tenant");
-      JsonReferenceFiles.assertSameJson(
-          "export/scenario-export.json",
-          JsonReferenceFiles.indent(JsonReferenceFiles.withoutVolatileValues(json)));
+      JsonReferenceFiles.assertSameOutboundJson("export/scenario-export.json", json);
     }
   }
 }
