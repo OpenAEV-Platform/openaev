@@ -7,8 +7,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.Channel;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.ChannelRepository;
+import io.openaev.database.repository.DocumentRepository;
 import io.openaev.service.FileService;
+import io.openaev.utilstest.RowTenantScope;
 import jakarta.servlet.http.Cookie;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +55,9 @@ class PlayerTokenMembershipApiTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private DataSource dataSource;
   @Autowired private FileService fileService;
+  @Autowired private RowTenantScope rowTenantScope;
+  @Autowired private ChannelRepository channelRepository;
+  @Autowired private DocumentRepository documentRepository;
 
   private JdbcTemplate jdbc;
   private final List<String[]> seededRows = new ArrayList<>();
@@ -157,6 +164,7 @@ class PlayerTokenMembershipApiTest extends IntegrationTest {
     seedArticleCarryingTheDocument("article_exercise", simulation);
     seedArticleCarryingTheDocument("article_exercise", otherSimulation);
     seedArticleCarryingTheDocument("article_scenario", scenario);
+    useTheDocumentAsTheChannelLogo(TENANT, channel, document);
     challenge = seedRow("challenges", "challenge_id", "challenge_name");
     seedChallengeExpectation(player);
     otherPlayerExpectation = seedChallengeExpectation(otherPlayer);
@@ -485,5 +493,20 @@ class PlayerTokenMembershipApiTest extends IntegrationTest {
     } catch (java.security.NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  /**
+   * Makes the document the logo of the channel of its articles too. A player page carries the logos
+   * of those channels, whether an article is published or not, so it carries the document.
+   */
+  private void useTheDocumentAsTheChannelLogo(String tenantId, String channelId, String docId) {
+    rowTenantScope.write(
+        tenantId,
+        () -> {
+          Channel logoChannel = channelRepository.findById(channelId).orElseThrow();
+          logoChannel.setLogoDark(documentRepository.findById(docId).orElseThrow());
+          channelRepository.save(logoChannel);
+          entityManager.flush();
+        });
   }
 }

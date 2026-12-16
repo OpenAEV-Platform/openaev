@@ -7,7 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.Channel;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.ChannelRepository;
+import io.openaev.database.repository.DocumentRepository;
+import io.openaev.utilstest.RowTenantScope;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -75,6 +79,9 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private DataSource dataSource;
+  @Autowired private RowTenantScope rowTenantScope;
+  @Autowired private ChannelRepository channelRepository;
+  @Autowired private DocumentRepository documentRepository;
 
   private JdbcTemplate jdbc;
   private final List<String[]> seededRows = new ArrayList<>();
@@ -211,7 +218,7 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
     return id;
   }
 
-  /** An article of a channel carrying the document, which publishes it to the players. */
+  /** An article of a channel carrying the document, which is the channel logo too. */
   private String seedDocumentPublishedToTheSimulation() {
     String document = UUID.randomUUID().toString();
     jdbc.update(
@@ -244,6 +251,7 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
         article,
         document);
     seededRows.add(new String[] {"articles_documents", "article_id", article});
+    useTheDocumentAsTheChannelLogo(tenantB, channel, document);
     return document;
   }
 
@@ -334,5 +342,20 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
     } catch (NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  /**
+   * Makes the document the logo of the channel of its articles too. A player page carries the logos
+   * of those channels, whether an article is published or not, so it carries the document.
+   */
+  private void useTheDocumentAsTheChannelLogo(String tenantId, String channelId, String docId) {
+    rowTenantScope.write(
+        tenantId,
+        () -> {
+          Channel logoChannel = channelRepository.findById(channelId).orElseThrow();
+          logoChannel.setLogoDark(documentRepository.findById(docId).orElseThrow());
+          channelRepository.save(logoChannel);
+          entityManager.flush();
+        });
   }
 }
