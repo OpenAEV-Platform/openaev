@@ -5,6 +5,7 @@ import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static io.openaev.rest.finding.FindingApi.TENANT_FINDING_URI;
 import static io.openaev.rest.inject.InjectApi.TENANT_INJECT_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
+import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -188,9 +189,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
               .andReturn()
               .getResponse()
               .getContentAsByteArray();
-      String json =
-          ZipUtils.getZipEntry(
-              zip, "%s.json".formatted(simulation.getName()), ZipUtils::streamToString);
+      String json = ZipUtils.getZipEntry(zip, EXERCISE_ENTRY, ZipUtils::streamToString);
 
       // Assert
       assertMatchesReference("simulation-export.json", json);
