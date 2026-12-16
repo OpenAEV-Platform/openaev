@@ -1,7 +1,10 @@
 import {
   type DetectionRemediationInput,
+  type GuidanceContent,
   type ThreatArsenalActionCreateInput,
   type ThreatArsenalActionFullOutput,
+  type ThreatArsenalRemediationInput,
+  type ThreatArsenalRemediationOutput,
 } from '../../../../utils/api-types';
 import { type ThreatArsenalActionCreateCustomInput } from '../../../../utils/api-types-custom';
 import { type DetectionRemediationForm } from '../../payloads/utils/payloadFormToPayloadInput';
@@ -12,6 +15,43 @@ export type ActionFormValues = Partial<ThreatArsenalActionCreateCustomInput> & {
 };
 
 type ActionInput = Omit<ThreatArsenalActionCreateInput, 'action_source' | 'action_status'>;
+
+const EMPTY_CONTENT: GuidanceContent = {
+  guidance_summary: '',
+  guidance_steps: [],
+  guidance_prerequisites: [],
+  guidance_impact: '',
+  guidance_rollback: '',
+  guidance_references: [],
+};
+
+export const EMPTY_REMEDIATION: ThreatArsenalRemediationInput = {
+  threat_arsenal_remediation_patch_status: 'PATCH',
+  threat_arsenal_remediation_base_criticality: 'UNKNOWN',
+  threat_arsenal_remediation_title: '',
+  threat_arsenal_remediation_no_patch_reason: '',
+  threat_arsenal_remediation_content: EMPTY_CONTENT,
+};
+
+// Empty strings and lists instead of absent values, so the form fields are controlled from the start.
+const toContentFormValues = (content: GuidanceContent): GuidanceContent => ({
+  guidance_summary: content.guidance_summary ?? '',
+  guidance_steps: content.guidance_steps ?? [],
+  guidance_prerequisites: content.guidance_prerequisites ?? [],
+  guidance_impact: content.guidance_impact ?? '',
+  guidance_rollback: content.guidance_rollback ?? '',
+  guidance_references: content.guidance_references ?? [],
+});
+
+const toRemediationFormValues = (remediation?: ThreatArsenalRemediationOutput): ThreatArsenalRemediationInput | undefined => (
+  remediation && {
+    threat_arsenal_remediation_patch_status: remediation.threat_arsenal_remediation_patch_status,
+    threat_arsenal_remediation_base_criticality: remediation.threat_arsenal_remediation_base_criticality,
+    threat_arsenal_remediation_title: remediation.threat_arsenal_remediation_title,
+    threat_arsenal_remediation_no_patch_reason: remediation.threat_arsenal_remediation_no_patch_reason ?? '',
+    threat_arsenal_remediation_content: toContentFormValues(remediation.threat_arsenal_remediation_content),
+  }
+);
 
 export const buildInitialValues
   = (action: ThreatArsenalActionFullOutput, actionName: string): ActionFormValues => {
@@ -52,6 +92,7 @@ export const buildInitialValues
       action_cleanup_command: action.action_cleanup_command ?? '',
       remediations: remediations as ThreatArsenalActionCreateCustomInput['remediations'],
       action_domains: action.action_domains,
+      action_remediation: toRemediationFormValues(action.action_remediation),
     } as ActionFormValues;
   };
 
@@ -86,3 +127,24 @@ export const toActionInput = (data: ThreatArsenalActionCreateCustomInput): Actio
   action_cleanup_command: handleCleanupCommandValue(data.action_cleanup_command),
   action_detection_remediations: remediationsInput(data.remediations),
 } as ActionInput);
+
+// Any write marks the remediation as written by a person and needs Enterprise Edition:
+// it is sent only when the user changed it.
+export const withRemediationIfChanged = (
+  data: ThreatArsenalActionCreateCustomInput,
+  changed: boolean,
+): ThreatArsenalActionCreateCustomInput => {
+  const { action_remediation: remediation, ...rest } = data;
+  if (!changed || !remediation) {
+    return rest as ThreatArsenalActionCreateCustomInput;
+  }
+  const noPatch = remediation.threat_arsenal_remediation_patch_status === 'NO_PATCH';
+  return {
+    ...data,
+    action_remediation: {
+      ...remediation,
+      // The backend refuses a reason when a patch exists.
+      threat_arsenal_remediation_no_patch_reason: noPatch ? remediation.threat_arsenal_remediation_no_patch_reason : undefined,
+    },
+  };
+};
