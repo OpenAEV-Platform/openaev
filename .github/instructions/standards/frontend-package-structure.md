@@ -36,51 +36,47 @@ One folder per *feature*; inside it, one file per *behavior*:
 ```text
 src
 └─ actions
-   ├─ asset_groups
-   │  ├─ assetgroup-action.ts    # API calls for asset_groups
-   │  ├─ assetgroup-helper.d.ts  # contract of the helpers connected to the store
-   │  └─ assetgroup-schema.ts    # normalizr schema + idAttribute
-   └─ assets
+   ├─ phishing
+   │  ├─ phishing-action.ts      # API calls for phishing landing pages and email templates
+   │  ├─ phishing-helper.d.ts    # contract of the helpers connected to the store
+   │  └─ phishing-schema.ts      # normalizr schemas + idAttribute
+   └─ tags
       └─ ...
 ```
 
-`assetgroup-action.ts`:
+`phishing-action.ts` (landing pages part). Endpoint paths follow the [RESTful API](backend-restful-api.md) rules: lowercase, words split with hyphens.
 
 ```ts
-const ASSET_GROUP_URI = '/api/asset_groups';
+const LANDING_PAGES_URI = '/api/phishing/landing-pages';
 
-export const addAssetGroup = (data: AssetGroupInput) => (dispatch: Dispatch) => {
-  return postReferential(assetGroup, ASSET_GROUP_URI, data)(dispatch);
+export const addPhishingLandingPage = (data: unknown) => (dispatch: Dispatch) => {
+  return postReferential(phishingLandingPage, LANDING_PAGES_URI, data)(dispatch);
 };
 
-export const updateAssetGroup = (
-  assetGroupId: AssetGroup['asset_group_id'],
-  data: AssetGroupInput,
-) => (dispatch: Dispatch) => {
-  const uri = `${ASSET_GROUP_URI}/${assetGroupId}`;
-  return putReferential(assetGroup, uri, data)(dispatch);
+export const updatePhishingLandingPage = (landingPageId: string, data: unknown) => (dispatch: Dispatch) => {
+  return putReferential(phishingLandingPage, `${LANDING_PAGES_URI}/${landingPageId}`, data)(dispatch);
 };
 ```
 
-`assetgroup-helper.d.ts`:
+`phishing-helper.d.ts`:
 
 ```ts
-export interface AssetGroupsHelper {
-  getAssetGroups: () => AssetGroup[];
-  getAssetGroupMaps: () => Record<string, AssetGroup>;
-  getAssetGroup: (assetGroupId: string) => AssetGroup | undefined;
+export interface PhishingLandingPagesHelper {
+  getPhishingLandingPage: (landingPageId: PhishingLandingPage['phishing_landing_page_id']) => PhishingLandingPage;
+  getPhishingLandingPagesMap: () => Record<string, PhishingLandingPage>;
+  getPhishingLandingPages: () => PhishingLandingPage[];
 }
 ```
 
-`assetgroup-schema.ts`:
+`phishing-schema.ts`:
 
 ```ts
-export const assetGroup = new schema.Entity(
-  'asset_groups',
+export const phishingLandingPage = new schema.Entity(
+  'phishinglandingpages',
   {},
-  { idAttribute: 'asset_group_id' },
+  { idAttribute: 'phishing_landing_page_id' },
 );
-export const arrayOfAssetGroups = new schema.Array(assetGroup);
+export const arrayOfPhishingLandingPages = new schema.Array(phishingLandingPage);
 ```
 
 ## Component structure
