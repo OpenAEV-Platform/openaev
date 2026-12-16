@@ -22,7 +22,7 @@ import net.javacrumbs.jsonunit.core.Option;
  * current code instead of comparing with them. Record only when the output changes on purpose,
  * never to make a Jackson migration test pass.
  */
-final class JsonReferenceFiles {
+public final class JsonReferenceFiles {
 
   static final String ROOT = "json-contract";
   private static final String RECORD_PROPERTY = "openaev.json-contract.record";
@@ -37,7 +37,7 @@ final class JsonReferenceFiles {
   private JsonReferenceFiles() {}
 
   /** The reference text, without its trailing new line. */
-  static String read(String path) {
+  public static String read(String path) {
     String resource = "/" + ROOT + "/" + path;
     try (InputStream stream = JsonReferenceFiles.class.getResourceAsStream(resource)) {
       assertNotNull(stream, "missing reference file " + resource);
@@ -51,7 +51,7 @@ final class JsonReferenceFiles {
    * Checks {@code actual} is the exact text of the reference file at {@code path}, or writes it
    * there when recording.
    */
-  static void assertSameText(String path, String actual) {
+  public static void assertSameText(String path, String actual) {
     if (record(path, actual)) {
       return;
     }
@@ -64,7 +64,7 @@ final class JsonReferenceFiles {
    * not compared: for a property read from a getter it follows the JVM's reflection order, which
    * changes between runs on the same code. Writes the file instead when recording.
    */
-  static void assertSameJson(String path, String actual, Option... options) {
+  public static void assertSameJson(String path, String actual, Option... options) {
     if (record(path, actual)) {
       return;
     }
@@ -99,13 +99,13 @@ final class JsonReferenceFiles {
    * Replaces the values that change from one run to the next (generated ids, current dates) with a
    * placeholder, keeping the keys and their order.
    */
-  static String withoutVolatileValues(String json) {
+  public static String withoutVolatileValues(String json) {
     String withoutIds = UUID.matcher(json).replaceAll("<uuid>");
     return ISO_INSTANT.matcher(withoutIds).replaceAll("<instant>");
   }
 
   /** Whether the JSON carries a {@code tenant} or {@code tenant_id} key, at any depth. */
-  static boolean exposesTenant(String json) {
+  public static boolean exposesTenant(String json) {
     return TENANT_KEY.matcher(json).find();
   }
 
@@ -113,7 +113,7 @@ final class JsonReferenceFiles {
    * Indents compact JSON, one value per line, keeping the text of every key and value and their
    * order. Readable reference files make a reviewed difference readable too.
    */
-  static String indent(String json) {
+  public static String indent(String json) {
     StringBuilder out = new StringBuilder();
     int depth = 0;
     boolean inString = false;
