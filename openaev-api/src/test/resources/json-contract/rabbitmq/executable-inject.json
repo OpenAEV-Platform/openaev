@@ -58,12 +58,12 @@
       "injector_contract_vulnerabilities": [],
       "injector_contract_atomic_testing": false,
       "injector_contract_import_available": false,
-      "injector_contract_id": "<uuid>",
       "injector_contract_arch": null,
       "injector_contract_injectors": [
         "<uuid>"
       ],
       "injector_contract_providing": [],
+      "injector_contract_id": "<uuid>",
       "injector_contract_payload_status": null,
       "injector_contract_payload_author_user": null,
       "injector_contract_payload_author": null,
@@ -88,16 +88,16 @@
     "inject_communications": [],
     "inject_expectations": [],
     "inject_authorisation": null,
-    "inject_type": "<uuid>",
-    "inject_date": "<instant>",
-    "inject_attack_patterns": [],
     "inject_sent_at": null,
     "inject_contract_domains": [],
+    "inject_communications_number": 0,
+    "inject_communications_not_ack_number": 0,
     "inject_kill_chain_phases": [],
     "inject_users_number": 0,
     "inject_testable": false,
-    "inject_communications_number": 0,
-    "inject_communications_not_ack_number": 0
+    "inject_attack_patterns": [],
+    "inject_type": "<uuid>",
+    "inject_date": "<instant>"
   },
   "assets": [
     {
@@ -120,6 +120,9 @@
   "attachments": {
     "credential_references": [
       "secret-ref-1"
+    ],
+    "document_ids": [
+      "document-001"
     ],
     "authorisation_code": "auth-code"
   }
