@@ -1,0 +1,10 @@
+[
+  {
+    "method": "POST",
+    "uri": "base_url",
+    "body": {
+      "variables": {},
+      "query": "mutation test"
+    }
+  }
+]
