@@ -19,13 +19,23 @@ const SecurityCoverage = () => {
   const canManage = ability.can(ACTIONS.MANAGE, SUBJECTS.TENANT_SETTINGS);
 
   const [requireSocApproval, setRequireSocApproval] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    let current = true;
+    setLoaded(false);
     fetchSecurityCoverageSettings().then((response: { data: SecurityCoverageSettingsOutput }) => {
-      setRequireSocApproval(response.data.security_coverage_require_soc_approval);
+      if (current) {
+        setRequireSocApproval(response.data.security_coverage_require_soc_approval);
+        setLoaded(true);
+      }
+    }).catch(() => {
     });
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [isEnterpriseEdition]);
 
   const toggle = (checked: boolean) => {
     const previous = requireSocApproval;
@@ -90,7 +100,7 @@ const SecurityCoverage = () => {
               </div>
               <Switch
                 checked={isEnterpriseEdition && requireSocApproval}
-                disabled={!isEnterpriseEdition || !canManage || saving}
+                disabled={!isEnterpriseEdition || !canManage || !loaded || saving}
                 onCheckedChange={checked => toggle(checked === true)}
                 aria-label={t('Require SOC approval for scenarios from OpenCTI Security Coverages')}
               />
