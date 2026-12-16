@@ -4,15 +4,29 @@ import { download } from '../../../../utils/utils';
 
 export type DashboardFormat = 'png' | 'pdf';
 
+const WIDGET_READY_TIMEOUT_MS = 30_000;
+export const CAPTURE_TIMEOUT_MS = 30_000;
+
+const getAbortError = (signal: AbortSignal) => (
+  signal.reason instanceof Error
+    ? signal.reason
+    : new Error('Dashboard export cancelled')
+);
+
 const waitForWidgets = async (grid: HTMLElement, count: number, signal: AbortSignal) => {
-  const deadline = Date.now() + 30000;
+  signal.throwIfAborted();
+  const deadline = Date.now() + WIDGET_READY_TIMEOUT_MS;
   const fonts = document.fonts?.ready;
   let fontsReady = !fonts;
-  fonts?.then(() => { fontsReady = true; });
+  fonts?.then(() => {
+    fontsReady = true;
+  });
   let readySince = 0;
   let lastChange = Date.now();
   // ApexCharts animates SVG geometry and count-up widgets update text nodes.
-  const observer = new MutationObserver(() => { lastChange = Date.now(); });
+  const observer = new MutationObserver(() => {
+    lastChange = Date.now();
+  });
   observer.observe(grid, {
     subtree: true,
     childList: true,
@@ -20,8 +34,13 @@ const waitForWidgets = async (grid: HTMLElement, count: number, signal: AbortSig
     attributeFilter: ['d', 'transform', 'width', 'height', 'x', 'y', 'r', 'stroke-dashoffset'],
   });
   let timer: ReturnType<typeof setInterval> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
+      onAbort = () => {
+        reject(getAbortError(signal));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
       timer = setInterval(() => {
         const now = Date.now();
         if (signal.aborted || now >= deadline) {
@@ -40,6 +59,7 @@ const waitForWidgets = async (grid: HTMLElement, count: number, signal: AbortSig
     });
   } finally {
     clearInterval(timer);
+    if (onAbort) signal.removeEventListener('abort', onAbort);
     observer.disconnect();
   }
 };
@@ -52,20 +72,34 @@ const includeInExport = (node: HTMLElement) => {
     && node.parentElement?.firstElementChild?.matches('.MuiTypography-h4'));
 };
 
-const captureGrid = async (grid: HTMLElement, backgroundColor: string) => {
+const captureGrid = async (grid: HTMLElement, backgroundColor: string, signal: AbortSignal) => {
+  signal.throwIfAborted();
   // ApexCharts legends use data: attributes that need a bound XML prefix.
   const addNamespace = !grid.hasAttribute('xmlns:data');
   if (addNamespace) grid.setAttribute('xmlns:data', 'ApexChartsNS');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   try {
-    const png = await toBlob(grid, {
-      backgroundColor,
-      width: grid.scrollWidth,
-      height: grid.scrollHeight,
-      filter: includeInExport,
+    const png = await new Promise<Blob | null>((resolve, reject) => {
+      onAbort = () => {
+        reject(getAbortError(signal));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      timer = setTimeout(() => {
+        reject(new Error('Dashboard capture timed out'));
+      }, CAPTURE_TIMEOUT_MS);
+      Promise.resolve(toBlob(grid, {
+        backgroundColor,
+        width: grid.scrollWidth,
+        height: grid.scrollHeight,
+        filter: includeInExport,
+      })).then(resolve, reject);
     });
     if (!png) throw new Error('Empty dashboard capture');
     return png;
   } finally {
+    clearTimeout(timer);
+    if (onAbort) signal.removeEventListener('abort', onAbort);
     if (addNamespace) grid.removeAttribute('xmlns:data');
   }
 };
@@ -95,7 +129,7 @@ export const exportDashboard = async (
 ) => {
   await waitForWidgets(grid, count, signal);
   signal.throwIfAborted();
-  const png = await captureGrid(grid, backgroundColor);
+  const png = await captureGrid(grid, backgroundColor, signal);
   signal.throwIfAborted();
   const file = format === 'pdf' ? await toPdf(png) : png;
   signal.throwIfAborted();

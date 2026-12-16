@@ -2,7 +2,7 @@ import { toBlob } from 'html-to-image';
 import { PDFDict, PDFDocument, PDFName, PDFStream } from 'pdf-lib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type DashboardFormat, exportDashboard } from '../../../../../admin/components/workspaces/custom_dashboards/dashboard-export';
+import { CAPTURE_TIMEOUT_MS, type DashboardFormat, exportDashboard } from '../../../../../admin/components/workspaces/custom_dashboards/dashboard-export';
 import { download } from '../../../../../utils/utils';
 
 vi.mock('html-to-image', () => ({ toBlob: vi.fn() }));
@@ -12,8 +12,8 @@ vi.mock('../../../../../utils/utils', () => ({ download: vi.fn() }));
 const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4zwAE/wEHAAH/4iOeWQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
 const png = new Blob([bytes], { type: 'image/png' });
 
-const capture = async (grid: HTMLElement, format: DashboardFormat) => {
-  const result = exportDashboard(grid, 1, 'Ops:East/West', format, '#123456', new AbortController().signal);
+const capture = async (grid: HTMLElement, format: DashboardFormat, signal = new AbortController().signal) => {
+  const result = exportDashboard(grid, 1, 'Ops:East/West', format, '#123456', signal);
   await vi.advanceTimersByTimeAsync(0);
   vi.advanceTimersByTime(2000);
   await result;
@@ -33,16 +33,31 @@ describe('dashboard export', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.resetAllMocks();
   });
 
   it('keeps titles, badges and metrics while capturing the full grid as PNG', async () => {
+    // Arrange
+    const controller = new AbortController();
+    const addListenerSpy = vi.spyOn(controller.signal, 'addEventListener');
+    const removeListenerSpy = vi.spyOn(controller.signal, 'removeEventListener');
     vi.mocked(toBlob).mockImplementationOnce(async (node) => {
       expect(node.getAttribute('xmlns:data')).toBe('ApexChartsNS');
       return png;
     });
-    await capture(grid, 'png');
+
+    // Act
+    await capture(grid, 'png', controller.signal);
+
+    // Assert
     expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(addListenerSpy).toHaveBeenCalled();
+    expect(removeListenerSpy).toHaveBeenCalledTimes(addListenerSpy.mock.calls.length);
+    for (const [event, listener] of addListenerSpy.mock.calls) {
+      expect(removeListenerSpy).toHaveBeenCalledWith(event, listener);
+    }
     const options = vi.mocked(toBlob).mock.calls[0][1]!;
     expect(options).toMatchObject({
       width: 800,
@@ -78,9 +93,80 @@ describe('dashboard export', () => {
     vi.mocked(toBlob).mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(null).mockResolvedValueOnce(new Blob(['invalid']));
     await expect(capture(grid, 'png')).rejects.toThrow('failed');
     expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
     await expect(capture(grid, 'png')).rejects.toThrow();
     expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
     await expect(capture(grid, 'pdf')).rejects.toBeDefined();
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('times out a stalled toBlob capture and cleans up timers, listeners and temporary namespace', async () => {
+    // Arrange
+    const controller = new AbortController();
+    const addListenerSpy = vi.spyOn(controller.signal, 'addEventListener');
+    const removeListenerSpy = vi.spyOn(controller.signal, 'removeEventListener');
+    const stalled = Promise.withResolvers<Blob | null>();
+    vi.mocked(toBlob).mockReturnValueOnce(stalled.promise);
+
+    // Act
+    const result = exportDashboard(grid, 1, 'Ops:East/West', 'png', '#123456', controller.signal);
+    result.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    // Assert in-flight state
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(grid.getAttribute('xmlns:data')).toBe('ApexChartsNS');
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Act timeout
+    await vi.advanceTimersByTimeAsync(CAPTURE_TIMEOUT_MS);
+    await expect(result).rejects.toThrow('Dashboard capture timed out');
+    stalled.reject(new Error('late failure'));
+    await Promise.resolve();
+
+    // Assert cleanup
+    expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(addListenerSpy).toHaveBeenCalled();
+    expect(removeListenerSpy).toHaveBeenCalledTimes(addListenerSpy.mock.calls.length);
+    for (const [event, listener] of addListenerSpy.mock.calls) {
+      expect(removeListenerSpy).toHaveBeenCalledWith(event, listener);
+    }
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('cancels a stalled toBlob capture on abort and cleans up timers, listeners and temporary namespace', async () => {
+    // Arrange
+    const controller = new AbortController();
+    const addListenerSpy = vi.spyOn(controller.signal, 'addEventListener');
+    const removeListenerSpy = vi.spyOn(controller.signal, 'removeEventListener');
+    const stalled = Promise.withResolvers<Blob | null>();
+    vi.mocked(toBlob).mockReturnValueOnce(stalled.promise);
+
+    // Act
+    const result = exportDashboard(grid, 1, 'Ops:East/West', 'png', '#123456', controller.signal);
+    result.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    // Assert in-flight state
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(grid.getAttribute('xmlns:data')).toBe('ApexChartsNS');
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Act abort before timeout
+    controller.abort();
+    await expect(result).rejects.toThrow();
+    stalled.resolve(png);
+    await Promise.resolve();
+
+    // Assert cleanup
+    expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(addListenerSpy).toHaveBeenCalled();
+    for (const [event, listener] of addListenerSpy.mock.calls) {
+      expect(removeListenerSpy).toHaveBeenCalledWith(event, listener);
+    }
     expect(download).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CustomDashboardContext, type CustomDashboardContextType } from '../../../../../admin/components/workspaces/custom_dashboards/CustomDashboardContext';
 import CustomDashboardReactLayout from '../../../../../admin/components/workspaces/custom_dashboards/CustomDashboardReactLayout';
+import { CAPTURE_TIMEOUT_MS } from '../../../../../admin/components/workspaces/custom_dashboards/dashboard-export';
 import Chart from '../../../../../components/Chart';
 import Loader from '../../../../../components/Loader';
 import { MESSAGING$ } from '../../../../../utils/Environment';
@@ -181,6 +182,50 @@ describe('read-only dashboard export', () => {
     await advance(200);
     expect(download).not.toHaveBeenCalled();
     expect(MESSAGING$.notifyError).not.toHaveBeenCalled();
+    expect(disabled()).toBe(false);
+  });
+
+  it('times out a stalled capture, restores lazy rendering and permits a successful retry', async () => {
+    // Arrange
+    const stalled = Promise.withResolvers<Blob | null>();
+    vi.mocked(toBlob).mockReturnValueOnce(stalled.promise);
+    const { container } = render(dashboard(['first', 'last']));
+    await advance(200);
+    const grid = container.querySelector('.dashboard-container')!;
+
+    // Act: start export and finish loading widgets so toBlob is reached and stalls
+    startExport();
+    act(() => finishLoading());
+    await act(async () => {
+      chart.resolve();
+      await vi.dynamicImportSettled();
+    });
+    await advance(2200);
+
+    // Assert: capture is in flight with temporary namespace and Export disabled
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(grid.getAttribute('xmlns:data')).toBe('ApexChartsNS');
+    expect(screen.getByText('Final chart')).toBeTruthy();
+    expect(disabled()).toBe(true);
+
+    // Act: exceed capture timeout
+    await advance(CAPTURE_TIMEOUT_MS);
+
+    // Assert: error reported, namespace removed, lazy rendering restored, Export re-enabled
+    expect(MESSAGING$.notifyError).toHaveBeenCalledTimes(1);
+    expect(download).not.toHaveBeenCalled();
+    expect(grid.hasAttribute('xmlns:data')).toBe(false);
+    expect(screen.queryByText('Final chart')).toBeNull();
+    expect(disabled()).toBe(false);
+
+    // Act: retry export
+    startExport();
+    act(() => finishLoading());
+    await advance(2200);
+
+    // Assert: retry succeeds and UI resets
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Final chart')).toBeNull();
     expect(disabled()).toBe(false);
   });
 });
