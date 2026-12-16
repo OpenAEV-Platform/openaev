@@ -1,5 +1,6 @@
 package io.openaev.importer;
 
+import static io.openaev.injectors.email.EmailContract.EMAIL_DEFAULT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -11,9 +12,11 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Variable;
+import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.ScenarioRepository;
@@ -41,19 +44,19 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Imports a scenario and a simulation exported by the platform before the move to Jackson 3, frozen
- * in {@code importer-v1/import-*-ms001.json}: a bundle exported by an older release must still
- * import once the platform reads it with another mapper.
+ * A scenario and a simulation exported by the platform, frozen in {@code importer-v1/
+ * import-*-ms001.json}: a bundle an earlier release exported keeps importing whole.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
-@DisplayName("Bundles exported before the Jackson 3 migration still import")
+@DisplayName("Exported bundles import whole")
 class V1_ExportedBundleImportTest extends IntegrationTest {
 
   private static final String SCENARIO_BUNDLE =
       "src/test/resources/importer-v1/import-scenario-ms001.json";
   private static final String SIMULATION_BUNDLE =
       "src/test/resources/importer-v1/import-simulation-ms001.json";
+  private static final String BUNDLE_DOCUMENT_NAME = "A document";
 
   @Autowired private V1_DataImporter importer;
   @Autowired private ScenarioRepository scenarioRepository;
@@ -61,6 +64,7 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
   @Autowired private InjectRepository injectRepository;
   @Autowired private TagRepository tagRepository;
   @Autowired private VariableRepository variableRepository;
+  @Autowired private DocumentRepository documentRepository;
   @Autowired private InjectorContractFixture injectorContractFixture;
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
 
@@ -76,6 +80,7 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
     importer.importData(
         TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
         bundle,
+        // The bundle's document has no file in the archive: the import skips it
         new HashMap<>(),
         null,
         null,
@@ -92,15 +97,29 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
         .toList();
   }
 
+  private long bundleDocuments() {
+    return StreamSupport.stream(documentRepository.findAll().spliterator(), false)
+        .filter(document -> BUNDLE_DOCUMENT_NAME.equals(document.getName()))
+        .count();
+  }
+
   private void assertImportedInject(Collection<Inject> injects, String title) {
     assertThat(injects).hasSize(1);
     Inject inject = injects.iterator().next();
     assertThat(inject.getTitle()).isEqualTo(title);
+    assertThat(inject.getDescription()).isEqualTo(title + " description");
+    assertThat(inject.getCountry()).isEqualTo("France");
+    assertThat(inject.getCity()).isEqualTo("Lyon");
+    assertThat(inject.isEnabled()).isTrue();
+    assertThat(inject.isAllTeams()).isFalse();
+    assertThat(inject.getDependsDuration()).isEqualTo(120L);
     assertThat(inject.getContent().get("subject").asText()).isEqualTo("reference");
-    assertThat(inject.getInjectorContract()).isPresent();
+    assertThat(inject.getContent().get("body").asText()).isEqualTo("<p>reference</p>");
+    assertThat(inject.getInjectorContract()).map(InjectorContract::getId).contains(EMAIL_DEFAULT);
     assertThat(inject.getTags())
         .extracting(io.openaev.database.model.Tag::getName)
         .containsExactly(title + "-tag");
+    assertThat(inject.getDocuments()).isEmpty();
   }
 
   @Nested
@@ -109,8 +128,11 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
 
     @Test
     @Tag("rfc_oaev_0002_tst_027")
-    @DisplayName("given a scenario exported on main, when imported, then it is created whole")
-    void given_scenarioExportedOnMain_should_importScenario() throws Exception {
+    @DisplayName("given an exported scenario, when imported, then every field is created")
+    void given_exportedScenario_should_importEveryField() throws Exception {
+      // Arrange
+      long documentsBefore = bundleDocuments();
+
       // Act
       importBundle(SCENARIO_BUNDLE);
 
@@ -122,6 +144,14 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
               .findFirst()
               .orElseThrow();
       assertThat(scenario.getDescription()).isEqualTo("A crisis scenario for my enterprise");
+      assertThat(scenario.getSubtitle()).isEqualTo("ms001 scenario subtitle");
+      assertThat(scenario.getCategory()).isEqualTo("crisis-communication");
+      assertThat(scenario.getMainFocus()).isEqualTo(Scenario.MAIN_FOCUS_INCIDENT_RESPONSE);
+      assertThat(scenario.getSeverity()).isEqualTo(Scenario.SEVERITY.high);
+      assertThat(scenario.getHeader()).isEqualTo("ms001 scenario header");
+      assertThat(scenario.getFooter()).isEqualTo("ms001 scenario footer");
+      assertThat(scenario.isLessonsEnabled()).isTrue();
+      assertThat(scenario.isLessonsAnonymized()).isTrue();
       assertImportedInject(
           injectRepository.findByScenarioId(scenario.getId()), "ms001-scenario-inject");
       assertThat(tagRepository.findByNameIgnoreCase("ms001-scenario-inject-tag")).hasSize(1);
@@ -130,6 +160,7 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
                   v -> v.getScenario() != null && v.getScenario().getId().equals(scenario.getId())))
           .extracting(Variable::getKey, Variable::getValue)
           .containsExactly(tuple("variable_key", "variable value"));
+      assertThat(bundleDocuments()).isEqualTo(documentsBefore);
     }
   }
 
@@ -139,8 +170,11 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
 
     @Test
     @Tag("rfc_oaev_0002_tst_027")
-    @DisplayName("given a simulation exported on main, when imported, then it is created whole")
-    void given_simulationExportedOnMain_should_importSimulation() throws Exception {
+    @DisplayName("given an exported simulation, when imported, then every field is created")
+    void given_exportedSimulation_should_importEveryField() throws Exception {
+      // Arrange
+      long documentsBefore = bundleDocuments();
+
       // Act
       importBundle(SIMULATION_BUNDLE);
 
@@ -154,6 +188,14 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
               .findFirst()
               .orElseThrow();
       assertThat(simulation.getDescription()).isEqualTo("A crisis exercise for my enterprise");
+      assertThat(simulation.getSubtitle()).isEqualTo("ms001 simulation subtitle");
+      assertThat(simulation.getCategory()).isEqualTo("crisis-communication");
+      assertThat(simulation.getMainFocus()).isEqualTo(Scenario.MAIN_FOCUS_INCIDENT_RESPONSE);
+      assertThat(simulation.getSeverity()).isEqualTo(Scenario.SEVERITY.high);
+      assertThat(simulation.getHeader()).isEqualTo("ms001 simulation header");
+      assertThat(simulation.getFooter()).isEqualTo("ms001 simulation footer");
+      assertThat(simulation.isLessonsEnabled()).isTrue();
+      assertThat(simulation.isLessonsAnonymized()).isTrue();
       assertImportedInject(
           injectRepository.findByExerciseId(simulation.getId()), "ms001-simulation-inject");
       assertThat(tagRepository.findByNameIgnoreCase("ms001-simulation-inject-tag")).hasSize(1);
@@ -164,6 +206,7 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
                           && v.getExercise().getId().equals(simulation.getId())))
           .extracting(Variable::getKey, Variable::getValue)
           .containsExactly(tuple("variable_key", "variable value"));
+      assertThat(bundleDocuments()).isEqualTo(documentsBefore);
     }
   }
 }
