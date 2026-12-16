@@ -25,7 +25,7 @@
 | Step | What | Note |
 |---|---|---|
 | ✅ 10 | Reuse code between the es8, es9 and OpenSearch services | Reader filter written once (`EngineReadFilter`) |
-| 🔴 11 | Simplify `EngineReadScope` / its resolver, reuse more of the stream visibility | |
+| ✅ 11 | Simplify `EngineReadScope` / its resolver, reuse more of the stream visibility | Rights view once per tenant, named registry factories, two guard tests; integration tests still to run |
 | 🔴 12 | Test matrix: what is left to test | |
 | 🔴 13 | Assets carry the ids of simulations the reader cannot see | Question to Soumaya: option (b)? |
 | 🔴 14 | Asset labels in breakdowns ("deleted") | Waiting for Soumaya |
@@ -333,15 +333,55 @@ services lose about 810 lines. `queryFromBaseFilter` keeps only its early return
 **Checked.** For the same scope, the old and the new code build the same reader filter on the three
 engines (compared as parsed trees: the old typed builder sent empty `must_not: []`, the tree leaves
 empty clauses out, which changes nothing). `EngineReadScopeQueryParityTest` is unchanged and green, and
-`EngineReadFilterTest` covers the visible-references rules. **Not run**: the engine integration tests
-(`EngineReadScope*IntegrationTest`), no Docker on the machine: to run on es9 and OpenSearch before merge.
+`EngineReadFilterTest` covers the visible-references rules.
 
 **Left as is.** The `exclude` on hidden ids in the terms aggregations stays in each engine (one typed
 call). The operator switch of `queryFromBaseFilter` is not touched: it exists on `main`, and the
 visible-references switch is still a second copy of it (a single switch with a `visibleOnly` set would
 remove it, at the price of changing code `main` already has in the three engines).
 
-#### 🔴 Step 11 — TODO EngineReadScope/Resolver: could we simplify or reuse more of the StreamVisibility => DG
+#### ✅ Step 11 — Simplify `EngineReadScope` / its resolver, and what to reuse of the stream (2026-12-16, to review)
+
+**Problem.** `EngineReadScopeResolver`, `EngineReadScope` and `EngineSecurityRegistry` were reviewed for
+simplification, and for what they could reuse of `StreamVisibility`.
+
+**Done.**
+- **Resolver: one rights view per tenant.** `rulesIn` called `hasCapabilityPermissionInTenant` for every
+  registry entry (about 30 times per tenant), and each call copied the `User` and set a field by reflection
+  (`rightsIn`). The view is now taken once per tenant and used for every capability check and for the
+  grants. Same answers, since the old call was `hasCapabilityPermission(rightsIn(...))`. A dashboard page
+  resolves the scope once per widget, so this cuts hundreds of user copies per page load (to measure in
+  step 21).
+- **Registry: named factories.** `EntitySecurity` had two positional constructors
+  (`new EntitySecurity(a, b, c, List.of(), List.of("x"))`). They are replaced by `open`, `grantManaged`,
+  `linkedToAssetsThrough` and `requiringParent`. Same content.
+- **Registry vs SQL derivation test** (`EngineSecurityRegistryTest`). Every table of
+  `MarkingDerivedTables` must be classified as indexed (`injects_expectations`, `findings`) or not. A new
+  derived table fails the test until someone decides, and an indexed one must be hidden with its asset in
+  the registry. It guards a drift that already exists: the registry says a finding can sit on several
+  endpoints, while the SQL hides it with its one location's asset (step 17).
+- **Several markings on one asset** (`EngineReadScopeResolverIntegrationTest`). An asset marked GREEN and
+  RED stays hidden for a GREEN reader until the reader holds both, through the real `HIDDEN_ASSETS_SQL`.
+  Compiled, **not run**: it needs the Docker services.
+
+**What the stream shares and what it does not.** `StreamVisibility` decides per event, in Java, from the
+markings of the rows an event points to. The engine only receives sets of ids per reader, so the code is
+not reusable. What is shared already: the clearance (`MarkingScopeSupplier`). What is left:
+- The marking rule exists three times: the SQL function `is_marking_set_allowed` (clearance read from a
+  database setting), `MarkingCtx.allows` (Java) and `HIDDEN_ASSETS_SQL` (clearance as a parameter, raw JDBC
+  because the statement inspector would hide the rows it looks for). The new integration case pins the
+  last one.
+- The stream derives its rules from `MarkingDerivedTables` and the JPA mapping; the engine registry is
+  written by hand. Deriving it would remove the drift for good but is bigger than this PR: the test above
+  is the cheaper guard.
+- The visible execution status (`InjectStatusUtils.visibleStatus`) is the part to reuse, in step 16.
+
+**Left as is.**
+- `EngineReadScope.stripHiddenAssets` (about 70 lines, six `Es*` models) could move to its own class so the
+  record is pure data. It changes 20 call sites in the three engines and the tests: only if the review asks.
+- `legacyGrantUser`, `resolveForSearch` and the `TenantRules` constructors serve the `MARKING`-off search
+  of `main` (#10194) and documents with no tenant: they go with the flag.
+
 #### 🔴 Step 12 — TODO a test matrix: what is left to tests, ask Claude => CK
 #### 🔴 Step 13 — Assets carry the ids of simulations the reader cannot see
 

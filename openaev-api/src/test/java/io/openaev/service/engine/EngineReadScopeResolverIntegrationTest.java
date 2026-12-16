@@ -255,6 +255,26 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
       assertThat(findings).contains(findingOnGreen).doesNotContain(findingOnRed);
       assertThat(count).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("given an asset marked GREEN and RED, should hide it until the reader holds both")
+    void given_assetWithTwoMarkings_should_hideItUntilEveryMarkingIsHeld() {
+      // -- ARRANGE --
+      String both = endpoint(DEFAULT_TENANT, "green-and-red").persist().get().getId();
+      entityManager.flush();
+      mark(both, tlpGreen, tlpRed);
+
+      // -- ACT --
+      Set<String> hiddenWithGreen =
+          resolver.resolve(DEFAULT_CTX).tenantRules().get(DEFAULT_TENANT).hiddenAssetIds();
+      grant(tlpRed);
+      Set<String> hiddenWithGreenAndRed =
+          resolver.resolve(DEFAULT_CTX).tenantRules().get(DEFAULT_TENANT).hiddenAssetIds();
+
+      // -- ASSERT --
+      assertThat(hiddenWithGreen).contains(both);
+      assertThat(hiddenWithGreenAndRed).doesNotContain(both);
+    }
   }
 
   @Nested
