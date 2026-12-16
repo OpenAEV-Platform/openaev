@@ -35,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,6 +89,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
   class ReadEndpoints {
 
     @Test
+    @Tag("rfc_oaev_0002_tst_001")
     @DisplayName("given a scenario, when read, then its JSON matches the reference")
     void given_a_scenario_should_return_the_reference_json() throws Exception {
       // Arrange
@@ -107,6 +109,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
     }
 
     @Test
+    @Tag("rfc_oaev_0002_tst_001")
     @DisplayName("given a simulation, when read, then its JSON matches the reference")
     void given_a_simulation_should_return_the_reference_json() throws Exception {
       // Arrange
@@ -120,6 +123,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
     }
 
     @Test
+    @Tag("rfc_oaev_0002_tst_001")
     @DisplayName("given an inject of a simulation, when read, then its JSON matches the reference")
     void given_an_inject_should_return_the_reference_json() throws Exception {
       // Arrange
@@ -133,6 +137,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
     }
 
     @Test
+    @Tag("rfc_oaev_0002_tst_001")
     @DisplayName("given an atomic testing, when read, then its JSON matches the reference")
     void given_an_atomic_testing_should_return_the_reference_json() throws Exception {
       // Arrange
@@ -148,6 +153,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
     }
 
     @Test
+    @Tag("rfc_oaev_0002_tst_001")
     @DisplayName("given a finding, when read, then its JSON matches the reference")
     void given_a_finding_should_return_the_reference_json() throws Exception {
       // Arrange
@@ -175,6 +181,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
   class Export {
 
     @Test
+    @Tag("rfc_oaev_0002_tst_001")
     @DisplayName("given a simulation, when exported, then the exported JSON matches the reference")
     void given_a_simulation_should_export_the_reference_json() throws Exception {
       // Arrange

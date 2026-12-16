@@ -26,6 +26,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.mockito.Mockito;
@@ -88,6 +89,7 @@ class AuditLogJsonReferenceTest extends IntegrationTest {
   class EntityChange {
 
     @Test
+    @Tag("rfc_oaev_0002_tst_004")
     @WithMockUser(
         autoJoinDefaultTenant = true,
         withCapabilities = {
