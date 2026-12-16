@@ -16,12 +16,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import net.javacrumbs.jsonunit.core.Option;
 
 /**
  * Reference files under {@code src/test/resources/json-contract}; {@code
- * -Dopenaev.json-contract.record=true} writes them from the current code, then fails the test.
+ * -Dopenaev.json-contract.record=true} writes those that differ from the current code and fails.
  */
 public final class JsonReferenceFiles {
 
@@ -47,32 +48,28 @@ public final class JsonReferenceFiles {
     }
   }
 
-  /**
-   * Checks {@code actual} is the exact text of the reference file at {@code path}, or writes it
-   * there when recording.
-   */
+  /** Checks {@code actual} is the exact text of the reference file at {@code path}. */
   public static void assertSameText(String path, String actual) {
-    if (record(path, actual)) {
-      return;
-    }
-    assertEquals(read(path), actual, differs(path));
+    check(path, actual, expected -> assertEquals(expected, actual, differs(path)));
   }
 
   /**
    * Checks {@code actual} holds the same JSON as the reference file at {@code path}: same keys,
    * same values with the same JSON types, same array order. The order of the keys of an object is
    * not compared: for a property read from a getter it follows the JVM's reflection order, which
-   * changes between runs on the same code. Writes the file instead when recording.
+   * changes between runs on the same code.
    */
   public static void assertSameJson(String path, String actual, Option... options) {
-    if (record(path, actual)) {
-      return;
-    }
-    var assertion = assertThatJson(actual).as(differs(path));
-    if (options.length > 0) {
-      assertion = assertion.when(options[0], Arrays.copyOfRange(options, 1, options.length));
-    }
-    assertion.isEqualTo(read(path));
+    check(
+        path,
+        actual,
+        expected -> {
+          var assertion = assertThatJson(actual).as(differs(path));
+          if (options.length > 0) {
+            assertion = assertion.when(options[0], Arrays.copyOfRange(options, 1, options.length));
+          }
+          assertion.isEqualTo(expected);
+        });
   }
 
   /**
@@ -86,19 +83,30 @@ public final class JsonReferenceFiles {
     assertSameJson(path, indent(withoutVolatileValues(json)));
   }
 
-  private static boolean record(String path, String actual) {
+  // When recording, a file that still matches is left alone, so the test goes on to its next
+  // reference; a file that differs is written, then the test fails.
+  private static void check(String path, String actual, Consumer<String> sameAs) {
     if (!Boolean.getBoolean(RECORD_PROPERTY)) {
-      return false;
+      sameAs.accept(read(path));
+      return;
     }
     assertNull(System.getenv("CI"), "references are never recorded on CI");
     Path file = recordRoot().resolve(path);
     try {
+      if (Files.exists(file)) {
+        try {
+          sameAs.accept(Files.readString(file).stripTrailing());
+          return;
+        } catch (AssertionError differs) {
+          // recorded below
+        }
+      }
       Files.createDirectories(file.getParent());
       Files.writeString(file, actual + "\n");
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    return fail("recorded " + file + "; rerun without -D" + RECORD_PROPERTY);
+    fail("recorded " + file + "; rerun without -D" + RECORD_PROPERTY);
   }
 
   // The source folder of the references, found from the compiled test classes
