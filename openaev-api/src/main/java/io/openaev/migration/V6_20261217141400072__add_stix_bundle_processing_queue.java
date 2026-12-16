@@ -6,7 +6,7 @@ import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
 @Component
-public class V6_20261214141400072__add_stix_bundle_processing_queue extends BaseJavaMigration {
+public class V6_20261217141400072__add_stix_bundle_processing_queue extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
