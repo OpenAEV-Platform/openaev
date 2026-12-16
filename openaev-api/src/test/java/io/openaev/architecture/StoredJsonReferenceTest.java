@@ -8,8 +8,8 @@ import static io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.tableOf;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -296,13 +296,12 @@ class StoredJsonReferenceTest extends IntegrationTest {
       }
       entityManager.clear();
 
-      assertFalse(entityManager.contains(entity), "the session must load the row, not return it");
-
       // Act
       Object loaded = entityManager.find(entity.getClass(), id);
 
       // Assert
       assertNotNull(loaded);
+      assertNotSame(entity, loaded, "the session must load the row, not return the saved entity");
       Map<String, Object> actual = storedValues(loaded, aCase.type());
       // A String-typed field holds JSON text that jsonb reformats: compare it as JSON, which still
       // fails on JSON stored as an encoded string.
