@@ -1,0 +1,25 @@
+[
+  {
+    "method": "POST",
+    "uri": "/public_api/v1/scripts/run_script",
+    "body": {
+      "request_data": {
+        "filters": [
+          {
+            "field": "endpoint_id_list",
+            "operator": "in",
+            "value": [
+              "endpoint-1"
+            ]
+          }
+        ],
+        "script_uid": "script-1",
+        "parameters_values": {
+          "commands_list": [
+            "powershell.exe -EncodedCommand d2hvYW1p"
+          ]
+        }
+      }
+    }
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "method": "POST",
+    "uri": "/remote-scripts/execute",
+    "body": {
+      "filter": {
+        "uuids": [
+          "agent-1"
+        ],
+        "tenant": true
+      },
+      "data": {
+        "inputParams": "whoami",
+        "scriptId": "script-1",
+        "outputDestination": "SentinelCloud",
+        "taskDescription": "OpenAEV Script"
+      }
+    }
+  }
+]
