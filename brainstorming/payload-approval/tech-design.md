@@ -577,11 +577,13 @@ The full column list is in the spike, §4.1.
   draft's own state has a `draft_` prefix.
 - **Not mirrored**, because they belong to a version or an identity: `payload_version`, `payload_content_hash`,
   `payload_status`, `payload_identity`, `payload_base`, grants, origin columns.
-- **Child tables** mirror detection remediations and the three levels of output parsers, `ON DELETE CASCADE`.
+- **Child tables** mirror detection remediations, the three levels of output parsers and the tags of an output
+  element, `ON DELETE CASCADE`.
 - **Tags, attack patterns, domains** sit on the injector contract of a version; a draft has none, so it gets three
   join tables. Real FKs: a deleted tag or document is caught by the database, not at publish.
-- **8 tenant tables** (`payload_drafts`, 4 child tables, 3 join tables), all through the `add-tenant-table` skill:
-  `TenantBase`, scoped entrypoints, statement inspector, two-tenant isolation test.
+- **9 tables, one tenant table**: `payload_drafts` carries `tenant_id` and follows the `add-tenant-table` skill
+  (`TenantBase`, gated by the statement inspector, two-tenant isolation test). Its 5 child tables and 3 join tables
+  carry no `tenant_id`, as the children of `payloads` carry none: they are reached only through their draft.
 - **`content_changes`** gains `content_change_draft` (FK, `ON DELETE SET NULL`), `content_change_draft_name`,
   `content_change_comment`, and its version column becomes nullable (§7).
 - **No change to `payloads`.**

@@ -253,8 +253,9 @@ Notes:
   payload, and `ON DELETE CASCADE`.
 - **Tags, attack patterns, domains**: join tables on the draft, because on a version they sit on its injector
   contract and a draft has none. Real FKs: deleting a tag removes it from drafts, as it does from contracts.
-- **Tenant tables**: every new table has `tenant_id` not null and follows the `add-tenant-table` skill (scoped
-  entrypoints, statement inspector, two-tenant isolation test).
+- **Tenant table**: `payload_drafts` has `tenant_id` not null and follows the `add-tenant-table` skill (scoped
+  entrypoints, statement inspector, two-tenant isolation test). The child and join tables carry no `tenant_id`, as
+  the children of `payloads` carry none: they are reached only through their draft.
 - **The draft always pinpoints the version it was copied from**, whatever the way it was started:
 
   | `draft_origin` | Started by | `draft_identity` | `draft_copied_from` | At publish |
@@ -733,7 +734,7 @@ Two guards to add as tests:
       serves it.
 - [ ] Migration on `content_changes`: `content_change_draft`, `content_change_draft_name`, `content_change_comment`,
       `content_change_version` nullable.
-- [ ] Migration: `payload_drafts` and its 4 child tables + 3 join tables (tenant table skill), capability backfill for
+- [ ] Migration: `payload_drafts` (tenant table skill), its 5 child tables and 3 join tables, capability backfill for
       roles with `MANAGE_` or `DELETE_THREAT_ARSENALS`.
 - [ ] Scenario import without `APPROVE`: refused with the list of unpublished payloads, nothing written; after those
       payloads are published (an `IMPORT` draft not edited in review keeps the file's content hash), the same file

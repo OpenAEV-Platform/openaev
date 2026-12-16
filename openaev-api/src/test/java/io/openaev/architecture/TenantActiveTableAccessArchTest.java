@@ -488,6 +488,7 @@ class TenantActiveTableAccessArchTest {
           "catalog_releases",
           "parameters",
           "payload_identities",
+          "payload_drafts",
           "workflows",
           "steps",
           "conditions",
@@ -2925,7 +2926,10 @@ class TenantActiveTableAccessArchTest {
               // Reads the identity it is handed by the catalogue, to describe the change:
               io.openaev.service.catalog.event.ContentChangePublisher.class,
               // Subquery of the Available tab search, run by CatalogPayloadOfferService:
-              io.openaev.database.specification.CatalogItemSpecification.class)
+              io.openaev.database.specification.CatalogItemSpecification.class,
+              // The identity a draft is published into, an association read through the draft,
+              // which payload_drafts already scopes:
+              io.openaev.database.model.payload.draft.PayloadDraft.class)
           .should()
           .dependOnClassesThat()
           .areAssignableTo(PayloadIdentity.class)
@@ -4644,6 +4648,18 @@ class TenantActiveTableAccessArchTest {
           .because(
               "payload_revocations is tenant-active: an accessor without a tenant scope silently"
                   + " reads zero rows. New accessors must carry a scope and be allowlisted here");
+
+  @ArchTest
+  static final ArchRule payload_drafts_repository_access_is_reviewed =
+      noClasses()
+          .that()
+          .doNotBelongToAnyOf(io.openaev.database.repository.PayloadDraftRepository.class)
+          .should()
+          .dependOnClassesThat()
+          .areAssignableTo(io.openaev.database.repository.PayloadDraftRepository.class)
+          .because(
+              "payload_drafts is tenant-active: an accessor without a tenant scope silently reads"
+                  + " zero rows. New accessors must carry a scope and be allowlisted here");
 
   @ArchTest
   static final ArchRule exercises_repository_access_is_reviewed =

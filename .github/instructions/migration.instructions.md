@@ -88,9 +88,17 @@ public class V6_20261124100000000__Add_tenant_to_alerts extends BaseJavaMigratio
 
    A new field on an indexed model needs no migration: the engine drivers add it to the existing index at boot. Re-feed only if the existing documents must carry its value.
 
+7. **Payload drafts mirror payloads**: `payload_drafts` and its child tables (`payload_draft_*`) copy the
+   content columns of `payloads` and of its child tables (`detection_remediations`, `output_parsers`,
+   `contract_output_elements`, `regex_groups`) under the same names, types and constraints. A migration
+   that adds, renames, converts or constrains one of those columns does the same on its draft mirror, in
+   the same file. `PayloadDraftMirrorTest` checks the entities, not the SQL: the review checks the
+   migration.
+
 ## Anti-Patterns
 
-- ❌ SQL files instead of Java migrations — project uses Java-based Flyway
+- ❌ SQL files instead of Java migrations
+- ❌ A migration that changes a content column of `payloads` or of its child tables without its `payload_draft*` mirror (rule 7) — project uses Java-based Flyway
 - ❌ `DROP TABLE` without `IF EXISTS`
 - ❌ `ALTER TABLE ADD COLUMN ... NOT NULL` without `DEFAULT` on existing populated table
 - ❌ Single unique constraint on tenant-scoped entity (must include `tenant_id`)
