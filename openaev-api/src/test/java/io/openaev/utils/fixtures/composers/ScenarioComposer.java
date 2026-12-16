@@ -25,6 +25,7 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
     private final List<ArticleComposer.Composer> articleComposers = new ArrayList<>();
     private final List<TagComposer.Composer> tagComposers = new ArrayList<>();
     private final List<VariableComposer.Composer> variableComposers = new ArrayList<>();
+    private final List<TeamComposer.Composer> teamComposers = new ArrayList<>();
 
     public Composer(Scenario scenario) {
       this.scenario = scenario;
@@ -74,6 +75,14 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
       return this;
     }
 
+    public Composer withTeam(TeamComposer.Composer teamComposer) {
+      teamComposers.add(teamComposer);
+      List<Team> tempTeams = new ArrayList<>(this.scenario.getTeams());
+      tempTeams.add(teamComposer.get());
+      this.scenario.setTeams(tempTeams);
+      return this;
+    }
+
     public Composer withArticle(ArticleComposer.Composer articleComposer) {
       articleComposers.add(articleComposer);
       List<Article> tempArticles = new ArrayList<>(this.scenario.getArticles());
@@ -90,12 +99,14 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
       // another one for them.
       injectComposers.forEach(composer -> composer.inheritTenant(tenant));
       articleComposers.forEach(composer -> composer.inheritTenant(tenant));
+      teamComposers.forEach(composer -> composer.inheritTenant(tenant));
       simulationComposers.forEach(composer -> composer.inheritTenant(tenant));
       // The scenario is saved, then saved again by createScenario: that second write is an UPDATE,
       // which must run in the scenario's tenant scope.
       rowTenantScope.write(
           tenant.getId(),
           () -> {
+            teamComposers.forEach(TeamComposer.Composer::persist);
             articleComposers.forEach(ArticleComposer.Composer::persist);
             simulationComposers.forEach(ExerciseComposer.Composer::persist);
             scenarioRepository.save(scenario);
@@ -110,6 +121,7 @@ public class ScenarioComposer extends ComposerBase<Scenario> {
     @Override
     public Composer delete() {
       articleComposers.forEach(ArticleComposer.Composer::delete);
+      teamComposers.forEach(TeamComposer.Composer::delete);
       injectComposers.forEach(InjectComposer.Composer::delete);
       tagComposers.forEach(TagComposer.Composer::delete);
       simulationComposers.forEach(ExerciseComposer.Composer::delete);

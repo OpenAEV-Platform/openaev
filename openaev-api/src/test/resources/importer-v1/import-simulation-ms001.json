@@ -1,29 +1,54 @@
 {
   "export_version" : 1,
   "exercise_information" : {
-    "exercise_id" : "a6593b62-9785-495b-a1f6-aed66a470511",
-    "exercise_name" : "ms001-simulation",
+    "exercise_id" : "65722210-3c07-42a6-b23e-fb158ff73bbc",
+    "exercise_name" : "reference-simulation",
     "exercise_description" : "A crisis exercise for my enterprise",
-    "exercise_subtitle" : "ms001 simulation subtitle",
+    "exercise_subtitle" : "reference simulation subtitle",
     "exercise_category" : "crisis-communication",
     "exercise_main_focus" : "incident-response",
     "exercise_severity" : "high",
     "exercise_default_kill_chain" : null,
-    "exercise_message_header" : "ms001 simulation header",
-    "exercise_message_footer" : "ms001 simulation footer",
+    "exercise_message_header" : "reference simulation header",
+    "exercise_message_footer" : "reference simulation footer",
     "exercise_lessons_anonymized" : true,
     "exercise_lessons_enabled" : true,
     "exercise_tags" : [ ],
     "exercise_documents" : [ ]
   },
-  "exercise_teams" : [ ],
+  "exercise_teams" : [ {
+    "team_id" : "54b2f806-0269-4e98-bba4-c6cbf911cb96",
+    "team_name" : "reference-simulation-team",
+    "team_description" : null,
+    "team_tags" : [ ],
+    "team_organization" : null,
+    "team_users" : [ "b14fccab-5b4e-413b-a71f-e60daab0c131" ],
+    "team_contextual" : false
+  } ],
   "exercise_objectives" : [ ],
-  "exercise_users" : [ ],
-  "exercise_organizations" : [ ],
+  "exercise_users" : [ {
+    "user_id" : "b14fccab-5b4e-413b-a71f-e60daab0c131",
+    "user_firstname" : "Reference",
+    "user_lastname" : "Player",
+    "user_lang" : "auto",
+    "user_email" : "reference-simulation-player@openaev.io",
+    "user_phone" : null,
+    "user_pgp_key" : null,
+    "user_country" : null,
+    "user_city" : null,
+    "user_tags" : [ ],
+    "user_organization" : "e52ad510-96aa-41c7-9979-2acd9478fced"
+  } ],
+  "exercise_organizations" : [ {
+    "organization_id" : "e52ad510-96aa-41c7-9979-2acd9478fced",
+    "organization_name" : "reference-simulation-organization",
+    "organization_description" : "Filigran test organization",
+    "organization_tags" : [ ]
+  } ],
   "exercise_injects" : [ {
-    "inject_id" : "f751afd1-eda9-40e6-9d36-f3e3eeb699d1",
-    "inject_title" : "ms001-simulation-inject",
-    "inject_description" : "ms001-simulation-inject description",
+    "inject_id" : "a9de7b6d-9ac2-48e9-9de9-57ab0d83d05c",
+    "inject_title" : "reference-simulation-inject",
+    "inject_description" : "reference-simulation-inject description",
     "inject_country" : "France",
     "inject_city" : "Lyon",
     "inject_enabled" : true,
@@ -40,15 +65,15 @@
         "config" : {
           "type" : "openaev_email",
           "label" : {
-            "en" : "Email",
-            "fr" : "Email"
+            "fr" : "Email",
+            "en" : "Email"
           },
           "color_dark" : "#cddc39",
           "color_light" : "#cddc39"
         },
         "label" : {
-          "en" : "Send individual mails",
-          "fr" : "Envoyer des mails individuels"
+          "fr" : "Envoyer des mails individuels",
+          "en" : "Send individual mails"
         },
         "manual" : false,
         "fields" : [ {
@@ -291,15 +316,15 @@
         "domains" : [ {
           "listened" : true,
           "domain_id" : null,
-          "domain_name" : "Tabletop",
-          "domain_color" : "#FFCC33",
+          "domain_name" : "E-mail Infiltration",
+          "domain_color" : "#FF6666",
           "domain_created_at" : null,
           "domain_updated_at" : null
         }, {
           "listened" : true,
           "domain_id" : null,
-          "domain_name" : "E-mail Infiltration",
-          "domain_color" : "#FF6666",
+          "domain_name" : "Tabletop",
+          "domain_color" : "#FFCC33",
           "domain_created_at" : null,
           "domain_updated_at" : null
         } ],
@@ -311,55 +336,78 @@
         "fr" : "Envoyer des mails individuels"
       },
       "injector_contract_manual" : false,
-      "injector_contract_content" : "{\"config\":{\"type\":\"openaev_email\",\"label\":{\"en\":\"Email\",\"fr\":\"Email\"},\"color_dark\":\"#cddc39\",\"color_light\":\"#cddc39\"},\"label\":{\"en\":\"Send individual mails\",\"fr\":\"Envoyer des mails individuels\"},\"manual\":false,\"fields\":[{\"key\":\"teams\",\"label\":\"Teams\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"type\":\"team\"},{\"key\":\"recipients\",\"label\":\"Recipients\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"type\":\"text\"},{\"key\":\"subject\",\"label\":\"Subject\",\"mandatory\":true,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"type\":\"text\"},{\"key\":\"body\",\"label\":\"Body\",\"mandatory\":true,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"richText\":true,\"type\":\"textarea\"},{\"key\":\"encrypted\",\"label\":\"Encrypted\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":false,\"type\":\"checkbox\"},{\"key\":\"attachments\",\"label\":\"Attachments\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"type\":\"attachment\"},{\"key\":\"expectations\",\"label\":\"Expectations\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"availableExpectations\":[{\"expectation_type\":\"MANUAL\",\"expectation_name\":\"Manual expectation\",\"expectation_description\":null,\"expectation_score\":100.0,\"expectation_expectation_group\":false,\"expectation_expiration_time\":86400,\"expectation_is_multi_selectable\":true,\"expectation_is_predefined\":false,\"expectation_order\":null,\"expectation_expected_security_platform_types\":[]}],\"type\":\"expectation\"}],\"variables\":[{\"key\":\"document_uri\",\"label\":\"Http user link to upload the document (only for document expectation)\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user\",\"label\":\"User that will receive the injection\",\"type\":\"Object\",\"cardinality\":\"1\",\"children\":[{\"key\":\"user.id\",\"label\":\"Id of the user in the platform\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.email\",\"label\":\"Email of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.firstname\",\"label\":\"First name of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.lastname\",\"label\":\"Last name of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.lang\",\"label\":\"Language of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.pgpKey\",\"label\":\"PGP key of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.phone\",\"label\":\"Phone number of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}]},{\"key\":\"exercise\",\"label\":\"Exercise of the current injection\",\"type\":\"Object\",\"cardinality\":\"1\",\"children\":[{\"key\":\"exercise.id\",\"label\":\"Id of the simulation in the platform\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"exercise.name\",\"label\":\"Name of the simulation\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"exercise.description\",\"label\":\"Description of the simulation\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}]},{\"key\":\"teams\",\"label\":\"List of team names for the injection\",\"type\":\"String\",\"cardinality\":\"n\",\"children\":[]},{\"key\":\"player_uri\",\"label\":\"Player interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"challenges_uri\",\"label\":\"Challenges interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"scoreboard_uri\",\"label\":\"Scoreboard interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"lessons_uri\",\"label\":\"Lessons learned interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}],\"context\":{},\"contract_id\":\"138ad8f8-32f8-4a22-8114-aaa12322bd09\",\"contract_attack_patterns_external_ids\":[],\"is_atomic_testing\":true,\"needs_executor\":false,\"platforms\":[\"Service\"],\"domains\":[{\"listened\":true,\"domain_id\":null,\"domain_name\":\"Tabletop\",\"domain_color\":\"#FFCC33\",\"domain_created_at\":null,\"domain_updated_at\":null},{\"listened\":true,\"domain_id\":null,\"domain_name\":\"E-mail Infiltration\",\"domain_color\":\"#FF6666\",\"domain_created_at\":null,\"domain_updated_at\":null}],\"outputs\":[]}",
+      "injector_contract_content" : "{\"config\":{\"type\":\"openaev_email\",\"label\":{\"fr\":\"Email\",\"en\":\"Email\"},\"color_dark\":\"#cddc39\",\"color_light\":\"#cddc39\"},\"label\":{\"fr\":\"Envoyer des mails individuels\",\"en\":\"Send individual mails\"},\"manual\":false,\"fields\":[{\"key\":\"teams\",\"label\":\"Teams\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"type\":\"team\"},{\"key\":\"recipients\",\"label\":\"Recipients\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"type\":\"text\"},{\"key\":\"subject\",\"label\":\"Subject\",\"mandatory\":true,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"type\":\"text\"},{\"key\":\"body\",\"label\":\"Body\",\"mandatory\":true,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"richText\":true,\"type\":\"textarea\"},{\"key\":\"encrypted\",\"label\":\"Encrypted\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":false,\"type\":\"checkbox\"},{\"key\":\"attachments\",\"label\":\"Attachments\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"type\":\"attachment\"},{\"key\":\"expectations\",\"label\":\"Expectations\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"availableExpectations\":[{\"expectation_type\":\"MANUAL\",\"expectation_name\":\"Manual expectation\",\"expectation_description\":null,\"expectation_score\":100.0,\"expectation_expectation_group\":false,\"expectation_expiration_time\":86400,\"expectation_is_multi_selectable\":true,\"expectation_is_predefined\":false,\"expectation_order\":null,\"expectation_expected_security_platform_types\":[]}],\"type\":\"expectation\"}],\"variables\":[{\"key\":\"document_uri\",\"label\":\"Http user link to upload the document (only for document expectation)\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user\",\"label\":\"User that will receive the injection\",\"type\":\"Object\",\"cardinality\":\"1\",\"children\":[{\"key\":\"user.id\",\"label\":\"Id of the user in the platform\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.email\",\"label\":\"Email of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.firstname\",\"label\":\"First name of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.lastname\",\"label\":\"Last name of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.lang\",\"label\":\"Language of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.pgpKey\",\"label\":\"PGP key of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.phone\",\"label\":\"Phone number of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}]},{\"key\":\"exercise\",\"label\":\"Exercise of the current injection\",\"type\":\"Object\",\"cardinality\":\"1\",\"children\":[{\"key\":\"exercise.id\",\"label\":\"Id of the simulation in the platform\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"exercise.name\",\"label\":\"Name of the simulation\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"exercise.description\",\"label\":\"Description of the simulation\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}]},{\"key\":\"teams\",\"label\":\"List of team names for the injection\",\"type\":\"String\",\"cardinality\":\"n\",\"children\":[]},{\"key\":\"player_uri\",\"label\":\"Player interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"challenges_uri\",\"label\":\"Challenges interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"scoreboard_uri\",\"label\":\"Scoreboard interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"lessons_uri\",\"label\":\"Lessons learned interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}],\"context\":{},\"contract_id\":\"138ad8f8-32f8-4a22-8114-aaa12322bd09\",\"contract_attack_patterns_external_ids\":[],\"is_atomic_testing\":true,\"needs_executor\":false,\"platforms\":[\"Service\"],\"domains\":[{\"listened\":true,\"domain_id\":null,\"domain_name\":\"E-mail Infiltration\",\"domain_color\":\"#FF6666\",\"domain_created_at\":null,\"domain_updated_at\":null},{\"listened\":true,\"domain_id\":null,\"domain_name\":\"Tabletop\",\"domain_color\":\"#FFCC33\",\"domain_created_at\":null,\"domain_updated_at\":null}],\"outputs\":[]}",
       "injector_contract_custom" : false,
       "injector_contract_needs_executor" : false,
       "injector_contract_execution_threshold_minutes" : null,
       "injector_contract_platforms" : [ "Service" ],
       "injector_contract_tags" : [ ],
       "injector_contract_payload" : null,
-      "injector_contract_created_at" : "2026-12-16T13:55:02.111259Z",
-      "injector_contract_updated_at" : "2026-12-16T13:55:02.111272Z",
+      "injector_contract_created_at" : "2026-12-16T15:20:38.659018Z",
+      "injector_contract_updated_at" : "2026-12-16T15:20:38.659036Z",
       "injector_contract_attack_patterns" : [ ],
-      "injector_contract_domains" : [ "53b60f73-60ff-4b2f-aab1-2cb913853130", "cc0b2ebe-8cd6-4815-9d1f-37bb371edbd8" ],
+      "injector_contract_domains" : [ "cc0b2ebe-8cd6-4815-9d1f-37bb371edbd8", "53b60f73-60ff-4b2f-aab1-2cb913853130" ],
       "injector_contract_vulnerabilities" : [ ],
       "injector_contract_atomic_testing" : true,
       "injector_contract_import_available" : true,
-      "injector_contract_id" : "138ad8f8-32f8-4a22-8114-aaa12322bd09",
+      "injector_contract_providing" : [ ],
       "injector_contract_injectors" : [ "41b4dd55-5bd1-4614-98cd-9e3770753306" ],
+      "injector_contract_arch" : null,
+      "injector_contract_id" : "138ad8f8-32f8-4a22-8114-aaa12322bd09",
+      "injector_contract_injector_type" : "openaev_email",
+      "injector_contract_payload_author_organization" : "5aca464e-7882-463f-b3ba-18c1eca06084",
+      "injector_contract_payload_author_user" : null,
       "injector_contract_payload_status" : null,
       "injector_contract_payload_author" : "5aca464e-7882-463f-b3ba-18c1eca06084",
       "injector_contract_injector_names" : {
         "41b4dd55-5bd1-4614-98cd-9e3770753306" : "Email"
-      },
-      "injector_contract_injector_type" : "openaev_email",
-      "injector_contract_providing" : [ ],
-      "injector_contract_payload_author_user" : null,
-      "injector_contract_arch" : null,
-      "injector_contract_payload_author_organization" : "5aca464e-7882-463f-b3ba-18c1eca06084"
+      }
     },
-    "inject_tags" : [ "180255b9-3fd4-41a2-8abc-eb8a474765ae" ],
-    "inject_teams" : [ "3bfc9899-a41a-49c9-98f8-2881a9f034b6" ],
+    "inject_tags" : [ "bda5ceb8-28e5-4a84-baa8-8bdf4eab192c" ],
+    "inject_teams" : [ ],
     "inject_documents" : [ {
-      "inject_id" : "f751afd1-eda9-40e6-9d36-f3e3eeb699d1",
-      "document_id" : "a4a9678c-1ace-4b12-bdee-2435f1f89252",
+      "inject_id" : "a9de7b6d-9ac2-48e9-9de9-57ab0d83d05c",
+      "document_id" : "0cf28dd6-312f-4e3b-8a55-583982e5e8c6",
       "document_attached" : true,
       "document_name" : "A document"
     } ]
   } ],
   "exercise_tags" : [ {
-    "tag_id" : "180255b9-3fd4-41a2-8abc-eb8a474765ae",
-    "tag_name" : "ms001-simulation-inject-tag",
+    "tag_id" : "bda5ceb8-28e5-4a84-baa8-8bdf4eab192c",
+    "tag_name" : "reference-simulation-inject-tag",
     "tag_color" : "#ffffff"
   } ],
   "exercise_documents" : [ ],
-  "exercise_channels" : [ ],
-  "exercise_articles" : [ ],
+  "exercise_channels" : [ {
+    "channel_id" : "318f184e-15f6-418a-b5fe-b38f0d165543",
+    "channel_type" : "Journal",
+    "channel_name" : "reference-simulation-channel",
+    "channel_description" : "This is a very respected publication and very serious",
+    "channel_mode" : null,
+    "channel_primary_color_dark" : null,
+    "channel_primary_color_light" : null,
+    "channel_secondary_color_dark" : null,
+    "channel_secondary_color_light" : null,
+    "channel_logo_dark" : null,
+    "channel_logo_light" : null
+  } ],
+  "exercise_articles" : [ {
+    "article_id" : "c8eeb566-6adf-4238-b034-46108e697174",
+    "article_name" : "reference-simulation-article",
+    "article_content" : "Lorem",
+    "article_author" : "Charles Foster Kane",
+    "article_shares" : 1,
+    "article_likes" : 2,
+    "article_comments" : 4,
+    "article_exercise" : "65722210-3c07-42a6-b23e-fb158ff73bbc",
+    "article_channel" : "318f184e-15f6-418a-b5fe-b38f0d165543",
+    "article_documents" : [ ]
+  } ],
   "exercise_challenges" : [ ],
   "exercise_lessons_categories" : [ ],
   "exercise_lessons_questions" : [ ],
   "exercise_variables" : [ {
-    "variable_id" : "840aa00f-724e-479f-b5fe-b9c65e8b43ec",
+    "variable_id" : "9f6f9af8-4f91-423e-b098-2c06ec189a1e",
     "variable_key" : "variable_key",
     "variable_value" : "variable value",
     "variable_description" : "variable description"
