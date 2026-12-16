@@ -15,8 +15,6 @@ public class V6_20261215100000000__Add_remediations extends BaseJavaMigration {
   @Override
   public void migrate(Context context) throws Exception {
     try (Statement statement = context.getConnection().createStatement()) {
-      // Who wrote the remediation, shared with the mitigations. Not author_enum: that type mixes
-      // the author with AI_OUTDATED, while here whether the text is outdated is its own column.
       statement.execute(
           """
           DO $$
@@ -55,7 +53,6 @@ public class V6_20261215100000000__Add_remediations extends BaseJavaMigration {
               REFERENCES injectors_contracts (injector_contract_id, tenant_id) ON DELETE CASCADE,
             CONSTRAINT remediations_injector_contract_unique
               UNIQUE (tenant_id, remediation_injector_contract_id),
-            -- A remediation without a patch says why, and only such a remediation has a reason.
             CONSTRAINT remediations_no_patch_reason_check
               CHECK ((remediation_patch_status = 'NO_PATCH')
                 = (remediation_no_patch_reason IS NOT NULL
