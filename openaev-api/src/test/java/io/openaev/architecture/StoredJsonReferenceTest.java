@@ -249,8 +249,10 @@ class StoredJsonReferenceTest extends IntegrationTest {
   @DisplayName("Write")
   class Write {
 
+    // The contract's converted column is written from its String field, not by the converter:
+    // a Write case would only compare the test's own text
     Stream<Case> cases() {
-      return allCases();
+      return allCases().filter(aCase -> aCase.type() != InjectorContract.class);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -1055,8 +1057,6 @@ class StoredJsonReferenceTest extends IntegrationTest {
     return inject;
   }
 
-  // The column is written from the String field content, not by the converter: the Write case
-  // pins that text, the Read case what the converter loads from it.
   private Object injectorContract() {
     InjectorContract contract = new InjectorContract();
     contract.setId(FIXED_ID_1);
