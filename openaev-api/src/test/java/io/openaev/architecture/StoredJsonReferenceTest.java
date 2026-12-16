@@ -35,6 +35,7 @@ import io.openaev.database.model.InjectDependency;
 import io.openaev.database.model.InjectDependencyConditions;
 import io.openaev.database.model.InjectDependencyId;
 import io.openaev.database.model.InjectExpectationResult;
+import io.openaev.database.model.InjectExpectationTrace;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.Notification;
 import io.openaev.database.model.NotificationTrigger;
@@ -62,6 +63,7 @@ import io.openaev.database.model.ScopeRuleSnapshot.SecurityPlatformSnapshot;
 import io.openaev.database.model.ScopeRuleSource;
 import io.openaev.database.model.ScopeRuleValueType;
 import io.openaev.database.model.SecurityCoverage;
+import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.SecurityPlatform.SECURITY_PLATFORM_TYPE;
 import io.openaev.database.model.StatusPayload;
 import io.openaev.database.model.StatusPayloadDocument;
@@ -92,6 +94,7 @@ import io.openaev.utils.fixtures.ConnectorInstanceFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
+import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
@@ -194,6 +197,8 @@ class StoredJsonReferenceTest extends IntegrationTest {
             "inject expectation result",
             InjectExpectationResult.class,
             this::injectExpectationResult),
+        new Case(
+            "inject expectation trace", InjectExpectationTrace.class, this::injectExpectationTrace),
         new Case(
             "catalog connector configuration",
             CatalogConnectorConfiguration.class,
@@ -913,6 +918,24 @@ class StoredJsonReferenceTest extends IntegrationTest {
         .createdAt(FIXED_INSTANT)
         .updatedAt(FIXED_INSTANT)
         .build();
+  }
+
+  private Object injectExpectationTrace() {
+    DetectionInjectExpectation expectation = buildInjectExpectation();
+    entityManager.persist(expectation);
+    SecurityPlatform platform = SecurityPlatformFixture.createDefault("reference-platform", "EDR");
+    platform.setTenant(defaultTenant());
+    entityManager.persist(platform);
+    InjectExpectationTrace trace = new InjectExpectationTrace();
+    trace.setInjectExpectation(expectation);
+    trace.setSecurityPlatform(platform);
+    trace.setAlertName("reference-alert");
+    trace.setAlertLink("https://reference.invalid/alert");
+    trace.setAlertDate(FIXED_INSTANT);
+    trace.setMetadata(trickyMap());
+    trace.setCreatedAt(FIXED_INSTANT);
+    trace.setUpdatedAt(FIXED_INSTANT);
+    return trace;
   }
 
   private CatalogConnector persistedCatalogConnector() {
