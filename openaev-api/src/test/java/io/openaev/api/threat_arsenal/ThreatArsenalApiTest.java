@@ -2651,8 +2651,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
     @Test
     @DisplayName("A new version of an action should get its remediation marked as outdated")
     void given_humanRemediation_should_beOutdatedOnTheNewVersion() throws Exception {
-      // Arrange: with the catalog preview on, a content change of a local payload adds a version.
-      enableDevFeatures(PreviewFeature.MITIGATION_REMEDIATION, PreviewFeature.CATALOG);
+      // Arrange: a content change of a local payload adds a version.
+      enableDevFeatures(PreviewFeature.MITIGATION_REMEDIATION);
       String actionId = createActionWithRemediation();
       entityManager.flush();
       entityManager.clear();
