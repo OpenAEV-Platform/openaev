@@ -142,8 +142,9 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
 
     @Test
     @Tag("rfc_oaev_0002_tst_027")
-    @DisplayName("given an exported scenario, when imported, then every field is created")
-    void given_exportedScenario_should_importEveryField() throws Exception {
+    @DisplayName(
+        "given an exported scenario, when imported, then its fields, inject, team, player, organization, article and variables are created")
+    void given_exportedScenario_should_importItsContent() throws Exception {
       // Arrange
       long documentsBefore = bundleDocuments();
 
@@ -188,8 +189,9 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
 
     @Test
     @Tag("rfc_oaev_0002_tst_027")
-    @DisplayName("given an exported simulation, when imported, then every field is created")
-    void given_exportedSimulation_should_importEveryField() throws Exception {
+    @DisplayName(
+        "given an exported simulation, when imported, then its fields, inject, team, player, organization, article and variables are created")
+    void given_exportedSimulation_should_importItsContent() throws Exception {
       // Arrange
       long documentsBefore = bundleDocuments();
 
