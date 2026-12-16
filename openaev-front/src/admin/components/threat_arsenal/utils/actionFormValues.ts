@@ -2,6 +2,8 @@ import {
   type DetectionRemediationInput,
   type ThreatArsenalActionCreateInput,
   type ThreatArsenalActionFullOutput,
+  type ThreatArsenalRemediationInput,
+  type ThreatArsenalRemediationOutput,
 } from '../../../../utils/api-types';
 import { type ThreatArsenalActionCreateCustomInput } from '../../../../utils/api-types-custom';
 import { type DetectionRemediationForm } from '../../payloads/utils/payloadFormToPayloadInput';
@@ -12,6 +14,34 @@ export type ActionFormValues = Partial<ThreatArsenalActionCreateCustomInput> & {
 };
 
 type ActionInput = Omit<ThreatArsenalActionCreateInput, 'action_source' | 'action_status'>;
+
+export const EMPTY_REMEDIATION: ThreatArsenalRemediationInput = {
+  threat_arsenal_remediation_patch_status: 'PATCH',
+  threat_arsenal_remediation_base_criticality: 'UNKNOWN',
+  threat_arsenal_remediation_title: '',
+  threat_arsenal_remediation_no_patch_reason: '',
+  threat_arsenal_remediation_summary: '',
+  threat_arsenal_remediation_steps: [],
+  threat_arsenal_remediation_prerequisites: [],
+  threat_arsenal_remediation_impact: '',
+  threat_arsenal_remediation_rollback: '',
+  threat_arsenal_remediation_references: [],
+};
+
+const toRemediationFormValues = (remediation?: ThreatArsenalRemediationOutput): ThreatArsenalRemediationInput | undefined => (
+  remediation && {
+    threat_arsenal_remediation_patch_status: remediation.threat_arsenal_remediation_patch_status,
+    threat_arsenal_remediation_base_criticality: remediation.threat_arsenal_remediation_base_criticality,
+    threat_arsenal_remediation_title: remediation.threat_arsenal_remediation_title,
+    threat_arsenal_remediation_no_patch_reason: remediation.threat_arsenal_remediation_no_patch_reason ?? '',
+    threat_arsenal_remediation_summary: remediation.threat_arsenal_remediation_summary ?? '',
+    threat_arsenal_remediation_steps: remediation.threat_arsenal_remediation_steps,
+    threat_arsenal_remediation_prerequisites: remediation.threat_arsenal_remediation_prerequisites,
+    threat_arsenal_remediation_impact: remediation.threat_arsenal_remediation_impact ?? '',
+    threat_arsenal_remediation_rollback: remediation.threat_arsenal_remediation_rollback ?? '',
+    threat_arsenal_remediation_references: remediation.threat_arsenal_remediation_references,
+  }
+);
 
 export const buildInitialValues
   = (action: ThreatArsenalActionFullOutput, actionName: string): ActionFormValues => {
@@ -52,6 +82,7 @@ export const buildInitialValues
       action_cleanup_command: action.action_cleanup_command ?? '',
       remediations: remediations as ThreatArsenalActionCreateCustomInput['remediations'],
       action_domains: action.action_domains,
+      action_remediation: toRemediationFormValues(action.action_remediation),
     } as ActionFormValues;
   };
 
@@ -86,3 +117,24 @@ export const toActionInput = (data: ThreatArsenalActionCreateCustomInput): Actio
   action_cleanup_command: handleCleanupCommandValue(data.action_cleanup_command),
   action_detection_remediations: remediationsInput(data.remediations),
 } as ActionInput);
+
+// Any write marks the remediation as written by a person and needs Enterprise Edition:
+// it is sent only when the user changed it.
+export const withRemediationIfChanged = (
+  data: ThreatArsenalActionCreateCustomInput,
+  changed: boolean,
+): ThreatArsenalActionCreateCustomInput => {
+  const { action_remediation: remediation, ...rest } = data;
+  if (!changed || !remediation) {
+    return rest as ThreatArsenalActionCreateCustomInput;
+  }
+  const noPatch = remediation.threat_arsenal_remediation_patch_status === 'NO_PATCH';
+  return {
+    ...data,
+    action_remediation: {
+      ...remediation,
+      // The backend refuses a reason when a patch exists.
+      threat_arsenal_remediation_no_patch_reason: noPatch ? remediation.threat_arsenal_remediation_no_patch_reason : undefined,
+    },
+  };
+};
