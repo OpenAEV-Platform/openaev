@@ -28,6 +28,8 @@ import io.openaev.database.model.ConnectorInstancePersisted;
 import io.openaev.database.model.DetectionInjectExpectation;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.ExecutionTrace;
+import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Inject;
@@ -136,8 +138,9 @@ class StoredJsonReferenceTest extends IntegrationTest {
 
   private static final String FOLDER = "db/";
 
-  /** A column written with Jackson through a JPA converter rather than a JSON type. */
-  private static final String INJECT_CONTENT_FIELD = "content";
+  /** The columns written with Jackson through {@code ContentConverter} rather than a JSON type. */
+  private static final Map<Class<?>, String> CONVERTED_FIELDS =
+      Map.of(Inject.class, "content", ExecutionTrace.class, "structuredOutput");
 
   private static final Instant FIXED_INSTANT = Instant.parse("2026-01-02T03:04:05.123456789Z");
   private static final String FIXED_ID_1 = "0f6d3c52-8a8b-4c43-9d0e-0a9f2a4c8b01";
@@ -197,7 +200,8 @@ class StoredJsonReferenceTest extends IntegrationTest {
             this::connectorInstanceConfiguration),
         new Case("inject dependency", InjectDependency.class, this::injectDependency),
         new Case("user event", UserEvent.class, this::userEvent),
-        new Case("inject", Inject.class, this::inject));
+        new Case("inject", Inject.class, this::inject),
+        new Case("execution trace", ExecutionTrace.class, this::executionTrace));
   }
 
   @Nested
@@ -327,8 +331,8 @@ class StoredJsonReferenceTest extends IntegrationTest {
     for (JsonField field : jsonFields(type)) {
       columns.add(column(field.declaringClass(), field.fieldName(), table));
     }
-    if (type == Inject.class) {
-      columns.add(column(Inject.class, INJECT_CONTENT_FIELD, table));
+    if (CONVERTED_FIELDS.containsKey(type)) {
+      columns.add(column(type, CONVERTED_FIELDS.get(type), table));
     }
     return columns;
   }
@@ -346,8 +350,15 @@ class StoredJsonReferenceTest extends IntegrationTest {
   private static Map<String, Object> storedValues(Object entity, Class<?> type) {
     Map<String, Object> values = new LinkedHashMap<>();
     jsonFieldValues(entity).forEach((field, value) -> values.put(field.key(), value));
-    if (type == Inject.class) {
-      values.put("Inject." + INJECT_CONTENT_FIELD, ((Inject) entity).getContent());
+    if (CONVERTED_FIELDS.containsKey(type)) {
+      StoredColumn converted = column(type, CONVERTED_FIELDS.get(type), tableOf(type));
+      try {
+        values.put(
+            type.getSimpleName() + "." + converted.field().getName(),
+            converted.field().get(entity));
+      } catch (IllegalAccessException e) {
+        throw new IllegalStateException(e);
+      }
     }
     return values;
   }
@@ -996,5 +1007,16 @@ class StoredJsonReferenceTest extends IntegrationTest {
     inject.setTenant(defaultTenant());
     inject.setContent(trickyTree());
     return inject;
+  }
+
+  private Object executionTrace() {
+    InjectStatus status = (InjectStatus) injectStatus();
+    persist(status);
+    ExecutionTrace trace =
+        ExecutionTrace.getNewSuccessTrace("reference-trace", ExecutionTraceAction.EXECUTION);
+    trace.setInjectStatus(status);
+    trace.setTenant(defaultTenant());
+    trace.setStructuredOutput(trickyTree());
+    return trace;
   }
 }
