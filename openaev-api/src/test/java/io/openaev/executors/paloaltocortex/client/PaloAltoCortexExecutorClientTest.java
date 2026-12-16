@@ -1,5 +1,6 @@
 package io.openaev.executors.paloaltocortex.client;
 
+import static io.openaev.executors.EdrClientTestHelper.NOT_JSON_PARSE_ERROR;
 import static io.openaev.executors.EdrClientTestHelper.assertNotRefused;
 import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
@@ -146,7 +147,8 @@ class PaloAltoCortexExecutorClientTest {
       givenReplies(httpClient, reply(200, "not json {"));
 
       // Act & Assert
-      assertNotRefused(() -> client.executeScript("endpoint-1", "script-1", "whoami"));
+      assertNotRefused(() -> client.executeScript("endpoint-1", "script-1", "whoami"))
+          .hasMessageContaining(NOT_JSON_PARSE_ERROR);
     }
 
     @Test
@@ -172,7 +174,8 @@ class PaloAltoCortexExecutorClientTest {
       givenReplies(httpClient, reply(200, "not json {"));
 
       // Act & Assert
-      assertNotRefused(() -> client.endpoints("group-1"));
+      assertNotRefused(() -> client.endpoints("group-1"))
+          .hasMessageContaining(NOT_JSON_PARSE_ERROR);
     }
 
     @Test
