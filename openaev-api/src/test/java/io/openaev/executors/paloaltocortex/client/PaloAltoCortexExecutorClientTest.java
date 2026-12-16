@@ -8,7 +8,10 @@ import static io.openaev.executors.EdrClientTestHelper.reply;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.architecture.JsonReferenceFiles;
@@ -21,7 +24,10 @@ import io.openaev.executors.paloaltocortex.model.PaloAltoCortexCommandList;
 import io.openaev.utils.helpers.MockCloudServer;
 import io.openaev.utils.helpers.TlsTestSupport;
 import java.util.List;
+import org.apache.hc.client5.http.ClientProtocolException;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.core5.http.ClassicHttpRequest;
+import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -146,14 +152,15 @@ class PaloAltoCortexExecutorClientTest {
     @Test
     @Tag("rfc_oaev_0002_tst_011")
     @DisplayName("Fails the script without calling it a refusal when its body cannot be written")
-    void given_unwritableCommand_should_failWithoutRefusing() {
+    void given_unwritableCommand_should_failWithoutRefusing() throws Exception {
       // Arrange
       Object command = new UnwritableCommand();
 
       // Act & Assert
-      assertNotRefused(() -> client.executeScript("endpoint-1", "script-1", command));
-      assertThatThrownBy(() -> client.executeScript("endpoint-1", "script-1", command))
-          .hasMessageContaining("Unexpected response for HTTP POST Palo Alto Cortex");
+      assertNotRefused(() -> client.executeScript("endpoint-1", "script-1", command))
+          .isInstanceOf(ClientProtocolException.class);
+      verify(httpClient, never())
+          .execute(any(ClassicHttpRequest.class), any(HttpClientResponseHandler.class));
     }
 
     @Test
