@@ -115,12 +115,9 @@ public class EngineReadScopeResolver {
     Map<String, EngineReadScope.TenantRules> tenantRules = new HashMap<>();
     boolean seesEverything = true;
     for (String tenantId : restricted.tenantIds()) {
+      User rights = permissionService.rightsIn(user, tenantId);
       EngineReadScope.TenantRules rules =
-          rulesIn(
-              user,
-              tenantId,
-              grantedIdsIn(user, tenantId),
-              hiddenAssetIds.getOrDefault(tenantId, Set.of()));
+          rulesIn(rights, grantedIdsOf(rights), hiddenAssetIds.getOrDefault(tenantId, Set.of()));
       tenantRules.put(tenantId, rules);
       seesEverything &= rules.seesEverything();
     }
@@ -161,7 +158,7 @@ public class EngineReadScopeResolver {
           tenantId,
           readsEverything.holdsIn(tenantId)
               ? EngineReadScope.TenantRules.ALL
-              : searchGrantRules(grantedIdsIn(user, tenantId)));
+              : searchGrantRules(grantedIdsOf(permissionService.rightsIn(user, tenantId))));
     }
     return new EngineReadScope(false, tenantRules, null);
   }
@@ -185,10 +182,12 @@ public class EngineReadScopeResolver {
         false, EngineSecurityRegistry.entities().keySet(), grantFilters, Set.of(), Set.of());
   }
 
-  /** What the user may read in one tenant, from their rights and that tenant's hidden assets. */
+  /**
+   * What the user may read in one tenant, from their rights there ({@link
+   * PermissionService#rightsIn}, taken once for the tenant) and that tenant's hidden assets.
+   */
   private EngineReadScope.TenantRules rulesIn(
-      User user,
-      String tenantId,
+      User rights,
       Map<Grant.GRANT_RESOURCE_TYPE, Set<String>> grantedIds,
       Set<String> hiddenAssetIds) {
     Set<String> readableEntities = new HashSet<>();
@@ -196,12 +195,12 @@ public class EngineReadScopeResolver {
     boolean everythingReadable = true;
     for (Map.Entry<String, EntitySecurity> entry : EngineSecurityRegistry.entities().entrySet()) {
       EntitySecurity security = entry.getValue();
-      if (!security.requiredAccess().stream().allMatch(access -> holds(user, tenantId, access))) {
+      if (!security.requiredAccess().stream().allMatch(access -> holds(rights, access))) {
         everythingReadable = false;
         continue;
       }
       readableEntities.add(entry.getKey());
-      if (security.grantManaged() && !holds(user, tenantId, security.grantBypass())) {
+      if (security.grantManaged() && !holds(rights, security.grantBypass())) {
         everythingReadable = false;
         List<EngineReadScope.GrantKey> keys = new ArrayList<>();
         security
@@ -253,17 +252,18 @@ public class EngineReadScopeResolver {
     return hidden;
   }
 
-  private boolean holds(User user, String tenantId, ResourceAccess access) {
-    return permissionService.hasCapabilityPermissionInTenant(
-        user, tenantId, access.resourceType(), access.action());
+  private boolean holds(User rights, ResourceAccess access) {
+    return permissionService.hasCapabilityPermission(
+        rights, access.resourceType(), access.action());
   }
 
   /**
-   * The ids the user holds a grant on, by resource type, through the groups of {@code tenantId} and
-   * the platform groups: a grant counts in the tenant of the group that holds it.
+   * The ids the user holds a grant on, by resource type, through the groups of the tenant {@code
+   * rights} is taken in and the platform groups: a grant counts in the tenant of the group that
+   * holds it.
    */
-  private Map<Grant.GRANT_RESOURCE_TYPE, Set<String>> grantedIdsIn(User user, String tenantId) {
-    return permissionService.rightsIn(user, tenantId).getResourceGrants().entrySet().stream()
+  private Map<Grant.GRANT_RESOURCE_TYPE, Set<String>> grantedIdsOf(User rights) {
+    return rights.getResourceGrants().entrySet().stream()
         .collect(
             Collectors.groupingBy(
                 entry -> entry.getValue().type(),

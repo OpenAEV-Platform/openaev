@@ -75,23 +75,34 @@ public final class EngineSecurityRegistry {
       List<String> linkedAssetFields,
       boolean parentRequired) {
 
-    /** A type with no field linking it to several assets. */
-    public EntitySecurity(
-        List<ResourceAccess> requiredAccess,
-        @Nullable ResourceAccess grantBypass,
-        List<GrantKeyField> grantKeys,
-        List<String> assetFields) {
-      this(requiredAccess, grantBypass, grantKeys, assetFields, List.of(), false);
+    /** A type no grant manages: readable with its capabilities alone. */
+    static EntitySecurity open(List<ResourceAccess> requiredAccess, List<String> assetFields) {
+      return new EntitySecurity(requiredAccess, null, List.of(), assetFields, List.of(), false);
     }
 
-    /** A type whose documents without a grant key are linked to nothing grantable. */
-    public EntitySecurity(
+    /**
+     * A type managed by grants: readable with {@code grantBypass}, else through a grant on the
+     * parent resource its {@code grantKeys} name.
+     */
+    static EntitySecurity grantManaged(
         List<ResourceAccess> requiredAccess,
-        @Nullable ResourceAccess grantBypass,
+        ResourceAccess grantBypass,
         List<GrantKeyField> grantKeys,
-        List<String> assetFields,
-        List<String> linkedAssetFields) {
-      this(requiredAccess, grantBypass, grantKeys, assetFields, linkedAssetFields, false);
+        List<String> assetFields) {
+      return new EntitySecurity(
+          requiredAccess, grantBypass, grantKeys, assetFields, List.of(), false);
+    }
+
+    /** The same type, also linked to several assets through these fields. */
+    EntitySecurity linkedToAssetsThrough(List<String> linkedAssetFields) {
+      return new EntitySecurity(
+          requiredAccess, grantBypass, grantKeys, assetFields, linkedAssetFields, parentRequired);
+    }
+
+    /** The same type, whose documents without a grant key are only readable through the bypass. */
+    EntitySecurity requiringParent() {
+      return new EntitySecurity(
+          requiredAccess, grantBypass, grantKeys, assetFields, linkedAssetFields, true);
     }
 
     public boolean grantManaged() {
@@ -161,43 +172,44 @@ public final class EngineSecurityRegistry {
     // Inventory: the asset itself, and the security platforms stored in the same table.
     entities.put(
         index(EsAsset.class),
-        open(List.of(access(ResourceType.ASSET, Action.READ)), List.of("base_id")));
+        EntitySecurity.open(List.of(access(ResourceType.ASSET, Action.READ)), List.of("base_id")));
     entities.put(
         index(EsSecurityPlatform.class),
-        open(List.of(access(ResourceType.SECURITY_PLATFORM, Action.READ)), List.of("base_id")));
+        EntitySecurity.open(
+            List.of(access(ResourceType.SECURITY_PLATFORM, Action.READ)), List.of("base_id")));
     entities.put(
         index(EsAssetGroup.class),
-        open(List.of(access(ResourceType.ASSET_GROUP, Action.READ)), List.of()));
+        EntitySecurity.open(List.of(access(ResourceType.ASSET_GROUP, Action.READ)), List.of()));
     // Open reference data (PermissionService RESOURCES_OPEN).
-    entities.put(index(EsAttackPattern.class), open(List.of(), List.of()));
-    entities.put(index(EsTag.class), open(List.of(), List.of()));
-    entities.put(index(EsTeam.class), open(List.of(), List.of()));
-    entities.put(index(EsSecurityDomain.class), open(List.of(), List.of()));
+    entities.put(index(EsAttackPattern.class), EntitySecurity.open(List.of(), List.of()));
+    entities.put(index(EsTag.class), EntitySecurity.open(List.of(), List.of()));
+    entities.put(index(EsTeam.class), EntitySecurity.open(List.of(), List.of()));
+    entities.put(index(EsSecurityDomain.class), EntitySecurity.open(List.of(), List.of()));
     // Assessment: scenarios, simulations and what their runs produce, managed by grants.
     entities.put(
         index(EsScenario.class),
-        new EntitySecurity(
+        EntitySecurity.grantManaged(
             List.of(),
             access(ResourceType.SCENARIO, Action.READ),
             List.of(new GrantKeyField("base_id", GRANT_RESOURCE_TYPE.SCENARIO)),
             List.of()));
     entities.put(
         index(EsSimulation.class),
-        new EntitySecurity(
+        EntitySecurity.grantManaged(
             List.of(),
             ASSESSMENT,
             List.of(new GrantKeyField("base_id", GRANT_RESOURCE_TYPE.SIMULATION)),
             List.of()));
     entities.put(
         index(EsInject.class),
-        new EntitySecurity(
+        EntitySecurity.grantManaged(
             List.of(),
             ASSESSMENT,
             withAtomicTesting(new GrantKeyField("base_id", GRANT_RESOURCE_TYPE.ATOMIC_TESTING)),
             List.of()));
     entities.put(
         index(EsInjectExpectation.class),
-        new EntitySecurity(
+        EntitySecurity.grantManaged(
             List.of(),
             ASSESSMENT,
             withAtomicTesting(
@@ -205,17 +217,17 @@ public final class EngineSecurityRegistry {
             List.of("base_asset_side")));
     entities.put(
         index(EsFinding.class),
-        new EntitySecurity(
-            List.of(access(ResourceType.FINDING, Action.READ)),
-            ASSESSMENT,
-            withAtomicTesting(
-                new GrantKeyField("base_inject_side", GRANT_RESOURCE_TYPE.ATOMIC_TESTING)),
+        EntitySecurity.grantManaged(
+                List.of(access(ResourceType.FINDING, Action.READ)),
+                ASSESSMENT,
+                withAtomicTesting(
+                    new GrantKeyField("base_inject_side", GRANT_RESOURCE_TYPE.ATOMIC_TESTING)),
+                List.of())
             // A finding can be on several endpoints: visible with one visible endpoint, as in SQL.
-            List.of(),
-            List.of("base_endpoint_side")));
+            .linkedToAssetsThrough(List.of("base_endpoint_side")));
     entities.put(
         index(EsVulnerableEndpoint.class),
-        new EntitySecurity(
+        EntitySecurity.grantManaged(
             List.of(
                 access(ResourceType.ASSET, Action.READ), access(ResourceType.FINDING, Action.READ)),
             ASSESSMENT,
@@ -225,13 +237,12 @@ public final class EngineSecurityRegistry {
     // observation without a simulation or scenario still comes from one (deleted since) or from an
     // atomic testing: only the bypass reads it.
     EntitySecurity observation =
-        new EntitySecurity(
-            List.of(access(ResourceType.SNAPSHOT_OBSERVATION, Action.SEARCH)),
-            ASSESSMENT,
-            ASSESSMENT_KEYS,
-            List.of("base_asset_side"),
-            List.of(),
-            true);
+        EntitySecurity.grantManaged(
+                List.of(access(ResourceType.SNAPSHOT_OBSERVATION, Action.SEARCH)),
+                ASSESSMENT,
+                ASSESSMENT_KEYS,
+                List.of("base_asset_side"))
+            .requiringParent();
     entities.put(index(EsAttackObservation.class), observation);
     entities.put(index(EsVulnerabilityObservation.class), observation);
     return Map.copyOf(entities);
@@ -246,10 +257,6 @@ public final class EngineSecurityRegistry {
   @Nullable
   public static EntitySecurity get(String entity) {
     return ENTITIES.get(entity);
-  }
-
-  private static EntitySecurity open(List<ResourceAccess> access, List<String> assetFields) {
-    return new EntitySecurity(access, null, List.of(), assetFields);
   }
 
   private static List<GrantKeyField> withAtomicTesting(GrantKeyField atomicTesting) {
