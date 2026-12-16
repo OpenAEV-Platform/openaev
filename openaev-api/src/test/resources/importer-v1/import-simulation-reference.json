@@ -1,7 +1,7 @@
 {
   "export_version" : 1,
   "exercise_information" : {
-    "exercise_id" : "65722210-3c07-42a6-b23e-fb158ff73bbc",
+    "exercise_id" : "87d83d34-60a4-4008-bc20-2bd8e172d5fa",
     "exercise_name" : "reference-simulation",
     "exercise_description" : "A crisis exercise for my enterprise",
     "exercise_subtitle" : "reference simulation subtitle",
@@ -17,17 +17,17 @@
     "exercise_documents" : [ ]
   },
   "exercise_teams" : [ {
-    "team_id" : "54b2f806-0269-4e98-bba4-c6cbf911cb96",
+    "team_id" : "dc425ee7-01d6-4b96-b45a-18f0ca5e80e4",
     "team_name" : "reference-simulation-team",
     "team_description" : null,
     "team_tags" : [ ],
     "team_organization" : null,
-    "team_users" : [ "b14fccab-5b4e-413b-a71f-e60daab0c131" ],
+    "team_users" : [ "51078045-02c2-4962-971b-9387fc965595" ],
     "team_contextual" : false
   } ],
   "exercise_objectives" : [ ],
   "exercise_users" : [ {
-    "user_id" : "b14fccab-5b4e-413b-a71f-e60daab0c131",
+    "user_id" : "51078045-02c2-4962-971b-9387fc965595",
     "user_firstname" : "Reference",
     "user_lastname" : "Player",
     "user_lang" : "auto",
@@ -37,16 +37,16 @@
     "user_country" : null,
     "user_city" : null,
     "user_tags" : [ ],
-    "user_organization" : "e52ad510-96aa-41c7-9979-2acd9478fced"
+    "user_organization" : "f4644402-5233-467a-8138-db25c47ecfa3"
   } ],
   "exercise_organizations" : [ {
-    "organization_id" : "e52ad510-96aa-41c7-9979-2acd9478fced",
+    "organization_id" : "f4644402-5233-467a-8138-db25c47ecfa3",
     "organization_name" : "reference-simulation-organization",
     "organization_description" : "Filigran test organization",
     "organization_tags" : [ ]
   } ],
   "exercise_injects" : [ {
-    "inject_id" : "a9de7b6d-9ac2-48e9-9de9-57ab0d83d05c",
+    "inject_id" : "48098222-2d27-480a-8d55-9a824379f4b8",
     "inject_title" : "reference-simulation-inject",
     "inject_description" : "reference-simulation-inject description",
     "inject_country" : "France",
@@ -343,17 +343,17 @@
       "injector_contract_platforms" : [ "Service" ],
       "injector_contract_tags" : [ ],
       "injector_contract_payload" : null,
-      "injector_contract_created_at" : "2026-12-16T15:20:38.659018Z",
-      "injector_contract_updated_at" : "2026-12-16T15:20:38.659036Z",
+      "injector_contract_created_at" : "2026-12-16T15:57:12.608712Z",
+      "injector_contract_updated_at" : "2026-12-16T15:57:12.608727Z",
       "injector_contract_attack_patterns" : [ ],
-      "injector_contract_domains" : [ "cc0b2ebe-8cd6-4815-9d1f-37bb371edbd8", "53b60f73-60ff-4b2f-aab1-2cb913853130" ],
+      "injector_contract_domains" : [ "53b60f73-60ff-4b2f-aab1-2cb913853130", "cc0b2ebe-8cd6-4815-9d1f-37bb371edbd8" ],
       "injector_contract_vulnerabilities" : [ ],
       "injector_contract_atomic_testing" : true,
       "injector_contract_import_available" : true,
+      "injector_contract_id" : "138ad8f8-32f8-4a22-8114-aaa12322bd09",
+      "injector_contract_arch" : null,
       "injector_contract_providing" : [ ],
       "injector_contract_injectors" : [ "41b4dd55-5bd1-4614-98cd-9e3770753306" ],
-      "injector_contract_arch" : null,
-      "injector_contract_id" : "138ad8f8-32f8-4a22-8114-aaa12322bd09",
       "injector_contract_injector_type" : "openaev_email",
       "injector_contract_payload_author_organization" : "5aca464e-7882-463f-b3ba-18c1eca06084",
       "injector_contract_payload_author_user" : null,
@@ -363,23 +363,23 @@
         "41b4dd55-5bd1-4614-98cd-9e3770753306" : "Email"
       }
     },
-    "inject_tags" : [ "bda5ceb8-28e5-4a84-baa8-8bdf4eab192c" ],
-    "inject_teams" : [ ],
+    "inject_tags" : [ "a9cb44be-906e-4c06-ba6d-0288a9430cf0" ],
+    "inject_teams" : [ "dc425ee7-01d6-4b96-b45a-18f0ca5e80e4" ],
     "inject_documents" : [ {
-      "inject_id" : "a9de7b6d-9ac2-48e9-9de9-57ab0d83d05c",
-      "document_id" : "0cf28dd6-312f-4e3b-8a55-583982e5e8c6",
+      "inject_id" : "48098222-2d27-480a-8d55-9a824379f4b8",
+      "document_id" : "cc782bad-8a93-443c-8f1e-aaff0c1ebbf0",
       "document_attached" : true,
       "document_name" : "A document"
     } ]
   } ],
   "exercise_tags" : [ {
-    "tag_id" : "bda5ceb8-28e5-4a84-baa8-8bdf4eab192c",
+    "tag_id" : "a9cb44be-906e-4c06-ba6d-0288a9430cf0",
     "tag_name" : "reference-simulation-inject-tag",
     "tag_color" : "#ffffff"
   } ],
   "exercise_documents" : [ ],
   "exercise_channels" : [ {
-    "channel_id" : "318f184e-15f6-418a-b5fe-b38f0d165543",
+    "channel_id" : "133becd8-8e7e-464c-a92b-864c2389231e",
     "channel_type" : "Journal",
     "channel_name" : "reference-simulation-channel",
     "channel_description" : "This is a very respected publication and very serious",
@@ -392,22 +392,22 @@
     "channel_logo_light" : null
   } ],
   "exercise_articles" : [ {
-    "article_id" : "c8eeb566-6adf-4238-b034-46108e697174",
+    "article_id" : "1db9dba7-4f09-44b1-8e66-cb009766531f",
     "article_name" : "reference-simulation-article",
     "article_content" : "Lorem",
     "article_author" : "Charles Foster Kane",
     "article_shares" : 1,
     "article_likes" : 2,
     "article_comments" : 4,
-    "article_exercise" : "65722210-3c07-42a6-b23e-fb158ff73bbc",
-    "article_channel" : "318f184e-15f6-418a-b5fe-b38f0d165543",
+    "article_exercise" : "87d83d34-60a4-4008-bc20-2bd8e172d5fa",
+    "article_channel" : "133becd8-8e7e-464c-a92b-864c2389231e",
     "article_documents" : [ ]
   } ],
   "exercise_challenges" : [ ],
   "exercise_lessons_categories" : [ ],
   "exercise_lessons_questions" : [ ],
   "exercise_variables" : [ {
-    "variable_id" : "9f6f9af8-4f91-423e-b098-2c06ec189a1e",
+    "variable_id" : "853585d8-3041-4eba-8351-4b8ad6727cb0",
     "variable_key" : "variable_key",
     "variable_value" : "variable value",
     "variable_description" : "variable description"
