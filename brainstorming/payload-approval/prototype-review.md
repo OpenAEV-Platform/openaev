@@ -97,5 +97,6 @@ publish.
 | Rework rewriting a rejected row in place | **Drop** | A hashed change rewritten into an existing version row; in the spike a rejected draft stays as it is and A or B start a new draft from it (several allowed, decision 11) |
 | Shared drafts editable by anyone with WRITE | **Change** | Spike: every draft is visible to every reader (decision 4), but only its author and the approvers edit it |
 | No four-eyes, no review state | **Change** | Spike: `SUBMITTED` state and review queue; an approver may publish their own draft (recorded as a self-approval) or save directly with no draft (decision 1) |
+| Live triggers only, nobody notified by default | **Keep**, **change** the events | Spike §4.7: draft events on the `PAYLOAD` trigger (`DRAFT_CREATED`, `DRAFT_UPDATED`, `DRAFT_SUBMITTED`, `DRAFT_REJECTED`, `DRAFT_PUBLISHED`) replace `APPROVAL_PENDING` / `REJECTED`; no scenario events, a draft is never used by a scenario |
 | `ThreatArsenalDraftEditor` UX (draft selector, folded "Drafts (n)" row, naming dialog) | **Keep** | Re-point to the new API; add Submit / Withdraw, Rename and the review screen |
 | `VersionApprovalPanel` (diff with last approved, Approve / Reject) | **Reuse** as the draft review screen | Diff against the draft's base instead |

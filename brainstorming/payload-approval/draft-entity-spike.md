@@ -446,20 +446,18 @@ UI gating with the existing CASL ability on the new `APPROVE` action; the server
 
 ### 4.7 Notifications
 
-**Need**: a live trigger on payloads can be told what happens to their drafts: created, updated, submitted,
-rejected, approved and published.
+**Need**: a live trigger on payloads is told what happens to their drafts: created, updated, submitted, rejected,
+approved and published.
 
-**What `main` has**: a `PAYLOAD` trigger (`NotificationResourceCatalog.PAYLOAD` → `Payload.class`) receives two
-kinds of event:
+**What `main` has**: a `PAYLOAD` trigger (`NotificationResourceCatalog.PAYLOAD` → `Payload.class`) receives:
 
 - `CREATE` / `UPDATE` / `DELETE`, sent by `NotificationEngineListener` for every `Payload` row the
   `ModelBaseListener` sees change;
 - semantic events (`REVOKED`, `REVOCATION_LIFTED`, `BASE_UPDATE_AVAILABLE`), sent after commit by a listener
   through `ContentNotifier` → `NotificationEngineService.handleEventWithMessage`, with their own message.
 
-A draft is a `PayloadDraft`, not a `Payload`: its saves send no `CREATE` / `UPDATE`, so a subscriber of
-"payload created" never hears of drafts. Draft events are semantic events on the same `PAYLOAD` resource type,
-no new resource type.
+A `PayloadDraft` is not a `Payload`: saving a draft sends no `CREATE` / `UPDATE`, so a subscriber of "payload
+created" never hears of drafts. Draft events are semantic events on the same `PAYLOAD` resource type.
 
 **Events**: new `NotificationTriggerEventType` values, limited to `ResourceType.PAYLOAD`.
 
@@ -471,49 +469,48 @@ no new resource type.
 | `DRAFT_REJECTED` | Reject | `… draft "Fix args" rejected by B: <comment>` |
 | `DRAFT_PUBLISHED` | Approve and publish, publish own draft | `… draft "Fix args" approved by B, published as v1.3.0` |
 
-Approval and publication are one step (§4.2), so one event; they split only if approval becomes a step of its
-own. Withdraw and discard send nothing.
+- Approval and publication are one step (§4.2), so one event; they split only if approval becomes a step of its
+  own. Withdraw and discard send nothing.
+- A draft of a payload that does not exist yet has no version: its message names the draft only, e.g.
+  `[payload] New draft "Fix args" created by A` (`ContentNotification.named()` gives name + version, so draft
+  events build their own text).
+- `DRAFT_UPDATED` is sent although draft edits are not recorded in the history (decision 14).
 
 **Sending**: a `PayloadDraftNotificationListener` (`@TransactionalEventListener`, on the
 `notificationEngineExecutor`) receives the draft service's domain events after commit and hands them to
 `ContentNotifier`, as `PayloadRevocationNotificationListener` does. A rolled back transition sends nothing.
 
-**Recipients**: the trigger's recipients who hold READ on payloads, the check the engine already makes
-(`NotificationRecipientFilter`, a capability check, no object loaded). Every user sees drafts (decision 4), so no
-new check (but see the blocker on `main` below). Nobody is notified by default: an approver subscribes to `DRAFT_SUBMITTED`, an author to
-`DRAFT_REJECTED` and `DRAFT_PUBLISHED`. The trigger form lists the event types of a resource type through
-`supports()`, so the new events appear under Payload with no form change; their labels and colours go in
-`notificationUtils.tsx`.
+**Which id the event carries**, and so which triggers it reaches: the engine matches an instance trigger on the
+id, and a filtered trigger by running its filter on `Payload` with that id.
 
-**Which id the event carries**: the engine matches an instance trigger on the id, and a filtered trigger by
-running its filter on `Payload` with that id.
+| `draft_origin` | `entityId` | All payloads, no filter | Filtered | One payload |
+|---|---|---|---|---|
+| `NEW_VERSION` | The version the draft is based on (`draft_copied_from`) | Yes | Yes, on that version | Yes |
+| `NEW`, `IMPORT`, `DUPLICATE`, `CUSTOMIZE` | The draft id: no payload exists yet | Yes | No: no `Payload` row has the draft id, a filter describes a payload's content and a draft is not one yet | No: nothing to subscribe to before publish |
+| Any, `DRAFT_PUBLISHED` | The version just published (`1.0.0` for a new payload) | Yes | Yes | Yes |
 
-| `draft_origin` | `entityId` | Triggers it reaches |
-|---|---|---|
-| `NEW_VERSION` | The version the draft is based on (`draft_copied_from`); for `DRAFT_PUBLISHED`, the new version | Every kind: all payloads, filtered, one payload |
-| `NEW`, `IMPORT`, `DUPLICATE`, `CUSTOMIZE` | The draft id, no payload exists yet; for `DRAFT_PUBLISHED`, the new payload's version | Unfiltered triggers only: a filtered trigger finds no `Payload` row and skips the event (fail closed). For `DUPLICATE` / `CUSTOMIZE`, the subscribers of the source payload are not told of a draft that will become another payload |
+For `DUPLICATE` / `CUSTOMIZE`, the subscribers of the source payload are not told of a draft that will become
+another payload.
 
-**A draft of a payload that does not exist yet** (`NEW`, `IMPORT`, and `DUPLICATE` / `CUSTOMIZE` as a future
-payload), step by step through the engine:
+**Recipients**: nobody is notified by default. An approver subscribes to `DRAFT_SUBMITTED`, an author to
+`DRAFT_REJECTED` and `DRAFT_PUBLISHED`. The engine keeps the recipients who hold READ on payloads
+(`NotificationRecipientFilter`); for `PAYLOAD` this is a capability check that loads no object, so a draft id
+works, and the digest re-checks the same way. Every user sees drafts (decision 4), so no new check. The trigger
+form lists the event types of a resource type through `supports()`: the new events appear under Payload with no
+form change, their labels and colours go in `notificationUtils.tsx`.
 
-| Step | Result |
-|---|---|
-| Sent | Yes: the listener runs after commit, with the draft's tenant |
-| Trigger on all payloads, no filter | Matches |
-| Filtered trigger | Does not match: no `Payload` row has the draft id. Accepted: a filter describes a payload's content, a draft is not one yet |
-| Trigger on one payload | Does not match: there is no payload to subscribe to before publish |
-| Recipients | The draft id is enough: for `PAYLOAD` the READ check is the recipient's capability, no object is loaded (`PermissionService`: `PAYLOAD` is neither grant-managed nor read through a parent). The digest re-checks the same way. Blocked today for every payload event, see below |
-| Message | `ContentNotification.named()` gives name + version, and a draft has no version: draft events build their own text from the draft name, e.g. `[payload] New draft "Fix args" created by A` (`Mimikatz (Import)` for an `IMPORT` draft) |
-| Link | `?payload=<draft id>` opens nothing: the link is built from the event type (below) |
-| `DRAFT_PUBLISHED` | Carries the id of version `1.0.0` just created: a normal payload event, filters included |
+**Blocker on `main`, for every `PAYLOAD` event** (read in code, to confirm with a test): READ on
+`ResourceType.PAYLOAD` resolves to the deprecated `ACCESS_PAYLOADS`, which migration
+`V5_09__Migrate_Payload_To_Threat_Arsenal` replaced with `ACCESS_THREAT_ARSENALS` in every role: only admins and
+BYPASS holders pass. Fix on `main`, before drafts: check payload events on the threat arsenal right, as
+`CATALOG_SYNC` is checked on `CATALOG` (`NotificationResourceCatalog.getAccessResourceType`). `THREAT_ARSENAL`
+grants are keyed by injector contract id, so a user holding only a grant, without the capability, stays dropped:
+acceptable for drafts, which decision 4 gives to every user holding the capability.
 
-**Blocker on `main`, for every `PAYLOAD` event** (read in code, to confirm with a test):
-`NotificationRecipientFilter` checks READ on `ResourceType.PAYLOAD`, which resolves to the deprecated
-`ACCESS_PAYLOADS`. Migration `V5_09__Migrate_Payload_To_Threat_Arsenal` replaced it with `ACCESS_THREAT_ARSENALS`
-in every role, so only admins and BYPASS holders pass. Fix on `main`, before drafts: check payload events on the
-threat arsenal right, as `CATALOG_SYNC` is checked on `CATALOG` (`NotificationResourceCatalog.getAccessResourceType`).
-`THREAT_ARSENAL` grants are keyed by injector contract id, so a user holding only a grant, without the capability,
-stays dropped: acceptable for drafts (decision 4 gives them to every user of the arsenal, i.e. the capability).
+**Link**: a `NotificationEventRecord` keeps one resource id, and a `PAYLOAD` notification opens `?payload=<id>`.
+For a `NEW_VERSION` draft this opens the payload, which lists its drafts; for the other origins the id is a
+draft's, which `?payload=` cannot open, so the frontend builds the link from the event type (`DRAFT_*` opens the
+draft). Alternative: a second, nullable id on the record for the draft.
 
 **To settle with the trigger work, not with drafts**:
 
@@ -521,14 +518,8 @@ stays dropped: acceptable for drafts (decision 4 gives them to every user of the
   version and stops at the next save. It must store the identity id, and the matching resolve a version id to
   its identity. Until then, a subscriber of one payload hears of a draft only while the draft is based on the
   version subscribed to.
-- **Link**: a `NotificationEventRecord` keeps one resource id, and a `PAYLOAD` notification opens
-  `?payload=<id>`. For a `NEW_VERSION` draft this opens the payload, which lists its drafts; for the other
-  origins the id is a draft's, so the frontend builds the link from the event type (`DRAFT_*` opens the draft).
-  Alternative: a second, nullable id on the record for the draft.
 - **Two events at publish**: publishing inserts a `Payload` row, which also sends `CREATE`. A subscriber of both
   gets two notifications, the `DRAFT_PUBLISHED` one saying more. Accepted; publish could skip `CREATE` if not.
-- **History**: decision 14 (edits not recorded in `content_changes`) does not apply to notifications:
-  `DRAFT_UPDATED` is sent without a history row.
 
 ### 4.8 History of drafts on the payload
 
@@ -751,7 +742,6 @@ Two guards to add as tests:
 - [ ] Rebase then publish: a draft rebased onto the newest version publishes without `409`, with the bump computed
       against that version.
 - [ ] Notifications: a draft save sends no `CREATE` / `UPDATE` on `PAYLOAD` (`NotificationResourceCatalog.fromEntity`
-      finds no entry for `PayloadDraft`); each `DRAFT_*` event reaches an unfiltered `PAYLOAD` trigger after commit,
-      a filtered one only for a `NEW_VERSION` draft whose base version matches its filter, and nothing on rollback.
-- [ ] Notifications, recipients: a non-admin recipient holding only `ACCESS_THREAT_ARSENALS` receives a `PAYLOAD`
-      event (fails today if §4.7's blocker is real); a `NEW` draft's event reaches them with the draft id.
+      finds no entry for `PayloadDraft`); each `DRAFT_*` event reaches the triggers §4.7 lists for its origin, after
+      commit only. A non-admin recipient holding only `ACCESS_THREAT_ARSENALS` receives a `PAYLOAD` event, the draft
+      id of a `NEW` draft included (fails today if §4.7's blocker on `main` is real).
