@@ -1,5 +1,6 @@
 package io.openaev.executors;
 
+import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
@@ -32,6 +33,7 @@ import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -670,6 +672,8 @@ class ExecutorTest {
   @DisplayName("execute - JSON published to an injector")
   class PublishedJson {
 
+    private static final String PINNED_INSTANT_TEXT = "2026-01-02T03:04:05.123456789Z";
+
     @Test
     @Tag("rfc_oaev_0002_tst_026")
     @DisplayName("Given an external inject, execute should publish the reference JSON")
@@ -707,6 +711,11 @@ class ExecutorTest {
       verify(rabbitmqService).publish(any(), jsonCaptor.capture());
       JsonReferenceFiles.assertSameOutboundJson(
           "rabbitmq/executable-inject.json", jsonCaptor.getValue());
+      // The reference masks every instant: this one pins the text of an instant, fraction included
+      assertThatJson(jsonCaptor.getValue())
+          .node("injection.inject_created_at")
+          .isString()
+          .isEqualTo(PINNED_INSTANT_TEXT);
     }
 
     private ExecutableInjectDTO referenceDto() {
@@ -714,6 +723,7 @@ class ExecutorTest {
           InjectFixture.createInject(
               InjectorContractFixture.createDefaultInjectorContract(), "reference-inject");
       published.setTenant(new Tenant(TENANT_ID));
+      published.setCreatedAt(Instant.parse(PINNED_INSTANT_TEXT));
       // The fixture's expiration follows the clock: fix it so the reference stays the same
       ((ObjectNode) published.getContent().path("expectations").get(0))
           .put("expectation_expiration_time", 3_600_000L);
