@@ -170,14 +170,18 @@ class SecurityCoverageSettingsApiTest extends IntegrationTest {
   class RefusedUpdates {
 
     @Test
-    @DisplayName("given no Enterprise Edition license should refuse with 403 and store nothing")
-    void given_noLicense_should_refuseWith403() throws Exception {
+    @DisplayName(
+        "given no Enterprise Edition license should refuse with 403 LICENSE_RESTRICTION and store"
+            + " nothing")
+    void given_noLicense_should_refuseWith403LicenseRestriction() throws Exception {
       // Arrange
       givenFlagAndLicense(true, false);
       String tenantId = tenantHelper.createTenantWithCurrentUser("soc-approval-ce").getId();
 
       // Act + Assert
-      putSettings(uriOf(tenantId), true).andExpect(status().isForbidden());
+      putSettings(uriOf(tenantId), true)
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.message").value("LICENSE_RESTRICTION"));
       assertThat(readStoredValue(tenantId)).isNull();
     }
 
