@@ -46,9 +46,10 @@ import org.springframework.transaction.annotation.Transactional;
  * Pins the JSON of the audit log, which external tools read: the event an entity change writes,
  * with the snapshots and the field diff {@code ModelBaseListener} builds.
  *
- * <p>The order of array items is not compared: the capabilities of a role are a set. Only the file
- * transport is captured: the console transport serializes the same event with the same mapper and
- * pretty printer, and only adds a prefix.
+ * <p>Array order is compared, except in the capability arrays of a role and of its field diff,
+ * which are sorted first: the capabilities are a set. Only the file transport is captured: the
+ * console transport serializes the same event with the same mapper and pretty printer, and only
+ * adds a prefix.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
