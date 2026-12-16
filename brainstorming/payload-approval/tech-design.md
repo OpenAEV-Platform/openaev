@@ -950,7 +950,7 @@ setting requiring a second approver (decision 1); test runs of a draft (decision
 
 | # | Question | Answer | Status |
 |---|---|---|---|
-| 9 | Does a draft name what it is based on, or the rejected draft it reworks? | Yes, explicitly: `draft_copied_from` (with its number and hash) and `draft_rejected_from` (§3). Option A infers it from identity and status | Answered |
+| 9 | Does a draft name what it is based on, or the rejected draft it reworks? | Yes, explicitly: a draft names the payload version it was created from. `draft_copied_from` points to that version, `draft_copied_from_version` keeps its number if the version is deleted, and the UI shows "Copied from vX" (§3, §8). `draft_rejected_from` names the rejected draft it reworks. `NEW` and `IMPORT` drafts come from no version. Option A infers it from identity and status | Decided |
 | 10 | Does the Versions tab show a version waiting for review? | Nothing waits as a version: an open draft shows in the Drafts tab and on the card (§8) | Answered |
 | 11 | Which migrations need `review-migration`? | The draft tables (US1.1) and the `content_changes` columns (§3, §7). `payloads` and its unique index are untouched | To review with each PR |
 
