@@ -39,6 +39,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Seeds payloads with their child rows (output parser, contract output element, regex group,
@@ -157,8 +158,7 @@ public class PayloadChildRowTestHelper {
    * version.
    */
   public void keepInPlace(String tenant, String payload) {
-    tenantTx.execute(
-        TxCtx.forTenant(tenant),
+    Runnable markFromCollector =
         () -> {
           CollectorType type = new CollectorType("collector-" + UUID.randomUUID());
           type.setTenant(new Tenant(tenant));
@@ -166,7 +166,17 @@ public class PayloadChildRowTestHelper {
               .findById(payload)
               .orElseThrow(() -> new AssertionError("payload not readable: " + payload))
               .setCollectorType(collectorTypeRepository.save(type));
-        });
+        };
+    if (TransactionSynchronizationManager.isActualTransactionActive()) {
+      tenantTx.executeOnCurrentTransaction(
+          TxCtx.forTenant(tenant),
+          () -> {
+            markFromCollector.run();
+            return null;
+          });
+    } else {
+      tenantTx.execute(TxCtx.forTenant(tenant), markFromCollector);
+    }
   }
 
   /** The rows of a payload holding one row at each output level and at most one remediation. */
