@@ -51,10 +51,20 @@ public class CredentialSecretReference extends SecretReference {
   }
 
   public enum CREDENTIAL_TYPE {
-    IDENTITY,
-    CLOUD_AWS,
-    CLOUD_AZURE,
-    CLOUD_GCP,
+    IDENTITY("identity"),
+    CLOUD_AWS("AWS"),
+    CLOUD_AZURE("Azure"),
+    CLOUD_GCP("GCP");
+
+    private final String label;
+
+    CREDENTIAL_TYPE(String label) {
+      this.label = label;
+    }
+
+    public String label() {
+      return label;
+    }
   }
 
   @Column(name = "secret_reference_credential_type")
