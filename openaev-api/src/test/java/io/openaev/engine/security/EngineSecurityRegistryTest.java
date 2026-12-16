@@ -3,13 +3,19 @@ package io.openaev.engine.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.annotation.Indexable;
+import io.openaev.config.MarkedTable;
+import io.openaev.config.MarkingDerivedTables;
 import io.openaev.engine.model.EsBase;
+import io.openaev.engine.model.finding.EsFinding;
+import io.openaev.engine.model.injectexpectation.EsInjectExpectation;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -22,6 +28,26 @@ import org.springframework.core.type.filter.AnnotationTypeFilter;
  */
 @DisplayName("Engine security registry")
 class EngineSecurityRegistryTest {
+
+  /** The tables derived from assets (SQL) whose rows an indexed type carries, and that type. */
+  private static final Map<String, Class<? extends EsBase>> INDEXED_DERIVED_TABLES =
+      Map.of(
+          "injects_expectations", EsInjectExpectation.class,
+          "findings", EsFinding.class);
+
+  /**
+   * The tables derived from assets that no indexed type stands for: their rows reach the engine
+   * only through the types above, or not at all.
+   */
+  private static final Set<String> NOT_INDEXED_DERIVED_TABLES =
+      Set.of(
+          "injects_assets",
+          "asset_groups_assets",
+          "assets_links",
+          "finding_locations",
+          "finding_occurrences",
+          "agents",
+          "execution_traces");
 
   static Map<String, Class<?>> indexedTypes() throws ClassNotFoundException {
     ClassPathScanningCandidateComponentProvider scanner =
@@ -77,5 +103,41 @@ class EngineSecurityRegistryTest {
                           .map(EngineSecurityRegistry.GrantKeyField::field)
                           .toList());
             });
+  }
+
+  @Test
+  @DisplayName("given a table derived from assets, should say whether the engine indexes it")
+  void given_derivedTable_should_beClassifiedAsIndexedOrNot() {
+    // -- ARRANGE --
+    Set<String> derived =
+        MarkingDerivedTables.ALL.stream().map(MarkedTable::table).collect(Collectors.toSet());
+    Set<String> classified = new HashSet<>(INDEXED_DERIVED_TABLES.keySet());
+    classified.addAll(NOT_INDEXED_DERIVED_TABLES);
+
+    // -- ASSERT --
+    // A new derived table must be classified here: when an indexed type carries its rows, the
+    // registry must hide that type's documents with their asset, as the SQL hides the rows.
+    assertThat(derived).containsExactlyInAnyOrderElementsOf(classified);
+  }
+
+  @Test
+  @DisplayName(
+      "given an indexed type of a table derived from assets, should hide it with its asset")
+  void given_indexedDerivedType_should_declareItsAssetFields() {
+    INDEXED_DERIVED_TABLES.forEach(
+        (table, type) -> {
+          // -- ACT --
+          EngineSecurityRegistry.EntitySecurity security =
+              EngineSecurityRegistry.get(type.getAnnotation(Indexable.class).index());
+
+          // -- ASSERT --
+          assertThat(security).as(table + " is indexed as " + type.getSimpleName()).isNotNull();
+          assertThat(
+                  Stream.concat(
+                          security.assetFields().stream(), security.linkedAssetFields().stream())
+                      .toList())
+              .as(type.getSimpleName() + " hidden with its asset, like " + table + " in SQL")
+              .isNotEmpty();
+        });
   }
 }
