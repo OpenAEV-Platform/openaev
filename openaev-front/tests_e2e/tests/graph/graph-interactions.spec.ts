@@ -303,7 +303,10 @@ test.describe('Exploration graph interactions', () => {
     await expect(async () => {
       await clickNode(page, node(2), { button: 'right' });
       await page.getByRole('menuitem', { name: 'Zoom to this node' }).click();
-      await expect.poll(viewport, { message: 'Zoom to this node frames it', timeout: 3_000 }).not.toBe(before);
+      await expect.poll(viewport, {
+        message: 'Zoom to this node frames it',
+        timeout: 3_000,
+      }).not.toBe(before);
     }).toPass({ timeout: 30_000 });
 
     expect(problems).toEqual([]);
