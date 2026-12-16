@@ -21,11 +21,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Pins the error body of a request that fails validation. The fields of {@code ScenarioInput} carry
- * a JSON name that differs from their Java name ({@code scenario_name} for {@code name}): a mapper
- * that introspects the input differently names other fields in {@code errors.children}.
- */
+/** Pins the error body of a request that fails validation, field names included. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)

@@ -19,13 +19,8 @@ import java.util.regex.Pattern;
 import net.javacrumbs.jsonunit.core.Option;
 
 /**
- * Reference files of the JSON contract tests, under {@code src/test/resources/json-contract}: the
- * JSON the platform writes today, captured before the move to Jackson 3, which must not change.
- *
- * <p>Running a test with {@code -Dopenaev.json-contract.record=true} writes its file from the
- * current code, then fails so that a recording run is never green: rerun without the property.
- * Recording is refused on CI. Record only when the output changes on purpose, never to make a
- * Jackson migration test pass.
+ * Reference files under {@code src/test/resources/json-contract}; {@code
+ * -Dopenaev.json-contract.record=true} writes them from the current code, then fails the test.
  */
 public final class JsonReferenceFiles {
 
@@ -111,8 +106,8 @@ public final class JsonReferenceFiles {
 
   private static String differs(String path) {
     return path
-        + " differs from its reference: the JSON the platform writes changed. Do not record the"
-        + " reference again to make a Jackson migration pass, fix the mapping.";
+        + " differs from its reference: the JSON the platform writes changed. Fix the mapping;"
+        + " record the reference again only for a change made on purpose.";
   }
 
   /**

@@ -43,18 +43,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Pins the JSON of key API responses, so a change of the JSON library or of its configuration that
- * changes what the front end or an API client receives fails here.
- *
- * <p>The comparison covers every key and value but not the order of the keys (see {@link
- * JsonReferenceFiles#assertSameJson}), and hides generated ids and current dates (see {@link
- * JsonReferenceFiles#withoutVolatileValues}). Every response is also checked for a {@code tenant}
- * or {@code tenant_id} key, which a mapper that ignores our annotations would expose.
- *
- * <p>The finding output belongs to the findings refactoring (#7848): a chunk of it that changes
- * that output on purpose records its reference again, as described in {@link JsonReferenceFiles}.
- */
+/** Pins the JSON of key API responses: what the front end and API clients receive. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)

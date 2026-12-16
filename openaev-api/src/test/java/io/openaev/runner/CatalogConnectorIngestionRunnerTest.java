@@ -88,7 +88,7 @@ class CatalogConnectorIngestionRunnerTest {
   }
 
   @Nested
-  @DisplayName("JSON read from the catalog (RFC-OAEV-0002)")
+  @DisplayName("JSON read from the catalog")
   class JsonExchange {
 
     @Test
