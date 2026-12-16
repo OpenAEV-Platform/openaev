@@ -20,6 +20,8 @@ import jakarta.persistence.EntityManager;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import org.apache.commons.io.IOUtils;
@@ -241,6 +243,49 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
     entityManager.flush();
     entityManager.refresh(stixBundleQueueItemWrapper.get());
     assertThat(stixBundleQueueItemWrapper.get().getLastProcessedAt()).isNull();
+  }
+
+  @Test
+  @DisplayName("Delete only the items processed or in error before the threshold")
+  void given_itemsOfEveryStatusAndDate_should_deleteOnlyFinishedItemsProcessedBeforeThreshold() {
+    // Arrange
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
+    Instant processedBefore = Instant.now().minus(Duration.ofHours(24));
+    Instant beforeThreshold = processedBefore.minus(Duration.ofHours(1));
+    Instant afterThreshold = processedBefore.plus(Duration.ofHours(1));
+    StixBundleQueueItem processedBeforeThreshold =
+        persistItem(StixBundleQueueItemProcessingStatus.PROCESSED, beforeThreshold, tenantId);
+    StixBundleQueueItem inErrorBeforeThreshold =
+        persistItem(StixBundleQueueItemProcessingStatus.ERROR, beforeThreshold, tenantId);
+    StixBundleQueueItem processedAfterThreshold =
+        persistItem(StixBundleQueueItemProcessingStatus.PROCESSED, afterThreshold, tenantId);
+    StixBundleQueueItem pendingBeforeThreshold =
+        persistItem(StixBundleQueueItemProcessingStatus.PENDING, beforeThreshold, tenantId);
+    StixBundleQueueItem toRetryBeforeThreshold =
+        persistItem(StixBundleQueueItemProcessingStatus.RETRY, beforeThreshold, tenantId);
+
+    // Act
+    long deleted = stixBundleQueueService.deleteItemsProcessedBefore(tenantId, processedBefore);
+
+    // Assert
+    entityManager.flush();
+    entityManager.clear();
+    assertThat(deleted).isEqualTo(2);
+    assertThat(stixBundleQueueItemRepository.findById(processedBeforeThreshold.getId())).isEmpty();
+    assertThat(stixBundleQueueItemRepository.findById(inErrorBeforeThreshold.getId())).isEmpty();
+    assertThat(stixBundleQueueItemRepository.findById(processedAfterThreshold.getId())).isPresent();
+    assertThat(stixBundleQueueItemRepository.findById(pendingBeforeThreshold.getId())).isPresent();
+    assertThat(stixBundleQueueItemRepository.findById(toRetryBeforeThreshold.getId())).isPresent();
+  }
+
+  private StixBundleQueueItem persistItem(
+      StixBundleQueueItemProcessingStatus status, Instant lastProcessedAt, String tenantId) {
+    StixBundleQueueItem item =
+        StixBundleQueueItemFixture.getDefaultStixBundleQueueItemWithContentsAndTenant(
+            "{}", tenantId, testUserHolder.get());
+    item.setProcessingStatus(status);
+    item.setLastProcessedAt(lastProcessedAt);
+    return stixBundleQueueItemComposer.forStixBundleQueueItem(item).persist().get();
   }
 
   private CTIEvent loadJsonWithStixObjects(String filePath) throws IOException {

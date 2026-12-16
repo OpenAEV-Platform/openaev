@@ -5,6 +5,7 @@ import static io.openaev.scheduler.jobs.AssetFreshnessJob.ASSET_FRESHNESS_JOB;
 import static io.openaev.scheduler.jobs.CredentialConnectivityCheckJob.CREDENTIAL_CONNECTIVITY_CHECK_JOB;
 import static io.openaev.scheduler.jobs.EngineDeletionReplayJob.ENGINE_DELETION_REPLAY_JOB;
 import static io.openaev.scheduler.jobs.ExecutionTraceRetentionJob.EXECUTION_TRACE_RETENTION_JOB;
+import static io.openaev.scheduler.jobs.StixBundleQueueItemCleanupJob.STIX_BUNDLE_QUEUE_ITEM_CLEANUP_JOB;
 import static io.openaev.scheduler.jobs.TenantPurgeJob.TENANT_PURGE_JOB;
 import static io.openaev.scheduler.jobs.UrlAccessTokenPurgeJob.URL_ACCESS_TOKEN_PURGE_JOB;
 import static io.openaev.scheduler.jobs.notification.NotificationDigestJob.NOTIFICATION_DIGEST_JOB;
@@ -87,6 +88,14 @@ public class PlatformJobDefinitions {
     return JobBuilder.newJob(StixBundleQueueItemProcessingJob.class)
         .storeDurably()
         .withIdentity(jobKey("stixBundleQueueItemProcessing"))
+        .build();
+  }
+
+  @Bean
+  public JobDetail stixBundleQueueItemCleanup() {
+    return JobBuilder.newJob(StixBundleQueueItemCleanupJob.class)
+        .storeDurably()
+        .withIdentity(STIX_BUNDLE_QUEUE_ITEM_CLEANUP_JOB)
         .build();
   }
 

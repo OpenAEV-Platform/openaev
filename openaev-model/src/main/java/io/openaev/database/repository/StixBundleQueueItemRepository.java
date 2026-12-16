@@ -1,6 +1,9 @@
 package io.openaev.database.repository;
 
 import io.openaev.database.model.StixBundleQueueItem;
+import io.openaev.database.model.StixBundleQueueItemProcessingStatus;
+import java.time.Instant;
+import java.util.Collection;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -35,4 +38,9 @@ public interface StixBundleQueueItemRepository extends JpaRepository<StixBundleQ
     """,
       nativeQuery = true)
   StixBundleQueueItem fetchNextItemFromTenant(@Param("tenantId") String tenantId);
+
+  long deleteByTenantIdAndProcessingStatusInAndLastProcessedAtBefore(
+      String tenantId,
+      Collection<StixBundleQueueItemProcessingStatus> processingStatuses,
+      Instant processedBefore);
 }

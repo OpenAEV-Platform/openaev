@@ -5,6 +5,7 @@ import static io.openaev.scheduler.jobs.AssetFreshnessJob.ASSET_FRESHNESS_TRIGGE
 import static io.openaev.scheduler.jobs.CredentialConnectivityCheckJob.CREDENTIAL_CONNECTIVITY_CHECK_TRIGGER;
 import static io.openaev.scheduler.jobs.EngineDeletionReplayJob.ENGINE_DELETION_REPLAY_TRIGGER;
 import static io.openaev.scheduler.jobs.ExecutionTraceRetentionJob.EXECUTION_TRACE_RETENTION_TRIGGER;
+import static io.openaev.scheduler.jobs.StixBundleQueueItemCleanupJob.STIX_BUNDLE_QUEUE_ITEM_CLEANUP_TRIGGER;
 import static io.openaev.scheduler.jobs.TenantPurgeJob.TENANT_PURGE_TRIGGER;
 import static io.openaev.scheduler.jobs.UrlAccessTokenPurgeJob.URL_ACCESS_TOKEN_PURGE_TRIGGER;
 import static io.openaev.scheduler.jobs.notification.NotificationDigestJob.NOTIFICATION_DIGEST_TRIGGER;
@@ -134,6 +135,16 @@ public class PlatformTriggers {
         .forJob(this.platformJobs.stixBundleQueueItemProcessing())
         .withIdentity("stixBundleQueueItemProcessing")
         .withSchedule(_5_seconds.withMisfireHandlingInstructionNextWithRemainingCount())
+        .build();
+  }
+
+  @Bean
+  @Profile("!test")
+  public Trigger stixBundleQueueItemCleanupTrigger() {
+    return newTrigger()
+        .forJob(this.platformJobs.stixBundleQueueItemCleanup())
+        .withIdentity(STIX_BUNDLE_QUEUE_ITEM_CLEANUP_TRIGGER)
+        .withSchedule(cronSchedule("0 0 * * * ?")) // Every hour
         .build();
   }
 
