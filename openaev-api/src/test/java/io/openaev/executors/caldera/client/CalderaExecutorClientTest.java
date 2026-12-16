@@ -58,7 +58,7 @@ class CalderaExecutorClientTest {
   }
 
   @Nested
-  @DisplayName("JSON exchanged with Caldera (RFC-OAEV-0002)")
+  @DisplayName("JSON exchanged with Caldera")
   class JsonExchange {
 
     static Stream<Arguments> callsReadingTheReply() {

@@ -240,7 +240,7 @@ public class OpenCTIClientTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("JSON exchanged with OpenCTI (RFC-OAEV-0002)")
+  @DisplayName("JSON exchanged with OpenCTI")
   class JsonExchange {
 
     @Test

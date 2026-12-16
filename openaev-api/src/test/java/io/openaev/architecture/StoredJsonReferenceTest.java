@@ -127,20 +127,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Pins the text of every JSON column as the current mapping writes it, and checks that text still
- * loads into the same values.
- *
- * <p>The other tests of a JSON column write and read it with the same code, so they cannot see a
- * change of the stored format. This class compares with reference files instead, one per column
- * under {@code json-contract/db}, so a change of the JSON library or of the mapping that writes
- * other text, or no longer reads what is already stored, fails here.
- *
- * <p>The values are deterministic and chosen to expose format changes: enums with their own JSON
- * name, {@code null}, empty collections, nested objects, numbers of several kinds in a {@code
- * Map<String, Object>}, an {@link Instant} with nanoseconds, JSON trees. Run once with {@code
- * -Dopenaev.json-contract.record=true} to write the reference files from the current code.
- */
+/** Pins the text of every JSON column, and that this text still loads into the same values. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)

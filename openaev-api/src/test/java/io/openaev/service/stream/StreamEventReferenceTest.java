@@ -69,11 +69,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import reactor.core.publisher.FluxSink;
 
 /**
- * Pins the data of the events the stream sends, with the application mapper, the real marking rules
- * ({@link StreamMarkingRules}, built by introspecting that mapper) and the real visibility service;
- * the database reads of the markings are rows in memory, as in {@link StreamVisibilityServiceTest}.
- * A change of the mapper or of its introspection changes what a reader receives, which the other
- * stream tests, written with the same mapper, do not see.
+ * Pins the data of the events the stream sends, marking filter included: what a reader receives.
  */
 @DisplayName("Stream events keep their reference JSON")
 class StreamEventReferenceTest {

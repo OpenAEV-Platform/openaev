@@ -22,11 +22,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Pins how the API answers a request body its input DTO does not fully match: a property the DTO
- * does not declare, and an enum value no constant matches. Both depend on the mapper's
- * deserialization settings, which a change of the JSON library can turn around.
- */
+/** Pins the API answer to an undeclared property and to an unknown enum value in a body. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)

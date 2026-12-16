@@ -29,12 +29,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Pins the documents sent to the search engine. A driver writes the document a handler fetches as
- * is, through the mapper of {@link EngineObjectMapperFactory}; this class serializes it the same
- * way and compares it with a reference file, ids and instants masked. {@code
- * IndexingRegressionTest} checks only the ids and titles of these documents.
- */
+/** Pins the documents sent to the search engine, serialized as its driver writes them. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)

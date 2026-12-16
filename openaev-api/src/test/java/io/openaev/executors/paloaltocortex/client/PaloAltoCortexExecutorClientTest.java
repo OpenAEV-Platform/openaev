@@ -135,7 +135,7 @@ class PaloAltoCortexExecutorClientTest {
   }
 
   @Nested
-  @DisplayName("JSON exchanged with the EDR (RFC-OAEV-0002)")
+  @DisplayName("JSON exchanged with the EDR")
   class JsonExchange {
 
     @Test

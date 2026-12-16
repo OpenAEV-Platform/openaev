@@ -667,7 +667,7 @@ class ExecutorTest {
   }
 
   @Nested
-  @DisplayName("execute - JSON published to an injector (RFC-OAEV-0002)")
+  @DisplayName("execute - JSON published to an injector")
   class PublishedJson {
 
     @Test

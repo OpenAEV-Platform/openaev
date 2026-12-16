@@ -41,11 +41,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Pins the JSON of a scenario export. {@code ScenarioExportTest} builds its expected JSON with the
- * mapper under test, so it cannot see a change of that mapper; this class compares with a reference
- * file recorded before the move to Jackson 3, ids and instants masked.
- */
+/** Pins the JSON of a scenario export, which other platforms and later releases import. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)

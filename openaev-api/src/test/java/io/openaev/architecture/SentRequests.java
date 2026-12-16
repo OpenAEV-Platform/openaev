@@ -19,11 +19,7 @@ import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.mockito.ArgumentCaptor;
 
-/**
- * The requests a client sent to a mocked HTTP client, as one JSON document to compare with a
- * reference file: method, URI and body of each request, in the order they were sent. A JSON body is
- * kept as JSON, so the reference compares its values; any other body is kept as text.
- */
+/** The requests sent to a mocked HTTP client, as one JSON document: method, URI and body. */
 public final class SentRequests {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
