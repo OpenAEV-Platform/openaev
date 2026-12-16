@@ -1,30 +1,31 @@
 {
   "export_version" : 1,
   "exercise_information" : {
-    "exercise_id" : "0dbfab31-c307-45a7-bb24-a5a6cc1dd5f9",
+    "exercise_id" : "a6593b62-9785-495b-a1f6-aed66a470511",
     "exercise_name" : "ms001-simulation",
     "exercise_description" : "A crisis exercise for my enterprise",
-    "exercise_subtitle" : "A crisis exercise",
+    "exercise_subtitle" : "ms001 simulation subtitle",
     "exercise_category" : "crisis-communication",
-    "exercise_main_focus" : null,
-    "exercise_severity" : null,
+    "exercise_main_focus" : "incident-response",
+    "exercise_severity" : "high",
     "exercise_default_kill_chain" : null,
-    "exercise_message_header" : "SIMULATION HEADER",
-    "exercise_message_footer" : "SIMULATION FOOTER",
-    "exercise_lessons_anonymized" : false,
-    "exercise_lessons_enabled" : false,
+    "exercise_message_header" : "ms001 simulation header",
+    "exercise_message_footer" : "ms001 simulation footer",
+    "exercise_lessons_anonymized" : true,
+    "exercise_lessons_enabled" : true,
     "exercise_tags" : [ ],
     "exercise_documents" : [ ]
   },
   "exercise_teams" : [ ],
+  "exercise_objectives" : [ ],
   "exercise_users" : [ ],
   "exercise_organizations" : [ ],
   "exercise_injects" : [ {
-    "inject_id" : "27d5b845-a8a8-45be-bdd0-ce2265727c1b",
+    "inject_id" : "f751afd1-eda9-40e6-9d36-f3e3eeb699d1",
     "inject_title" : "ms001-simulation-inject",
-    "inject_description" : null,
-    "inject_country" : null,
-    "inject_city" : null,
+    "inject_description" : "ms001-simulation-inject description",
+    "inject_country" : "France",
+    "inject_city" : "Lyon",
     "inject_enabled" : true,
     "inject_content" : {
       "subject" : "reference",
@@ -33,7 +34,7 @@
     },
     "inject_all_teams" : false,
     "inject_depends_on" : [ ],
-    "inject_depends_duration" : 0,
+    "inject_depends_duration" : 120,
     "inject_injector_contract" : {
       "convertedContent" : {
         "config" : {
@@ -317,13 +318,14 @@
       "injector_contract_platforms" : [ "Service" ],
       "injector_contract_tags" : [ ],
       "injector_contract_payload" : null,
-      "injector_contract_created_at" : "2026-12-16T09:35:00.639308Z",
-      "injector_contract_updated_at" : "2026-12-16T09:35:00.639323Z",
+      "injector_contract_created_at" : "2026-12-16T13:55:02.111259Z",
+      "injector_contract_updated_at" : "2026-12-16T13:55:02.111272Z",
       "injector_contract_attack_patterns" : [ ],
-      "injector_contract_domains" : [ "cc0b2ebe-8cd6-4815-9d1f-37bb371edbd8", "53b60f73-60ff-4b2f-aab1-2cb913853130" ],
+      "injector_contract_domains" : [ "53b60f73-60ff-4b2f-aab1-2cb913853130", "cc0b2ebe-8cd6-4815-9d1f-37bb371edbd8" ],
       "injector_contract_vulnerabilities" : [ ],
       "injector_contract_atomic_testing" : true,
       "injector_contract_import_available" : true,
+      "injector_contract_id" : "138ad8f8-32f8-4a22-8114-aaa12322bd09",
       "injector_contract_injectors" : [ "41b4dd55-5bd1-4614-98cd-9e3770753306" ],
       "injector_contract_payload_status" : null,
       "injector_contract_payload_author" : "5aca464e-7882-463f-b3ba-18c1eca06084",
@@ -334,20 +336,19 @@
       "injector_contract_providing" : [ ],
       "injector_contract_payload_author_user" : null,
       "injector_contract_arch" : null,
-      "injector_contract_id" : "138ad8f8-32f8-4a22-8114-aaa12322bd09",
       "injector_contract_payload_author_organization" : "5aca464e-7882-463f-b3ba-18c1eca06084"
     },
-    "inject_tags" : [ "bce14123-694d-4dde-8e4a-8e18fd69b633" ],
-    "inject_teams" : [ "b80ef89a-7365-4105-abf6-50e1f3a1f4ee" ],
+    "inject_tags" : [ "180255b9-3fd4-41a2-8abc-eb8a474765ae" ],
+    "inject_teams" : [ "3bfc9899-a41a-49c9-98f8-2881a9f034b6" ],
     "inject_documents" : [ {
-      "inject_id" : "27d5b845-a8a8-45be-bdd0-ce2265727c1b",
-      "document_id" : "486ba8cd-f1d3-46d9-8e8d-a4665c907904",
+      "inject_id" : "f751afd1-eda9-40e6-9d36-f3e3eeb699d1",
+      "document_id" : "a4a9678c-1ace-4b12-bdee-2435f1f89252",
       "document_attached" : true,
       "document_name" : "A document"
     } ]
   } ],
   "exercise_tags" : [ {
-    "tag_id" : "bce14123-694d-4dde-8e4a-8e18fd69b633",
+    "tag_id" : "180255b9-3fd4-41a2-8abc-eb8a474765ae",
     "tag_name" : "ms001-simulation-inject-tag",
     "tag_color" : "#ffffff"
   } ],
@@ -355,8 +356,10 @@
   "exercise_channels" : [ ],
   "exercise_articles" : [ ],
   "exercise_challenges" : [ ],
+  "exercise_lessons_categories" : [ ],
+  "exercise_lessons_questions" : [ ],
   "exercise_variables" : [ {
-    "variable_id" : "0f893e33-0021-487d-a206-fd49a90d1a58",
+    "variable_id" : "840aa00f-724e-479f-b5fe-b9c65e8b43ec",
     "variable_key" : "variable_key",
     "variable_value" : "variable value",
     "variable_description" : "variable description"
