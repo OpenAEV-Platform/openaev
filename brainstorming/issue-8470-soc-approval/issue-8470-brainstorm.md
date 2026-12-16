@@ -110,6 +110,7 @@ Items marked *new* do not exist yet: the chunk named next to them adds them.
 - After Stop or the end of the duration, an approved scenario is re-armed by the next OpenCTI update.
 - Dashboards, the status filter and the Elasticsearch-backed widgets still show Scheduled or Not planned for a
   waiting scenario.
+- The schedule dates are those of the import, so a recurrence may already be over at Launch time.
 
 ## Glossary
 
