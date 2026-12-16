@@ -26,6 +26,7 @@ import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -192,6 +193,7 @@ class BatchQueueServiceDeliveryCallbackTest {
   }
 
   @Test
+  @Tag("rfc_oaev_0002_tst_011")
   @DisplayName("should propagate exception when message contains malformed JSON")
   void shouldPropagateExceptionOnMalformedJson() {
     Envelope envelope = new Envelope(1L, false, "exchange", "routing");
