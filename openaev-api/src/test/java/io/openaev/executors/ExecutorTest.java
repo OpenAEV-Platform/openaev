@@ -676,6 +676,8 @@ class ExecutorTest {
     @DisplayName("Given an external inject, execute should publish the reference JSON")
     void given_externalInject_should_publishTheReferenceJson() throws Exception {
       // Arrange
+      // The factory AppConfig's ObjectMapper bean is built from, so the references pin the bean's
+      // output
       ReflectionTestUtils.setField(executor, "mapper", ObjectMapperHelper.openAEVJsonMapper());
       Injector injector = new Injector();
       injector.setId("injector-003");
