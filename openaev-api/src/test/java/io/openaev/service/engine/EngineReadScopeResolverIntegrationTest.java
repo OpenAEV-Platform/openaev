@@ -34,7 +34,6 @@ import io.openaev.engine.api.StructuralHistogramWidget;
 import io.openaev.engine.api.WidgetConfigurationWithSeries;
 import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.model.EsBase;
-import io.openaev.engine.model.finding.EsFinding;
 import io.openaev.engine.model.injectexpectation.EsInjectExpectation;
 import io.openaev.engine.query.EsSeries;
 import io.openaev.engine.query.EsSeriesData;
@@ -131,7 +130,6 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
   private String tenantBGreen;
   private String findingOnGreen;
   private String findingOnRed;
-  private String findingOnGreenAndRed;
   private String findingWithoutEndpoint;
   private String unmarkedPlatform;
   private String redPlatform;
@@ -190,7 +188,6 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
     EndpointComposer.Composer redEndpoint = endpoint(DEFAULT_TENANT, "red");
     findingOnGreen = finding(greenEndpoint);
     findingOnRed = finding(redEndpoint);
-    findingOnGreenAndRed = finding(greenEndpoint, redEndpoint);
     findingWithoutEndpoint = finding();
     unmarkedPlatform = securityPlatform("unmarked");
     redPlatform = securityPlatform("red");
@@ -317,41 +314,19 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Findings linked to several endpoints: one visible endpoint is enough, as in SQL")
-  class FindingsOnSeveralEndpoints {
-
-    private EsFinding findingDocument(String findingId) {
-      return list(DEFAULT_CTX, "finding").stream()
-          .filter(document -> findingId.equals(document.getBase_id()))
-          .map(EsFinding.class::cast)
-          .findFirst()
-          .orElse(null);
-    }
+  @DisplayName("Findings: located on one endpoint, hidden with it")
+  class FindingsByLocation {
 
     @Test
-    @DisplayName("given a finding on GREEN and RED, should list it with its GREEN endpoint only")
-    void given_findingOnGreenAndRed_should_listItWithGreenOnly() {
-      // -- ACT --
-      EsFinding shared = findingDocument(findingOnGreenAndRed);
-
-      // -- ASSERT --
-      assertThat(shared).isNotNull();
-      assertThat(shared.getBase_endpoint_side()).containsExactly(green);
-      assertThat(shared.getBase_dependencies()).contains(green);
-      assertThat(asJsonString(shared)).doesNotContain(red);
-    }
-
-    @Test
-    @DisplayName("given findings on GREEN + RED, RED only and no endpoint, should count two")
+    @DisplayName("given findings on GREEN, RED and no endpoint, should count the two visible")
     void given_mixedFindings_should_countTheVisibleOnes() {
       // -- ACT --
-      long count =
-          countFindings(DEFAULT_CTX, findingOnGreenAndRed, findingOnRed, findingWithoutEndpoint);
+      long count = countFindings(DEFAULT_CTX, findingOnGreen, findingOnRed, findingWithoutEndpoint);
 
       // -- ASSERT --
       assertThat(count).isEqualTo(2);
       assertThat(ids(list(DEFAULT_CTX, "finding")))
-          .contains(findingOnGreenAndRed, findingWithoutEndpoint)
+          .contains(findingOnGreen, findingWithoutEndpoint)
           .doesNotContain(findingOnRed);
     }
 
@@ -363,30 +338,6 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
 
       // -- ASSERT --
       assertThat(buckets).contains(green).doesNotContain(red);
-    }
-
-    @Test
-    @DisplayName("given the clearance raised to TLP:RED, should show both endpoints")
-    void given_clearanceRaisedToRed_should_showBothEndpoints() {
-      // -- ARRANGE --
-      grant(tlpRed);
-
-      // -- ACT --
-      EsFinding shared = findingDocument(findingOnGreenAndRed);
-
-      // -- ASSERT --
-      assertThat(shared.getBase_endpoint_side()).containsExactlyInAnyOrder(green, red);
-    }
-
-    @Test
-    @DisplayName("given GREEN re-marked TLP:RED, should hide the finding: no endpoint left visible")
-    void given_everyEndpointHidden_should_hideTheFinding() {
-      // -- ARRANGE --
-      mark(green, tlpRed);
-
-      // -- ACT & ASSERT --
-      assertThat(ids(list(DEFAULT_CTX, "finding"))).doesNotContain(findingOnGreenAndRed);
-      assertThat(countFindings(DEFAULT_CTX, findingOnGreenAndRed)).isZero();
     }
   }
 
@@ -572,7 +523,7 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
         List.of(
             Filters.Filter.getNewDefaultEqualFilter("base_entity", List.of("finding")),
             Filters.Filter.getNewDefaultEqualFilter(
-                "base_id", List.of(findingOnGreen, findingOnRed, findingOnGreenAndRed))));
+                "base_id", List.of(findingOnGreen, findingOnRed))));
     WidgetConfigurationWithSeries.Series series = new WidgetConfigurationWithSeries.Series();
     series.setName("findings");
     series.setFilter(filter);
@@ -627,12 +578,15 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
     return endpointComposer.forEndpoint(endpoint);
   }
 
-  /** A finding on {@code endpoint}, through a bare (atomic testing) inject. */
-  private String finding(EndpointComposer.Composer... endpoints) {
+  /**
+   * A finding located on {@code endpoint} (none: no location), through a bare (atomic testing)
+   * inject. A finding has one location.
+   */
+  private String finding(EndpointComposer.Composer... endpoint) {
     FindingComposer.Composer finding =
         findingComposer.forFinding(FindingFixture.createDefaultCveFindingWithRandomTitle());
-    for (EndpointComposer.Composer endpoint : endpoints) {
-      finding.withEndpoint(endpoint);
+    if (endpoint.length > 0) {
+      finding.withEndpoint(endpoint[0]);
     }
     injectComposer.forInject(InjectFixture.getDefaultInject()).withFinding(finding).persist();
     return finding.get().getId();
