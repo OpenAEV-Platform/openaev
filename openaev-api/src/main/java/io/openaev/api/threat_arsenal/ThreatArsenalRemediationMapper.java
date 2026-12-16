@@ -5,8 +5,8 @@ import static java.util.Objects.requireNonNullElse;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationOutput;
 import io.openaev.database.model.AssetCriticality;
-import io.openaev.database.model.remediation.RemediationPatchStatus;
 import io.openaev.database.model.remediation.Remediation;
+import io.openaev.database.model.remediation.RemediationPatchStatus;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -33,8 +33,7 @@ public class ThreatArsenalRemediationMapper {
   }
 
   /** Copies the content of the input onto the remediation. Author and outdated are left as is. */
-  public static void copyContent(
-      ThreatArsenalRemediationInput input, Remediation target) {
+  public static void copyContent(ThreatArsenalRemediationInput input, Remediation target) {
     target.setTitle(input.title());
     target.setSummary(input.summary());
     target.setImpact(input.impact());

@@ -263,8 +263,7 @@ public class ThreatArsenalService {
         convertActionCreateInputToPayloadCreateInput(actionInput);
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadCreationService.createPayload(ctx, payloadCreateInput);
-    remediationService.saveForAction(
-        result.injectorContract(), actionInput.remediation());
+    remediationService.saveForAction(result.injectorContract(), actionInput.remediation());
     return threatArsenalMapper.toThreatArsenalAction(result.injectorContract());
   }
 

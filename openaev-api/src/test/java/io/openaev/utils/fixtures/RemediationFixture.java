@@ -6,8 +6,8 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
-import io.openaev.database.model.remediation.RemediationPatchStatus;
 import io.openaev.database.model.remediation.Remediation;
+import io.openaev.database.model.remediation.RemediationPatchStatus;
 import java.util.List;
 
 public class RemediationFixture {

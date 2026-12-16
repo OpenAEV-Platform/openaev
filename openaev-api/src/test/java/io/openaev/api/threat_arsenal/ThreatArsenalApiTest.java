@@ -26,8 +26,8 @@ import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.guidance.GuidanceAuthor;
-import io.openaev.database.model.remediation.RemediationPatchStatus;
 import io.openaev.database.model.remediation.Remediation;
+import io.openaev.database.model.remediation.RemediationPatchStatus;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.InjectRepository;
@@ -2532,8 +2532,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       // Arrange
       ThreatArsenalActionCreateInput input =
           ThreatArsenalInputFixture.createCommandLineActionWithRemediation(
-              List.of(),
-              RemediationFixture.withPatchStatus(patchStatus, noPatchReason));
+              List.of(), RemediationFixture.withPatchStatus(patchStatus, noPatchReason));
 
       // Act & Assert
       mvc.perform(
@@ -2630,8 +2629,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
                   .getContentAsString(),
               "$.injector_contract_id");
       InjectorContract action = injectorContractRepository.findById(actionId).orElseThrow();
-      remediationRepository.save(
-          RemediationFixture.createAiRemediation(action));
+      remediationRepository.save(RemediationFixture.createAiRemediation(action));
       entityManager.flush();
       entityManager.clear();
 

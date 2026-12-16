@@ -550,8 +550,7 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
         new ArrayList<>(
             List.of(new GuidanceReference("Vendor advisory", "https://example.com/advisory"))));
 
-    assertNoUpdateOnLoad(
-        "remediations", remediation, Remediation.class);
+    assertNoUpdateOnLoad("remediations", remediation, Remediation.class);
   }
 
   // -- tables not active yet, probed ahead of their activation --
