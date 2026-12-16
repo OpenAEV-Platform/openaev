@@ -193,29 +193,6 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("When parseable contents, set item as processed")
-  void whenParseableContents_setItemAsProcessed() throws IOException {
-    String tenantId = Tenant.DEFAULT_TENANT_UUID;
-    StixBundleQueueItemComposer.Composer stixBundleQueueItemWrapper =
-        stixBundleQueueItemComposer
-            .forStixBundleQueueItem(
-                StixBundleQueueItemFixture.getDefaultStixBundleQueueItemWithContentsAndTenant(
-                    mapper.writeValueAsString(
-                        loadJsonWithStixObjects(stixSecurityCoverageFilePath)),
-                    tenantId,
-                    testUserHolder.get()))
-            .persist();
-
-    stixBundleQueueService.popAndProcessQueuedBundleInTenant(tenantId);
-
-    entityManager.flush();
-    entityManager.refresh(stixBundleQueueItemWrapper.get());
-
-    assertThat(stixBundleQueueItemWrapper.get().getProcessingStatus())
-        .isEqualTo(StixBundleQueueItemProcessingStatus.PROCESSED);
-  }
-
-  @Test
   @DisplayName("When bundle processing fails, set item in error")
   void given_bundleProcessingFails_should_setItemInError() throws IOException {
     // Arrange

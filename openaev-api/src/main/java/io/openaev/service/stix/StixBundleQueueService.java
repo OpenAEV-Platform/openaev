@@ -2,6 +2,7 @@ package io.openaev.service.stix;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.StixBundleQueueItem;
 import io.openaev.database.model.StixBundleQueueItemProcessingStatus;
@@ -26,6 +27,7 @@ public class StixBundleQueueService {
   private final StixBundleQueueItemRepository stixBundleQueueItemRepository;
   private final OpenCTIEnrichmentService openCTIEnrichmentService;
   private final ObjectMapper mapper;
+  private final TenantScopedTransaction tenantTx;
 
   @Getter
   private class HandlerForClass<C> {
@@ -37,9 +39,15 @@ public class StixBundleQueueService {
       this.handler = handler;
     }
 
+    /**
+     * Runs the handler in its own transaction: a failure that marks it rollback-only rolls back the
+     * processing alone, and the caller's transaction can still save the item's status.
+     */
     public void handle(String tenantId, StixBundleQueueItem inputItem)
         throws JsonProcessingException {
-      handler.apply(mapper.readValue(inputItem.getContents(), cls), tenantId, inputItem.getUser());
+      C input = mapper.readValue(inputItem.getContents(), cls);
+      tenantTx.executeNew(
+          TxCtx.forTenant(tenantId), () -> handler.apply(input, tenantId, inputItem.getUser()));
     }
   }
 

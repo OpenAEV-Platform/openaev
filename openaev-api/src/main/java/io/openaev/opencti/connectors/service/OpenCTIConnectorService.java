@@ -1,7 +1,6 @@
 package io.openaev.opencti.connectors.service;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.database.model.User;
 import io.openaev.opencti.config.XtmConfig;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.impl.SecurityCoverageConnector;
