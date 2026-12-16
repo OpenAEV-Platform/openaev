@@ -72,7 +72,7 @@ describe('Security Coverage settings', () => {
       vi.mocked(updateSecurityCoverageSettings).mockResolvedValue(settingsResponse(true));
       render(<SecurityCoverage />);
       const toggle = screen.getByRole('switch', { name: RULE_LABEL });
-      await waitFor(() => expect(fetchSecurityCoverageSettings).toHaveBeenCalled());
+      await waitFor(() => expect(toggle).toBeEnabled());
 
       // Act
       fireEvent.click(toggle);
@@ -90,7 +90,7 @@ describe('Security Coverage settings', () => {
       vi.mocked(updateSecurityCoverageSettings).mockRejectedValue(new Error('refused'));
       render(<SecurityCoverage />);
       const toggle = screen.getByRole('switch', { name: RULE_LABEL });
-      await waitFor(() => expect(fetchSecurityCoverageSettings).toHaveBeenCalled());
+      await waitFor(() => expect(toggle).toBeEnabled());
 
       // Act
       fireEvent.click(toggle);
@@ -98,6 +98,58 @@ describe('Security Coverage settings', () => {
       // Assert
       await waitFor(() => expect(toggle).toBeEnabled());
       expect(toggle).not.toBeChecked();
+    });
+
+    it('keeps the toggle disabled until the stored rule is read', async () => {
+      // Arrange
+      givenAccess();
+      let answer: (response: AxiosResponse<SecurityCoverageSettingsOutput>) => void = () => {};
+      vi.mocked(fetchSecurityCoverageSettings).mockReturnValue(new Promise((resolve) => {
+        answer = resolve;
+      }));
+
+      // Act
+      render(<SecurityCoverage />);
+      const toggle = screen.getByRole('switch', { name: RULE_LABEL });
+      const beforeAnswer = (toggle as HTMLButtonElement).disabled;
+      answer(settingsResponse(true));
+
+      // Assert
+      expect(beforeAnswer).toBe(true);
+      await waitFor(() => expect(toggle).toBeEnabled());
+      expect(toggle).toBeChecked();
+    });
+
+    it('keeps the toggle disabled when the stored rule cannot be read', async () => {
+      // Arrange
+      givenAccess();
+      vi.mocked(fetchSecurityCoverageSettings).mockRejectedValue(new Error('unavailable'));
+
+      // Act
+      render(<SecurityCoverage />);
+
+      // Assert
+      await waitFor(() => expect(fetchSecurityCoverageSettings).toHaveBeenCalled());
+      expect(screen.getByRole('switch', { name: RULE_LABEL })).toBeDisabled();
+    });
+
+    it('reads the rule again when the license becomes valid', async () => {
+      // Arrange
+      givenAccess({ enterprise: false });
+      givenStoredRule(false);
+      const { rerender } = render(<SecurityCoverage />);
+      await waitFor(() => expect(fetchSecurityCoverageSettings).toHaveBeenCalledTimes(1));
+
+      // Act
+      givenAccess();
+      givenStoredRule(true);
+      rerender(<SecurityCoverage />);
+
+      // Assert
+      const toggle = screen.getByRole('switch', { name: RULE_LABEL });
+      await waitFor(() => expect(toggle).toBeChecked());
+      expect(fetchSecurityCoverageSettings).toHaveBeenCalledTimes(2);
+      expect(toggle).toBeEnabled();
     });
 
     it('keeps the toggle read-only for a user who cannot manage the tenant settings', async () => {
