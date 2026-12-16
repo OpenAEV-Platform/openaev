@@ -10,12 +10,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.CollectorType;
 import io.openaev.database.model.ContractOutputElement;
 import io.openaev.database.model.DetectionRemediation;
 import io.openaev.database.model.OutputParser;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.RegexGroup;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.CollectorTypeRepository;
 import io.openaev.database.repository.ContractOutputElementRepository;
 import io.openaev.database.repository.DetectionRemediationRepository;
 import io.openaev.database.repository.OutputParserRepository;
@@ -37,6 +39,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Seeds payloads with their child rows (output parser, contract output element, regex group,
@@ -102,6 +105,7 @@ public class PayloadChildRowTestHelper {
   private final ManagerFactory managerFactory;
   private final SecurityPlatformComposer securityPlatformComposer;
   private final PayloadRepository payloadRepository;
+  private final CollectorTypeRepository collectorTypeRepository;
   private final OutputParserRepository outputParserRepository;
   private final ContractOutputElementRepository contractOutputElementRepository;
   private final RegexGroupRepository regexGroupRepository;
@@ -147,6 +151,32 @@ public class PayloadChildRowTestHelper {
             .getResponse()
             .getContentAsString();
     return JsonPath.read(response, "$.payload_id");
+  }
+
+  /**
+   * Makes the payload one a collector owns: saving it updates it in place instead of adding a
+   * version.
+   */
+  public void keepInPlace(String tenant, String payload) {
+    Runnable markFromCollector =
+        () -> {
+          CollectorType type = new CollectorType("collector-" + UUID.randomUUID());
+          type.setTenant(new Tenant(tenant));
+          payloadRepository
+              .findById(payload)
+              .orElseThrow(() -> new AssertionError("payload not readable: " + payload))
+              .setCollectorType(collectorTypeRepository.save(type));
+        };
+    if (TransactionSynchronizationManager.isActualTransactionActive()) {
+      tenantTx.executeOnCurrentTransaction(
+          TxCtx.forTenant(tenant),
+          () -> {
+            markFromCollector.run();
+            return null;
+          });
+    } else {
+      tenantTx.execute(TxCtx.forTenant(tenant), markFromCollector);
+    }
   }
 
   /** The rows of a payload holding one row at each output level and at most one remediation. */
