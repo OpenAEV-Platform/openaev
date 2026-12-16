@@ -224,7 +224,6 @@ class ScenarioSimulationChildScopeApiTest extends IntegrationTest {
             .withTenant(tenant)
             .withVariable(variableComposer.forVariable(simulationVariable))
             .withArticle(simulationArticle);
-    simulationArticle.get().setExercise(simulation.get());
     Exercise exercise = simulation.persist().get();
     LessonsCategoryComposer.Composer category =
         categoryComposer
