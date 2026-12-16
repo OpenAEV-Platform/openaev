@@ -390,6 +390,18 @@ public class InjectService {
     return injectInScope(ctx, injectId);
   }
 
+  /**
+   * Loads an inject of the given tenant, for a row written for it in that tenant.
+   *
+   * @throws ElementNotFoundException when the tenant has no such inject
+   */
+  @Transactional(readOnly = true)
+  public Inject injectInTenant(@NotBlank final String injectId, @NotBlank final String tenantId) {
+    return injectRepository
+        .findByIdAndTenantId(injectId, tenantId)
+        .orElseThrow(() -> new ElementNotFoundException("Inject not found with id: " + injectId));
+  }
+
   /** Validates that the inject exists inside the request's tenant scope. Throws if not. */
   @Transactional(readOnly = true)
   public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String injectId) {

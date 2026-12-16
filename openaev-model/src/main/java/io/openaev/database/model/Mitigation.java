@@ -5,10 +5,13 @@ import static java.time.Instant.now;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import io.hypersistence.utils.hibernate.type.array.StringArrayType;
+import io.hypersistence.utils.hibernate.type.json.JsonType;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
-import io.openaev.helper.MultiIdListSerializer;
+import io.openaev.database.model.guidance.GuidanceAuthor;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.helper.MonoIdSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
@@ -17,16 +20,25 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.Data;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.Type;
 import org.hibernate.annotations.UuidGenerator;
+import org.hibernate.type.SqlTypes;
 
+/**
+ * Guidance that reduces the risk of an action that was not prevented. One table for every kind:
+ * {@link CollectorMitigation} (imported by a collector), {@link ActionMitigation} (a template on an
+ * action) and {@link InjectMitigation} (written for one inject). The type column picks the class.
+ */
 @Data
 @Entity
 @Table(name = "mitigations")
+@Inheritance(strategy = InheritanceType.SINGLE_TABLE)
+@DiscriminatorColumn(name = "mitigation_type")
 @EntityListeners(ModelBaseListener.class)
 // mitigations is scoped by the statement inspector (can_access_tenant), which gates every tenant
 // table but the self-isolated ones.
-public class Mitigation implements TenantBase {
+public abstract class Mitigation implements TenantBase {
 
   @Id
   @Column(name = "mitigation_id")
@@ -35,11 +47,6 @@ public class Mitigation implements TenantBase {
   @JsonProperty("mitigation_id")
   @NotBlank
   private String id;
-
-  @Column(name = "mitigation_stix_id")
-  @JsonProperty("mitigation_stix_id")
-  @NotBlank
-  private String stixId;
 
   @Queryable(searchable = true, sortable = true)
   @Column(name = "mitigation_name")
@@ -52,20 +59,67 @@ public class Mitigation implements TenantBase {
   @JsonProperty("mitigation_description")
   private String description;
 
-  @Queryable(searchable = true, sortable = true)
-  @Column(name = "mitigation_external_id")
-  @JsonProperty("mitigation_external_id")
-  @NotBlank
-  private String externalId;
+  // Empty only for a collector mitigation, which may not say it.
+  @Enumerated(EnumType.STRING)
+  @Column(name = "mitigation_control_type")
+  @JsonProperty("mitigation_control_type")
+  private MitigationControlType controlType;
 
-  @Type(StringArrayType.class)
-  @Column(name = "mitigation_log_sources", columnDefinition = "text[]")
-  @JsonProperty("mitigation_log_sources")
-  private String[] logSources = new String[0];
+  // The vendor the mitigation is written for (Splunk, CrowdStrike...); empty when generic.
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "mitigation_security_platform")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @JsonProperty("mitigation_security_platform")
+  @Schema(type = "string")
+  private SecurityPlatform securityPlatform;
 
-  @Column(name = "mitigation_threat_hunting_techniques", columnDefinition = "text")
-  @JsonProperty("mitigation_threat_hunting_techniques")
-  private String threatHuntingTechniques;
+  // The environment the mitigation applies to; each part is empty when it fits any value.
+  @Enumerated(EnumType.STRING)
+  @Column(name = "mitigation_platform")
+  @JsonProperty("mitigation_platform")
+  private Endpoint.PLATFORM_TYPE platform;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "mitigation_architecture")
+  @JsonProperty("mitigation_architecture")
+  private Endpoint.PLATFORM_ARCH architecture;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "mitigation_privilege")
+  @JsonProperty("mitigation_privilege")
+  private Agent.PRIVILEGE privilege;
+
+  // Free text: no agent reports the OS version yet, so nothing matches it automatically.
+  @Column(name = "mitigation_os_version")
+  @JsonProperty("mitigation_os_version")
+  private String osVersion;
+
+  // The body of the mitigation when it is one text, e.g. a detection query or a Sigma rule.
+  @Column(name = "mitigation_content", columnDefinition = "text")
+  @JsonProperty("mitigation_content")
+  private String content;
+
+  @Type(JsonType.class)
+  @Column(name = "mitigation_steps", nullable = false)
+  @JsonProperty("mitigation_steps")
+  private List<GuidanceStep> steps = new ArrayList<>();
+
+  @Type(JsonType.class)
+  @Column(name = "mitigation_references", nullable = false)
+  @JsonProperty("mitigation_references")
+  private List<GuidanceReference> references = new ArrayList<>();
+
+  // Set by the server only: who wrote the text. Empty for a collector mitigation.
+  @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+  @Column(name = "mitigation_author")
+  @JsonIgnore
+  private GuidanceAuthor author;
+
+  // Set by the server only: true when the text was written for an earlier version of its action.
+  @Column(name = "mitigation_outdated", nullable = false)
+  @JsonIgnore
+  private boolean outdated;
 
   @Queryable(sortable = true)
   @Column(name = "mitigation_created_at")
@@ -78,16 +132,6 @@ public class Mitigation implements TenantBase {
   @JsonProperty("mitigation_updated_at")
   @NotNull
   private Instant updatedAt = now();
-
-  @Schema(implementation = String[].class)
-  @ManyToMany(fetch = FetchType.LAZY)
-  @JoinTable(
-      name = "mitigations_attack_patterns",
-      joinColumns = @JoinColumn(name = "mitigation_id"),
-      inverseJoinColumns = @JoinColumn(name = "attack_pattern_id"))
-  @JsonSerialize(using = MultiIdListSerializer.class)
-  @JsonProperty("mitigation_attack_patterns")
-  private List<AttackPattern> attackPatterns = new ArrayList<>();
 
   @ManyToOne
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)

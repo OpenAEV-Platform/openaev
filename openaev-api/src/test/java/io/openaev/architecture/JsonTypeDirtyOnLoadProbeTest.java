@@ -13,6 +13,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.JsonField;
 import io.openaev.config.JsonTypeUpdateOnLoadProbeConfig;
 import io.openaev.config.JsonTypeUpdateOnLoadRecorder;
+import io.openaev.database.model.ActionMitigation;
 import io.openaev.database.model.AiAttack;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
@@ -28,6 +29,7 @@ import io.openaev.database.model.Filters;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.MitigationControlType;
 import io.openaev.database.model.Notification;
 import io.openaev.database.model.NotificationTrigger;
 import io.openaev.database.model.NotificationTriggerEventType;
@@ -74,6 +76,7 @@ import io.openaev.database.model.autonomous.AutonomousEventType;
 import io.openaev.database.model.autonomous.AutonomousRun;
 import io.openaev.database.model.autonomous.AutonomousRunStatus;
 import io.openaev.database.model.autonomous.AutonomousScopeTarget;
+import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
@@ -189,7 +192,9 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
           "WorkflowScopeRule.snapshotEnd",
           "Scenario.autonomousConfig",
           "ScenarioRevision.content",
-          "Remediation.content");
+          "Remediation.content",
+          "Mitigation.steps",
+          "Mitigation.references");
 
   /**
    * Fields measured although their table is not tenant-active yet, because a dirty-on-load defect
@@ -551,6 +556,40 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
             List.of(new GuidanceReference("Vendor advisory", "https://example.com/advisory"))));
 
     assertNoUpdateOnLoad("remediations", remediation, Remediation.class);
+  }
+
+  // -- mitigations --
+
+  @Test
+  @DisplayName("given an action mitigation with steps and references, when loaded, then no update")
+  void given_a_mitigation_with_json_fields_should_not_update_on_load() {
+    injectorContractComposer.reset();
+    InjectorContract action =
+        injectorContractComposer
+            .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .persist()
+            .get();
+    ActionMitigation mitigation = new ActionMitigation();
+    mitigation.setTenant(defaultTenant());
+    mitigation.setInjectorContract(action);
+    mitigation.setName("probe");
+    mitigation.setControlType(MitigationControlType.DETECTION);
+    mitigation.setAuthor(GuidanceAuthor.HUMAN);
+    mitigation.setSteps(
+        new ArrayList<>(
+            List.of(
+                new GuidanceStep(
+                    "Add the rule",
+                    "Import the query in the SIEM",
+                    "index=windows EventCode=4688",
+                    GuidanceStep.ChangeRisk.LOW,
+                    "Read-only search"))));
+    mitigation.setReferences(
+        new ArrayList<>(
+            List.of(new GuidanceReference("Vendor guide", "https://example.com/guide"))));
+
+    assertNoUpdateOnLoad("mitigations", mitigation, ActionMitigation.class);
   }
 
   // -- tables not active yet, probed ahead of their activation --

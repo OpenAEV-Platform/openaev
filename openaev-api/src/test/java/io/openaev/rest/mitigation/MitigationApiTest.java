@@ -18,9 +18,9 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
-import io.openaev.database.model.Mitigation;
+import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.Tenant;
-import io.openaev.database.repository.MitigationRepository;
+import io.openaev.database.repository.CollectorMitigationRepository;
 import io.openaev.rest.mitigation.form.MitigationUpsertInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -95,7 +95,7 @@ class MitigationApiTest extends IntegrationTest {
   record Stored(String seededName, String seededIdByExternalId, boolean created) {}
 
   @Autowired private MockMvc mvc;
-  @Autowired private MitigationRepository mitigationRepository;
+  @Autowired private CollectorMitigationRepository collectorMitigationRepository;
   @Autowired private RowTenantScope rowTenantScope;
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -107,10 +107,10 @@ class MitigationApiTest extends IntegrationTest {
 
   @BeforeEach
   void seedMitigation() {
-    Mitigation mitigation = new Mitigation();
+    CollectorMitigation mitigation = new CollectorMitigation();
     mitigation.setUpdateAttributes(createDefaultMitigationInput());
     mitigation.setTenant(new Tenant(TENANT));
-    rowTenantScope.write(TENANT, () -> mitigationRepository.save(mitigation));
+    rowTenantScope.write(TENANT, () -> collectorMitigationRepository.save(mitigation));
     seededId = mitigation.getId();
     seededName = mitigation.getName();
     seededExternalId = mitigation.getExternalId();
@@ -247,11 +247,14 @@ class MitigationApiTest extends IntegrationTest {
         TxCtx.forTenant(TENANT),
         () ->
             new Stored(
-                mitigationRepository.findById(seededId).map(Mitigation::getName).orElse(null),
-                mitigationRepository
-                    .findByExternalId(seededExternalId)
-                    .map(Mitigation::getId)
+                collectorMitigationRepository
+                    .findById(seededId)
+                    .map(CollectorMitigation::getName)
                     .orElse(null),
-                mitigationRepository.findByExternalId(createdExternalId).isPresent()));
+                collectorMitigationRepository
+                    .findByExternalId(seededExternalId)
+                    .map(CollectorMitigation::getId)
+                    .orElse(null),
+                collectorMitigationRepository.findByExternalId(createdExternalId).isPresent()));
   }
 }

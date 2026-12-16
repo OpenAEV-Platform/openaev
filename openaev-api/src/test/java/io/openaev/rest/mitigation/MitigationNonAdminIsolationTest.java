@@ -9,9 +9,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.database.model.Mitigation;
+import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.Tenant;
-import io.openaev.database.repository.MitigationRepository;
+import io.openaev.database.repository.CollectorMitigationRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -39,7 +39,7 @@ class MitigationNonAdminIsolationTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
-  @Autowired private MitigationRepository mitigationRepository;
+  @Autowired private CollectorMitigationRepository collectorMitigationRepository;
   @Autowired private RowTenantScope rowTenantScope;
 
   private String tenantA;
@@ -74,10 +74,10 @@ class MitigationNonAdminIsolationTest extends IntegrationTest {
   }
 
   private String seedMitigation(String tenantId, String name, String externalId) {
-    Mitigation mitigation = new Mitigation();
+    CollectorMitigation mitigation = new CollectorMitigation();
     mitigation.setUpdateAttributes(createMitigationInput(name, externalId));
     mitigation.setTenant(new Tenant(tenantId));
-    rowTenantScope.write(tenantId, () -> mitigationRepository.save(mitigation));
+    rowTenantScope.write(tenantId, () -> collectorMitigationRepository.save(mitigation));
     return mitigation.getId();
   }
 }

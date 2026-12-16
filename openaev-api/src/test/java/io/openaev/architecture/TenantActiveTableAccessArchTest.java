@@ -75,6 +75,7 @@ import io.openaev.database.repository.CatalogItemRepository;
 import io.openaev.database.repository.CatalogReleaseRepository;
 import io.openaev.database.repository.ChallengeRepository;
 import io.openaev.database.repository.ChannelRepository;
+import io.openaev.database.repository.CollectorMitigationRepository;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.CollectorTypeRepository;
 import io.openaev.database.repository.ConditionRepository;
@@ -311,6 +312,7 @@ import io.openaev.service.finding.FindingValueDisplayBackfill;
 import io.openaev.service.inject.BatchingInjectStatusService;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.service.marking_definition.MarkingDefinitionStixService;
+import io.openaev.service.mitigation.MitigationService;
 import io.openaev.service.notification.NotificationService;
 import io.openaev.service.notification.NotificationTriggerService;
 import io.openaev.service.notification.NotifierService;
@@ -790,11 +792,26 @@ class TenantActiveTableAccessArchTest {
       noClasses()
           .that()
           .doNotBelongToAnyOf(
+              // Called only by ActionMitigationApi and InjectMitigationApi, whose entrypoints carry
+              // TxCtx (TenantScopedEntrypointsTxCtxArchTest); every query names its tenant too:
+              MitigationService.class)
+          .should()
+          .dependOnClassesThat()
+          .areAssignableTo(MitigationRepository.class)
+          .because(
+              "mitigations is tenant-active: an accessor without a tenant scope silently reads"
+                  + " zero rows. New accessors must carry a scope and be allowlisted here");
+
+  @ArchTest
+  static final ArchRule collector_mitigations_repository_access_is_reviewed =
+      noClasses()
+          .that()
+          .doNotBelongToAnyOf(
               // TxCtx-carrying entrypoint, pinned by TenantScopedEntrypointsTxCtxArchTest:
               MitigationApi.class)
           .should()
           .dependOnClassesThat()
-          .areAssignableTo(MitigationRepository.class)
+          .areAssignableTo(CollectorMitigationRepository.class)
           .because(
               "mitigations is tenant-active: an accessor without a tenant scope silently reads"
                   + " zero rows. New accessors must carry a scope and be allowlisted here");

@@ -1,0 +1,44 @@
+package io.openaev.api.mitigation.dto;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import io.openaev.database.model.Agent;
+import io.openaev.database.model.Endpoint;
+import io.openaev.database.model.MitigationControlType;
+import io.openaev.database.model.guidance.GuidanceAuthor;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceStep;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
+import java.util.List;
+
+/** One mitigation of a list that mixes the three kinds: the type says which fields are set. */
+public record MitigationOutput(
+    @NotBlank @JsonProperty("mitigation_id") String id,
+    @Schema(description = "COLLECTOR, ACTION or INJECT") @NotBlank @JsonProperty("mitigation_type")
+        String type,
+    @NotBlank @JsonProperty("mitigation_name") String name,
+    @JsonProperty("mitigation_description") String description,
+    @JsonProperty("mitigation_control_type") MitigationControlType controlType,
+    @JsonProperty("mitigation_security_platform") String securityPlatformId,
+    @JsonProperty("mitigation_platform") Endpoint.PLATFORM_TYPE platform,
+    @JsonProperty("mitigation_architecture") Endpoint.PLATFORM_ARCH architecture,
+    @JsonProperty("mitigation_privilege") Agent.PRIVILEGE privilege,
+    @JsonProperty("mitigation_os_version") String osVersion,
+    @JsonProperty("mitigation_content") String content,
+    @NotNull @JsonProperty("mitigation_steps") List<GuidanceStep> steps,
+    @NotNull @JsonProperty("mitigation_references") List<GuidanceReference> references,
+    @Schema(description = "Who wrote it; empty for a collector mitigation")
+        @JsonProperty("mitigation_author")
+        GuidanceAuthor author,
+    @Schema(description = "Written for an earlier version of the action: it needs a check")
+        @JsonProperty("mitigation_outdated")
+        boolean outdated,
+    @Schema(description = "MITRE or Sigma id; collector mitigations only")
+        @JsonProperty("mitigation_external_id")
+        String externalId,
+    @Schema(description = "The asset it is about; inject mitigations only")
+        @JsonProperty("mitigation_asset_id")
+        String assetId,
+    @NotNull @JsonProperty("mitigation_updated_at") Instant updatedAt) {}

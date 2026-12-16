@@ -27,8 +27,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * With {@code attack_patterns} on v2 isolation, the mitigation read endpoints return the raw {@code
- * Mitigation} entity and serialize its {@code mitigations_attack_patterns} lazy {@code @ManyToMany}
- * open-in-view, AFTER the controller transaction has committed. {@code
+ * CollectorMitigation} entity and serialize its {@code mitigations_attack_patterns} lazy
+ * {@code @ManyToMany} open-in-view, AFTER the controller transaction has committed. {@code
  * TenantScopeTransactionAspect} sets {@code app.current_tenants} only for the duration of that
  * transaction, so a post-commit lazy load runs unscoped and fails closed to an empty array, and an
  * in-scope link disappears from the response. {@code AttackPatternInitializer} force-initializes

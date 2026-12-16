@@ -1,7 +1,12 @@
 package io.openaev.utils.fixtures;
 
+import io.openaev.api.mitigation.dto.MitigationInput;
+import io.openaev.database.model.MitigationControlType;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceStep;
 import io.openaev.rest.mitigation.form.MitigationCreateInput;
 import io.openaev.rest.mitigation.form.MitigationUpdateInput;
+import java.util.List;
 import java.util.UUID;
 
 public class MitigationInputFixture {
@@ -34,5 +39,28 @@ public class MitigationInputFixture {
     input.setName(name);
     input.setExternalId(externalId);
     return input;
+  }
+
+  /** A mitigation written by a person on an action or an inject, with one step and one link. */
+  public static MitigationInput createMitigationWriteInput(String name, String assetId) {
+    return new MitigationInput(
+        name,
+        DEFAULT_MITIGATION_DESCRIPTION,
+        MitigationControlType.DETECTION,
+        null,
+        null,
+        null,
+        null,
+        null,
+        "index=main EventCode=4688",
+        List.of(
+            new GuidanceStep(
+                "Turn on process creation logs",
+                null,
+                "auditpol /set /subcategory:\"Process Creation\" /success:enable",
+                GuidanceStep.ChangeRisk.LOW,
+                null)),
+        List.of(new GuidanceReference("Audit policy", "https://example.com/audit")),
+        assetId);
   }
 }

@@ -3,11 +3,11 @@ package io.openaev.database.audit;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Cwe;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.ImportMapper;
-import io.openaev.database.model.Mitigation;
 import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.model.attackpath.AttackPathFinding;
 import io.openaev.database.model.attackpath.AttackPathGraphVersion;
@@ -109,7 +109,7 @@ class ExplicitTenantAttributionTest extends IntegrationTest {
     @DisplayName("given a mitigation without tenant, should refuse the insert")
     void given_mitigationWithoutTenant_should_refuseTheInsert() {
       // Arrange
-      Mitigation mitigation = new Mitigation();
+      CollectorMitigation mitigation = new CollectorMitigation();
       mitigation.setStixId("course-of-action--" + UUID.randomUUID());
       mitigation.setExternalId("M0000");
       mitigation.setName("mitigation without tenant");
