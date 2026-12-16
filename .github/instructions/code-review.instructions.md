@@ -5,6 +5,26 @@ applyTo: "**/*"
 When reviewing code, check for issues in these categories.
 Rules are defined in dedicated instruction files — refer to them for the full checklist.
 
+## Check on Every Pull Request
+
+Read every added line against this list, even when the change works. Flag each miss as `issue (blocking):`
+and name the instruction file.
+
+- **Comment with history**: a ticket number, an issue link or a "was / now" story in a code comment
+  (code-style.instructions.md).
+  - Wrong: `// #10469: skip the old findings` · Right: `// Old findings have no location`
+- **Comment longer than one line, or one that restates the code** (code-style.instructions.md).
+  - Wrong: `/** Updates a tenant. */` above `updateTenant(...)` · Right: no comment
+- **Same logic written twice**: a loop, a query or a mapping that already exists elsewhere; name the
+  existing method to reuse (backend.instructions.md › No repetition).
+- **Unused code**: a method, field or parameter with no caller in the pull request (backend.instructions.md › No unused code).
+- **Test without `// Arrange` / `// Act` / `// Assert`** (testing.instructions.md).
+- **Literal repeated in a test** when the source has a constant: import the constant
+  (testing.instructions.md › Constant sharing).
+  - Wrong: `.header("X-Chat-Client-Id", id)` · Right: `.header(CHAT_CLIENT_ID_HEADER, id)`
+- **Test that asserts exact message wording**: assert the status or the error code instead
+  (testing.instructions.md › How Many Tests).
+
 ## Security
 
 > Full rules: [security.instructions.md](security.instructions.md)

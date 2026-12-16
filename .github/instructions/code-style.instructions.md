@@ -12,6 +12,18 @@ description: "Code style shared by back and front: comments"
 - **No history**: no ticket number, no mention of a removed tool or library, no change log (it goes in the PR description).
 - **Never repeat the code**: no comment that restates the name or the line below.
 
+```java
+// Wrong
+// #10469: since the refactoring, we now skip findings that were created
+// by the old engine because they have no location.
+// Loop over the findings
+for (Finding finding : findings) {
+
+// Right
+// Old-engine findings have no location
+for (Finding finding : findings) {
+```
+
 ### Comments we keep
 
 - `// Arrange` / `// Act` / `// Assert` in tests ([testing.instructions.md](testing.instructions.md))
