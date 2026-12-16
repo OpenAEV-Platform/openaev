@@ -35,6 +35,7 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.helper.ObjectMapperHelper;
 import io.openaev.service.PermissionService;
+import io.openaev.service.StreamPermits;
 import io.openaev.service.StreamService;
 import io.openaev.service.UserService;
 import io.openaev.service.attackpath.AttackPathAccessControl;
@@ -126,7 +127,9 @@ class StreamEventReferenceTest {
             mock(AttackPathAccessControl.class),
             clearanceService,
             visibilityService,
-            mapper);
+            mapper,
+            mock(StreamPermits.class),
+            StreamService.DEFAULT_BUFFER_SIZE);
     // The reader may read everything: what it receives is then the mapper's and the markings'
     when(permissionService.rightsIn(any(), any()))
         .thenAnswer(invocation -> invocation.getArgument(0));
