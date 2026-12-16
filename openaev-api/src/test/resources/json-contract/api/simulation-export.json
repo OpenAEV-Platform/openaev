@@ -22,16 +22,66 @@
   "exercise_injects": [
     {
       "inject_id": "<uuid>",
-      "inject_title": "Test email inject",
+      "inject_title": "reference-simulation-inject",
       "inject_description": null,
       "inject_country": null,
       "inject_city": null,
       "inject_enabled": true,
-      "inject_content": null,
+      "inject_content": {
+        "expectations": [
+          {
+            "expectation_type": "MANUAL",
+            "expectation_name": "Expectation 1",
+            "expectation_description": "Expectation 1",
+            "expectation_score": 10.0,
+            "expectation_expectation_group": false,
+            "expectation_expiration_time": 3600000,
+            "expectation_is_multi_selectable": false,
+            "expectation_is_predefined": false,
+            "expectation_order": null,
+            "expectation_expected_security_platform_types": []
+          }
+        ]
+      },
       "inject_all_teams": false,
       "inject_depends_on": [],
       "inject_depends_duration": 0,
-      "inject_injector_contract": null,
+      "inject_injector_contract": {
+        "convertedContent": {
+          "fields": []
+        },
+        "injector_contract_external_id": null,
+        "injector_contract_labels": {},
+        "injector_contract_manual": false,
+        "injector_contract_content": "{\"fields\":[]}",
+        "injector_contract_custom": false,
+        "injector_contract_needs_executor": false,
+        "injector_contract_execution_threshold_minutes": null,
+        "injector_contract_platforms": [],
+        "injector_contract_tags": [],
+        "injector_contract_payload": null,
+        "injector_contract_created_at": "<instant:frac:Z>",
+        "injector_contract_updated_at": "<instant:frac:Z>",
+        "injector_contract_attack_patterns": [],
+        "injector_contract_domains": [],
+        "injector_contract_vulnerabilities": [],
+        "injector_contract_atomic_testing": false,
+        "injector_contract_import_available": false,
+        "injector_contract_payload_status": null,
+        "injector_contract_payload_author": null,
+        "injector_contract_injector_names": {
+          "<uuid>": "OpenAEV Implant"
+        },
+        "injector_contract_injector_type": "openaev_implant",
+        "injector_contract_payload_author_user": null,
+        "injector_contract_payload_author_organization": null,
+        "injector_contract_id": "<uuid>",
+        "injector_contract_arch": null,
+        "injector_contract_providing": [],
+        "injector_contract_injectors": [
+          "<uuid>"
+        ]
+      },
       "inject_tags": [],
       "inject_teams": [],
       "inject_documents": []
