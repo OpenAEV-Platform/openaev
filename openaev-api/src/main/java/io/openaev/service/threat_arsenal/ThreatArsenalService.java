@@ -16,7 +16,7 @@ import io.openaev.database.model.Payload;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.User;
-import io.openaev.database.model.remediation.ThreatArsenalRemediation;
+import io.openaev.database.model.remediation.Remediation;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.injector_contract.InjectorContractService;
@@ -63,7 +63,7 @@ public class ThreatArsenalService {
   private final InjectorContractService injectorContractService;
   private final PayloadUsageService payloadUsageService;
   private final ThreatArsenalMapper threatArsenalMapper;
-  private final ThreatArsenalRemediationService threatArsenalRemediationService;
+  private final RemediationService remediationService;
   private final DetectionRemediationService detectionRemediationService;
   private final BulkDeleteExecutor bulkDeleteExecutor;
   private final ProvidingFilterSpecificationBuilder providingFilterSpecificationBuilder;
@@ -98,8 +98,8 @@ public class ThreatArsenalService {
    */
   public ThreatArsenalActionFullOutput findById(String actionId) {
     InjectorContract injectorContract = injectorContractService.injectorContract(actionId);
-    ThreatArsenalRemediation remediation =
-        threatArsenalRemediationService.findVisibleForAction(injectorContract).orElse(null);
+    Remediation remediation =
+        remediationService.findVisibleForAction(injectorContract).orElse(null);
     return threatArsenalMapper.toThreatArsenalActionFullOutput(
         injectorContract,
         payloadService.findPayloadWithRelatedEntities(injectorContract).orElse(null),
@@ -263,7 +263,7 @@ public class ThreatArsenalService {
         convertActionCreateInputToPayloadCreateInput(actionInput);
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadCreationService.createPayload(ctx, payloadCreateInput);
-    threatArsenalRemediationService.saveForAction(
+    remediationService.saveForAction(
         result.injectorContract(), actionInput.remediation());
     return threatArsenalMapper.toThreatArsenalAction(result.injectorContract());
   }
@@ -291,9 +291,9 @@ public class ThreatArsenalService {
     // A change of a payload-based action can make a new version, with its own contract: the
     // remediation follows it before the input, if any, is applied.
     if (!updated.getId().equals(injectorContract.getId())) {
-      threatArsenalRemediationService.copyToNewVersion(injectorContract, updated);
+      remediationService.copyToNewVersion(injectorContract, updated);
     }
-    threatArsenalRemediationService.saveForAction(updated, actionInput.remediation());
+    remediationService.saveForAction(updated, actionInput.remediation());
     return threatArsenalMapper.toThreatArsenalAction(updated);
   }
 
@@ -363,7 +363,7 @@ public class ThreatArsenalService {
 
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadService.duplicate(payload.getId());
-    threatArsenalRemediationService.copyToDuplicate(injectorContract, result.injectorContract());
+    remediationService.copyToDuplicate(injectorContract, result.injectorContract());
     return threatArsenalMapper.toThreatArsenalAction(result.injectorContract());
   }
 

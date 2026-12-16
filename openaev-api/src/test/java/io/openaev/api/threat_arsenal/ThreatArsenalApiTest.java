@@ -27,14 +27,14 @@ import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.remediation.RemediationPatchStatus;
-import io.openaev.database.model.remediation.ThreatArsenalRemediation;
+import io.openaev.database.model.remediation.Remediation;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.database.repository.PayloadRepository;
-import io.openaev.database.repository.ThreatArsenalRemediationRepository;
+import io.openaev.database.repository.RemediationRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.injector_contract.input.InjectorContractSearchPaginationInput;
@@ -100,7 +100,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
   @Autowired private UserTestHelper userTestHelper;
   @Autowired private TenantIsolationTestHelper tenantHelper;
 
-  @Autowired private ThreatArsenalRemediationRepository threatArsenalRemediationRepository;
+  @Autowired private RemediationRepository remediationRepository;
   @Autowired private InjectRepository injectRepository;
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
@@ -2461,9 +2461,9 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       return JsonPath.read(response, "$.injector_contract_id");
     }
 
-    private ThreatArsenalRemediation savedRemediation(String actionId) {
+    private Remediation savedRemediation(String actionId) {
       entityManager.flush();
-      return threatArsenalRemediationRepository
+      return remediationRepository
           .findByTenantIdAndInjectorContractId(Tenant.DEFAULT_TENANT_UUID, actionId)
           .orElse(null);
     }
@@ -2479,7 +2479,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
           .andExpect(status().isOk())
           .andExpect(
               jsonPath("$.action_remediation.threat_arsenal_remediation_title")
-                  .value(ThreatArsenalRemediationFixture.REMEDIATION_TITLE))
+                  .value(RemediationFixture.REMEDIATION_TITLE))
           .andExpect(
               jsonPath("$.action_remediation.threat_arsenal_remediation_author").value("HUMAN"));
     }
@@ -2490,7 +2490,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       // Arrange
       ThreatArsenalActionCreateInput input =
           ThreatArsenalInputFixture.createCommandLineActionWithRemediation(
-              List.of(), ThreatArsenalRemediationFixture.createNoPatchRemediationInput());
+              List.of(), RemediationFixture.createNoPatchRemediationInput());
 
       // Act
       String response =
@@ -2513,7 +2513,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
                   .value("NO_PATCH"))
           .andExpect(
               jsonPath("$.action_remediation.threat_arsenal_remediation_no_patch_reason")
-                  .value(ThreatArsenalRemediationFixture.NO_PATCH_REASON));
+                  .value(RemediationFixture.NO_PATCH_REASON));
     }
 
     static Stream<Arguments> inconsistentNoPatchReasons() {
@@ -2533,7 +2533,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       ThreatArsenalActionCreateInput input =
           ThreatArsenalInputFixture.createCommandLineActionWithRemediation(
               List.of(),
-              ThreatArsenalRemediationFixture.withPatchStatus(patchStatus, noPatchReason));
+              RemediationFixture.withPatchStatus(patchStatus, noPatchReason));
 
       // Act & Assert
       mvc.perform(
@@ -2630,8 +2630,8 @@ public class ThreatArsenalApiTest extends IntegrationTest {
                   .getContentAsString(),
               "$.injector_contract_id");
       InjectorContract action = injectorContractRepository.findById(actionId).orElseThrow();
-      threatArsenalRemediationRepository.save(
-          ThreatArsenalRemediationFixture.createAiRemediation(action));
+      remediationRepository.save(
+          RemediationFixture.createAiRemediation(action));
       entityManager.flush();
       entityManager.clear();
 
@@ -2716,7 +2716,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
           .andExpect(status().isOk())
           .andExpect(
               jsonPath("$.inject_remediation.threat_arsenal_remediation_title")
-                  .value(ThreatArsenalRemediationFixture.REMEDIATION_TITLE));
+                  .value(RemediationFixture.REMEDIATION_TITLE));
     }
   }
 

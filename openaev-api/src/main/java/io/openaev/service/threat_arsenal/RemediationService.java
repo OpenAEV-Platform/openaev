@@ -8,8 +8,8 @@ import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.guidance.GuidanceAuthor;
-import io.openaev.database.model.remediation.ThreatArsenalRemediation;
-import io.openaev.database.repository.ThreatArsenalRemediationRepository;
+import io.openaev.database.model.remediation.Remediation;
+import io.openaev.database.repository.RemediationRepository;
 import io.openaev.ee.EnterpriseEditionException;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.injector_contract.InjectorContractService;
@@ -24,9 +24,9 @@ import org.springframework.transaction.annotation.Transactional;
 /** The remediation of a threat arsenal action, written in the threat arsenal form only. */
 @Service
 @RequiredArgsConstructor
-public class ThreatArsenalRemediationService {
+public class RemediationService {
 
-  private final ThreatArsenalRemediationRepository threatArsenalRemediationRepository;
+  private final RemediationRepository remediationRepository;
   private final EnterpriseEditionService enterpriseEditionService;
   private final LicenseCacheManager licenseCacheManager;
   private final InjectorContractService injectorContractService;
@@ -39,7 +39,7 @@ public class ThreatArsenalRemediationService {
    * off, or without an Enterprise Edition license: the remediation stays saved, but is not sent.
    */
   @Transactional(readOnly = true)
-  public Optional<ThreatArsenalRemediation> findVisibleForAction(InjectorContract action) {
+  public Optional<Remediation> findVisibleForAction(InjectorContract action) {
     if (!isFeatureEnabled() || isLicenseInactive()) {
       return Optional.empty();
     }
@@ -64,16 +64,16 @@ public class ThreatArsenalRemediationService {
     if (isLicenseInactive()) {
       throw new EnterpriseEditionException("Enterprise Edition license required");
     }
-    ThreatArsenalRemediation written = newRemediation(action);
+    Remediation written = newRemediation(action);
     copyContent(input, written);
-    Optional<ThreatArsenalRemediation> existing = findForAction(action);
+    Optional<Remediation> existing = findForAction(action);
     if (existing.isPresent() && hasSameContent(existing.get(), written)) {
       return;
     }
-    ThreatArsenalRemediation target = existing.orElse(written);
+    Remediation target = existing.orElse(written);
     copyContent(input, target);
     target.setAuthor(HUMAN);
-    threatArsenalRemediationRepository.save(target);
+    remediationRepository.save(target);
   }
 
   /**
@@ -100,7 +100,7 @@ public class ThreatArsenalRemediationService {
   @Transactional(rollbackFor = Exception.class)
   public void deleteForAction(String tenantId, String actionId) {
     findForAction(injectorContractService.injectorContractInTenant(actionId, tenantId))
-        .ifPresent(threatArsenalRemediationRepository::delete);
+        .ifPresent(remediationRepository::delete);
   }
 
   private boolean isFeatureEnabled() {
@@ -108,8 +108,8 @@ public class ThreatArsenalRemediationService {
   }
 
   // Not transactional: only called from this class, whose callers already run in a transaction.
-  private Optional<ThreatArsenalRemediation> findForAction(InjectorContract action) {
-    return threatArsenalRemediationRepository.findByTenantIdAndInjectorContractId(
+  private Optional<Remediation> findForAction(InjectorContract action) {
+    return remediationRepository.findByTenantIdAndInjectorContractId(
         action.getTenant().getId(), action.getId());
   }
 
@@ -118,24 +118,24 @@ public class ThreatArsenalRemediationService {
         licenseCacheManager.getEnterpriseEditionInfo());
   }
 
-  private void copy(ThreatArsenalRemediation source, InjectorContract to, GuidanceAuthor author) {
+  private void copy(Remediation source, InjectorContract to, GuidanceAuthor author) {
     if (findForAction(to).isPresent()) {
       return;
     }
-    ThreatArsenalRemediation copy = newRemediation(to);
+    Remediation copy = newRemediation(to);
     copyContent(source, copy);
     copy.setAuthor(author);
-    threatArsenalRemediationRepository.save(copy);
+    remediationRepository.save(copy);
   }
 
-  private ThreatArsenalRemediation newRemediation(InjectorContract action) {
-    ThreatArsenalRemediation remediation = new ThreatArsenalRemediation();
+  private Remediation newRemediation(InjectorContract action) {
+    Remediation remediation = new Remediation();
     remediation.setTenant(action.getTenant());
     remediation.setInjectorContract(action);
     return remediation;
   }
 
-  private boolean hasSameContent(ThreatArsenalRemediation a, ThreatArsenalRemediation b) {
+  private boolean hasSameContent(Remediation a, Remediation b) {
     return Objects.equals(a.getTitle(), b.getTitle())
         && Objects.equals(a.getSummary(), b.getSummary())
         && Objects.equals(a.getImpact(), b.getImpact())

@@ -6,7 +6,7 @@ import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationOutput;
 import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.remediation.RemediationPatchStatus;
-import io.openaev.database.model.remediation.ThreatArsenalRemediation;
+import io.openaev.database.model.remediation.Remediation;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -14,7 +14,7 @@ public class ThreatArsenalRemediationMapper {
 
   private ThreatArsenalRemediationMapper() {}
 
-  public static ThreatArsenalRemediationOutput toOutput(ThreatArsenalRemediation remediation) {
+  public static ThreatArsenalRemediationOutput toOutput(Remediation remediation) {
     return new ThreatArsenalRemediationOutput(
         remediation.getId(),
         remediation.getTitle(),
@@ -33,7 +33,7 @@ public class ThreatArsenalRemediationMapper {
 
   /** Copies the content of the input onto the remediation. The author is left as it is. */
   public static void copyContent(
-      ThreatArsenalRemediationInput input, ThreatArsenalRemediation target) {
+      ThreatArsenalRemediationInput input, Remediation target) {
     target.setTitle(input.title());
     target.setSummary(input.summary());
     target.setImpact(input.impact());
@@ -48,7 +48,7 @@ public class ThreatArsenalRemediationMapper {
   }
 
   /** Copies the content of one remediation onto another. The author is left as it is. */
-  public static void copyContent(ThreatArsenalRemediation source, ThreatArsenalRemediation target) {
+  public static void copyContent(Remediation source, Remediation target) {
     target.setTitle(source.getTitle());
     target.setSummary(source.getSummary());
     target.setImpact(source.getImpact());

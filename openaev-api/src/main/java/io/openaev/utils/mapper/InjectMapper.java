@@ -17,7 +17,7 @@ import io.openaev.rest.inject.output.InjectOutput;
 import io.openaev.rest.inject.output.InjectSimple;
 import io.openaev.service.InjectVisibleStatusService;
 import io.openaev.service.InjectVisibleStatusService.VisibleStatus;
-import io.openaev.service.threat_arsenal.ThreatArsenalRemediationService;
+import io.openaev.service.threat_arsenal.RemediationService;
 import io.openaev.utils.ExecutionTraceUtils;
 import io.openaev.utils.InjectExpectationResultUtils;
 import io.openaev.utils.InjectUtils;
@@ -48,7 +48,7 @@ public class InjectMapper {
   private final HealthCheckUtils healthCheckUtils;
   private final ObjectMapper mapper;
   private final InjectVisibleStatusService injectVisibleStatusService;
-  private final ThreatArsenalRemediationService threatArsenalRemediationService;
+  private final RemediationService remediationService;
 
   /**
    * Converts an inject to a result overview output containing full execution details.
@@ -112,7 +112,7 @@ public class InjectMapper {
   private ThreatArsenalRemediationOutput toRemediationOutput(
       Optional<InjectorContract> injectorContract) {
     return injectorContract
-        .flatMap(threatArsenalRemediationService::findVisibleForAction)
+        .flatMap(remediationService::findVisibleForAction)
         .map(ThreatArsenalRemediationMapper::toOutput)
         .orElse(null);
   }

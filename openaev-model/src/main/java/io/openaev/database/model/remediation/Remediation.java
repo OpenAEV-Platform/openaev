@@ -37,12 +37,12 @@ import org.hibernate.type.SqlTypes;
 @Getter
 @Setter
 @Entity
-@Table(name = "threat_arsenal_remediations")
+@Table(name = "remediations")
 @EntityListeners({ModelBaseListener.class, AuditableListener.class})
-public class ThreatArsenalRemediation implements TenantBase, Auditable {
+public class Remediation implements TenantBase, Auditable {
 
   @Id
-  @Column(name = "threat_arsenal_remediation_id", updatable = false, nullable = false)
+  @Column(name = "remediation_id", updatable = false, nullable = false)
   @GeneratedValue(generator = "UUID")
   @UuidGenerator
   private String id;
@@ -58,7 +58,7 @@ public class ThreatArsenalRemediation implements TenantBase, Auditable {
     @JoinColumnOrFormula(
         column =
             @JoinColumn(
-                name = "threat_arsenal_remediation_injector_contract_id",
+                name = "remediation_injector_contract_id",
                 referencedColumnName = "injector_contract_id",
                 updatable = false)),
     @JoinColumnOrFormula(
@@ -68,62 +68,55 @@ public class ThreatArsenalRemediation implements TenantBase, Auditable {
   @NotNull
   private InjectorContract injectorContract;
 
-  // Read-only copy of the contract id, so queries filter on it without joining the contract.
-  @Column(
-      name = "threat_arsenal_remediation_injector_contract_id",
-      insertable = false,
-      updatable = false)
-  private String injectorContractId;
-
-  @Column(name = "threat_arsenal_remediation_title")
+  @Column(name = "remediation_title")
   @NotBlank
   private String title;
 
-  @Column(name = "threat_arsenal_remediation_summary")
+  @Column(name = "remediation_summary")
   private String summary;
 
-  @Column(name = "threat_arsenal_remediation_impact")
+  @Column(name = "remediation_impact")
   private String impact;
 
-  @Column(name = "threat_arsenal_remediation_rollback")
+  @Column(name = "remediation_rollback")
   private String rollback;
 
   @NotNull
   @Enumerated(EnumType.STRING)
-  @Column(name = "threat_arsenal_remediation_patch_status", nullable = false)
+  @Column(name = "remediation_patch_status", nullable = false)
   private RemediationPatchStatus patchStatus = RemediationPatchStatus.PATCH;
 
   // Filled when there is no patch, and only then.
-  @Column(name = "threat_arsenal_remediation_no_patch_reason")
+  @Column(name = "remediation_no_patch_reason")
   private String noPatchReason;
 
   @Type(JsonType.class)
-  @Column(name = "threat_arsenal_remediation_prerequisites", nullable = false)
+  @Column(name = "remediation_prerequisites", nullable = false)
   private List<String> prerequisites = new ArrayList<>();
 
   @Type(JsonType.class)
-  @Column(name = "threat_arsenal_remediation_steps", nullable = false)
+  @Column(name = "remediation_steps", nullable = false)
   private List<GuidanceStep> steps = new ArrayList<>();
 
   @Type(JsonType.class)
-  @Column(name = "threat_arsenal_remediation_references", nullable = false)
+  @Column(name = "remediation_references", nullable = false)
   private List<GuidanceReference> references = new ArrayList<>();
 
   @Enumerated(EnumType.STRING)
-  @Column(name = "threat_arsenal_remediation_base_criticality", nullable = false)
+  @Column(name = "remediation_base_criticality", nullable = false)
   private AssetCriticality baseCriticality = AssetCriticality.UNKNOWN;
 
   // Set by the server only, never taken from a request: it tells users whether the text still
   // needs a human check.
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-  @Column(name = "threat_arsenal_remediation_author", nullable = false)
+  @Column(name = "remediation_author", nullable = false)
   private GuidanceAuthor author = GuidanceAuthor.HUMAN;
 
-  @Column(name = "threat_arsenal_remediation_created_at", updatable = false, nullable = false)
+  @Column(name = "remediation_created_at", updatable = false, nullable = false)
   private Instant createdAt;
 
-  @Column(name = "threat_arsenal_remediation_updated_at", nullable = false)
+  @Column(name = "remediation_updated_at", nullable = false)
   private Instant updatedAt;
 
   // Not sent on the live stream: the stream would skip the license and preview feature checks

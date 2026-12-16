@@ -45,7 +45,7 @@ import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.StepTargetingService;
 import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.service.payload.PayloadRevocationService;
-import io.openaev.service.threat_arsenal.ThreatArsenalRemediationService;
+import io.openaev.service.threat_arsenal.RemediationService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.telemetry.metric_collectors.CredentialMetricCollector;
 import io.openaev.utils.InjectUtils;
@@ -104,7 +104,7 @@ class InjectServiceTest {
   @Mock private InjectUtils injectUtils;
   @Mock private InjectStatusMapper injectStatusMapper;
   @Mock private InjectVisibleStatusService injectVisibleStatusService;
-  @Mock private ThreatArsenalRemediationService threatArsenalRemediationService;
+  @Mock private RemediationService remediationService;
   @Mock private PayloadMapper payloadMapper;
   @Mock private InjectExpectationMapper injectExpectationMapper;
   @Mock private InjectorContractService injectorContractService;
@@ -209,7 +209,7 @@ class InjectServiceTest {
                 injectorContractContentUtils),
             mapper,
             injectVisibleStatusService,
-            threatArsenalRemediationService));
+            remediationService));
     ReflectionTestUtils.setField(
         injectService, "injectorContractContentUtils", injectorContractContentUtils);
   }

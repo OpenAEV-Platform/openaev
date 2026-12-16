@@ -7,10 +7,10 @@ import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
 import io.openaev.database.model.remediation.RemediationPatchStatus;
-import io.openaev.database.model.remediation.ThreatArsenalRemediation;
+import io.openaev.database.model.remediation.Remediation;
 import java.util.List;
 
-public class ThreatArsenalRemediationFixture {
+public class RemediationFixture {
 
   public static final String REMEDIATION_TITLE = "Apply the vendor patch";
 
@@ -58,8 +58,8 @@ public class ThreatArsenalRemediationFixture {
   }
 
   /** An AI-written remediation, which only the server can create. */
-  public static ThreatArsenalRemediation createAiRemediation(InjectorContract action) {
-    ThreatArsenalRemediation remediation = new ThreatArsenalRemediation();
+  public static Remediation createAiRemediation(InjectorContract action) {
+    Remediation remediation = new Remediation();
     remediation.setTenant(action.getTenant());
     remediation.setInjectorContract(action);
     remediation.setTitle(REMEDIATION_TITLE);

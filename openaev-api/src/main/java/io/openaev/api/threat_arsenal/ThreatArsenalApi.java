@@ -19,7 +19,7 @@ import io.openaev.rest.injector_contract.output.InjectorContractDomainCountOutpu
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.schema.model.PropertySchemaDTO;
 import io.openaev.service.PreviewFeatureService;
-import io.openaev.service.threat_arsenal.ThreatArsenalRemediationService;
+import io.openaev.service.threat_arsenal.RemediationService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.SecurityPlatformMapper;
@@ -48,7 +48,7 @@ public class ThreatArsenalApi {
   public static final String PRIMITIVE_TYPES_URI = "/primitive-types";
 
   private final ThreatArsenalService threatArsenalService;
-  private final ThreatArsenalRemediationService threatArsenalRemediationService;
+  private final RemediationService remediationService;
   private final PreviewFeatureService previewFeatureService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
@@ -270,7 +270,7 @@ public class ThreatArsenalApi {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION)) {
       throw new ElementNotFoundException("Remediation is not available");
     }
-    threatArsenalRemediationService.deleteForAction(tenantId, actionId);
+    remediationService.deleteForAction(tenantId, actionId);
   }
 
   @DeleteMapping(TENANT_THREAT_ARSENAL_URL + "/{actionId}")

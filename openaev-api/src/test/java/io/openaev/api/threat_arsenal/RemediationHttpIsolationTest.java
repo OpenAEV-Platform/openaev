@@ -11,7 +11,7 @@ import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
-import io.openaev.database.repository.ThreatArsenalRemediationRepository;
+import io.openaev.database.repository.RemediationRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
 import io.openaev.rest.settings.PreviewFeature;
@@ -42,9 +42,9 @@ import org.springframework.test.web.servlet.MockMvc;
  * request sets a scope during the setup.
  */
 @DisplayName("A caller of one tenant and the remediation of another tenant's action")
-@CoversTenantIsolation("threat_arsenal_remediations")
+@CoversTenantIsolation("remediations")
 @WithMockUser(isAdmin = true)
-class ThreatArsenalRemediationHttpIsolationTest extends IntegrationTest {
+class RemediationHttpIsolationTest extends IntegrationTest {
 
   private static final String DELETE_REMEDIATION =
       TENANT_THREAT_ARSENAL_URL + "/{actionId}/remediation";
@@ -56,7 +56,7 @@ class ThreatArsenalRemediationHttpIsolationTest extends IntegrationTest {
   @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
   @Autowired private ManualInjectorIntegrationFactory manualInjectorIntegrationFactory;
   @Autowired private TenantScopedTransaction tenantScopedTransaction;
-  @Autowired private ThreatArsenalRemediationRepository threatArsenalRemediationRepository;
+  @Autowired private RemediationRepository remediationRepository;
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
   @Autowired private OpenAEVConfig openAEVConfig;
@@ -129,7 +129,7 @@ class ThreatArsenalRemediationHttpIsolationTest extends IntegrationTest {
         tenantScopedTransaction.executeReadOnly(
             TxCtx.forTenant(tenantA),
             () ->
-                threatArsenalRemediationRepository
+                remediationRepository
                     .findByTenantIdAndInjectorContractId(tenantB, actionOfB)
                     .isPresent());
 
@@ -140,8 +140,8 @@ class ThreatArsenalRemediationHttpIsolationTest extends IntegrationTest {
 
   private void insertRemediation(String actionId, String tenantId) {
     jdbc.update(
-        "INSERT INTO threat_arsenal_remediations (threat_arsenal_remediation_id, tenant_id,"
-            + " threat_arsenal_remediation_injector_contract_id, threat_arsenal_remediation_title)"
+        "INSERT INTO remediations (remediation_id, tenant_id,"
+            + " remediation_injector_contract_id, remediation_title)"
             + " VALUES (?, ?, ?, ?)",
         UUID.randomUUID().toString(),
         tenantId,
@@ -153,8 +153,8 @@ class ThreatArsenalRemediationHttpIsolationTest extends IntegrationTest {
   private int remediationRows(String actionId, String tenantId) {
     Integer count =
         jdbc.queryForObject(
-            "SELECT count(*) FROM threat_arsenal_remediations"
-                + " WHERE threat_arsenal_remediation_injector_contract_id = ? AND tenant_id = ?",
+            "SELECT count(*) FROM remediations"
+                + " WHERE remediation_injector_contract_id = ? AND tenant_id = ?",
             Integer.class,
             actionId,
             tenantId);

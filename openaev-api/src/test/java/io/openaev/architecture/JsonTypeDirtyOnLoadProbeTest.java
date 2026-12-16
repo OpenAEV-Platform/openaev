@@ -76,7 +76,7 @@ import io.openaev.database.model.autonomous.AutonomousRunStatus;
 import io.openaev.database.model.autonomous.AutonomousScopeTarget;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
-import io.openaev.database.model.remediation.ThreatArsenalRemediation;
+import io.openaev.database.model.remediation.Remediation;
 import io.openaev.database.model.scenario.ScenarioRevision;
 import io.openaev.engine.api.DateHistogramWidget;
 import io.openaev.engine.api.HistogramInterval;
@@ -188,9 +188,9 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
           "WorkflowScopeRule.snapshotEnd",
           "Scenario.autonomousConfig",
           "ScenarioRevision.content",
-          "ThreatArsenalRemediation.prerequisites",
-          "ThreatArsenalRemediation.steps",
-          "ThreatArsenalRemediation.references");
+          "Remediation.prerequisites",
+          "Remediation.steps",
+          "Remediation.references");
 
   /**
    * Fields measured although their table is not tenant-active yet, because a dirty-on-load defect
@@ -520,11 +520,11 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
     assertNoUpdateOnLoad("scenario_revisions", revision, ScenarioRevision.class);
   }
 
-  // -- threat arsenal remediations --
+  // -- remediations --
 
   @Test
   @DisplayName("given an action remediation with steps and references, when loaded, then no update")
-  void given_a_threat_arsenal_remediation_with_json_fields_should_not_update_on_load() {
+  void given_a_remediation_with_json_fields_should_not_update_on_load() {
     injectorContractComposer.reset();
     InjectorContract action =
         injectorContractComposer
@@ -532,7 +532,7 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
             .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
             .persist()
             .get();
-    ThreatArsenalRemediation remediation = new ThreatArsenalRemediation();
+    Remediation remediation = new Remediation();
     remediation.setTenant(defaultTenant());
     remediation.setInjectorContract(action);
     remediation.setTitle("probe");
@@ -551,7 +551,7 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
             List.of(new GuidanceReference("Vendor advisory", "https://example.com/advisory"))));
 
     assertNoUpdateOnLoad(
-        "threat_arsenal_remediations", remediation, ThreatArsenalRemediation.class);
+        "remediations", remediation, Remediation.class);
   }
 
   // -- tables not active yet, probed ahead of their activation --

@@ -277,7 +277,7 @@ public class ThreatArsenalInputFixture {
   public static ThreatArsenalActionCreateInput createCommandLineActionWithRemediation(
       List<String> domainIds) {
     return createCommandLineActionWithRemediation(
-        domainIds, ThreatArsenalRemediationFixture.createDefaultRemediationInput());
+        domainIds, RemediationFixture.createDefaultRemediationInput());
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithRemediation(
