@@ -2,11 +2,11 @@
 
 > Source: [Notion — Formatting](https://app.notion.com/p/1c48fce17f2a801ebbdade0b4105490d) · Area: Back-end · Status: Mandatory
 
-Reference: [Spring Framework Code Style](https://github.com/spring-projects/spring-framework/wiki/Code-Style)
+Reference: [Google Java Style Guide](https://google.github.io/styleguide/javaguide.html), enforced by Spotless (see below).
 
 ## Spotless
 
-Formatting uses [Spotless](https://github.com/diffplug/spotless), configured with [google-java-format](https://github.com/google/google-java-format).
+Formatting uses [Spotless](https://github.com/diffplug/spotless), configured with [google-java-format](https://github.com/google/google-java-format) in the `GOOGLE` style (root `pom.xml`).
 
 ### Command line
 
