@@ -2,7 +2,6 @@ package io.openaev.scheduler.jobs;
 
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.TenantRepository;
-import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.stix.StixBundleQueueService;
 import java.util.List;
@@ -18,7 +17,6 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class StixBundleQueueItemProcessingJob implements Job {
   private final StixBundleQueueService stixBundleQueueService;
-  private final OpenCTIConnectorService openCTIConnectorService;
   private final TenantScopedJobRunner tenantScopedJobRunner;
   private final TenantRepository tenantRepository;
 

@@ -6,7 +6,6 @@ import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.impl.SecurityCoverageConnector;
 import io.openaev.opencti.errors.ConnectorError;
 import io.openaev.opencti.service.OpenCTIService;
-import io.openaev.service.UserService;
 import io.openaev.stix.objects.Bundle;
 import jakarta.annotation.PostConstruct;
 import jakarta.validation.constraints.NotNull;
@@ -32,7 +31,6 @@ public class OpenCTIConnectorService {
   private final OpenCTIService openCTIService;
   private final ConcurrentHashMap<String, Instant> registerOrPingBackoffUntil =
       new ConcurrentHashMap<>();
-  private final UserService userService;
 
   /** Creates one {@link SecurityCoverageConnector} per tenant entry in the config map. */
   @PostConstruct

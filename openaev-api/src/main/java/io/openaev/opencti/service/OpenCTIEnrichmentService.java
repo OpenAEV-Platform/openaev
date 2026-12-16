@@ -5,11 +5,8 @@ import io.openaev.database.model.Scenario;
 import io.openaev.database.model.User;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
-import io.openaev.opencti.errors.ConnectorError;
 import io.openaev.service.stix.StixService;
 import io.openaev.service.stix.error.BundleValidationError;
-import io.openaev.stix.parsing.ParsingException;
-import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -26,16 +23,14 @@ public class OpenCTIEnrichmentService {
   private final StixService stixService;
 
   /**
-   * NOTE: this method swallows all exceptions.
+   * Process a STIX bundle transmitted within a CTI event from OpenCTI. Creates a scenario from STIX
+   * objects. NOTE: this method swallows all exceptions.
    *
-   * @param ctx
-   * @param ctiEvent
-   * @param tenantId
-   * @param caller
-   * @return
-   * @throws ParsingException
-   * @throws ConnectorError
-   * @throws IOException
+   * @param ctx Tenant context
+   * @param ctiEvent the deserialised CTI event from OpenCTI
+   * @param tenantId the tenant in which to operate
+   * @param caller the calling user that will be associated with the bundle processing
+   * @return an object containing the created scenario ID and other metadata
    */
   public BundleImportReport processBundle(
       TxCtx ctx, @RequestBody @Validated CTIEvent ctiEvent, String tenantId, User caller) {
