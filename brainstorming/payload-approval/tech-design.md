@@ -3,7 +3,7 @@
 **Status**: draft. §1 describes what is already on `main`; §2 onward is the approval design, option E of the
 [draft spike](./draft-entity-spike.md) (drafts in their own typed tables), to review. Its delivery is split in
 [implementation-plan.md](./implementation-plan.md). Johanah Lekeu's research of option A (branch
-`approval-path-same-table`) is folded into §5, §7, §8 and §9, and summed up in §10.
+`approval-path-same-table`) is compared with it in §10.
 
 **Builds on**: the Scenario Factory work (epic #5912, issue #8969): the platform side by Romuald Lemesle in
 this repository, and the Python side (`scenarios` repository and its collector) by Laurent Giovannoni (§1.1).
@@ -461,8 +461,8 @@ A revocation is per tenant and per version.
   `content_changes` row (`ContentChangePublisher` → `ContentChangeListener`), shown in the History tab with the
   diff of the version (`ContentHistoryService`, `POST …/threat-arsenal/{actionId}/history/search`). A save that
   updates a version in place (`PayloadUpdateService.updateInPlace`) writes none: only
-  `PayloadLocalVersioning.addVersion` publishes `SAVE`. A row is keyed by `(contentId, version)`, and the diff of
-  the History tab reads versions by that string.
+  `PayloadLocalVersioning.addVersion` publishes `SAVE`. A row names its version by `(contentId, version)`, and
+  the diff reads versions by that string.
 - Notification events (`NotificationTriggerEventType`): `PAYLOAD_REVOKED` and `NEW_PAYLOAD_VERSION` (on
   scenarios), `REVOKED`, `REVOCATION_LIFTED`, `BASE_UPDATE_AVAILABLE` (on payloads), `INSTALLED_AUTOMATICALLY`,
   `RELEASE_RECEIVED`, `SYNC_BLOCKED` (on catalogue sync). Published in the transaction, sent after commit
@@ -614,7 +614,8 @@ of `Payload`, not a shared superclass (decision 0). Two guards keep them in step
 renamable at any time.
 
 **Retention**: `PUBLISHED` and `REJECTED` drafts are the review record and are kept (decision 19); only a `DRAFT`
-(never submitted, or withdrawn) can be deleted by hand. Deleting a payload deletes all its drafts, after a confirmation in the UI (decision 10).
+(never submitted, or withdrawn) can be deleted by hand. Deleting a payload deletes all its drafts, after a
+confirmation in the UI (decision 10).
 
 ## 4. Lifecycle, publish and rebase
 
@@ -714,8 +715,7 @@ sequenceDiagram
 **At run time: nothing new.** A draft has no `payloads` row and no contract. The prototype's approval gate, read at
 about ten places, is not needed.
 
-The option A research (§10) lists every reader of `payloads` that would have to learn about a draft row. With
-option E, none of them changes:
+With option A (§10), every reader of `payloads` below would have to skip draft rows. With option E, none changes:
 
 | Reader on `main` | What it does | Option E |
 |---|---|---|
@@ -724,11 +724,11 @@ option E, none of them changes:
 | `PayloadLocalVersioning.addVersion` | Numbers after `SemanticVersion.highest` of every version | No change: a draft takes a number only at publish, through this path |
 | `payloads` unique `(payload_identity, payload_version)` | One row per number | No change: no partial index, no cosmetic number |
 | `PayloadLatestVersionListener` (`@PreRemove`) | Recomputes `latest_version` | No change |
-| `PayloadChangeGuard`, `PayloadDeleteGuard` | Refuse writing a catalogue row, deleting a used one | No change. A draft is deleted through its own route (§6), not the legacy payload delete, which has no UI |
-| Launch check, executor, implant fetch (§1.8) | Read `PayloadRevocationService` | No change: nothing unapproved can be attached to an inject |
+| `PayloadChangeGuard`, `PayloadDeleteGuard` | Refuse writing a catalogue row, deleting a used one | No change: a draft is deleted through its own route (§6) |
+| Launch check, executor, implant fetch (§1.8) | Read `PayloadRevocationService` | No change: no inject can point to a draft |
 
-**Payloads that exist before the feature** stay runnable as they are: they are versions, and a version is trusted.
-No migration touches `payload_status` or the existing rows.
+**Payloads that exist before the feature** stay runnable: they are versions, and every version is trusted. No
+migration touches the existing rows.
 
 **At write time**, every path that creates or changes a version requires `APPROVE` or goes through a draft:
 
@@ -859,18 +859,17 @@ classDiagram
 
 **History**: `content_changes` is reused, no second table.
 
-- New actions, none of which makes a version (`newVersion = false` on `ContentChange.Action`): `DRAFT_CREATE`,
+- New actions, none of which makes a version (`ContentChange.Action.madeVersion()` false): `DRAFT_CREATE`,
   `DRAFT_SUBMIT`, `DRAFT_WITHDRAW`, `DRAFT_REJECT` (with its comment), `DRAFT_REDRAFT`, `DRAFT_REBASE`,
-  `DRAFT_RENAME`, `DRAFT_DISCARD`, `DRAFT_PUBLISH` (in place only, below). Edits are not recorded (decision 14).
-  A draft row is told apart by `content_change_draft`, never by `(contentId, version)`: several drafts share the
-  version they were copied from.
+  `DRAFT_RENAME`, `DRAFT_DISCARD`, `DRAFT_PUBLISH` (below). Edits are not recorded (decision 14). A draft's rows
+  are found by `content_change_draft`, never by `(contentId, version)`: several drafts share the version they were
+  copied from.
 - Publishing writes the existing `SAVE` row with `content_change_draft` set: "B published v1.2.0 from *Fix
   timeout* (drafted by A)". A direct save writes it with no draft, as today.
-- **Publish in place**: a draft with only `@NotHashed` changes makes no version, and `main` writes no row for an
-  in-place save (§1.10). `PayloadDraftService` then writes a `DRAFT_PUBLISH` row (makes no version) naming the
-  version updated, so the review outcome is never lost. It is kept out of the version diff, which reads rows by
-  version string and would otherwise see two rows for one version. A direct save in place stays unrecorded, as
-  today.
+- **Publish in place**: a draft with only `@NotHashed` changes makes no version, and `main` records no in-place
+  save (§1.10). `PayloadDraftService` then writes a `DRAFT_PUBLISH` row naming the version updated, so the review
+  outcome is kept. The version diff skips it, since that version already has its `SAVE` row. A direct save in place
+  stays unrecorded, as today.
 - A draft of a new payload has no identity until publish, and history rows are never updated: the payload history
   query reads rows by identity **and** rows linked to a draft of that identity, in one paginated query. The whole
   story then shows on the payload the draft became. Discarded drafts keep their rows (decision 15); copies do not
@@ -924,8 +923,7 @@ Paths under `openaev-front/src/admin/components/threat_arsenal/`. Component by c
 - The draft status chip is its own component. `PayloadStatusComponent` and `threatArsenalStatusUtils` switch over
   the closed `payload_status` union and render an unknown value as `-` with no error; a draft status must never go
   through them.
-- No version picker changes: the version select of the inject form and the Versions tab never list a draft. An open
-  draft shows in the Drafts tab and as "Has a draft" on the card, never as a disabled version.
+- No version picker changes: the version select of the inject form and the Versions tab never list a draft (§5).
 
 ## 9. Out of scope and open questions
 
@@ -940,25 +938,25 @@ setting requiring a second approver (decision 1); test runs of a draft (decision
 | 1 | Does a tenant still approve **catalogue versions**, or trust the Filigran release? | Trusted: a catalogue install publishes with no draft (§5). A tenant controls them by customizing, which goes through a draft | Proposed, to confirm with product |
 | 2 | Should the platform **store the factory approvals**? | Not needed by this design | Out of scope |
 | 3 | What happens to an approval when a **local version is saved in place**? | No approval sits on a version. A save in place is itself a publish: it needs `APPROVE`, or comes from a draft | Answered |
-| 4 | Which rule applies to **collector payloads**? | Trusted service account, no draft (§5). The prototype went both ways: "they stay Pending" (its `BRIEF.md`, 2026-10-08: collectors import third-party scripts, exactly what maker-checker reviews), then "auto-approved as the integrations service account" (`4cec3d96d3`, #9841). This design takes the second | Proposed, to confirm with product |
-| 5 | Does the approval of a **customized copy** depend on its Filigran base? | Publishing a `CUSTOMIZE` draft follows `customize`: refused while the base is revoked (decision 9). Once published, the copy lives on its own, as revocation already treats it: the option A research reaches the same answer | Answered |
+| 4 | Which rule applies to **collector payloads**? | Trusted service account, no draft (§5). The prototype went both ways: "Pending" first (its `BRIEF.md`, 2026-10-08: collectors bring third-party scripts, what maker-checker reviews), then auto-approved as the integrations service account (`4cec3d96d3`, #9841). This design takes the second | Proposed, to confirm with product |
+| 5 | Does the approval of a **customized copy** depend on its Filigran base? | Publishing a `CUSTOMIZE` draft follows `customize`: refused while the base is revoked (decision 9). Once published, the copy lives on its own, as revocation already treats it; option A (§10) gives the same answer | Answered |
 | 6 | "Not approved" as a refusal reason in `PayloadRevocationService.refusal`, or its own service? | Neither: nothing unapproved exists to refuse at run time (§5) | Answered |
 | 7 | Is **`payload_status`** reused for approval? | No: the draft carries its own status, `payload_status` is unchanged | Answered |
 | 8 | Which parts of the **prototype** are kept? | See [prototype-review.md](./prototype-review.md) §5 | Answered |
 
-**Raised by the option A research (§10)**:
+**Raised by option A (§10)**:
 
 | # | Question | Answer | Status |
 |---|---|---|---|
-| 9 | Does a draft name what it is based on, or the rejected draft it reworks? | Yes, explicitly: a draft names the payload version it was created from. `draft_copied_from` points to that version, `draft_copied_from_version` keeps its number if the version is deleted, and the UI shows "Copied from vX" (§3, §8). `draft_rejected_from` names the rejected draft it reworks. `NEW` and `IMPORT` drafts come from no version. Option A infers it from identity and status | Decided |
+| 9 | Does a draft name what it is based on, or the rejected draft it reworks? | Yes: a draft names the payload version it was created from (`draft_copied_from`; `draft_copied_from_version` keeps the number if that version is deleted) and shows "Copied from vX" (§3, §8). A redraft also names the rejected draft (`draft_rejected_from`). `NEW` and `IMPORT` drafts come from no version. Option A infers all this from identity and status | Decided |
 | 10 | Does the Versions tab show a version waiting for review? | Nothing waits as a version: an open draft shows in the Drafts tab and on the card (§8) | Answered |
-| 11 | Which migrations need `review-migration`? | The draft tables (US1.1) and the `content_changes` columns (§3, §7). `payloads` and its unique index are untouched | To review with each PR |
 
 ## 10. Option A as researched: a draft as a status of `payloads`
 
-Branch `approval-path-same-table` (Johanah Lekeu, `098214cb23`) works out [option A of the spike](./draft-entity-spike.md#option-a--a-draft-is-a-payloads-row-with-a-lifecycle-status) in
-full: no new table, a draft is a `payloads` row distinguished by its status. It is kept here as the reference for
-option A; its findings on `main` are folded into §1.10, §5, §7, §8 and §9.
+Branch `approval-path-same-table` (Johanah Lekeu, `098214cb23`) works out
+[option A of the spike](./draft-entity-spike.md#option-a--a-draft-is-a-payloads-row-with-a-lifecycle-status) in
+full: no new table, a draft is a `payloads` row told apart by its status. It is the reference for option A. Its
+findings on `main` are folded into §1.10, §4, §5, §7, §8 and §9.
 
 | Its design | Cost on `main` | Option E |
 |---|---|---|
@@ -967,12 +965,12 @@ option A; its findings on `main` are folded into §1.10, §5, §7, §8 and §9.
 | Editing anything but a `DRAFT` opens a new draft row; `PayloadChangeGuard` refuses an in-place write to a non-draft local row | A new rule in a guard every save goes through | Nothing is written to `payloads` before publish |
 | `payload_identities.latest_approved_payload_id` beside `latest_version`; `payload_approved_by`, `_at`, `payload_rejection_reason` flat on `payloads` | Two "latest" pointers, `PayloadLatestVersionListener` recomputes both | One pointer; the review state is on the draft |
 | Filters added to `withLatestInstalledPayload`, `versions()`, `refuseUnlessOtherVersion` (new `VERSION_NOT_APPROVED`), numbering, and a `PayloadApprovalService` read at the launch check, the executor and the implant fetch | One forgotten reader lets an unapproved row run; the draft row also gets a contract | None of these readers changes (§5) |
-| `NOT_APPROVED` final; fixing it drafts again from the latest approved version | — | Same rule; a redraft keeps the rejected draft's base and links it (decision 12) |
+| `NOT_APPROVED` final; fixing it drafts again from the latest approved version | The fix loses the rejected content and its link | `REJECTED` final too; a redraft copies the rejected draft, keeps its base and links it (decision 12) |
 | Several concurrent drafts, first published wins, no merge | The second publish drops the changes of the first, with no warning | `409 DRAFT_STALE` and a rebase (§4) |
-| Every draft save logged (`DRAFT_SAVE`), with a payload FK on `content_changes` | One history row per keystroke save | Draft edits not logged (decision 14); FK to the draft (§7) |
-| New `MANUAL` payloads start `DRAFT` instead of `UNVERIFIED` | Changes today's behaviour for every author | Unchanged until an admin removes `APPROVE` from a role (§2) |
+| Every draft save logged (`DRAFT_SAVE`), with a payload FK on `content_changes` | One history row per draft save | Draft edits not logged (decision 14); FK to the draft (§7) |
+| New `MANUAL` payloads start `DRAFT`, not the status sent at create | Changes today's behaviour for every author | Unchanged until an admin removes `APPROVE` from a role (§2) |
 | Routes under `{TENANT_PREFIX}/payloads/{id}/publish`, `/approve`, `/reject`, `/discard`, capability `APPROVE_THREAT_ARSENALS` | — | Same capability (§6); routes under `/api/threat_arsenals/drafts` |
 
-**Why option E**: option A needs every reader of `payloads` to know about drafts, and its safety rests on
-that list staying complete. Option E keeps the list empty and pays instead with a mirrored model, held in step by
-the mirror test and the migration rule (§3).
+**Why option E**: option A is safe only while every reader of `payloads` skips drafts, a list that grows with the
+code. Option E keeps that list empty and pays with a mirrored model instead, held in step by the mirror test and the
+migration rule (§3).

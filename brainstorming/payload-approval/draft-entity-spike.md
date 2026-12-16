@@ -83,8 +83,8 @@ Add `payload_lifecycle` (`DRAFT`, `SUBMITTED`, `PUBLISHED`, `REJECTED`) and a dr
 editable, separate from `payload_name`) on `payloads`. A draft is saved through the normal path, gets a version
 number and a contract, but never becomes `latestVersion`.
 
-Johanah Lekeu worked this option out in full on branch `approval-path-same-table`; its design and the readers of
-`payloads` it would change are summed up in [tech-design.md](./tech-design.md) §10.
+Johanah Lekeu worked this option out in full on branch `approval-path-same-table`; [tech-design.md](./tech-design.md)
+§10 compares it with option E, row by row.
 
 | ✅ Pros | ❌ Cons |
 |---|---|
@@ -543,7 +543,7 @@ payload (repository + external id for a catalogue one). Columns: type, repositor
 
 | Change to `content_changes` | Why |
 |---|---|
-| New `Action` values, all `madeVersion() = false`: `DRAFT_CREATE`, `DRAFT_SUBMIT`, `DRAFT_WITHDRAW`, `DRAFT_REJECT`, `DRAFT_REDRAFT` (new draft from a rejected one), `DRAFT_REBASE`, `DRAFT_RENAME`, `DRAFT_DISCARD` | One row per lifecycle transition of §4.2 |
+| New `Action` values, all `madeVersion() = false`: `DRAFT_CREATE`, `DRAFT_SUBMIT`, `DRAFT_WITHDRAW`, `DRAFT_REJECT`, `DRAFT_REDRAFT` (new draft from a rejected one), `DRAFT_REBASE`, `DRAFT_RENAME`, `DRAFT_DISCARD`, `DRAFT_PUBLISH` (a publish that makes no version) | One row per lifecycle transition of §4.2 |
 | `content_change_draft` FK → `payload_drafts`, nullable, `ON DELETE SET NULL` | Links the event to its draft, and the `SAVE` row of a published version to the draft it came from |
 | `content_change_draft_name` | The draft's name **at the time of the event**: the history stays right after a rename or a discard |
 | `content_change_comment` | The reject reason (also usable for a revocation reason later) |
@@ -562,6 +562,7 @@ What each lifecycle step writes:
 | Reject | `DRAFT_REJECT` + comment | copied-from version | "B rejected *Fix timeout*: *timeout too short*" |
 | New draft from a rejected one | `DRAFT_REDRAFT` on the new draft | copied-from version | "A started *Fix timeout (2)* from rejected *Fix timeout*" |
 | Approve and publish / publish own draft | the existing `SAVE` row, with `content_change_draft` set | the **new** version | "B published v1.2.0 from *Fix timeout* (drafted by A)", with the diff as today |
+| Publish with only `@NotHashed` changes (the version is updated in place, `main` writes no `SAVE`) | `DRAFT_PUBLISH` | the version updated | "B published *Fix timeout* into v1.1.0 (drafted by A)", no diff |
 | Direct save by an approver (no draft) | the existing `SAVE` row, `content_change_draft` null | the **new** version | "B saved v1.2.0", with the diff, exactly as today |
 | Delete a draft | `DRAFT_DISCARD` | copied-from version | "A discarded *Fix timeout*" |
 

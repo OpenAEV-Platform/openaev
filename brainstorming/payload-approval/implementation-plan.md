@@ -12,7 +12,9 @@ merge on `main` on its own. US0 and the prerequisites ship without it: they chan
 
 - checks first that its issue is free and that no open PR covers it (AGENTS.md, *Before Starting a Task*);
 - carries its own tests (`testing.instructions.md`);
-- creates tenant tables through the `add-tenant-table` skill and migrations through `add-migration`.
+- creates tenant tables through the `add-tenant-table` skill and migrations through `add-migration`;
+- when it adds a migration (US1.1, US5.1), runs the `review-migration` skill or the Migration Reviewer agent before
+  its PR leaves draft.
 
 ---
 
