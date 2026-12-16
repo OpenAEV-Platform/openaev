@@ -148,6 +148,8 @@ public class ManagerIntegrationsSyncJob implements Job {
 }
 ```
 
+Catching `Exception` here is allowed only to wrap it in `JobExecutionException` with its cause. See rule 8 in [Exceptions in Java](backend-exceptions-in-java.md).
+
 ### Troubleshooting: no transaction is running (breaks `EntityManager` usage)
 
 Sometimes `@Transactional` boundaries seem declared, yet there is no ambient transaction scope.

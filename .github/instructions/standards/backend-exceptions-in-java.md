@@ -93,6 +93,21 @@ Do not catch `Exception` or `Throwable`.
 catch (IOException e) { ... }
 ```
 
+**Exception to this rule:** the `execute` method of a Quartz job may catch `Exception`, only to wrap it in a `JobExecutionException` that keeps the cause (rule 6). It must not swallow or log-and-rethrow it.
+
+```java
+@Override
+public void execute(JobExecutionContext context) throws JobExecutionException {
+  try {
+    ...
+  } catch (Exception e) {
+    throw new JobExecutionException(e);
+  }
+}
+```
+
+See the `ManagerIntegrationsSyncJob` example in [Code Standards](backend-code-standards.md).
+
 ### 9. Resource handling
 
 Always use try-with-resources.
