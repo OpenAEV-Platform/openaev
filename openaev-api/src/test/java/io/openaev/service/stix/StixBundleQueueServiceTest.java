@@ -2,7 +2,7 @@ package io.openaev.service.stix;
 
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAsset;
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAssetGroup;
-import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -213,6 +213,57 @@ public class StixBundleQueueServiceTest extends IntegrationTest {
 
     assertThat(stixBundleQueueItemWrapper.get().getProcessingStatus())
         .isEqualTo(StixBundleQueueItemProcessingStatus.PROCESSED);
+  }
+
+  @Test
+  @DisplayName("When bundle processing fails, set item in error")
+  void given_bundleProcessingFails_should_setItemInError() throws IOException {
+    // Arrange
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
+    CTIEvent eventWithoutCoverage = loadJsonWithStixObjects(stixSecurityCoverageFilePath);
+    eventWithoutCoverage
+        .getEvent()
+        .setStixObjects("{\"type\": \"bundle\", \"id\": \"bundle--1234\", \"objects\": []}");
+    StixBundleQueueItemComposer.Composer stixBundleQueueItemWrapper =
+        stixBundleQueueItemComposer
+            .forStixBundleQueueItem(
+                StixBundleQueueItemFixture.getDefaultStixBundleQueueItemWithContentsAndTenant(
+                    mapper.writeValueAsString(eventWithoutCoverage),
+                    tenantId,
+                    testUserHolder.get()))
+            .persist();
+
+    // Act
+    stixBundleQueueService.popAndProcessQueuedBundleInTenant(tenantId);
+
+    // Assert
+    entityManager.flush();
+    entityManager.refresh(stixBundleQueueItemWrapper.get());
+    assertThat(stixBundleQueueItemWrapper.get().getProcessingStatus())
+        .isEqualTo(StixBundleQueueItemProcessingStatus.ERROR);
+  }
+
+  @Test
+  @DisplayName("When no item is pending, process nothing")
+  void given_noPendingItem_should_processNothing() throws IOException {
+    // Arrange
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
+    StixBundleQueueItem processedItem =
+        StixBundleQueueItemFixture.getDefaultStixBundleQueueItemWithContentsAndTenant(
+            mapper.writeValueAsString(loadJsonWithStixObjects(stixSecurityCoverageFilePath)),
+            tenantId,
+            testUserHolder.get());
+    processedItem.setProcessingStatus(StixBundleQueueItemProcessingStatus.PROCESSED);
+    StixBundleQueueItemComposer.Composer stixBundleQueueItemWrapper =
+        stixBundleQueueItemComposer.forStixBundleQueueItem(processedItem).persist();
+
+    // Act
+    stixBundleQueueService.popAndProcessQueuedBundleInTenant(tenantId);
+
+    // Assert
+    entityManager.flush();
+    entityManager.refresh(stixBundleQueueItemWrapper.get());
+    assertThat(stixBundleQueueItemWrapper.get().getLastProcessedAt()).isNull();
   }
 
   private CTIEvent loadJsonWithStixObjects(String filePath) throws IOException {

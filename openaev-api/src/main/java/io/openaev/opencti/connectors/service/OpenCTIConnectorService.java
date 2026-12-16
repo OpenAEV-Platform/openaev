@@ -79,13 +79,6 @@ public class OpenCTIConnectorService {
         .findFirst();
   }
 
-  public Optional<User> getConnectorAssociatedUser(String tenantId) {
-    return getConnectorBase(tenantId)
-        .flatMap(
-            connector ->
-                userService.findByTokenAndTenantId(connector.getToken(), connector.getTenantId()));
-  }
-
   /**
    * Register or pings all loaded connectors. Does not crash if registering or pinging a connector
    * raises an exception, but logs a warning.

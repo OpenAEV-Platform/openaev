@@ -5,6 +5,9 @@ import static io.openaev.injector_contract.InjectorContractContentUtilsTest.crea
 import static io.openaev.opencti.service.OpenCTIEnrichmentService.DRAFT_SKIPPED_MESSAGE;
 import static org.assertj.core.api.Assertions.*;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,6 +16,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
+import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.service.OpenCTIEnrichmentService;
 import io.openaev.utils.fixtures.*;
@@ -29,6 +33,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockserver.configuration.Configuration;
 import org.mockserver.integration.ClientAndServer;
 import org.mockserver.socket.PortFactory;
@@ -67,6 +73,7 @@ class OpenCTIEnrichmentServiceTest extends IntegrationTest {
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private InjectorContractFixture injectorContractFixture;
   @MockitoSpyBean private SecurityCoverageService securityCoverageService;
+  @MockitoSpyBean private OpenCTIConnectorService openCTIConnectorService;
   @Autowired private OpenCTIEnrichmentService openCTIEnrichmentService;
 
   private final String stixSecurityCoverageFilePath =
@@ -216,6 +223,43 @@ class OpenCTIEnrichmentServiceTest extends IntegrationTest {
       // VERIFY
       assertThat(scenarioRepository.findById(report.scenarioId())).isPresent();
       assertThat(injectRepository.findByScenarioId(report.scenarioId())).isNotEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("Failed STIX bundles")
+  class FailedStixBundles {
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          // rejected by the processing rules: no security coverage
+          "{\"type\": \"bundle\", \"id\": \"bundle--1234\", \"objects\": []}",
+          // unexpected error: not a valid STIX bundle
+          "{\"type\": \"bundle\", \"id\": \"bundle--1234\"}"
+        })
+    @DisplayName("Should acknowledge the work in error and build nothing")
+    void given_failingBundle_should_acknowledgeWorkInError(String stixObjects) throws Exception {
+      // Arrange
+      CTIEvent event = loadJsonWithStixObjects(stixSecurityCoverageFilePath);
+      event.getEvent().setStixObjects(stixObjects);
+      String workId = event.getInternal().getWorkId();
+      long scenariosBefore = scenarioRepository.count();
+
+      // Act
+      OpenCTIEnrichmentService.BundleImportReport report =
+          openCTIEnrichmentService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              event,
+              Tenant.DEFAULT_TENANT_UUID,
+              testUserHolder.get());
+
+      // Assert
+      assertThat(report).isNull();
+      verify(openCTIConnectorService)
+          .acknowledgeProcessedOfCoverage(
+              eq(workId), anyString(), eq(true), eq(Tenant.DEFAULT_TENANT_UUID));
+      assertThat(scenarioRepository.count()).isEqualTo(scenariosBefore);
     }
   }
 
