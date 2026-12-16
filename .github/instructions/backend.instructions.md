@@ -7,7 +7,7 @@ description: "Backend Java/Spring conventions: entities, services, controllers, 
 
 ## ⚠️ Module Rule
 
-> `openaev-framework` is deprecated — see [copilot-instructions.md](../copilot-instructions.md) for details. Never add new code there.
+> `openaev-framework` is deprecated. Never add new code there.
 
 ## ⚠️ Package Rule
 
@@ -23,7 +23,7 @@ description: "Backend Java/Spring conventions: entities, services, controllers, 
   blocking in review. Tests and look-alike code that changes for different reasons are fine.
 - **Injector contract JSON in one place**: reading a contract's content, fields or target types, and the
   contract copy stored in a step, goes through one shared class with constants for the keys; never parse
-  it in a service (#10377).
+  it in a service.
 - **No undecided concept**: no default value, option or notion nobody asked for (a "stable" channel, an
   `isOffered()` that also accepts `null`). Add it when the need is real.
 
@@ -98,13 +98,11 @@ public Page<{Entity}Output> search(...) { return service.search(input).map({Enti
 
 ## Entities
 
-- Tenant-scoped: `TenantBase`, no `@Filter` (reads are scoped by the statement inspector, see `multi-tenancy.instructions.md`)
-- Dual-scope (Settings, User, Role, Group): `DualScopeBase` + `ModelBaseListener` only, nullable `tenant_id`, see `multi-tenancy.instructions.md`
-- Platform-level: `Base` only + `ModelBaseListener`
+- Base class per scope (tenant, platform, dual-scope): see multi-tenancy.instructions.md › Entity Scoping
 - Audit timestamps: implement `Auditable` + add `AuditableListener` (do **not** use Hibernate `@CreationTimestamp`/`@UpdateTimestamp`)
 - Column: `{entity_singular}_{field}` → `@JsonProperty("same")`
 - Tenant relation: always `@JsonIgnore`
-- Collections: mutable (`new ArrayList<>()`) + `@Fetch(FetchMode.SUBSELECT)`
+- Collections: mutable (`new ArrayList<>()`), never `List.of()`; fetch strategy in performance.instructions.md
 - Several kinds of one thing with their own fields: one table, one class per kind
   (`@Inheritance(SINGLE_TABLE)`, as `Asset` / `Endpoint`), never one class whose fields only apply to some rows
 - **No business logic in entities**: fields, JPA mapping, accessors, collection plumbing (`clear()` + `addAll()`),
@@ -115,18 +113,19 @@ public Page<{Entity}Output> search(...) { return service.search(input).map({Enti
 
 ## Hibernate
 
-- Collections must be mutable — never `List.of()` directly on entity fields
 - Prefer unidirectional relationships
 - `@Transactional` does NOT work on self-calls (Spring proxy bypass)
 - Background tasks: explicit `@Transactional` (no OSIV outside controllers)
-- `deleteById()` does a SELECT first — use native `@Query @Modifying` for perf-critical deletes, but only when the entity is not `@Indexable`, `@AuditDiffTracked`, or streamed: a native or bulk delete skips the listener chain, so the search index, audit log, and activity stream are not updated (see `orm.instructions.md`)
-- **Never mutate a managed entity in a read path — `readOnly = true` does NOT make it safe**:
-  with OSIV the Hibernate session outlives the controller's read-only transaction, and any later
-  read-write transaction on the same thread (e.g. the spring-session JDBC save at response commit)
-  flushes the dirtied entity. If the row was deleted/changed in between, the flush fails with
-  `StaleStateException` and the GET returns a 500 (issue #7092, regression of #6469). Resolve
-  display-only values into the output DTO (pass them as mapper parameters) instead of calling
-  setters on managed entities.
+- **Never call a setter on a managed entity in a read path**, even under `readOnly = true`: with OSIV a later
+  write transaction on the same thread flushes it (`StaleStateException`, GET returns 500). Pass display-only
+  values to the mapper instead.
+
+```java
+// Wrong
+scenario.setStatus(computedStatus); return toOutput(scenario);
+// Right
+return toOutput(scenario, computedStatus);
+```
 
 ## Services
 
@@ -135,7 +134,6 @@ public Page<{Entity}Output> search(...) { return service.search(input).map({Enti
 - Always use `org.springframework.transaction.annotation.Transactional` — **never** `jakarta.transaction.Transactional` (which lacks `rollbackFor`, `readOnly`, etc.)
 - Organize methods with section comments in this order: `// -- LIST --`, `// -- SEARCH --`, `// -- CREATE --`, `// -- UPDATE --`, `// -- DELETE --`, `// -- OPTIONS --`
 - Fail fast: `Objects.requireNonNull()`, custom exceptions for business rules; throw instead of logging and going on
-- **Resolving associations from IDs**: use `ReferenceResolver.resolve(ids, Entity.class, repo::countByIdIn)` — never loop `findById()` (see `performance.instructions.md`)
 - **One role per service**: split a service whose methods have different jobs or transaction rules
   (check files outside a transaction, write in one, list read-only)
 - **One aggregate per service**: a new use case that mainly orchestrates several aggregates (export, import,
@@ -176,7 +174,6 @@ public Page<{Entity}Output> search(...) { return service.search(input).map({Enti
 
 ## Code Comments
 
-- General rule for all code: [code-style.instructions.md](code-style.instructions.md#comments)
 - **Javadoc only for what the signature does not say**: side effects, thrown exceptions, non-obvious behaviour.
   Never a sentence that paraphrases the method name (`/** Updates a tenant. */`). Same rule for private methods: most need none.
 - **Don't duplicate computed values**: compute once (e.g. `String logoFilename = getLogoFilename()`)

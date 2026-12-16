@@ -4,7 +4,7 @@ applyTo: "openaev-api/src/main/java/io/openaev/finding/**,openaev-api/src/main/j
 
 # Findings Refactoring (in progress)
 
-> **Temporary.** Epic [#7848](https://github.com/OpenAEV-Platform/openaev/issues/7848) is rebuilding the Finding
+> **Temporary.** Epic #7848 is rebuilding the Finding
 > model, one chunk per sub-issue, labeled `refactoring-in-progress`. Delete this file, the `CLAUDE.md` files that
 > import it and `.claude/rules/findings-refactoring.md` in the pull request that closes the epic.
 
@@ -60,7 +60,7 @@ any conflict as blocking.
 
 ## Removed by Chunk 7
 
-Chunk 7 ([#9680](https://github.com/OpenAEV-Platform/openaev/issues/9680)) dropped the old model. Never bring it
+Chunk 7 (#9680) dropped the old model. Never bring it
 back:
 
 - `finding_inject_id`, `finding_field`, `finding_labels` and the old unique constraint: use the occurrences;
@@ -69,5 +69,5 @@ back:
 - the Finding foreign key of `phishing_results`: use the occurrence;
 - the Elasticsearch trigger on `findings_assets`.
 
-Chunk 6 ([#9679](https://github.com/OpenAEV-Platform/openaev/issues/9679)) replaces the Type + Value grouping of
-`FindingDistinctSearchService` with the finding records: do not extend that grouping.
+Chunk 6 (#9679) replaces the Type + Value grouping (the deprecated `distinct` parameter of `FindingApi` search)
+with the finding records: do not extend that grouping.

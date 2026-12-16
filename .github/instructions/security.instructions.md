@@ -43,11 +43,9 @@ Every REST endpoint must have `@AccessControl`. See the annotation in `io.openae
 
 ## Tenant Isolation
 
-- No entity declares a Hibernate `@Filter` (`TenantFilterRemovedArchTest`); every tenant table except the self-isolated ones of `TenantTables` is scoped by the statement inspector, and the entrypoints that reach one carry a `TxCtx`
-- Native queries and `tenant_id`: [multi-tenancy › Critical Rules](multi-tenancy.instructions.md#critical-rules) 1 and 2
-- Never return `tenant_id` in API responses — use `@JsonIgnore` on the tenant relation
+- Query isolation rules live in multi-tenancy.instructions.md
 - Never assign platform-only capabilities to tenant roles or vice versa
-- **Dual-scope entities** (Settings, User, Role, Group): `PlatformXxxApi` must require platform-admin capabilities; `TenantXxxApi` must require tenant-scoped capabilities — never share `@AccessControl` between the two
+- **Dual-scope entities** (Settings, User, Role, Group): the platform API (e.g. `PlatformSettingsApi`) requires platform-admin capabilities; the tenant API (e.g. `TenantSettingsApi`) requires tenant-scoped capabilities; never share `@AccessControl` between the two
 
 ## Permission Decisions
 
@@ -64,5 +62,11 @@ Every REST endpoint must have `@AccessControl`. See the annotation in `io.openae
 - Never hardcode secrets, API keys, or credentials
 - Never send raw error messages/stack traces to clients
 - Never bypass `@AccessControl` without explicit `skipRBAC = true` and a comment explaining why
-- Never return `tenant_id` in API responses
-- Never assign platform-only capabilities to tenant roles or vice versa
+- Never return `tenant_id` in API responses (`@JsonIgnore` on the tenant relation)
+
+```java
+// Wrong
+@AccessControl(skipRBAC = true)
+// Right
+@AccessControl(skipRBAC = true) // Login page, called before authentication
+```

@@ -57,19 +57,19 @@ For every feature, ensure coverage of:
 
 ## What NOT to Test
 
-- [testing › How Many Tests](../instructions/testing.instructions.md#how-many-tests)
+- [testing.instructions.md](../instructions/testing.instructions.md)
 - Other team's code — only test the feature you're working on
 - Performance — leave that to the Performance Reviewer
 - Whether production isolation logic is correct — leave that to the Multi-Tenancy Reviewer
 
 ## Test Structure Conventions
 
-- Backend: [testing › Integration Tests (API)](../instructions/testing.instructions.md#integration-tests-api) (AAA comments), [Fixtures](../instructions/testing.instructions.md#fixtures), [Composers](../instructions/testing.instructions.md#composers) (reset)
-- E2E: [testing › Frontend E2E Tests (Playwright)](../instructions/testing.instructions.md#frontend-e2e-tests-playwright)
+- Backend: [testing.instructions.md](../instructions/testing.instructions.md) (AAA comments), [testing.instructions.md](../instructions/testing.instructions.md), [testing.instructions.md](../instructions/testing.instructions.md) (reset)
+- E2E: [testing.instructions.md](../instructions/testing.instructions.md)
 
 ## Coverage Requirements
 
-[AGENTS.md › Testing](../../AGENTS.md#testing).
+[agent-workflow.instructions.md](../instructions/agent-workflow.instructions.md).
 
 ## Output Format
 

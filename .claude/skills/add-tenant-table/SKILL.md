@@ -24,16 +24,13 @@ Read first: `docs/tenant-isolation.md` and
 1. **Test first.** Write the two-tenant isolation test (step 7) and see it fail for the intended
    reason before the production code. Then break the behaviour a second way, on a different line,
    and see a test fail again.
-2. **No Hibernate `@Filter`**, no `enableFilter` call. `TenantFilterRemovedArchTest` fails the build.
-3. **Background code opens its transaction through `TenantScopedTransaction`**, never
-   `@Transactional` or a hand-built `TransactionTemplate`.
-4. **A self-isolated table needs a written reason** in `TenantTables`. It then has no ambient
-   isolation: every query on it carries `WHERE tenant_id = :tenantId`. Prefer a gated table.
+2. Follow [multi-tenancy.instructions.md](../../../.github/instructions/multi-tenancy.instructions.md): no Hibernate `@Filter`, background transactions,
+   self-isolated tables. Prefer a gated table.
 
 ## Steps
 
 1. **Entity.** Extend `TenantBase` (strict, `tenant_id NOT NULL`) or implement `DualScopeBase`
-   (nullable `tenant_id`, see the dual-scope rules). Declare the tenant relation `@JsonIgnore`.
+   (nullable `tenant_id`, see the Dual-Scope Pattern in [multi-tenancy.instructions.md](../../../.github/instructions/multi-tenancy.instructions.md)). Declare the tenant relation `@JsonIgnore`.
    A business key is unique per tenant: composite `(field, tenant_id)`.
 2. **Migration.** Follow the `add-migration` skill: `tenant_id VARCHAR(255)`, `NOT NULL` for a strict
    table and nullable for a dual-scope one (a platform row has no tenant; `TenantFilteringConfigTest`

@@ -1,8 +1,8 @@
 ---
 name: review-code
 description: >-
-  Step-by-step general code review procedure for OpenAEV pull requests.
-  Covers architecture, conventions, code quality, and delegation to specialized agents.
+  General code review procedure for OpenAEV pull requests: architecture, conventions, code
+  quality, and which specialized review to run next. Use when reviewing any OpenAEV pull request.
 ---
 
 # Review Code
@@ -20,7 +20,7 @@ git diff --stat HEAD~1
 ## Step 2 — Check PR metadata
 
 Verify:
-- ☐ PR title follows conventional commits (`type(scope?): description (#issue)` — NO `[context]` prefix; `[context]` is for commit messages only); omit `(#issue)` when the related issue is in a private repository
+- ☐ PR title follows the commit and PR title rules of [AGENTS.md](../../../AGENTS.md)
 - ☐ PR description explains WHAT and WHY
 - ☐ A public issue/ticket is linked, or the PR is tracked from its related private issue without exposing that issue in the PR
 

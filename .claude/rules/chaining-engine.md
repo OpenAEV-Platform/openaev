@@ -39,4 +39,5 @@ paths:
      (its folders are covered by a CLAUDE.md in each folder). Keep both lists in sync. -->
 
 This file belongs to the Chaining Engine. Before changing it, read
-`.github/instructions/chaining-engine.instructions.md` and follow it.
+`.github/instructions/chaining-engine.instructions.md` (rules) and
+`.github/instructions/chaining-engine-reference.instructions.md` (background), and follow them.

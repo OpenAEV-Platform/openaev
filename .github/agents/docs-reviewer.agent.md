@@ -30,7 +30,7 @@ Escalate to **Opus 4.6** only if the PR is very large (>30 files) or reworks one
 
 ## Severity Rubric
 
-Rule: [code-review › Documentation](../instructions/code-review.instructions.md#documentation). Severity of a gap:
+Rule: [code-review.instructions.md](../instructions/code-review.instructions.md). Severity of a gap:
 
 | Severity | Change with no update of the matching page | Comment prefix |
 |---|---|---|

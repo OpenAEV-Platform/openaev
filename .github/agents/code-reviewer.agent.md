@@ -15,7 +15,7 @@ delegate to specialized agents when needed.
 ## Context Loading
 
 Always load:
-1. **Read `AGENTS.md`** — architecture, module structure, agent routing, Shared Severity Rubric, Shared Exceptions
+1. **Read `AGENTS.md`** — architecture, module structure, agent routing; then `code-review.instructions.md` for Review Style and Do Not Flag
 2. **Read `.github/copilot-instructions.md`** — build, conventions, multi-tenancy model
 3. **Read `.github/instructions/code-review.instructions.md`** — review checklist
 4. **Read `.github/instructions/backend.instructions.md`** — Java/Spring conventions
@@ -40,33 +40,33 @@ Then:
 | **Description** | Does the PR describe what and why? |
 | **Tests** | Are there new/updated tests? |
 | **Migration** | If schema changed, is there a migration? |
-| **Ongoing refactor** | [code-review.instructions.md › Refactoring in Progress](../instructions/code-review.instructions.md#refactoring-in-progress) → 🔴 when it conflicts |
+| **Ongoing refactor** | [code-review.instructions.md](../instructions/code-review.instructions.md) → 🔴 when it conflicts |
 
 ### Phase 2 — Architecture & Conventions
 
 | Check | Rule |
 |---|---|
-| **Module boundaries** | [copilot-instructions.md › Architecture](../copilot-instructions.md#architecture), [backend.instructions.md › Package Rule](../instructions/backend.instructions.md) |
-| **Layering, service boundary, error handling** | [backend.instructions.md › Layering](../instructions/backend.instructions.md#layering) |
-| **Entity logic, types** | [backend.instructions.md › Entities](../instructions/backend.instructions.md#entities) |
-| **Naming** | [backend.instructions.md › Code Quality](../instructions/backend.instructions.md#code-quality), [database.instructions.md › Schema Naming](../instructions/database.instructions.md#schema-naming) |
-| **DTO pattern, tenant routes, preview features** | [backend.instructions.md › New Controllers](../instructions/backend.instructions.md#new-controllers-package-ioopenaevapi) |
-| **Mapping** | [backend.instructions.md › API DTOs, Mappers & Sub-resources](../instructions/backend.instructions.md#api-dtos-mappers--sub-resources) |
-| **No unused code** | [backend.instructions.md › Scope of a Pull Request](../instructions/backend.instructions.md#scope-of-a-pull-request) |
-| **Service pattern, one role per service, type rules on the enum** | [backend.instructions.md › Services](../instructions/backend.instructions.md#services) |
-| **No writes in read paths** | [backend.instructions.md › Hibernate](../instructions/backend.instructions.md#hibernate) |
-| **Logging** | [backend.instructions.md › Lombok](../instructions/backend.instructions.md#lombok) |
-| **CI scripts** | [ci.instructions.md › No `${{ }}` inside scripts](../instructions/ci.instructions.md#no---inside-scripts) → 🔴 when the value can come from a PR, branch name or other untrusted input |
+| **Module boundaries** | [copilot-instructions.md](../copilot-instructions.md), [backend.instructions.md › Package Rule](../instructions/backend.instructions.md) |
+| **Layering, service boundary, error handling** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **Entity logic, types** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **Naming** | [backend.instructions.md](../instructions/backend.instructions.md), [database.instructions.md](../instructions/database.instructions.md) |
+| **DTO pattern, tenant routes, preview features** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **Mapping** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **No unused code** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **Service pattern, one role per service, type rules on the enum** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **No writes in read paths** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **Logging** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **CI scripts** | [ci.instructions.md](../instructions/ci.instructions.md) → 🔴 when the value can come from a PR, branch name or other untrusted input |
 
 ### Phase 3 — Code Quality
 
 | Check | Rule |
 |---|---|
-| **Dead code, duplication** | [backend.instructions.md › Scope of a Pull Request](../instructions/backend.instructions.md#scope-of-a-pull-request) |
+| **Dead code, duplication** | [backend.instructions.md](../instructions/backend.instructions.md) |
 | **Complexity** | Hint, not a rule: a method over 30 lines, 3 levels of nesting or 4 parameters is worth a look |
-| **Null safety, immutability** | [backend.instructions.md › Code Quality](../instructions/backend.instructions.md#code-quality) |
-| **Javadoc** | [backend.instructions.md › Code Comments](../instructions/backend.instructions.md#code-comments) → 🟡 `suggestion:` remove it |
-| **Transactions** | [backend.instructions.md › Services](../instructions/backend.instructions.md#services) |
+| **Null safety, immutability** | [backend.instructions.md](../instructions/backend.instructions.md) |
+| **Javadoc** | [backend.instructions.md](../instructions/backend.instructions.md) → 🟡 `suggestion:` remove it |
+| **Transactions** | [backend.instructions.md](../instructions/backend.instructions.md) |
 
 ### Phase 4 — Delegation Check
 
@@ -84,7 +84,7 @@ If delegation is needed, state it explicitly in your review.
 
 ## Severity Rubric
 
-Use the **Shared Severity Rubric** from `AGENTS.md`.
+Use **Review Style** in `code-review.instructions.md`.
 
 ## Output Format
 
@@ -118,6 +118,6 @@ Findings: 🔴 [n] | 🟠 [n] | 🟡 [n] | 🟢 [n] | 👏 [n]
 
 - Never modify production code — only suggest via conventional comments
 - Never block a PR for style-only issues — use `nitpick:` prefix
-- Always include at least one praise — see Shared Severity Rubric in `AGENTS.md`
+- Always include at least one praise
 - Delegate specialized concerns — you are a generalist, not a specialist
 - If the PR is too large (>500 lines), suggest splitting BEFORE doing a detailed review

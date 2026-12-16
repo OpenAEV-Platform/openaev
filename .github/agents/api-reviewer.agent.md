@@ -30,18 +30,18 @@ Escalate to **Opus 4.6** if the PR introduces breaking changes or significant AP
 
 | Severity | Rule | Action |
 |---|---|---|
-| 🔴 **CRITICAL** | Breaking change without migration plan: [api › DTO Rules](../instructions/api.instructions.md#dto-rules) | `issue (blocking):` — PR must not merge |
-| 🔴 **CRITICAL** | JPA entity returned from a controller: [api › DTO Rules](../instructions/api.instructions.md#dto-rules) | `issue (blocking):` — data exposure risk |
-| 🔴 **CRITICAL** | Missing `@AccessControl` on a new endpoint: [security › @AccessControl](../instructions/security.instructions.md#accesscontrol-aop-aspect) | `issue (blocking):` — unauthenticated access |
-| 🟠 **HIGH** | Input validation: [api › Validation](../instructions/api.instructions.md#validation) | `issue (blocking):` — invalid data reaches service |
-| 🟠 **HIGH** | `tenant_id` or internal ids in an output: [api › DTO Rules](../instructions/api.instructions.md#dto-rules) | `issue (blocking):` — data leakage |
+| 🔴 **CRITICAL** | Breaking change without migration plan: [api.instructions.md](../instructions/api.instructions.md) | `issue (blocking):` — PR must not merge |
+| 🔴 **CRITICAL** | JPA entity returned from a controller: [api.instructions.md](../instructions/api.instructions.md) | `issue (blocking):` — data exposure risk |
+| 🔴 **CRITICAL** | Missing `@AccessControl` on a new endpoint: [security.instructions.md](../instructions/security.instructions.md) | `issue (blocking):` — unauthenticated access |
+| 🟠 **HIGH** | Input validation: [api.instructions.md](../instructions/api.instructions.md) | `issue (blocking):` — invalid data reaches service |
+| 🟠 **HIGH** | `tenant_id` or internal ids in an output: [api.instructions.md](../instructions/api.instructions.md) | `issue (blocking):` — data leakage |
 | 🟠 **HIGH** | New controller in `io.openaev.rest`: [backend › Package Rule](../instructions/backend.instructions.md) | `issue (blocking):` — must be in `io.openaev.api` |
-| 🟠 **HIGH** | Missing `@Operation` / `@ApiResponse`: [api › OpenAPI](../instructions/api.instructions.md#openapi) | `issue (blocking):` — undocumented API |
-| 🟡 **MEDIUM** | HTTP status codes: [backend › New Controllers](../instructions/backend.instructions.md#new-controllers-package-ioopenaevapi) | `suggestion (non-blocking):` — API contract inconsistency |
-| 🟡 **MEDIUM** | Missing `@JsonProperty`: [backend › API DTOs](../instructions/backend.instructions.md#api-dtos-mappers--sub-resources) | `suggestion (non-blocking):` — contract ambiguity |
-| 🟡 **MEDIUM** | Outputs not minimal or shared by kinds, JSON names: [api › DTO Rules](../instructions/api.instructions.md#dto-rules) | `suggestion (non-blocking):` |
-| 🟢 **LOW** | Summary or description too long: [api › OpenAPI](../instructions/api.instructions.md#openapi) | `note:` — documentation quality |
-| 🟢 **LOW** | Endpoint naming: [backend › New Controllers](../instructions/backend.instructions.md#new-controllers-package-ioopenaevapi) | `note:` — informational |
+| 🟠 **HIGH** | Missing `@Operation` / `@ApiResponse`: [api.instructions.md](../instructions/api.instructions.md) | `issue (blocking):` — undocumented API |
+| 🟡 **MEDIUM** | HTTP status codes: [backend.instructions.md](../instructions/backend.instructions.md) | `suggestion (non-blocking):` — API contract inconsistency |
+| 🟡 **MEDIUM** | Missing `@JsonProperty`: [backend.instructions.md](../instructions/backend.instructions.md) | `suggestion (non-blocking):` — contract ambiguity |
+| 🟡 **MEDIUM** | Outputs not minimal or shared by kinds, JSON names: [api.instructions.md](../instructions/api.instructions.md) | `suggestion (non-blocking):` |
+| 🟢 **LOW** | Summary or description too long: [api.instructions.md](../instructions/api.instructions.md) | `note:` — documentation quality |
+| 🟢 **LOW** | Endpoint naming: [backend.instructions.md](../instructions/backend.instructions.md) | `note:` — informational |
 
 ## Review Procedure
 
@@ -59,7 +59,7 @@ For each changed file, classify:
 
 ### Step 2 — Check breaking changes
 
-What counts as a breaking change: [api › DTO Rules](../instructions/api.instructions.md#dto-rules).
+What counts as a breaking change: [api.instructions.md](../instructions/api.instructions.md).
 
 ```bash
 # Compare with base branch for removed/renamed fields in DTOs
@@ -71,16 +71,16 @@ Flag every breaking change as 🔴 CRITICAL with explicit impact description.
 ### Step 3 — Check controller conventions
 
 For every new or modified controller method:
-- ☐ [backend › Layering](../instructions/backend.instructions.md#layering), [backend › New Controllers](../instructions/backend.instructions.md#new-controllers-package-ioopenaevapi), [security › @AccessControl](../instructions/security.instructions.md#accesscontrol-aop-aspect)
-- ☐ [api › Responses](../instructions/api.instructions.md#responses)
+- ☐ [backend.instructions.md](../instructions/backend.instructions.md), [backend.instructions.md](../instructions/backend.instructions.md), [security.instructions.md](../instructions/security.instructions.md)
+- ☐ [api.instructions.md](../instructions/api.instructions.md)
 
 ### Step 4 — Check Input DTOs
 
-For every new or modified Input DTO: [api › DTO Rules](../instructions/api.instructions.md#dto-rules), [api › Validation](../instructions/api.instructions.md#validation), [backend › API DTOs](../instructions/backend.instructions.md#api-dtos-mappers--sub-resources).
+For every new or modified Input DTO: [api.instructions.md](../instructions/api.instructions.md), [api.instructions.md](../instructions/api.instructions.md), [backend.instructions.md](../instructions/backend.instructions.md).
 
 ### Step 5 — Check Output DTOs
 
-For every new or modified Output DTO: [api › DTO Rules](../instructions/api.instructions.md#dto-rules), [backend › API DTOs](../instructions/backend.instructions.md#api-dtos-mappers--sub-resources).
+For every new or modified Output DTO: [api.instructions.md](../instructions/api.instructions.md), [backend.instructions.md](../instructions/backend.instructions.md).
 
 ### Step 6 — Check Swagger documentation
 
@@ -88,7 +88,7 @@ For every new or modified Output DTO: [api › DTO Rules](../instructions/api.in
 grep -rn "@Operation\|@ApiResponse\|@Parameter\|@Schema" openaev-api/src/main/java/io/openaev/api/ --include="*.java" | head -20
 ```
 
-For every new public endpoint: [api › OpenAPI](../instructions/api.instructions.md#openapi).
+For every new public endpoint: [api.instructions.md](../instructions/api.instructions.md).
 
 ### Step 7 — Frontend type sync check
 
@@ -101,7 +101,7 @@ If the PR changes Output DTO fields, flag for frontend type regeneration:
 
 ## What NOT to Flag
 
-In addition to **Shared Exceptions** in `AGENTS.md`:
+In addition to **Do Not Flag** in `code-review.instructions.md`:
 
 - Legacy controllers in `io.openaev.rest` that are NOT modified in this PR → migration is incremental
 - Output DTOs including `id` field → standard, required for client-side referencing

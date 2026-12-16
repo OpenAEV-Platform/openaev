@@ -29,9 +29,9 @@ Escalate to **Opus 4.6** for reviews involving permission model changes or signi
 
 | Severity | Criteria | Action |
 |---|---|---|
-| 🔴 **CRITICAL** | Missing permission check on create/delete ([Permissions](../instructions/frontend.instructions.md#permissions-casl)), broken form submission, runtime crash | `issue (blocking):` — PR must not merge |
-| 🟠 **HIGH** | Manual API types ([TypeScript](../instructions/frontend.instructions.md#typescript)), `makeStyles` in new code ([Design System & Layout](../instructions/frontend.instructions.md#design-system--layout)), Drawer form ([Forms](../instructions/frontend.instructions.md#forms)), new MUI import or hand-edited `fds-tokens.generated.ts` ([Design System & Layout](../instructions/frontend.instructions.md#design-system--layout)) | `issue (blocking):` — must fix before merge |
-| 🟡 **MEDIUM** | Legacy pattern not migrated in a touched file, `any` ([TypeScript](../instructions/frontend.instructions.md#typescript)), missing `t()` ([i18n](../instructions/frontend.instructions.md#i18n)) | `suggestion (non-blocking):` — should fix |
+| 🔴 **CRITICAL** | Missing permission check on create/delete ([frontend.instructions.md](../instructions/frontend.instructions.md)), broken form submission, runtime crash | `issue (blocking):` — PR must not merge |
+| 🟠 **HIGH** | Manual API types ([frontend.instructions.md](../instructions/frontend.instructions.md)), `makeStyles` in new code ([frontend.instructions.md](../instructions/frontend.instructions.md)), Drawer form ([frontend.instructions.md](../instructions/frontend.instructions.md)), new MUI import or hand-edited `fds-tokens.generated.ts` ([frontend.instructions.md](../instructions/frontend.instructions.md)) | `issue (blocking):` — must fix before merge |
+| 🟡 **MEDIUM** | Legacy pattern not migrated in a touched file, `any` ([frontend.instructions.md](../instructions/frontend.instructions.md)), missing `t()` ([frontend.instructions.md](../instructions/frontend.instructions.md)) | `suggestion (non-blocking):` — should fix |
 | 🟢 **LOW** | Style preference, minor refactoring opportunity, naming nitpick | `suggestion (non-blocking):` — nice to have |
 
 ## Quantitative Thresholds
@@ -40,26 +40,26 @@ Rules in `frontend.instructions.md`; severity per check:
 
 | Check | Rule | Severity |
 |---|---|---|
-| **JS colour helper on a token** | [Colours & tokens](../instructions/frontend.instructions.md#colours--tokens) | 🔴 CRITICAL |
-| **List without pagination, re-render risk** | [Data Loading & State](../instructions/frontend.instructions.md#data-loading--state) | 🟠 HIGH |
-| **New MUI import replaced by the library** | [Design System & Layout](../instructions/frontend.instructions.md#design-system--layout) | 🟠 HIGH |
-| **Navigation by click handler, unnamed icon control, library prop misuse** | [Library components](../instructions/frontend.instructions.md#library-components--rules-that-are-easy-to-get-wrong) | 🟠 HIGH |
-| **Ramda** | [TypeScript](../instructions/frontend.instructions.md#typescript) | 🟠 HIGH |
-| **New `.js` / `.jsx` file under `src`, or a file added to `legacyJsFiles`** | [TypeScript](../instructions/frontend.instructions.md#typescript) | 🟠 HIGH |
+| **JS colour helper on a token** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🔴 CRITICAL |
+| **List without pagination, re-render risk** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟠 HIGH |
+| **New MUI import replaced by the library** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟠 HIGH |
+| **Navigation by click handler, unnamed icon control, library prop misuse** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟠 HIGH |
+| **Ramda** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟠 HIGH |
+| **New `.js` / `.jsx` file under `src`, or a file added to `legacyJsFiles`** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟠 HIGH |
 | **Component size** | Hint, not a rule: a component file over 300 lines is worth a look | 🟢 LOW |
-| **`any`, `@ts-ignore`, dead props** | [TypeScript](../instructions/frontend.instructions.md#typescript) | 🟡 MEDIUM |
-| **Mutable export** (also flag a new `eslint-disable` of `custom-rules/no-mutable-exports`) | [TypeScript](../instructions/frontend.instructions.md#typescript) | 🟡 MEDIUM |
-| **Missing `t()`, or a new string with no key in `en.json` / the other language files** (the author runs `yarn auto-translation:all`; an agent never writes those files) | [i18n](../instructions/frontend.instructions.md#i18n) | 🟡 MEDIUM |
-| **Arbitrary utility class, `sx` → `style` unit drift, local look-alike, inline styles on MUI** | [Design System & Layout](../instructions/frontend.instructions.md#design-system--layout) | 🟡 MEDIUM |
-| **Hardcoded radius, spacing or font size** | [Colours & tokens](../instructions/frontend.instructions.md#colours--tokens) | 🟡 MEDIUM |
-| **Comment longer than one line, or telling history** | [Comments](../instructions/frontend.instructions.md#comments) | 🟢 LOW |
-| **Hardcoded tokens** | [Colours & tokens](../instructions/frontend.instructions.md#colours--tokens) | 🟡 MEDIUM |
-| **Wrong control size, button convention** | [Library components](../instructions/frontend.instructions.md#library-components--rules-that-are-easy-to-get-wrong) | 🟡 MEDIUM |
-| **Main component export, props count** | [TypeScript](../instructions/frontend.instructions.md#typescript) | 🟢 LOW |
+| **`any`, `@ts-ignore`, dead props** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟡 MEDIUM |
+| **Mutable export** (also flag a new `eslint-disable` of `custom-rules/no-mutable-exports`) | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟡 MEDIUM |
+| **Missing `t()`, or a new string with no key in `en.json` / the other language files** (the author runs `yarn auto-translation:all`; an agent never writes those files) | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟡 MEDIUM |
+| **Arbitrary utility class, `sx` → `style` unit drift, local look-alike, inline styles on MUI** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟡 MEDIUM |
+| **Hardcoded radius, spacing or font size** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟡 MEDIUM |
+| **Comment longer than one line, or telling history** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟢 LOW |
+| **Hardcoded tokens** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟡 MEDIUM |
+| **Wrong control size, button convention** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟡 MEDIUM |
+| **Main component export, props count** | [frontend.instructions.md](../instructions/frontend.instructions.md) | 🟢 LOW |
 
 ## What NOT to Flag
 
-In addition to **Shared Exceptions** in `AGENTS.md`:
+In addition to **Do Not Flag** in `code-review.instructions.md`:
 
 - Legacy `.js` / `.jsx` files listed in `legacyJsFiles` that are NOT being touched in this PR — migration is incremental
 - `makeStyles` in files not modified by this PR — only flag when the file is being changed
@@ -100,4 +100,4 @@ Findings: 🔴 [n] Critical | 🟠 [n] High | 🟡 [n] Medium | 🟢 [n] Low
 - Escalate to a human reviewer if a fix requires significant architectural decisions
 - Prefer migration to modern patterns over workarounds in legacy code
 - Run `yarn check-ts` and `yarn lint` findings as supporting evidence, not as sole criteria — neither sees most design-system mistakes (empty `IconButton` in `.jsx`, silent utility classes, layered CSS losing to product CSS); ask for a before/after measurement in the running app when the visual delta matters
-- Missing library capability: [Design System & Layout](../instructions/frontend.instructions.md#design-system--layout)
+- Missing library capability: [frontend.instructions.md](../instructions/frontend.instructions.md)

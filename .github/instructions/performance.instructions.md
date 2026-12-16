@@ -11,7 +11,6 @@ description: "Performance conventions: N+1 queries, lazy/eager loading, paginati
 
 - **Never** iterate a collection to call the DB in a loop — batch or join fetch instead
 - Use `@Fetch(FetchMode.SUBSELECT)` on `@ManyToMany` / `@OneToMany` collections to avoid N+1
-- Prefer `@Transactional(readOnly = true)` on read methods — disables dirty checking
 
 ### Fetch Strategy
 
@@ -55,7 +54,7 @@ Repositories that are used with `ReferenceResolver` must expose a `countByIdIn(S
 
 - Prefer repository methods or `@Query` JPQL over `CrudRepository.findAll()` when filtering
 - Use `existsById()` instead of `findById().isPresent()` for existence checks
-- Use `@Modifying @Query` for bulk updates/deletes to avoid loading entities just to delete them, but only when the entity is not `@Indexable`, `@AuditDiffTracked`, or streamed: a native or bulk write skips the listener chain, so the index, audit, and stream are not updated (see `orm.instructions.md`). Otherwise keep the session delete or update them explicitly
+- Use `@Modifying @Query` for bulk updates/deletes (`deleteById()` loads the row first), within the write-correctness limits of orm.instructions.md
 - Use projections (DTO queries) for read-heavy endpoints that don't need the full entity
 - Add database indexes on columns used in WHERE, ORDER BY, and JOIN conditions
 - Verify with `EXPLAIN` on realistic data volumes (>= 100k rows) that new indexes are actually
@@ -66,8 +65,7 @@ Repositories that are used with `ReferenceResolver` must expose a `countByIdIn(S
 - Once `EXPLAIN` evidence in the PR shows a PostgreSQL generic plan is the cause of a slow query run in
   a loop (ADR-022), fix it with `QueryPlanHelper.forceCustomPlan()` inside its transaction, last before
   the query, with a test asserting the call. Do not ask for it without that evidence. Reject a global
-  `prepareThreshold` or a role/database `plan_cache_mode` used to fix a slow plan (`prepareThreshold=0`
-  for a transaction pooler is a separate matter)
+  `prepareThreshold` or a role/database `plan_cache_mode` used to fix a slow plan (`prepareThreshold=0` for a transaction pooler is allowed)
 
 ## Transactions & Network I/O
 
@@ -99,7 +97,6 @@ Repositories that are used with `ReferenceResolver` must expose a `countByIdIn(S
 
 ## REST API
 
-- Large responses: always paginate
 - Search endpoints: support filtering at DB level, not in Java
 - Avoid returning deep object graphs — use DTOs with IDs, let the client fetch related entities
 - File downloads: use streaming (`StreamingResponseBody`), not `byte[]` in memory
@@ -108,8 +105,5 @@ Repositories that are used with `ReferenceResolver` must expose a `countByIdIn(S
 
 - ❌ Loading all entities to count them — use `repository.count()` or `COUNT()` query
 - ❌ `findAll()` without pagination on tables that can grow
-- ❌ Iterating a list to call `repository.findById()` in a loop — use `ReferenceResolver` or `findAllById()` instead
-- ❌ Opening a transaction for read-only operations without `readOnly = true`
 - ❌ Returning JPA entities with LAZY collections from `@RestController` (triggers proxy outside session)
-- ❌ Performing MinIO / S3 / file I/O inside `@Transactional` — split into DB method + separate best-effort upload method called after the transaction commits
 

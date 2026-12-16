@@ -1,8 +1,8 @@
 ---
 name: review-multi-tenancy
 description: >-
-  Step-by-step tenant isolation audit for OpenAEV pull requests.
-  Use when reviewing PRs that touch entities, repositories, native queries, or migrations.
+  Tenant isolation audit procedure for OpenAEV. Use when reviewing or modifying entities,
+  repositories, native queries, migrations or background jobs that read or write tenant data.
 ---
 
 # Review Multi-Tenancy
@@ -21,9 +21,8 @@ For each modified entity, determine:
 
 ## Step 2: No @Filter on tenant-scoped entities
 
-No entity declares a Hibernate `@Filter` and `TenantFilterRemovedArchTest` fails the build when one
-does (multi-tenancy rule 4). A `@Filter`, `enableFilter` or `disableFilter` in the diff is a build
-failure to report, never a fix to suggest.
+Apply the `@Filter` rule of [multi-tenancy.instructions.md](../../../.github/instructions/multi-tenancy.instructions.md). A `@Filter`, `enableFilter` or
+`disableFilter` in the diff is a build failure to report, never a fix to suggest.
 
 ## Step 2b: Classify every touched table: gated or self-isolated
 
@@ -124,7 +123,7 @@ For each native query, first check Step 2b's classification of the table(s) it t
   fails closed (`TENANT_FILTERING_REFUSED`) in production, not silently
 - table is self-isolated → the checklist below applies:
   - Does it have `WHERE tenant_id = :tenantId`? ✅
-  - No explicit tenant predicate? → 🔴 CRITICAL (multi-tenancy rule 1)
+  - No explicit tenant predicate? → 🔴 CRITICAL (multi-tenancy.instructions.md, self-isolated tables)
 
 Whatever the table's classification, also check what the join is **keyed on**. An id that
 repeats across tenants by design (a business key whose uniqueness is composite with `tenant_id`, such
@@ -157,7 +156,7 @@ grep -rln "TenantScopedTransaction" --include="*.java" openaev-api/src/main/java
 First check whether the job opens its transaction with `@Transactional` (v1-style, still on the frozen background baseline — see `reduce-tx-baseline/SKILL.md`) or with `TenantScopedTransaction.execute`/`executeNew`/`forEachTenant` (converted to the v2 background primitive, #6398). The expectations differ:
 
 - **Not yet converted** (`@Transactional` / raw `TransactionTemplate`): flag it per `reduce-tx-baseline/SKILL.md`, not this step.
-- **Converted** (`TenantScopedTransaction`): the transaction scope carries the tenant for reads (inspector) and for events built off a request (`TransactionTenantScope.pinnedTenant()`, when the scope pins one tenant). The three conditions of [multi-tenancy › Background Threads Carry Their Transaction Scope](../../../.github/instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope) apply: every row written names its tenant or inherits it from its parent, every reader reached takes the tenant of its row or a `TxCtx`, and the entity events it publishes take their tenant from a one-tenant transaction scope. Flag a change that breaks one of them as 🔴 CRITICAL.
+- **Converted** (`TenantScopedTransaction`): the transaction scope carries the tenant for reads (inspector) and for events built off a request (`TransactionTenantScope.pinnedTenant()`, when the scope pins one tenant). The three conditions of [multi-tenancy.instructions.md](../../../.github/instructions/multi-tenancy.instructions.md) apply: every row written names its tenant or inherits it from its parent, every reader reached takes the tenant of its row or a `TxCtx`, and the entity events it publishes take their tenant from a one-tenant transaction scope. Flag a change that breaks one of them as 🔴 CRITICAL.
 
 For a job NOT yet converted (raw async or `@Scheduled`):
 - Does it run each tenant's work through `TenantScopedTransaction` (or `TenantScopedJobRunner`, which sets the transaction scope only), with the tenant passed explicitly?
@@ -192,23 +191,12 @@ For each cached method:
 
 ## Step 8 — Audit dual-scope entities
 
-Dual-scope entities (Settings, User, Role, Group) implement `DualScopeBase` and have **nullable `tenant_id`**:
+Dual-scope entities (Settings, User, Role, Group) have a nullable `tenant_id`. Check each one touched
+against the Dual-Scope Pattern of [multi-tenancy.instructions.md](../../../.github/instructions/multi-tenancy.instructions.md); a break of that pattern is 🟠 HIGH.
 
 ```bash
-# Check that dual-scope repos extend DualScopeRepository
-grep -rn "DualScopeRepository\|DualScopeBase" --include="*.java" openaev-model/src/main/java/
+grep -rln "DualScopeBase" --include="*.java" openaev-model/src/main/java/
 ```
-
-For each dual-scope entity:
-- ☐ Entity implements `DualScopeBase`
-- ☐ Repository extends `DualScopeRepository` (blocks unscoped `findAll()`, `findById()`)
-- ☐ Two services: `PlatformXxxService` + `TenantXxxService`
-- ☐ Two APIs: `PlatformXxxApi` + `TenantXxxApi`
-- ☐ Repository only exposes scoped queries (`findByTenantIsNull`, `findByTenantId`)
-- ☐ `PlatformXxxService` never receives `tenantId`; `TenantXxxService` always receives `tenantId`
-- Entity without `DualScopeBase` = 🟠 HIGH
-- Repository without `DualScopeRepository` = 🟠 HIGH
-- Single service mixing both scopes = 🟠 HIGH
 
 ## Step 9 — Compile findings
 

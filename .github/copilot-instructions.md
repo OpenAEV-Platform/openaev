@@ -16,31 +16,11 @@ strategic levels.
 
 > For exact framework/library versions, read `pom.xml` (backend) and `openaev-front/package.json` (frontend).
 
-## Build, Test & PR Workflow
+## Where Things Live
 
-Build commands, tests, CI, the pre-PR checklist and the PR description format live in
-[AGENTS.md](../AGENTS.md#build-test--ci). This file keeps what a code review needs.
-
-## Code Conventions
-
-Conventions are defined in dedicated instruction files that activate automatically when you work on matching files:
-
-| Domain                               | File                                                                                      |
-|--------------------------------------|-------------------------------------------------------------------------------------------|
-| Backend (Java/Spring/Hibernate)      | [backend.instructions.md](.github/instructions/backend.instructions.md)                   |
-| API Layer (controllers/DTOs/swagger) | [api.instructions.md](.github/instructions/api.instructions.md)                           |
-| Frontend (React/TS/Design System)    | [frontend.instructions.md](.github/instructions/frontend.instructions.md)                 |
-| Database (schema/migrations/tenancy) | [database.instructions.md](.github/instructions/database.instructions.md)                 |
-| Migrations (Flyway/Java-based)       | [migration.instructions.md](.github/instructions/migration.instructions.md)               |
-| Multi-Tenancy (isolation/filters)    | [multi-tenancy.instructions.md](.github/instructions/multi-tenancy.instructions.md)       |
-| Tests (integration/unit/fixtures)    | [testing.instructions.md](.github/instructions/testing.instructions.md)                   |
-| Security (RBAC/@AccessControl)       | [security.instructions.md](.github/instructions/security.instructions.md)                 |
-| Performance (N+1/pagination/fetch)   | [performance.instructions.md](.github/instructions/performance.instructions.md)           |
-| ORM (write correctness/native/tests) | [orm.instructions.md](.github/instructions/orm.instructions.md)                           |
-| CI (workflows/composite actions)     | [ci.instructions.md](.github/instructions/ci.instructions.md)                             |
-| Code Review                          | [code-review.instructions.md](.github/instructions/code-review.instructions.md)           |
-
-Specialized agents: see [AGENTS.md](../AGENTS.md#specialized-agents).
+- Review and coding rules: `.github/instructions/*.instructions.md`, loaded by the `applyTo` of each file.
+- Coding-agent workflow (build, tests, CI, skills, agents, ADRs, pull requests):
+  `.github/instructions/agent-workflow.instructions.md`, hidden from code review.
 
 ## Review Conventions
 

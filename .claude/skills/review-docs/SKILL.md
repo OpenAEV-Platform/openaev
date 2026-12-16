@@ -1,8 +1,8 @@
 ---
 name: review-docs
 description: >-
-  Step-by-step technical documentation gap detection for OpenAEV pull requests.
-  Identifies code changes that leave a technical page of docs/ out of date.
+  Finds technical pages of docs/ left out of date by a change. Use when reviewing or
+  modifying code that a page of docs/ describes (APIs, configuration, architecture, deployment).
 ---
 
 # Review Docs

@@ -31,7 +31,6 @@ description: "Frontend React/TypeScript conventions: components, Filigran Design
 ## Design System & Layout
 
 UI components come from the **Filigran Design System** (`@filigran/design-system`). MUI is legacy: it stays only where the library has no equivalent yet.
-Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-full.txt`).
 
 - **Library first** — wherever the library ships a component, use it (Button, IconButton, Tooltip, Chip, Badge, Paper, Text, Tabs, Menu, Select, Combobox, Input, Textarea, SearchField, Checkbox, Radio, Switch, DatePicker, TimePicker, Spinner, ProgressBar, Breadcrumbs, Header/Navbar…). The enforced list is `fds-migration/mui-regression-policy.generated.json` (`enforced`) — `Typography` → `Text`, `Autocomplete` → `Combobox`, `CircularProgress` → `Spinner`, `LinearProgress` → `ProgressBar`, `MenuItem` → `Menu`. Existing MUI usages of these are legacy: don't add new ones
 - **Still MUI** (no library equivalent yet): `Dialog`, `Drawer`, `Popover`, `Accordion`, `Alert`, `Card`, `Avatar`, `Divider`, `TablePagination`, text-labelled `ToggleButtonGroup`, split buttons, filter chips. Icon glyphs (`@mui/icons-material`) stay MUI everywhere
@@ -73,7 +72,6 @@ Docs: <https://silver-doodle-mnyv84e.pages.github.io> (machine-readable: `/llms-
 
 ## Comments
 
-- General rule for all code: [code-style.instructions.md](code-style.instructions.md#comments)
 - `@ts-ignore` and `// fds:keep-mui` always carry their reason
 
 ## Forms
