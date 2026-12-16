@@ -1,0 +1,31 @@
+{
+  "base_id": "<uuid>",
+  "base_entity": "inject",
+  "base_representative": "inject-<uuid>",
+  "base_created_at": "<instant>",
+  "base_updated_at": "<instant>",
+  "base_restrictions": [
+    "<uuid>"
+  ],
+  "base_dependencies": [
+    "<uuid>"
+  ],
+  "base_tenant_side": "<uuid>",
+  "inject_title": "inject-<uuid>",
+  "inject_status": "DRAFT",
+  "execution_date": null,
+  "base_scenario_side": "<uuid>",
+  "base_simulation_side": null,
+  "base_attack_patterns_side": [],
+  "base_inject_children_side": [],
+  "base_attack_patterns_children_side": [],
+  "base_kill_chain_phases_side": [],
+  "base_inject_contract_side": null,
+  "base_tags_side": [
+    "<uuid>"
+  ],
+  "base_assets_side": [],
+  "base_asset_groups_side": [],
+  "base_teams_side": [],
+  "base_platforms_side_denormalized": null
+}
