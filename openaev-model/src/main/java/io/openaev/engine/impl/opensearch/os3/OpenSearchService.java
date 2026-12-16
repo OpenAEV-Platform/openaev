@@ -27,6 +27,7 @@ import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.model.EsBase;
 import io.openaev.engine.model.EsSearch;
 import io.openaev.engine.query.*;
+import io.openaev.engine.security.EngineReadFilter;
 import io.openaev.engine.security.EngineReadScope;
 import io.openaev.engine.security.EngineSecurityRegistry;
 import io.openaev.exception.AnalyticsEngineException;
@@ -39,6 +40,7 @@ import jakarta.annotation.Resource;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
+import java.io.StringReader;
 import java.lang.reflect.ParameterizedType;
 import java.time.Duration;
 import java.time.Instant;
@@ -50,6 +52,7 @@ import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import os3.org.opensearch.client.json.JsonData;
+import os3.org.opensearch.client.json.jackson.JacksonJsonpMapper;
 import os3.org.opensearch.client.opensearch.OpenSearchClient;
 import os3.org.opensearch.client.opensearch._types.*;
 import os3.org.opensearch.client.opensearch._types.aggregations.*;
@@ -197,8 +200,9 @@ public class OpenSearchService implements EngineService, AutoCloseable {
                 });
     if (!hiddenAssetIds.isEmpty()
         && EngineSecurityRegistry.ASSET_REFERENCE_FIELDS.contains(field)) {
-      return visibleReferencesQuery(
-          filter, elasticField, parameters, hasFilteringValues, hiddenAssetIds);
+      return parseQuery(
+          EngineReadFilter.visibleReferences(
+              filter, elasticField, parameters, hasFilteringValues, hiddenAssetIds));
     }
     switch (operator) {
       case eq:
@@ -410,149 +414,6 @@ public class OpenSearchService implements EngineService, AutoCloseable {
    * @param definitionParameters the definition of the parameters
    * @return the query generated
    */
-  /**
-   * A filter on a dependency field (an asset reference, {@link
-   * EngineSecurityRegistry#ASSET_REFERENCE_FIELDS}) evaluated on the visible references only: the
-   * stored document may still reference a hidden asset (a scenario targeting GREEN and RED stays
-   * readable), and a filter on that reference would reveal the hidden association. Values are
-   * compared after the dashboard parameters are resolved.
-   *
-   * <ul>
-   *   <li>{@code eq} / {@code not_eq}: the hidden ids are removed from the values. On a
-   *       multi-valued field, "a visible value equals v" and "a value equals v" only differ when v
-   *       is hidden. No value left: {@code eq} matches nothing, {@code not_eq} is dropped. In
-   *       {@code and} mode, {@code eq} with a hidden value matches nothing: no visible reference
-   *       can hold it.
-   *   <li>Other operators: {@link #VISIBLE_REFERENCES_SCRIPT}, over the values that are not hidden.
-   * </ul>
-   */
-  private Query visibleReferencesQuery(
-      Filters.Filter filter,
-      String elasticField,
-      Map<String, String> parameters,
-      boolean hasFilteringValues,
-      Set<String> hiddenAssetIds) {
-    Filters.FilterMode filterMode = filter.getMode();
-    List<String> values =
-        filter.getValues().stream()
-            .map(value -> ofNullable(parameters.getOrDefault(value, value)).orElse(""))
-            .toList();
-    List<String> visibleValues = values.stream().filter(v -> !hiddenAssetIds.contains(v)).toList();
-    BoolQuery.Builder boolQuery = new BoolQuery.Builder();
-    switch (filter.getOperator()) {
-      case eq -> {
-        if (!hasFilteringValues) {
-          break;
-        }
-        // In "and" mode a hidden value must be held too, which no visible reference can do.
-        if (visibleValues.isEmpty()
-            || (filterMode == Filters.FilterMode.and && visibleValues.size() < values.size())) {
-          return MatchNoneQuery.of(m -> m).toQuery();
-        }
-        List<Query> queries =
-            visibleValues.stream()
-                .map(
-                    v -> TermQuery.of(t -> t.field(elasticField).value(FieldValue.of(v))).toQuery())
-                .toList();
-        if (filterMode == Filters.FilterMode.and) {
-          boolQuery.must(queries);
-        } else {
-          boolQuery.should(queries).minimumShouldMatch("1");
-        }
-      }
-      case not_eq -> {
-        if (hasFilteringValues && !visibleValues.isEmpty()) {
-          boolQuery.mustNot(
-              visibleValues.stream()
-                  .map(
-                      v ->
-                          TermQuery.of(t -> t.field(elasticField).value(FieldValue.of(v)))
-                              .toQuery())
-                  .toList());
-        }
-      }
-      case empty ->
-          boolQuery.must(visibleReferencesScript(elasticField, "exists", "", true, hiddenAssetIds));
-      case not_empty ->
-          boolQuery.must(
-              visibleReferencesScript(elasticField, "exists", "", false, hiddenAssetIds));
-      case contains, gt, gte, lt, lte -> {
-        if (filter.getOperator() != Filters.FilterOperator.contains && !hasFilteringValues) {
-          break;
-        }
-        String op = filter.getOperator().name();
-        List<Query> queries =
-            values.stream()
-                .map(v -> visibleReferencesScript(elasticField, op, v, false, hiddenAssetIds))
-                .toList();
-        if (filterMode == Filters.FilterMode.and) {
-          boolQuery.must(queries);
-        } else {
-          boolQuery.should(queries).minimumShouldMatch("1");
-        }
-      }
-      case not_contains ->
-          boolQuery.must(
-              values.stream()
-                  .map(
-                      v ->
-                          visibleReferencesScript(
-                              elasticField, "contains", v, true, hiddenAssetIds))
-                  .toList());
-      default ->
-          throw new UnsupportedOperationException(
-              "Filter operator " + filter.getOperator() + " not supported");
-    }
-    return boolQuery.build().toQuery();
-  }
-
-  private Query visibleReferencesScript(
-      String elasticField, String op, String value, boolean negate, Set<String> hiddenAssetIds) {
-    return ScriptQuery.of(
-            q ->
-                q.script(
-                    Script.of(
-                        s ->
-                            s.inline(
-                                InlineScript.of(
-                                    is ->
-                                        is.source(VISIBLE_REFERENCES_SCRIPT)
-                                            .lang(l -> l.builtin(BuiltinScriptLanguage.Painless))
-                                            .params("field", JsonData.of(elasticField))
-                                            .params("op", JsonData.of(op))
-                                            .params("value", JsonData.of(value))
-                                            .params("negate", JsonData.of(negate))
-                                            .params(
-                                                "hidden",
-                                                JsonData.of(List.copyOf(hiddenAssetIds))))))))
-        .toQuery();
-  }
-
-  /**
-   * Whether one value of {@code params.field} that is not a hidden asset satisfies {@code
-   * params.op} ({@code exists}, {@code contains}, {@code gt}, {@code gte}, {@code lt}, {@code lte}
-   * against {@code params.value}), negated by {@code params.negate}. A document without the field
-   * (another index of the pattern, or no value) has no visible value.
-   */
-  static final String VISIBLE_REFERENCES_SCRIPT =
-      """
-      boolean found = false;
-      if (doc.containsKey(params.field)) {
-        for (def v : doc[params.field]) {
-          if (params.hidden.contains(v)) { continue; }
-          String s = v.toString();
-          if (params.op == 'exists') { found = true; }
-          else if (params.op == 'contains') { found = s.contains(params.value); }
-          else if (params.op == 'gt') { found = s.compareTo(params.value) > 0; }
-          else if (params.op == 'gte') { found = s.compareTo(params.value) >= 0; }
-          else if (params.op == 'lt') { found = s.compareTo(params.value) < 0; }
-          else if (params.op == 'lte') { found = s.compareTo(params.value) <= 0; }
-          if (found) { break; }
-        }
-      }
-      return params.negate ? !found : found;
-      """;
-
   private Query queryFromFilter(
       Filters.FilterGroup groupFilter,
       Map<String, String> parameters,
@@ -578,7 +439,6 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   /**
    * Build the query
    *
-   * @param user the user auth to use
    * @param search the search to use
    * @param groupFilter the filter to use
    * @param parameters the parameters to use
@@ -630,141 +490,22 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   }
 
   /**
-   * The per-reader side of every read, next to {@link #tenantFilter}: what {@code scope} lets this
-   * reader see. The decision was taken by the caller from the source of truth (capabilities,
-   * grants, clearance); this only turns it into id filters.
-   *
-   * <p>A request can read several tenants, and the reader's capabilities and grants differ per
-   * tenant, so each tenant's rules only apply to that tenant's documents ({@code
-   * base_tenant_side}). A document without a tenant gets what every tenant of the scope allows.
-   * Within a tenant, a document is kept when its {@code base_entity} is readable, it links to a
-   * granted resource (for a grant-managed type the reader holds no capability for), and it is not
-   * about one of that tenant's hidden assets. A type absent from {@link EngineSecurityRegistry} is
-   * never readable.
-   *
-   * @return the filter, or {@code null} for an unrestricted reader
+   * The reader filter of {@link EngineReadFilter}, parsed for this engine; {@code null} for an
+   * unrestricted reader.
    */
   private Query readerFilter(EngineReadScope scope) {
-    if (scope.unrestricted()) {
-      return null;
-    }
-    List<Query> perTenant = new ArrayList<>();
-    scope
-        .tenantRules()
-        .forEach(
-            (tenantId, rules) ->
-                perTenant.add(
-                    tenantClause(
-                        TermQuery.of(
-                                t ->
-                                    t.field("base_tenant_side.keyword")
-                                        .value(FieldValue.of(tenantId)))
-                            .toQuery(),
-                        rules)));
-    perTenant.add(
-        tenantClause(
-            BoolQuery.of(
-                    b ->
-                        b.mustNot(
-                            ExistsQuery.of(e -> e.field("base_tenant_side.keyword")).toQuery()))
-                .toQuery(),
-            scope.sharedRules()));
-    return BoolQuery.of(b -> b.should(perTenant).minimumShouldMatch("1")).toQuery();
+    JsonNode filter = EngineReadFilter.readerFilter(scope);
+    return filter == null ? null : parseQuery(filter);
   }
 
   /**
-   * The documents of one tenant ({@code tenantMatch}) that its {@code rules} let through. A
-   * document about one hidden asset ({@link EngineSecurityRegistry#ASSET_FIELDS}) is excluded; a
-   * document linked to several assets ({@link EngineSecurityRegistry#LINKED_ASSET_FIELDS}, a
-   * finding's endpoints) is excluded only when all of them are hidden, as in SQL.
+   * A query tree of {@link EngineReadFilter}, parsed with this engine's client (its {@code Query}
+   * builder has no {@code withJson}).
    */
-  private Query tenantClause(Query tenantMatch, EngineReadScope.TenantRules rules) {
-    BoolQuery.Builder clause = new BoolQuery.Builder().filter(tenantMatch, rulesQuery(rules));
-    if (!rules.hiddenAssetIds().isEmpty()) {
-      for (String assetField : EngineSecurityRegistry.ASSET_FIELDS) {
-        clause.mustNot(keywordTerms(assetField, rules.hiddenAssetIds()));
-      }
-      for (String linkedField : EngineSecurityRegistry.LINKED_ASSET_FIELDS) {
-        clause.mustNot(onlyHiddenAssets(linkedField + ".keyword", rules.hiddenAssetIds()));
-      }
-    }
-    return clause.build().toQuery();
-  }
-
-  /** The field holds asset ids, and none of them is visible. */
-  private Query onlyHiddenAssets(String elasticField, Set<String> hiddenAssetIds) {
-    return BoolQuery.of(
-            b ->
-                b.filter(
-                    ExistsQuery.of(e -> e.field(elasticField)).toQuery(),
-                    visibleReferencesScript(elasticField, "exists", "", true, hiddenAssetIds)))
-        .toQuery();
-  }
-
-  /** What one tenant's rules let through: every readable type, each with its grant filter. */
-  private Query rulesQuery(EngineReadScope.TenantRules rules) {
-    if (rules.unrestricted()) {
-      return MatchAllQuery.of(m -> m).toQuery();
-    }
-    List<Query> readableEntities = new ArrayList<>();
-    for (String entity : rules.readableEntities()) {
-      if (EngineSecurityRegistry.get(entity) == null) {
-        continue;
-      }
-      List<Query> conditions = new ArrayList<>();
-      conditions.add(
-          TermQuery.of(t -> t.field("base_entity.keyword").value(FieldValue.of(entity))).toQuery());
-      List<EngineReadScope.GrantKey> grantKeys = rules.grantFilters().get(entity);
-      if (grantKeys != null) {
-        conditions.add(grantedQuery(grantKeys, rules.parentRequiredEntities().contains(entity)));
-      }
-      readableEntities.add(BoolQuery.of(b -> b.filter(conditions)).toQuery());
-    }
-    if (readableEntities.isEmpty()) {
-      return MatchNoneQuery.of(m -> m).toQuery();
-    }
-    return BoolQuery.of(b -> b.should(readableEntities).minimumShouldMatch("1")).toQuery();
-  }
-
-  /**
-   * The document's most specific owner is a resource the reader is granted on, or the document
-   * links to no grant-managed resource at all (none of the grant-key fields is set): like a row
-   * with no parent in SQL, a document attached to nothing grantable has no grant to check. When
-   * {@code parentRequired}, a document without any key has a parent it does not name (an atomic
-   * testing, a deleted simulation): no grant can be checked, so it is not readable here.
-   *
-   * <p>The keys come in precedence order ({@link EngineSecurityRegistry.EntitySecurity#grantKeys}):
-   * the first one set on the document names its owner, and only that owner's grant counts. A
-   * simulation's documents are therefore checked on the simulation, never on its scenario, as in
-   * the REST API.
-   */
-  private Query grantedQuery(List<EngineReadScope.GrantKey> grantKeys, boolean parentRequired) {
-    List<Query> granted = new ArrayList<>();
-    List<Query> morePreciseKeysUnset = new ArrayList<>();
-    for (EngineReadScope.GrantKey key : grantKeys) {
-      Query keySet = ExistsQuery.of(e -> e.field(key.field() + ".keyword")).toQuery();
-      if (!key.ids().isEmpty()) {
-        List<Query> unset = List.copyOf(morePreciseKeysUnset);
-        Query ownerGranted = keywordTerms(key.field(), key.ids());
-        granted.add(BoolQuery.of(b -> b.filter(ownerGranted).mustNot(unset)).toQuery());
-      }
-      morePreciseKeysUnset.add(keySet);
-    }
-    if (!parentRequired) {
-      List<Query> noKeySet = List.copyOf(morePreciseKeysUnset);
-      granted.add(BoolQuery.of(b -> b.mustNot(noKeySet)).toQuery());
-    }
-    if (granted.isEmpty()) {
-      return MatchNoneQuery.of(m -> m).toQuery();
-    }
-    return BoolQuery.of(b -> b.should(granted).minimumShouldMatch("1")).toQuery();
-  }
-
-  private Query keywordTerms(String field, Collection<String> values) {
-    List<FieldValue> fieldValues = values.stream().map(FieldValue::of).toList();
-    return TermsQuery.of(
-            t -> t.field(field + ".keyword").terms(TermsQueryField.of(tq -> tq.value(fieldValues))))
-        .toQuery();
+  private static Query parseQuery(JsonNode query) {
+    JacksonJsonpMapper mapper = new JacksonJsonpMapper();
+    return Query._DESERIALIZER.deserialize(
+        mapper.jsonProvider().createParser(new StringReader(query.toString())), mapper);
   }
 
   /**
@@ -809,7 +550,6 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   /**
    * Resolve the ids of the representative
    *
-   * @param user the user to use
    * @param ids the ids to check
    * @return a map of ids
    */
@@ -1405,7 +1145,6 @@ public class OpenSearchService implements EngineService, AutoCloseable {
    * Histogram for string type
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
    * @param config the config for a structural histogram
    * @param aggregate the aggregate
    * @param field the field
