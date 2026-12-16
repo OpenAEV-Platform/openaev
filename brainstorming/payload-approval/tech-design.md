@@ -1,7 +1,8 @@
 # Payload Approval: Technical Design
 
-**Status**: draft. §1 describes what is already on `main`; the approval design itself (§2 onward) is still to
-be written.
+**Status**: draft. §1 describes what is already on `main`. §2 onward is a first pass at the approval design
+itself, reusing §1's model with no new entity for drafts or versions; it has not been reviewed by the team and
+every row of §7's open-questions table should be read before relying on it.
 
 **Builds on**: the Scenario Factory work (epic #5912, issue #8969): the platform side by Romuald Lemesle in
 this repository, and the Python side (`scenarios` repository and its collector) by Laurent Giovannoni (§1.1).
@@ -507,38 +508,221 @@ Points the approval design has to take into account, to be discussed in §2 onwa
 
 ## 2. Goal
 
-_To write._
+A tenant decides which **locally-authored** payload content is trusted to run: a payload created or edited by
+a user who does not hold the new approval capability waits for someone who does. This covers local payloads
+and customized copies alike (both are `MANUAL`-source identities, §1.7) — a customized copy gets its own
+approval lifecycle, independent of whether its Filigran base is later revoked or updated, the same posture
+`PayloadRevocationService` already takes (§1.7, open question 5, now resolved this way).
+
+**Deliberately reuses §1's model as-is**: no new entity for a draft or a version. A draft is a `Payload` row
+like any other, under its identity, distinguished only by its status. This is the one question this whole
+document exists to answer, and §3 works through what that costs against §1's existing invariants (ADR-020
+immutability, the guards of §1.3, the numbering lock of §1.4) rather than assuming it is free.
+
+**Catalogue and collector payloads are explicitly not this document's main subject.** A catalogue version is
+never user-edited (§1.3, `PayloadChangeGuard`), so nothing here touches how it is approved, or whether the
+factory's own review (§1.1, `release_approver`) is enough — that is open question 1, unresolved. Collector
+payloads stay one row, updated in place (§1.7); they still carry the new status values, but never a draft row
+(see §4.5 for what that means concretely, and §7 for why the rule itself is still unsettled even inside the
+prototype).
 
 ## 3. Data model
 
-_To write._
+No new table. Four new values on the existing `Payload.PAYLOAD_STATUS` (§1.2), alongside the unchanged
+catalogue ones:
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT: created or edited by anyone
+  DRAFT --> PENDING_APPROVAL: publish, by a non-approver
+  DRAFT --> APPROVED: publish, by an approver
+  PENDING_APPROVAL --> APPROVED: approve
+  PENDING_APPROVAL --> NOT_APPROVED: reject
+  APPROVED --> [*]: terminal: editing it opens a new DRAFT
+  NOT_APPROVED --> [*]: terminal: fixing it opens a new DRAFT
+```
+
+`UNVERIFIED` / `VERIFIED` / `DEPRECATED` keep meaning exactly what they mean today (content trust set by the
+system, for catalogue content) and are untouched; the two sets never apply to the same row, since a managed
+identity's rows never go through `PayloadLocalVersioning`'s local branch (§1.7).
+
+### 3.1 New columns
+
+| Column | On | Holds |
+|---|---|---|
+| `payload_approved_by` | `payloads` | Who approved or rejected this row. At most one decision per row, ever (§3.3) |
+| `payload_approved_at` | `payloads` | When |
+| `payload_rejection_reason` | `payloads` | Set only on `NOT_APPROVED` |
+| `payload_identities.latest_approved_payload_id` | `payload_identities` | The highest-numbered `APPROVED` row of the identity — a **second**, separate pointer from the existing `latest_version` (§1.2), which keeps meaning "the one shown/installed" regardless of approval. The prototype already validated this exact shape (`latest_approved_payload_id`, §8 of the open questions) |
+
+Flat columns, not a one-to-many approvals table: because versions are immutable and rejection is terminal
+(§3.3, resolving open question 3), a row is decided **at most once**. The prototype's `payload_approvals`
+history table exists because *its* unit of approval was a mutable row that could cycle through
+pending/approved/rejected repeatedly — a case this design does not have. The existing version list
+(`PayloadVersionService.versions()`, §1.11) already enumerates every row of an identity newest first, so it
+doubles as the approval history for free, once each row also carries the three columns above.
+
+### 3.2 `payloads` unique constraint becomes partial
+
+`payloads` is unique on `(payload_identity, payload_version)` (§1.2), and the column is `NOT NULL`. A `DRAFT`
+row needs some value there, and several can exist at once under one identity (§3.4) — so it inherits its base
+version's string cosmetically, which would collide with the real row and with sibling drafts under today's
+constraint. Migration: replace it with a partial unique index,
+`UNIQUE (payload_identity, payload_version) WHERE payload_status != 'DRAFT'`. The real number is only ever
+assigned at publish (§3.3), under the same per-identity lock `PayloadLocalVersioning.addVersion` already
+takes (§1.4) — so the existing "two saves at once do not take the same number" guarantee is unaffected.
+
+### 3.3 Lifecycle
+
+- **Create or duplicate**: a new `MANUAL` payload (from scratch, or a customized copy, §1.7) starts `DRAFT`.
+  This changes today's behaviour of starting at `UNVERIFIED` (still usable) — deliberately: nothing is usable
+  before it clears review.
+- **Editing a `DRAFT`**: in place, freely, any number of times — the existing `updateInPlace` path (§1.3), no
+  change needed there.
+- **Editing anything else** (`PENDING_APPROVAL` / `APPROVED` / `NOT_APPROVED`): always opens a **new** `DRAFT`
+  row instead, never in place. This is the one behaviour change `PayloadChangeGuard` needs: today it only
+  refuses in-place writes to a **catalogue-managed** row (`CatalogPayloadReadOnlyException`, §1.3); it must
+  now also refuse one to a non-`DRAFT` `MANUAL` row, so no code path can mutate an `APPROVED` row directly and
+  bypass approval. `PayloadChangeKind`'s PATCH/MINOR/MAJOR classification (§1.4) is no longer consulted to
+  decide *whether* to version a `MANUAL` edit — only *how much* to bump the number, and only at publish.
+  Several users can hold their own concurrent draft off the same version; whichever publishes first simply
+  becomes the next version, no locking, no merge (confirmed acceptable: §3.4).
+- **Publish** (new action, on a `DRAFT`): numbers the row after the identity's newest **non-draft** row
+  (`SemanticVersion.highest`, scoped to exclude `DRAFT`, §3.5), sets it `APPROVED` if the publisher holds the
+  new capability (§5), else `PENDING_APPROVAL`. Resolves open question 3: a save never silently keeps or drops
+  an approval, because a save on anything but a `DRAFT` cannot happen at all.
+- **Approve** / **Reject** (new actions, on a `PENDING_APPROVAL` row, capability-gated): approve sets
+  `APPROVED`, stamps `approved_by`/`approved_at`, advances `identity.latest_approved_payload_id`. Reject sets
+  `NOT_APPROVED` with a mandatory `rejection_reason`; nothing about the identity's pointers changes.
+- **`NOT_APPROVED` is terminal**, resolved deliberately: no in-place resubmission. Fixing it means drafting
+  again (from the latest `APPROVED` row, not from the rejected one, since that keeps a row's one decision
+  final) and publishing anew. This is a departure from the prototype, which let a draft `payload_draft_rework`
+  a specific rejected row directly (§8 below) — flagged, not re-opened, in §7.
+- **Discard a draft**: new action, a real delete of the row. `PayloadDeleteGuard` already permits deleting an
+  unused local row (§1.3) and a `DRAFT` is unused by construction (§4), so no guard change is needed — only a
+  first-class endpoint, since today's only delete route is the deprecated legacy one with no UI.
+
+### 3.4 Several concurrent drafts, no coordination
+
+A draft is just another `Payload` row sharing the identity, so "several drafts off the same version" is simply
+several rows with `status = DRAFT` — no cardinality problem, no coordinating field. Grants already target the
+identity (§1.9), so every draft inherits the same visibility as the rest of the version line for free.
+
+### 3.5 What else has to learn about `DRAFT`
+
+A short, closed list — `Payload` rows are only ever read through these services (backend.instructions.md
+layering), so this is exhaustive, not "a reviewer reads for it":
+
+| Mechanism | Today | Change |
+|---|---|---|
+| `PayloadLatestVersionListener` (`@PreRemove`, §1.3) | Recomputes `latest_version` as the highest remaining row | Exclude `DRAFT` (and, for `latest_approved_payload_id`, anything but `APPROVED`) from the candidates |
+| `PayloadLocalVersioning.addVersion` numbering (§1.4) | `SemanticVersion.highest` over every version of the identity | Exclude `DRAFT` rows from "the newest version" the next number is computed from |
+| `PayloadChangeGuard` (§1.3, §3.3) | Refuses a write to a managed row | Also refuses a write to a non-`DRAFT` `MANUAL` row |
+| `PayloadDeleteGuard` (§1.3) | Refuses deleting a managed or in-use row | No change: already permits deleting an unused local row |
+| `InjectorContractSpecification.withLatestInstalledPayload` (§4.1) | One row per identity: the one matching `latest_version`, or the sole local version | Add: for a `MANUAL` identity, only a row whose status is `APPROVED` (or the legacy `UNVERIFIED`/`VERIFIED` of a payload predating this feature, §7) is offered at all |
+| `PayloadVersionService.versions()` / `refuseUnlessOtherVersion` (§4.2) | Lists every row; refuses only `VERSION_REVOKED` | Exclude `DRAFT`/`PENDING_APPROVAL`/`NOT_APPROVED` from what is offered; refuse switching to one server-side too (new `VERSION_NOT_APPROVED`) |
+| `ContentChange` / `ContentHistoryService` (§4.3) | Logs `SAVE`/`UPDATE`/install lifecycle events, keyed by `(contentId, version)` | New `DRAFT_SAVE`, `APPROVE`, `REJECT` actions; new nullable FK so an entry can name the exact row, since several drafts can share a cosmetic version string (§4.3) |
 
 ## 4. Enforcement
 
-_To write._
+### 4.1 What is offered when creating an inject
+
+`InjectorContractApi.injectorContracts` (the main search) is filtered by
+`InjectorContractSpecification.withLatestInstalledPayload` (§1.5), which already resolves "the one row shown"
+purely through `PayloadIdentity`'s pointers — no new query shape, just a new condition reading
+`payload_approval` status for `MANUAL` identities, and reading `latest_approved_payload_id` instead of
+`latest_version` for that branch.
+
+### 4.2 What is offered when picking a different version
+
+The inject form's version-select (§1.6, feature #9499) and the Versions tab both read
+`PayloadVersionService.versions()` — this **is** "the picker," not a read-only history view. It must exclude
+`DRAFT`, `PENDING_APPROVAL` and `NOT_APPROVED` for a `MANUAL` identity: you cannot create an assessment, or
+move one to, a version that is not `APPROVED`. `refuseUnlessOtherVersion` (used by `otherVersionAction` /
+`otherVersionActionById`, which back `PayloadUsageMoveService` and `ScenarioInjectService`, §1.6) gets the
+same rule server-side, alongside its existing `VERSION_REVOKED` refusal — a picker filter alone does not stop
+a crafted request from targeting a pending or rejected version directly.
+
+**Not the same surface as the payload's History tab** (§4.3): a `PENDING_APPROVAL` or `NOT_APPROVED` row is
+invisible to the picker, but still shows there, so a reviewer or the author can see review in progress, or why
+something was rejected.
+
+### 4.3 History: every draft save, not just publishes
+
+Today, an in-place edit never writes a `ContentChange` row — only `PayloadLocalVersioning.addVersion` does
+(§1.10), because only version-creating saves were worth logging. Since a `DRAFT` is always edited in place
+(§3.3), logging it needs the mechanism to learn two new things, not just a new call site:
+
+- A new `Action.DRAFT_SAVE`, with `madeVersion() = false` — logged, shown, but never fed into
+  `changesFromPrevious`'s diff-by-version-string path (§1.11), which assumes a version string identifies one
+  row.
+- A new nullable FK, `content_change_payload_id` — because several concurrent drafts can share the same
+  cosmetic version string (§3.2), `(contentId, version)` alone can no longer tell them apart.
+- Two more actions, `APPROVE` and `REJECT`, published from the new approval service, so a decision shows in
+  the same History tab as every other lifecycle event.
+
+The draft's own in-place-edit path calls `changePublisher.changed(draft, Action.DRAFT_SAVE, Mode.MANUAL)` on
+every save, mirroring exactly what `addVersion` already does for version-creating ones.
+
+### 4.4 Mirroring revocation's enforcement depth
+
+§1.8 lists revocation's three enforcement points: the launch check (`HealthCheckUtils`), the executor
+(`Executor.executePhase1`), and the implant fetch (`ExecutableInjectService`). Resolving open question 6: "not
+approved" gets the same three, in a new `PayloadApprovalService` read at those points (not folded into
+`PayloadRevocationService.refusal`, since approval and revocation are separate lifecycles with separate
+capabilities). In the normal flow, no inject should ever be attached to a non-`APPROVED` version (§4.1, §4.2
+already prevent it) — this is defence in depth, the same spirit as §1.3's "safety nets" for paths that bypass
+the picker.
+
+### 4.5 Collector payloads
+
+Not versioned (§1.7): one row, updated in place, found by external id. They still carry a
+`payload_approval`-relevant status, but never go through `PayloadLocalVersioning`'s draft/publish branch — an
+update just re-decides the one row's status by the same create/edit rule as anything else. **What that
+decision actually is remains open** (§7): the prototype itself reversed it mid-flight (see §7, question 4).
 
 ## 5. API and RBAC
 
-_To write._
+- New capability `APPROVE_THREAT_ARSENALS` → `pair(ResourceType.THREAT_ARSENAL, Action.APPROVE)`, a new
+  `Action.APPROVE` value, sibling of `ACCESS_THREAT_ARSENALS` (§1.9). This follows the capability shape
+  **already used for every other payload-adjacent right on `main`** (`ACCESS_THREAT_ARSENALS`,
+  `MANAGE_THREAT_ARSENALS`, `REVOKE_THREAT_ARSENALS`, §1.9) rather than a bespoke `PAYLOAD`-scoped capability —
+  and matches what the prototype independently converged on (`APPROVE_THREAT_ARSENALS`, §8).
+- New routes, `io.openaev.api.payload` (new package — never `rest/`, backend.instructions.md):
+  `POST {TENANT_PREFIX}/payloads/{id}/publish`, `/approve`, `/reject`, `/discard`, each `@AccessControl`-gated
+  on the new capability (approve/reject/discard) or plain write rights (publish). Approve/reject follow the
+  `THREAT_ARSENAL` grant model already in place (resource = identity, §1.9): a grant covers every version,
+  including drafts.
 
 ## 6. Frontend
 
-_To write._
+- `threatArsenalStatusUtils.ts` and `PayloadStatusComponent.tsx` currently have closed status
+  unions/switches with silent fallbacks (an unrecognised value renders as "Deprecated" styling or `-`) — both
+  need the four new values in the same PR that adds them, not after.
+- New draft affordances: create, edit in place, publish, discard — none of which the UI offers today even for
+  the legacy delete route (§3.3).
+- Approve/reject UI on a `PENDING_APPROVAL` row, capability-gated, with a mandatory reason on reject.
+- The inject-creation picker and the Versions tab's "move to this version" picker both exclude
+  `DRAFT`/`PENDING_APPROVAL`/`NOT_APPROVED` (§4.2); the History tab shows every `ContentChange`, including the
+  new `DRAFT_SAVE`/`APPROVE`/`REJECT` ones, unfiltered (§4.3).
 
 ## 7. Out of scope and open questions
 
 **Out of scope**: the approval on the factory side (reviewed pull requests, `release_approver`, §1). This
 document designs the tenant side only.
 
-**Open questions** raised in §1:
+**Open questions** raised in §1, with where this draft leaves each one:
 
-| # | Question | Context | From |
+| # | Question | Status | Notes |
 |---|---|---|---|
-| 1 | Does a tenant still approve **catalogue versions**, or trust the Filigran release? | A release is built from reviewed pull requests and carries a `release_approver`. A user cannot make a catalogue version: only a release brings one | §1.1, §1.7, §1.12 |
-| 2 | Should the platform **store the factory approvals** (`release_approver`, per-entry approvers)? | `release_approver` is only echoed in the sync response, and the per-entry approvers are not read. Depends on question 1 | §1.1 |
-| 3 | What happens to an approval when a **local version is saved in place**? | A save with no hashed change updates the row in place. Either the approval is dropped, or once a version is approved every save creates a version | §1.3, §1.12 |
-| 4 | Which rule applies to **collector payloads**? | They are not versioned: one row, updated in place, found by external id | §1.7, §1.12 |
-| 5 | Does the approval of a **customized copy** depend on its Filigran base? | A copy keeps running when its base is revoked: revocation is read on the version an inject runs only | §1.7 |
-| 6 | Is "not approved" **one more refusal reason** in `PayloadRevocationService.refusal`, or its own service read at the same enforcement points? | Revocation is the model to copy: per tenant, per version, a dedicated capability, three enforcement points | §1.8, §1.12 |
-| 7 | Is **`payload_status`** (`UNVERIFIED` / `VERIFIED` / `DEPRECATED`) reused for approval? | Unrelated to approval today | §1.12 |
-| 8 | Which parts of the **prototype** (`feature/approval-prototype`) are kept? | Built on an earlier state of the model: its approval columns, capability and drafts must be re-checked against §1.2–§1.8 | §1.12 |
+| 1 | Does a tenant still approve **catalogue versions**, or trust the Filigran release? | **Open** | Not addressed: §2 scopes this document to `MANUAL` content only |
+| 2 | Should the platform **store the factory approvals** (`release_approver`, per-entry approvers)? | **Open** | Depends on question 1 |
+| 3 | What happens to an approval when a **local version is saved in place**? | **Resolved** | It cannot happen: editing anything but a `DRAFT` always opens a new draft instead (§3.3) |
+| 4 | Which rule applies to **collector payloads**? | **Open** | The prototype itself reversed its own decision mid-flight: "stay Pending" (BRIEF.md, 2026-10-07/08) vs. a later commit, "collectors write as the integrations service account and are auto-approved" (`4cec3d96d3`, §8). Neither is adopted here |
+| 5 | Does the approval of a **customized copy** depend on its Filigran base? | **Resolved** | No: independent lifecycle, own identity, same posture as revocation (§2) |
+| 6 | Is "not approved" **one more refusal reason** in `PayloadRevocationService.refusal`, or its own service read at the same enforcement points? | **Resolved** | Own `PayloadApprovalService`, same three enforcement points as revocation (§4.4) |
+| 7 | Is **`payload_status`** (`UNVERIFIED` / `VERIFIED` / `DEPRECATED`) reused for approval? | **Resolved** | Yes: four new values added alongside, never mixed with the catalogue ones (§3) |
+| 8 | Which parts of the **prototype** (`feature/approval-prototype`) are kept? | **Partially resolved** | Not the schema: its `payload_versions`/`payload_drafts` tables and ADR-018 "variants" machinery predate and conflict with the content-hash/semver model actually on `main` (§1). Kept: the `APPROVE_THREAT_ARSENALS` capability shape (§5), the three-point enforcement list (§4.4), a `payload_approvals`-style audit trail was considered and deliberately **not** kept — flat columns are enough once a row is decided at most once (§3.1) |
+| 9 | Does a draft need an explicit "based on" / "reworks this rejected version" pointer? | **New, open** | This draft resolves it as "no — implicit via identity + status" (§3.3), unlike the prototype's explicit `payload_draft_source`/`payload_draft_rework` columns. Revisit if the UI needs to show that lineage explicitly rather than inferring it |
+| 10 | Should the Versions tab show a pending/rejected version as a disabled entry, or omit it entirely? | **New, open** | §4.2 omits it from the picker outright; whether the tab additionally surfaces "a version is awaiting review" as a banner (as opposed to only via the History tab) is a product call, not decided here |
+| 11 | Partial unique index and `ContentChange` schema changes | **New, needs review** | §3.2's constraint change and §4.3's new `ContentChange` column are both migrations on existing tables; neither has gone through `review-migration` yet |
