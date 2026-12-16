@@ -11,7 +11,8 @@ This improves readability, performance and semantic structure.
 
 ## Use MUI components with intention
 
-- Use **MUI components** only when necessary (e.g. `Button`, `TextField`, `Dialog`).
+- Use the common components and the Filigran Design System first (see [Design System](frontend-design-system.md)).
+- Use **MUI components** only when neither offers an equivalent (e.g. `Dialog`).
 - Do not overuse them for simple UI elements that HTML can cover.
 
 ## Styling with `sx`, not `makeStyles`

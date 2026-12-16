@@ -101,5 +101,5 @@ Adopt the [Atomic Design methodology](https://bradfrost.com/blog/post/atomic-web
 
 Create atomic form fields integrated with React Hook Form:
 
-- For each field type (e.g. `DateTimePickerField`, `TextField`), create a component that uses MUI fields and React Hook Form hooks.
+- For each field type (e.g. `DateTimePickerField`, `TextField`), create a component that uses React Hook Form hooks and renders the common or Filigran Design System field. Use a MUI field only when no such field exists (see [Design System](frontend-design-system.md)).
 - The Policies form is a good example of this approach.

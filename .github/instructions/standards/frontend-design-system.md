@@ -8,7 +8,9 @@
 
 Decision made on 2025-08-18.
 
-Always favor the available **common** components (`Dialog`, `Field`, etc.) to ensure visual and functional consistency across the application.
+Always favor the available **common** components (`Dialog`, `Field`, etc.) and the components of the **Filigran Design System** (`@filigran/design-system`: `Button`, `Input`, `Select`, etc.) to ensure visual and functional consistency across the application.
+
+Use MUI only when neither offers an equivalent (see [MUI](frontend-mui.md)).
 
 ### Design rules for buttons
 
