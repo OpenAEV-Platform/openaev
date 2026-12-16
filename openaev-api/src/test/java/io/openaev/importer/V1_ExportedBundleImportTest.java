@@ -19,14 +19,10 @@ import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.model.Variable;
-import io.openaev.database.repository.DocumentRepository;
-import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
-import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.database.repository.VariableRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.constants.Constants;
 import io.openaev.utils.fixtures.InjectorContractFixture;
@@ -36,8 +32,6 @@ import java.nio.file.Paths;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
-import java.util.function.Predicate;
-import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -50,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * A scenario and a simulation exported by the platform, frozen in {@code importer-v1/
- * import-*-ms001.json}: a bundle an earlier release exported keeps importing whole.
+ * import-*-reference.json}: a bundle an earlier release exported keeps importing whole.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -58,18 +52,14 @@ import org.springframework.transaction.annotation.Transactional;
 class V1_ExportedBundleImportTest extends IntegrationTest {
 
   private static final String SCENARIO_BUNDLE =
-      "src/test/resources/importer-v1/import-scenario-ms001.json";
+      "src/test/resources/importer-v1/import-scenario-reference.json";
   private static final String SIMULATION_BUNDLE =
-      "src/test/resources/importer-v1/import-simulation-ms001.json";
+      "src/test/resources/importer-v1/import-simulation-reference.json";
   private static final String BUNDLE_DOCUMENT_NAME = "A document";
 
   @Autowired private V1_DataImporter importer;
-  @Autowired private ScenarioRepository scenarioRepository;
-  @Autowired private ExerciseRepository exerciseRepository;
   @Autowired private InjectRepository injectRepository;
   @Autowired private TagRepository tagRepository;
-  @Autowired private VariableRepository variableRepository;
-  @Autowired private DocumentRepository documentRepository;
   @Autowired private TeamRepository teamRepository;
   @Autowired private UserRepository userRepository;
   @Autowired private InjectorContractFixture injectorContractFixture;
@@ -98,16 +88,16 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
     entityManager.clear();
   }
 
-  private List<Variable> variablesMatching(Predicate<Variable> owner) {
-    return StreamSupport.stream(variableRepository.findAll().spliterator(), false)
-        .filter(owner)
-        .toList();
+  private <T> List<T> select(String jpql, Class<T> type, Object value) {
+    return entityManager.createQuery(jpql, type).setParameter("value", value).getResultList();
   }
 
   private long bundleDocuments() {
-    return StreamSupport.stream(documentRepository.findAll().spliterator(), false)
-        .filter(document -> BUNDLE_DOCUMENT_NAME.equals(document.getName()))
-        .count();
+    return select(
+            "select count(d) from Document d where d.name = :value",
+            Long.class,
+            BUNDLE_DOCUMENT_NAME)
+        .getFirst();
   }
 
   private void assertImportedInject(Collection<Inject> injects, String title) {
@@ -162,13 +152,11 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
 
       // Assert
       Scenario scenario =
-          StreamSupport.stream(scenarioRepository.findAll().spliterator(), false)
-              .filter(
-                  s ->
-                      s.getName()
-                          .equals("reference-scenario" + Constants.IMPORTED_OBJECT_NAME_SUFFIX))
-              .findFirst()
-              .orElseThrow();
+          select(
+                  "select s from Scenario s where s.name = :value",
+                  Scenario.class,
+                  "reference-scenario" + Constants.IMPORTED_OBJECT_NAME_SUFFIX)
+              .getFirst();
       assertThat(scenario.getDescription()).isEqualTo("A crisis scenario for my enterprise");
       assertThat(scenario.getSubtitle()).isEqualTo("reference scenario subtitle");
       assertThat(scenario.getCategory()).isEqualTo("crisis-communication");
@@ -184,8 +172,10 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
       assertImportedPeopleAndArticle(
           "reference-scenario", scenario.getTeams(), scenario.getArticles());
       assertThat(
-              variablesMatching(
-                  v -> v.getScenario() != null && v.getScenario().getId().equals(scenario.getId())))
+              select(
+                  "select v from Variable v where v.scenario.id = :value",
+                  Variable.class,
+                  scenario.getId()))
           .extracting(Variable::getKey, Variable::getValue)
           .containsExactly(tuple("variable_key", "variable value"));
       assertThat(bundleDocuments()).isEqualTo(documentsBefore);
@@ -208,13 +198,11 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
 
       // Assert
       Exercise simulation =
-          StreamSupport.stream(exerciseRepository.findAll().spliterator(), false)
-              .filter(
-                  e ->
-                      e.getName()
-                          .equals("reference-simulation" + Constants.IMPORTED_OBJECT_NAME_SUFFIX))
-              .findFirst()
-              .orElseThrow();
+          select(
+                  "select e from Exercise e where e.name = :value",
+                  Exercise.class,
+                  "reference-simulation" + Constants.IMPORTED_OBJECT_NAME_SUFFIX)
+              .getFirst();
       assertThat(simulation.getDescription()).isEqualTo("A crisis exercise for my enterprise");
       assertThat(simulation.getSubtitle()).isEqualTo("reference simulation subtitle");
       assertThat(simulation.getCategory()).isEqualTo("crisis-communication");
@@ -230,10 +218,10 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
       assertImportedPeopleAndArticle(
           "reference-simulation", simulation.getTeams(), simulation.getArticles());
       assertThat(
-              variablesMatching(
-                  v ->
-                      v.getExercise() != null
-                          && v.getExercise().getId().equals(simulation.getId())))
+              select(
+                  "select v from Variable v where v.exercise.id = :value",
+                  Variable.class,
+                  simulation.getId()))
           .extracting(Variable::getKey, Variable::getValue)
           .containsExactly(tuple("variable_key", "variable value"));
       assertThat(bundleDocuments()).isEqualTo(documentsBefore);
