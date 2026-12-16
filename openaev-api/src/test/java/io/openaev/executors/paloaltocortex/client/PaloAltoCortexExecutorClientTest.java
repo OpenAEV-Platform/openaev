@@ -6,21 +6,27 @@ import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.openaev.architecture.JsonReferenceFiles;
+import io.openaev.architecture.SentRequests;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.paloaltocortex.config.PaloAltoCortexExecutorConfig;
+import io.openaev.executors.paloaltocortex.model.PaloAltoCortexCommandList;
 import io.openaev.utils.helpers.MockCloudServer;
 import io.openaev.utils.helpers.TlsTestSupport;
+import java.util.List;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -119,6 +125,73 @@ class PaloAltoCortexExecutorClientTest {
       assertThatThrownBy(() -> realClient.executeScript("endpoint-1", "script-1", "whoami"))
           .isInstanceOf(ExecutorException.class);
       assertThat(server.requests()).hasSize(1);
+    }
+  }
+
+  @Nested
+  @DisplayName("JSON exchanged with the EDR (RFC-OAEV-0002)")
+  class JsonExchange {
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Fails the script without calling it a refusal when its reply is not JSON")
+    void given_malformedScriptReply_should_failWithoutRefusing() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "not json {"));
+
+      // Act & Assert
+      assertNotRefused(() -> client.executeScript("endpoint-1", "script-1", "whoami"));
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Fails the script without calling it a refusal when its body cannot be written")
+    void given_unwritableCommand_should_failWithoutRefusing() {
+      // Arrange
+      Object command = new UnwritableCommand();
+
+      // Act & Assert
+      assertNotRefused(() -> client.executeScript("endpoint-1", "script-1", command));
+      assertThatThrownBy(() -> client.executeScript("endpoint-1", "script-1", command))
+          .hasMessageContaining("Unexpected response for HTTP POST Palo Alto Cortex");
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName(
+        "Fails the endpoint listing without calling it a refusal when its reply is not JSON")
+    void given_malformedEndpointsReply_should_failWithoutRefusing() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "not json {"));
+
+      // Act & Assert
+      assertNotRefused(() -> client.endpoints("group-1"));
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_026")
+    @DisplayName("Sends the reference request body for a script")
+    void given_script_should_sendReferenceBody() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "{\"reply\":{\"action_id\":1,\"status\":1}}"));
+      PaloAltoCortexCommandList command = new PaloAltoCortexCommandList();
+      command.setCommands_list(List.of("powershell.exe -EncodedCommand d2hvYW1p"));
+
+      // Act
+      assertThatCode(() -> client.executeScript("endpoint-1", "script-1", command))
+          .doesNotThrowAnyException();
+
+      // Assert
+      JsonReferenceFiles.assertSameJson(
+          "executors/paloaltocortex-execute-script.json", SentRequests.capturedFrom(httpClient));
+    }
+  }
+
+  // Jackson cannot write it: its only property fails to read.
+  static class UnwritableCommand {
+
+    public String getValue() {
+      throw new IllegalStateException("unwritable");
     }
   }
 }
