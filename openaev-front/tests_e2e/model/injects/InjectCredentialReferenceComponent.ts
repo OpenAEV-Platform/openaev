@@ -45,7 +45,9 @@ class InjectCredentialReferenceComponent {
     // Clicked again until the picker shows: one click the form does not act on leaves the picker
     // closed, and nothing would replay it before the visibility check below times out.
     await expect(async () => {
-      await this.updateCredentialButton.click({ timeout: 3_000 });
+      if (!(await this.picker.dialog.isVisible())) {
+        await this.updateCredentialButton.click({ timeout: 3_000 });
+      }
       await expect(this.picker.dialog).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
   }
