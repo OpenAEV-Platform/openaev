@@ -27,7 +27,7 @@ import org.hibernate.annotations.FetchMode;
 @Table(name = "groups")
 @EntityListeners({ModelBaseListener.class})
 @AuditDiffTracked
-public class Group implements DualScopeBase {
+public class Group implements DualScopeBase, Protectable {
 
   @Id
   @ControlledUuidGeneration
@@ -58,6 +58,26 @@ public class Group implements DualScopeBase {
   @Column(name = "group_auto_new_marking")
   @JsonProperty("group_auto_new_marking")
   private boolean autoNewMarking;
+
+  /**
+   * The administrators group of the platform or of a tenant: shown as a Danger Zone, it can be
+   * updated but never deleted. Set by {@code AdminPrivilegeService} only, never from an input.
+   */
+  @Column(name = "group_protected")
+  @JsonProperty("group_protected")
+  private boolean protectedGroup;
+
+  @Override
+  @JsonIgnore
+  public boolean isProtectedEntity() {
+    return protectedGroup;
+  }
+
+  @Override
+  @JsonIgnore
+  public String protectedEntityLabel() {
+    return "The administrators group";
+  }
 
   @OneToMany(
       mappedBy = "group",

@@ -13,6 +13,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.groups.PlatformGroupUpdateRolesInput;
 import io.openaev.api.groups.PlatformGroupUpdateUsersInput;
 import io.openaev.api.groups.dto.PlatformGroupInput;
+import io.openaev.api.groups.dto.PlatformGroupOutput;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Role;
@@ -622,6 +623,67 @@ public class PlatformGroupApiTest extends IntegrationTest {
                   .accept(MediaType.APPLICATION_JSON)
                   .with(csrf()))
           .andExpect(status().isForbidden());
+    }
+  }
+
+  @Nested
+  @DisplayName("Protected administrators group")
+  class ProtectedGroup {
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given a protected platform group, should expose it as protected")
+    void given_protectedGroup_should_exposeProtectedFlag() throws Exception {
+      // -------- Arrange --------
+      Group group =
+          platformGroupComposer
+              .forPlatformGroup(PlatformGroupFixture.getProtectedPlatformGroup("ProtectedRead"))
+              .persist()
+              .get();
+
+      // -------- Act --------
+      String response =
+          mvc.perform(
+                  get(PLATFORM_GROUPS_URI + "/" + group.getId())
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -------- Assert --------
+      assertEquals(true, JsonPath.read(response, "$." + PlatformGroupOutput.ALIAS_PROTECTED));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.DELETE_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given a protected platform group, should refuse to delete it")
+    void given_protectedGroup_should_refuseDelete() throws Exception {
+      // -------- Arrange --------
+      Group group =
+          platformGroupComposer
+              .forPlatformGroup(PlatformGroupFixture.getProtectedPlatformGroup("ProtectedDelete"))
+              .persist()
+              .get();
+      entityManager.flush();
+
+      // -------- Act --------
+      String response =
+          mvc.perform(
+                  delete(PLATFORM_GROUPS_URI + "/" + group.getId())
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isBadRequest())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -------- Assert --------
+      assertNotNull(JsonPath.read(response, "$.message"));
+      entityManager.flush();
+      entityManager.clear();
+      assertTrue(groupRepository.findById(group.getId()).isPresent());
     }
   }
 

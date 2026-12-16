@@ -78,7 +78,6 @@ const legacyJsFiles = [
   'src/admin/components/settings/attack_patterns/AttackPatterns.jsx',
   'src/admin/components/settings/attack_patterns/CreateAttackPattern.jsx',
   'src/admin/components/settings/groups/Groups.jsx',
-  'src/admin/components/settings/groups/tenant_groups/GroupPopover.jsx',
   'src/admin/components/settings/tags/CreateTag.jsx',
   'src/admin/components/settings/tags/TagForm.jsx',
   'src/admin/components/settings/tags/TagPopover.jsx',

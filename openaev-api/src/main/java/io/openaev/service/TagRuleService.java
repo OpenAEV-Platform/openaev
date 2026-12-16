@@ -6,6 +6,7 @@ import com.cronutils.utils.VisibleForTesting;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AssetGroup;
+import io.openaev.database.model.Protectable;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.TagRule;
 import io.openaev.database.model.Tenant;
@@ -138,10 +139,7 @@ public class TagRuleService {
             .findById(tagRuleId)
             .orElseThrow(
                 () -> new ElementNotFoundException("TagRule not found with id: " + tagRuleId));
-    if (tagRule.isProtected()) {
-      throw new ForbiddenException(
-          "Deletion of a rule of the tag " + tagRule.getTag().getName() + " is not allowed");
-    }
+    Protectable.assertNotProtected(tagRule, "deleted");
 
     tagRuleRepository.deleteById(tagRuleId);
   }
