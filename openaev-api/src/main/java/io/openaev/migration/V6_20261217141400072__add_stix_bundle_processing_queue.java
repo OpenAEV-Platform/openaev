@@ -30,10 +30,16 @@ public class V6_20261217141400072__add_stix_bundle_processing_queue extends Base
           ON stix_bundle_queue_items (
             tenant_id,
             stix_bundle_queue_item_processing_status,
+            stix_bundle_queue_item_last_processed_at,
             stix_bundle_queue_item_created_at,
             stix_bundle_queue_item_id
           );
         """);
+      statement.execute(
+          """
+          CREATE INDEX IF NOT EXISTS idx_stix_bundle_queue_items_user
+          ON stix_bundle_queue_items (stix_bundle_queue_item_user);
+          """);
     }
   }
 }
