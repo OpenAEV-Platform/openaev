@@ -111,7 +111,7 @@ per-entry approvers are not read.
 
 So the **payload approval this document designs is the tenant side**: a tenant deciding which versions may
 run on *its* platform, whatever their origin: local payloads (never seen by the factory), customized copies,
-collector payloads, and possibly catalogue versions despite their factory review (an open question, §1.12).
+collector payloads, and possibly catalogue versions despite their factory review (§9, question 1).
 
 ### 1.2 Data model
 
@@ -609,8 +609,8 @@ of `Payload`, not a shared superclass (decision 0). Two guards keep them in step
 (decision 17), with a default per origin ("Draft from v1.1.0", "Copy of *X* v1.1.0", "*X* (Import)"…) and
 renamable at any time.
 
-**Retention**: `PUBLISHED` and `REJECTED` drafts are the review record and are kept (decision 19); only an open
-`DRAFT` is deleted by hand. Deleting a payload deletes all its drafts, after a confirmation in the UI (decision 10).
+**Retention**: `PUBLISHED` and `REJECTED` drafts are the review record and are kept (decision 19); only a `DRAFT`
+(never submitted, or withdrawn) can be deleted by hand. Deleting a payload deletes all its drafts, after a confirmation in the UI (decision 10).
 
 ## 4. Lifecycle, publish and rebase
 
@@ -655,8 +655,8 @@ sequenceDiagram
 
   B->>API: POST /api/threat_arsenals/drafts/{draftId}/publish
   API->>DS: publish(tenant, draftId, reviewer)
-  DS->>DS: lock the identity, NEW_VERSION only
-  DS->>DS: stale check, copied_from still the newest and its hash unchanged?
+  DS->>DS: NEW_VERSION only, lock the identity, then stale check
+  Note over DS: copied_from still the newest version, and its content hash unchanged?
   alt stale
     DS-->>API: 409 DRAFT_STALE, with the newest version
   else up to date
@@ -713,9 +713,9 @@ about ten places, is not needed.
 
 | Path | With `APPROVE` | Without `APPROVE` |
 |---|---|---|
-| Threat Arsenal create / update / duplicate | Publishes, as today | `403`; the UI saves a `NEW` / `NEW_VERSION` / `DUPLICATE` draft instead |
+| Threat Arsenal create / update / duplicate | Publishes, as today | Refused (`403`). The UI never sends it: it offers **Save draft**, which makes a `NEW` / `NEW_VERSION` / `DUPLICATE` draft |
 | Customize a catalogue payload | Publishes, as today | `CUSTOMIZE` draft |
-| Update a customized copy's base | Publishes, as today | The merge result becomes a `NEW_VERSION` draft of the copy |
+| Update a customized copy's base | Publishes, as today | The merge result becomes a `NEW_VERSION` draft of the copy, based on its current version |
 | Threat Arsenal import | Publishes, as today | `IMPORT` draft, returned instead of the action |
 | Scenario import with embedded payloads | Publishes unmatched payloads, as today | Matched payloads reused as today; any unmatched one refuses the **whole** import, listing the payloads to publish first (decision 18) |
 | Legacy `/api/payloads` (client-python) | Unchanged | Unchanged: a known bypass, kept for now (decision 5) |

@@ -91,7 +91,7 @@ publish.
 | "What this draft changes" (`POST …/changes` on unsaved content) | **Keep** | On `main`: `PayloadChangeKind.of` on an in-memory candidate |
 | Capability backfill on roles holding `MANAGE_` or `DELETE_` (opt-in maker-checker) | **Keep** | Same as the spike |
 | APPROVE as a sibling of MANAGE | **Keep** | The spike now uses the same `APPROVE_THREAT_ARSENALS` / `Action.APPROVE`, child of `ACCESS_`: under `MANAGE_`, ticking it would also tick *Manage* (Task 0, [#9798](https://github.com/OpenAEV-Platform/openaev/issues/9798)). A pure reviewer role is possible |
-| Trusted sources setting for catalogue | **Keep the idea** | Matches tech-design open question 1 |
+| Trusted sources setting for catalogue | **Keep the idea** | Matches tech-design §9, question 1 (catalogue versions trusted) |
 | `payload_approval_status` on `payloads`, `SUPERSEDED`, `latest_approved_payload_id` | **Drop** | Not needed when only approved content becomes a version |
 | `PayloadApprovalGate` at ~10 read points | **Drop** | Nothing unapproved exists to gate |
 | Rework rewriting a rejected row in place | **Drop** | A hashed change rewritten into an existing version row; in the spike a rejected draft stays as it is and A or B start a new draft from it (several allowed, decision 11) |

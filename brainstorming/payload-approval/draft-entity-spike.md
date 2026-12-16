@@ -1,7 +1,9 @@
 # Spike: payload drafts and maker-checker publication
 
 **Status**: spike, exploration only (branch `payload-approval-draft-entity`). The questions raised during the
-exploration are answered in §7 (Decisions); the design is still to be checked in code (§8) and approved.
+exploration are answered in §7 (Decisions). Option E is carried into [tech-design.md](./tech-design.md) §2 onward,
+which is the design to review; this spike keeps the comparison of options, the decisions, the details the tech
+design points to, and the checklist to run in code (§8).
 
 **Builds on**: [tech-design.md](./tech-design.md) §1 (payload versioning as it is on `main`), epic
 [#9797](https://github.com/OpenAEV-Platform/openaev/issues/9797), the prototype reviewed in
@@ -676,8 +678,8 @@ Two guards to add as tests:
 | Update a copy's base (3-way merge) | publishes a new version | With `APPROVE`: publishes, as today. Without: the merge result becomes a `NEW_VERSION` draft of the copy |
 | Threat Arsenal import (`ThreatArsenalApiImporter`) | `WRITE` publishes a new identity | With `APPROVE`: unchanged, publishes. Without: the payload becomes a draft with `draft_origin = IMPORT` (decision 7), and the response is the draft instead of the action |
 | Scenario import with embedded payloads (`V1_DataImporter`) | publishes a payload when no installed version matches (`PayloadVersionMatcher`, same-content lookup) | A matched version is reused as today: nothing is published, no right needed. An unmatched payload: published with `APPROVE`; without it, the **whole import is refused** (decision 18): nothing is written, and the error names the payloads that are not published. Once they are published, importing the same file again matches them by content |
-| Catalogue install | `MANAGE` installs a Filigran version | Trusted release, no draft (tech-design open question 1) |
-| Collector upsert | service account publishes | Trusted, no draft (tech-design open question 4) |
+| Catalogue install | `MANAGE` installs a Filigran version | Trusted release, no draft (tech-design §9, question 1) |
+| Collector upsert | service account publishes | Trusted, no draft (tech-design §9, question 4) |
 | Starter-pack processors, migrations | system | Unchanged |
 
 ---

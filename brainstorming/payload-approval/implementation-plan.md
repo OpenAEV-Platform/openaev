@@ -8,8 +8,11 @@ reads it to create the issues under epic [#9797](https://github.com/OpenAEV-Plat
 and UI, and keeps the "`APPROVE` required" gate of the existing write paths off (tech design §5), so every task can
 merge on `main` on its own. US0 and the prerequisites ship without it: they change nothing for users.
 
-**Before starting each task**: check its issue is free and that no open PR covers it (AGENTS.md, *Before Starting
-a Task*). Every new tenant table goes through the `add-tenant-table` skill, every migration through `add-migration`.
+**Every task**:
+
+- checks first that its issue is free and that no open PR covers it (AGENTS.md, *Before Starting a Task*);
+- carries its own tests (`testing.instructions.md`);
+- creates tenant tables through the `add-tenant-table` skill and migrations through `add-migration`.
 
 ---
 
@@ -40,8 +43,8 @@ it, without publishing anything.*
 |---|---|---|---|
 | US1.1 | Draft model and tables | `PayloadDraft` and its 6 subclasses, 4 child entities, 3 join tables; one migration creating the 8 tenant tables; repository; two-tenant isolation test; **mirror sync test** (reflection over `Payload`, subclasses, children); the "same migration changes both tables" rule added to `migration.instructions.md` | — |
 | US1.2 | Draft mapper and transient payload | `PayloadDraftMapper`: version → draft, draft → `ThreatArsenalActionUpdateInput` / create input, draft → unsaved `Payload` through `PayloadCreationService.toPayload`. Round-trip test: a version copied to a draft and mapped back gives the same content hash. Sync test extended to the mapper | US1.1, P1 |
-| US1.3 | Draft API: create, read, edit, rename, delete | Flag `PAYLOAD_APPROVAL`; `ThreatArsenalDraftApi` and `PayloadDraftService` for `NEW` and `NEW_VERSION` drafts: create, get, list per action, search, edit (full validation), rename, delete an open draft; `changes` endpoint (diff and bump against the base); `PayloadDraftOutput`; payload delete returns the draft count | US1.2 |
-| US1.4 | Draft editing in the Threat Arsenal | `submitActions` slot in `ThreatArsenalActionForm`; **Save draft**; **Drafts** tab in the action drawer (name, status chip, copied from, author, date, edit, rename, delete); "New draft" menu entry; draft count in the delete dialog; API calls and regenerated types | US1.3 |
+| US1.3 | Draft API: create, read, edit, rename, delete | Flag `PAYLOAD_APPROVAL`; `ThreatArsenalDraftApi` and `PayloadDraftService` for `NEW` and `NEW_VERSION` drafts: create, get, list per action, search, edit (full validation), rename, delete an open draft; `changes` endpoint (diff and bump against the base); `PayloadDraftOutput` | US1.2 |
+| US1.4 | Draft editing in the Threat Arsenal | `submitActions` slot in `ThreatArsenalActionForm`; **Save draft**; **Drafts** tab in the action drawer (name, status chip, copied from, author, date, edit, rename, delete); "New draft" menu entry; draft count in the payload delete dialog (from the drafts of the action); frontend flag check; API calls and regenerated types | US1.3 |
 
 ## US2 — An approver reviews and publishes
 
@@ -52,7 +55,7 @@ with a reason; I may also publish my own draft or save directly.*
 |---|---|---|---|
 | US2.1 | Review and publish API | Submit, withdraw, reject (comment), redraft from a rejected draft, publish: identity lock, `409 DRAFT_STALE`, mapping to the existing update / create, author = drafter, reviewer recorded, self-approval. `APPROVE` checks on every review route | US0, US1.3 |
 | US2.2 | `APPROVE` required on direct writes | With the flag on, Threat Arsenal create, update, duplicate require `APPROVE` as well. Architecture test listing every version-writing path, the legacy `/api/payloads` routes as the named exception | US0, US2.1 |
-| US2.3 | Review in the Threat Arsenal | **Submit for review**, **Withdraw**, **Publish** buttons by right; review screen (diff with `VersionChanges`, bump, Approve and publish, Reject with a reason); stale error offering the rebase (disabled until US3.2); **New draft from this one** on a rejected draft | US1.4, US2.1 |
+| US2.3 | Review in the Threat Arsenal | **Submit for review**, **Withdraw**, **Publish** buttons by right; review screen (diff with `VersionChanges`, bump, Approve and publish, Reject with a reason); the stale error names the newest version (its rebase action comes with US3.2); **New draft from this one** on a rejected draft | US1.4, US2.1 |
 | US2.4 | Review queue | "Has a draft" on cards and rows; "Waiting for review" facet and counter; list of drafts of new payloads (they have no card), opening the review screen | US2.3 |
 
 ## US3 — A draft catches up with another version
@@ -72,7 +75,7 @@ a draft to submit, never a published version.*
 
 | Task | Title | Delivers | Depends on |
 |---|---|---|---|
-| US4.1 | Duplicate, customize and copy update as drafts | Without `APPROVE` (flag on): `DUPLICATE` and `CUSTOMIZE` drafts, publish through `customize` (refused while the base is revoked); the merge result of a copy's base update becomes a `NEW_VERSION` draft. Frontend: the menu entries and the update dialog lead to the draft | US2.2, US3.1 |
+| US4.1 | Duplicate, customize and copy update as drafts | Without `APPROVE` (flag on): `DUPLICATE` and `CUSTOMIZE` drafts, publish through `customize` (refused while the base is revoked); the merge result of a copy's base update becomes a `NEW_VERSION` draft. Frontend: the menu entries and the update dialog lead to the draft | US2.2 |
 | US4.2 | Imports without the right to approve | Threat Arsenal import gives an `IMPORT` draft; scenario import refused as a whole when a payload is unmatched, listing them; re-import after publish matches them by content | US2.2 |
 
 ## US5 — History of drafts
@@ -121,7 +124,6 @@ flowchart LR
   US31 --> US32[US3.2 rebase dialog]
   US23 --> US32
   US22 --> US41[US4.1 copies as drafts]
-  US31 --> US41
   US22 --> US42[US4.2 imports]
   US21 --> US51[US5.1 history]
   US51 --> US52[US5.2 history tab]
