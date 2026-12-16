@@ -79,6 +79,8 @@ class StreamEventReferenceTest {
   private static final MarkingCtx AMBER =
       MarkingCtx.forMarkings(List.of("tlp-clear", "tlp-green", "tlp-amber"));
 
+  // The factory AppConfig's ObjectMapper bean is built from, so the references pin the bean's
+  // output
   private final ObjectMapper mapper = ObjectMapperHelper.openAEVJsonMapper();
   private final PermissionService permissionService = mock(PermissionService.class);
   private final UserService userService = mock(UserService.class);
