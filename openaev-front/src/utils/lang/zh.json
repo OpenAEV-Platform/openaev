@@ -4821,6 +4821,7 @@
   "Token key": "令牌密钥",
   "Token must not be null or empty.": "令牌不能为空或为空字符串。",
   "Tone": "语气",
+  "Too many live update connections are open for this account. Live updates will resume automatically.": "该账户当前打开的实时更新连接过多。实时更新将自动恢复。",
   "Tool definitions": "工具定义",
   "Tool results": "工具结果",
   "Tools": "工具",
