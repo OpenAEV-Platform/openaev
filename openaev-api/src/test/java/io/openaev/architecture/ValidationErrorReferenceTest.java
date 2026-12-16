@@ -16,7 +16,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Pins the error body of a request that fails validation, field names included. */
+/**
+ * Pins the error body of a request that fails validation, field names included.
+ *
+ * <p>The messages are compared word for word because the form shows them as they are, and because
+ * the top-level message is built from the JSON names of the fields. Their wording comes from the
+ * validators, not from Jackson.
+ */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
