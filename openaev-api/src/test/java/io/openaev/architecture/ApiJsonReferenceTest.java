@@ -160,6 +160,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
       String json = read(TENANT_FINDING_URI + "/" + finding.getId());
 
       // Assert
+      // A deliberate change of the finding output re-records api/finding.json
       assertMatchesReference("finding.json", json);
     }
   }
