@@ -3,10 +3,14 @@ package io.openaev.architecture;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,15 +22,15 @@ import net.javacrumbs.jsonunit.core.Option;
  * Reference files of the JSON contract tests, under {@code src/test/resources/json-contract}: the
  * JSON the platform writes today, captured before the move to Jackson 3, which must not change.
  *
- * <p>Running a test with {@code -Dopenaev.json-contract.record=true} writes the files from the
- * current code instead of comparing with them. Record only when the output changes on purpose,
- * never to make a Jackson migration test pass.
+ * <p>Running a test with {@code -Dopenaev.json-contract.record=true} writes its file from the
+ * current code, then fails so that a recording run is never green: rerun without the property.
+ * Recording is refused on CI. Record only when the output changes on purpose, never to make a
+ * Jackson migration test pass.
  */
 public final class JsonReferenceFiles {
 
   static final String ROOT = "json-contract";
   private static final String RECORD_PROPERTY = "openaev.json-contract.record";
-  private static final Path RECORD_ROOT = Path.of("src/test/resources", ROOT);
 
   private static final Pattern UUID =
       Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -79,14 +83,30 @@ public final class JsonReferenceFiles {
     if (!Boolean.getBoolean(RECORD_PROPERTY)) {
       return false;
     }
+    assertNull(System.getenv("CI"), "references are never recorded on CI");
+    Path file = recordRoot().resolve(path);
     try {
-      Path file = RECORD_ROOT.resolve(path);
       Files.createDirectories(file.getParent());
       Files.writeString(file, actual + "\n");
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
-    return true;
+    return fail("recorded " + file + "; rerun without -D" + RECORD_PROPERTY);
+  }
+
+  // The source folder of the references, found from the compiled test classes
+  // (target/test-classes) rather than from the working directory.
+  private static Path recordRoot() {
+    try {
+      Path testClasses =
+          Path.of(
+              JsonReferenceFiles.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+      Path root = testClasses.getParent().getParent().resolve("src/test/resources").resolve(ROOT);
+      assertTrue(Files.isDirectory(root), "no reference folder at " + root);
+      return root;
+    } catch (URISyntaxException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private static String differs(String path) {
