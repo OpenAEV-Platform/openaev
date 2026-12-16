@@ -85,7 +85,7 @@ from.*
 
 | Task | Title | Delivers | Depends on |
 |---|---|---|---|
-| US5.1 | Draft events in the history | Migration on `content_changes` (draft FK, draft name, comment, nullable version); the 8 `DRAFT_*` actions written at each transition; `SAVE` row linked to its draft at publish; payload history query reading rows by identity and by draft, in one paginated query; outputs extended | US2.1 |
+| US5.1 | Draft events in the history | Migration on `content_changes` (draft FK, draft name, comment, nullable version); the 9 `DRAFT_*` actions written at each transition; `SAVE` row linked to its draft at publish, `DRAFT_PUBLISH` when the publish updates a version in place; payload history query reading rows by identity and by draft, in one paginated query; outputs extended | US2.1 |
 | US5.2 | Drafts in the History tab | Labels of the `DRAFT_*` actions, rows with no version, "versions / drafts / all" filter, "published from draft *X* (drafted by A)" | US5.1 |
 
 ## US6 — Notifications on drafts

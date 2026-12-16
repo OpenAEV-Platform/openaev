@@ -83,6 +83,9 @@ Add `payload_lifecycle` (`DRAFT`, `SUBMITTED`, `PUBLISHED`, `REJECTED`) and a dr
 editable, separate from `payload_name`) on `payloads`. A draft is saved through the normal path, gets a version
 number and a contract, but never becomes `latestVersion`.
 
+Johanah Lekeu worked this option out in full on branch `approval-path-same-table`; its design and the readers of
+`payloads` it would change are summed up in [tech-design.md](./tech-design.md) §10.
+
 | ✅ Pros | ❌ Cons |
 |---|---|
 | Reuses everything: typed columns, files, contract, hash, diff, history | **Every reader must filter drafts**: version select, Versions tab, usages, move, search, export, catalogue matching, implant fetch, executor, launch checks. One forgotten reader = a draft runs |
