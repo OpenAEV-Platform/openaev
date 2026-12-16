@@ -70,4 +70,11 @@ public class StixBundleQueueItem implements TenantBase {
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)
   @JsonIgnore
   private Tenant tenant;
+
+  /** Engine internals: not broadcast, so that the queue cleanup can delete them in bulk. */
+  @Override
+  @JsonIgnore
+  public boolean isListened() {
+    return false;
+  }
 }

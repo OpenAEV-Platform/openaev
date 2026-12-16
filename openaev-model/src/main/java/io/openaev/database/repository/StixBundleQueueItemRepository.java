@@ -1,10 +1,10 @@
 package io.openaev.database.repository;
 
 import io.openaev.database.model.StixBundleQueueItem;
-import io.openaev.database.model.StixBundleQueueItemProcessingStatus;
 import java.time.Instant;
 import java.util.Collection;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -39,8 +39,26 @@ public interface StixBundleQueueItemRepository extends JpaRepository<StixBundleQ
       nativeQuery = true)
   StixBundleQueueItem fetchNextItemFromTenant(@Param("tenantId") String tenantId);
 
-  long deleteByTenantIdAndProcessingStatusInAndLastProcessedAtBefore(
-      String tenantId,
-      Collection<StixBundleQueueItemProcessingStatus> processingStatuses,
-      Instant processedBefore);
+  /**
+   * Deletes the items of a tenant in one of the given statuses whose last processing is before
+   * {@code processedBefore}.
+   *
+   * @return the number of items deleted
+   */
+  // Native: set-based delete in one statement; no session side effect lost, the items are not
+  // indexed, audited, nor streamed.
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      value =
+          """
+      DELETE FROM stix_bundle_queue_items sbqi
+      WHERE sbqi.tenant_id = :tenantId
+        AND sbqi.stix_bundle_queue_item_processing_status IN (:processingStatuses)
+        AND sbqi.stix_bundle_queue_item_last_processed_at < :processedBefore
+    """,
+      nativeQuery = true)
+  int deleteByTenantIdAndProcessingStatusInAndLastProcessedAtBefore(
+      @Param("tenantId") String tenantId,
+      @Param("processingStatuses") Collection<String> processingStatuses,
+      @Param("processedBefore") Instant processedBefore);
 }

@@ -10,9 +10,16 @@ import io.openaev.IntegrationTest;
 import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.StixBundleQueueItem;
+import io.openaev.database.model.StixBundleQueueItemProcessingStatus;
 import io.openaev.database.repository.StixBundleQueueItemRepository;
+import io.openaev.service.stix.StixBundleQueueService;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.fixtures.StixBundleQueueItemFixture;
+import io.openaev.utils.fixtures.composers.StixBundleQueueItemComposer;
+import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,6 +36,9 @@ public class StixBundleQueueItemTenantIsolationTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private StixBundleQueueItemRepository stixBundleQueueItemRepository;
   @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private StixBundleQueueService stixBundleQueueService;
+  @Autowired private StixBundleQueueItemComposer stixBundleQueueItemComposer;
+  @Autowired private TestUserHolder testUserHolder;
 
   private String tenantA;
   private String tenantB;
@@ -76,5 +86,32 @@ public class StixBundleQueueItemTenantIsolationTest extends IntegrationTest {
       assertThat(item).isNotNull();
       assertThat(item.getContents()).isEqualTo(raw);
     }
+
+    @Test
+    @DisplayName("When delete processed items of tenant A, keep the items of tenant B")
+    void given_processedItemsInTwoTenants_should_deleteOnlyItemsOfTenant() {
+      // Arrange
+      Instant processedBefore = Instant.now();
+      Instant beforeThreshold = processedBefore.minus(Duration.ofHours(1));
+      StixBundleQueueItem itemA = persistProcessedItem(tenantA, beforeThreshold);
+      StixBundleQueueItem itemB = persistProcessedItem(tenantB, beforeThreshold);
+
+      // Act
+      long deleted = stixBundleQueueService.deleteItemsProcessedBefore(tenantA, processedBefore);
+
+      // Assert
+      assertThat(deleted).isEqualTo(1);
+      assertThat(stixBundleQueueItemRepository.existsById(itemA.getId())).isFalse();
+      assertThat(stixBundleQueueItemRepository.existsById(itemB.getId())).isTrue();
+    }
+  }
+
+  private StixBundleQueueItem persistProcessedItem(String tenantId, Instant lastProcessedAt) {
+    StixBundleQueueItem item =
+        StixBundleQueueItemFixture.getDefaultStixBundleQueueItemWithContentsAndTenant(
+            "{}", tenantId, testUserHolder.get());
+    item.setProcessingStatus(StixBundleQueueItemProcessingStatus.PROCESSED);
+    item.setLastProcessedAt(lastProcessedAt);
+    return stixBundleQueueItemComposer.forStixBundleQueueItem(item).persist().get();
   }
 }

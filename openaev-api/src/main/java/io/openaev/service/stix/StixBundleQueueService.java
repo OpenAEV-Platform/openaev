@@ -13,9 +13,7 @@ import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.service.OpenCTIEnrichmentService;
 import io.openaev.utils.TriVoid;
 import java.time.Instant;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,9 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Slf4j
 public class StixBundleQueueService {
-  private static final Set<StixBundleQueueItemProcessingStatus> DELETABLE_STATUSES =
-      EnumSet.of(
-          StixBundleQueueItemProcessingStatus.PROCESSED, StixBundleQueueItemProcessingStatus.ERROR);
+  private static final List<String> DELETABLE_STATUSES =
+      List.of(
+          StixBundleQueueItemProcessingStatus.PROCESSED.name(),
+          StixBundleQueueItemProcessingStatus.ERROR.name());
 
   private final StixBundleQueueItemRepository stixBundleQueueItemRepository;
   private final OpenCTIEnrichmentService openCTIEnrichmentService;
@@ -98,8 +97,7 @@ public class StixBundleQueueService {
 
   /**
    * Deletes the items processed or in error whose last processing is before {@code
-   * processedBefore}: an item still pending or to retry is kept. Loads each item before deleting
-   * it, so that its entity listeners run.
+   * processedBefore}: an item still pending or to retry is kept.
    *
    * @return the number of items deleted
    */
