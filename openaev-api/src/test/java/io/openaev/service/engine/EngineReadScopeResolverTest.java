@@ -75,8 +75,8 @@ class EngineReadScopeResolverTest {
   private void grantCapabilities(ResourceType... granted) {
     Set<ResourceType> held = Set.of(granted);
     lenient()
-        .when(permissionService.hasCapabilityPermissionInTenant(eq(user), any(), any(), any()))
-        .thenAnswer(invocation -> held.contains(invocation.<ResourceType>getArgument(2)));
+        .when(permissionService.hasCapabilityPermission(any(User.class), any(), any()))
+        .thenAnswer(invocation -> held.contains(invocation.<ResourceType>getArgument(1)));
   }
 
   private EngineReadScope.TenantRules rulesOf(EngineReadScope scope) {
@@ -149,7 +149,7 @@ class EngineReadScopeResolverTest {
     void given_everyCapability_should_beUnrestricted() {
       // -- ARRANGE --
       lenient()
-          .when(permissionService.hasCapabilityPermissionInTenant(eq(user), any(), any(), any()))
+          .when(permissionService.hasCapabilityPermission(any(User.class), any(), any()))
           .thenReturn(true);
 
       // -- ACT --
@@ -223,11 +223,13 @@ class EngineReadScopeResolverTest {
       // ACCESS_ASSETS and ACCESS_ASSESSMENT in tenant A only; nothing but open types in tenant B.
       Set<ResourceType> heldInA =
           Set.of(ResourceType.ASSET, ResourceType.SIMULATION, ResourceType.SCENARIO);
-      when(permissionService.hasCapabilityPermissionInTenant(eq(user), any(), any(), any()))
+      User rightsInA = viewGranting(Map.of());
+      when(permissionService.rightsIn(user, TENANT_A)).thenReturn(rightsInA);
+      when(permissionService.hasCapabilityPermission(any(User.class), any(), any()))
           .thenAnswer(
               invocation ->
-                  TENANT_A.equals(invocation.getArgument(1))
-                      && heldInA.contains(invocation.<ResourceType>getArgument(2)));
+                  invocation.getArgument(0) == rightsInA
+                      && heldInA.contains(invocation.<ResourceType>getArgument(1)));
       grantIn(TENANT_B, "scenario-b", Grant.GRANT_RESOURCE_TYPE.SCENARIO);
 
       // -- ACT --
