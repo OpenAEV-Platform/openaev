@@ -693,7 +693,9 @@ class ExecutorTest {
       when(injectStatusRepository.findById("status-003")).thenReturn(Optional.of(injectStatus));
       when(injectService.resolveAllAssetsToExecute(inject)).thenReturn(List.of());
       when(injectService.getAuthorisationCodeIfNeeded(executableInject)).thenReturn("auth-code");
-      when(executableInjectDTOMapper.toExecutableInjectDTO(executableInject, "auth-code"))
+      when(injectService.injectDocumentIds(inject)).thenReturn(Set.of("document-001"));
+      when(executableInjectDTOMapper.toExecutableInjectDTO(
+              executableInject, "auth-code", Set.of("document-001")))
           .thenReturn(referenceDto());
       ArgumentCaptor<String> jsonCaptor = ArgumentCaptor.forClass(String.class);
 
@@ -733,6 +735,7 @@ class ExecutorTest {
           .attachments(
               ExecutableInjectDTO.Attachments.builder()
                   .credentialReferences(List.of("secret-ref-1"))
+                  .documentIds(List.of("document-001"))
                   .authorisationCode("auth-code")
                   .build())
           .build();
