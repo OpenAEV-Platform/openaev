@@ -19,6 +19,7 @@ import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.fixtures.composers.TagComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -65,6 +66,7 @@ class IndexedDocumentReferenceTest extends IntegrationTest {
     @DisplayName("given a scenario with an inject, when fetched, then both documents match")
     void given_a_scenario_with_an_inject_should_send_the_reference_documents() throws Exception {
       // Arrange
+      Instant before = justBefore();
       InjectComposer.Composer injectWrapper =
           injectComposer
               .forInject(InjectFixture.getDefaultInject())
@@ -79,8 +81,8 @@ class IndexedDocumentReferenceTest extends IntegrationTest {
       flushAndClear();
 
       // Act
-      String scenarioDocument = documentOf(scenarioHandler.fetch(null, ALL), scenario.getId());
-      String injectDocument = documentOf(injectHandler.fetch(null, ALL), inject.getId());
+      String scenarioDocument = documentOf(scenarioHandler.fetch(before, ALL), scenario.getId());
+      String injectDocument = documentOf(injectHandler.fetch(before, ALL), inject.getId());
 
       // Assert
       JsonReferenceFiles.assertSameJson("engine/scenario.json", scenarioDocument);
@@ -92,6 +94,7 @@ class IndexedDocumentReferenceTest extends IntegrationTest {
     @DisplayName("given a simulation, when fetched, then its document matches the reference")
     void given_a_simulation_should_send_the_reference_document() throws Exception {
       // Arrange
+      Instant before = justBefore();
       Exercise simulation =
           exerciseComposer
               .forExercise(ExerciseFixture.createDefaultExercise())
@@ -101,11 +104,16 @@ class IndexedDocumentReferenceTest extends IntegrationTest {
       flushAndClear();
 
       // Act
-      String document = documentOf(simulationHandler.fetch(null, ALL), simulation.getId());
+      String document = documentOf(simulationHandler.fetch(before, ALL), simulation.getId());
 
       // Assert
       JsonReferenceFiles.assertSameJson("engine/simulation.json", document);
     }
+  }
+
+  // Fetch only what the test writes, not every committed row of a shared database.
+  private static Instant justBefore() {
+    return Instant.now().minusSeconds(1);
   }
 
   private void flushAndClear() {
