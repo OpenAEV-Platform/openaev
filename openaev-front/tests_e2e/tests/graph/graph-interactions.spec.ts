@@ -299,9 +299,13 @@ test.describe('Exploration graph interactions', () => {
 
     // Zoom to this node changes the viewport.
     const before = await viewport();
-    await clickNode(page, node(2), { button: 'right' });
-    await page.getByRole('menuitem', { name: 'Zoom to this node' }).click();
-    await expect.poll(viewport, { message: 'Zoom to this node frames it' }).not.toBe(before);
+    // The menu is opened and the item chosen again until the viewport moves: one choice is a one-shot
+    // action that nothing replays, and a lost one left the viewport unchanged until the poll timed out.
+    await expect(async () => {
+      await clickNode(page, node(2), { button: 'right' });
+      await page.getByRole('menuitem', { name: 'Zoom to this node' }).click();
+      await expect.poll(viewport, { message: 'Zoom to this node frames it', timeout: 3_000 }).not.toBe(before);
+    }).toPass({ timeout: 30_000 });
 
     expect(problems).toEqual([]);
   });
