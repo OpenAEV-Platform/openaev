@@ -1,0 +1,126 @@
+{
+  "injection": {
+    "listened": true,
+    "inject_id": null,
+    "inject_title": "reference-inject",
+    "inject_description": null,
+    "inject_country": null,
+    "inject_city": null,
+    "inject_enabled": true,
+    "inject_expectations_drift_dismissed": false,
+    "inject_trigger_now_date": null,
+    "inject_recurrence": null,
+    "inject_recurrence_start": null,
+    "inject_recurrence_end": null,
+    "inject_content": {
+      "expectations": [
+        {
+          "expectation_type": "MANUAL",
+          "expectation_name": "Expectation 1",
+          "expectation_description": "Expectation 1",
+          "expectation_score": 10.0,
+          "expectation_expectation_group": false,
+          "expectation_expiration_time": 3600000,
+          "expectation_is_multi_selectable": false,
+          "expectation_is_predefined": false,
+          "expectation_order": null,
+          "expectation_expected_security_platform_types": []
+        }
+      ]
+    },
+    "inject_created_at": "<instant>",
+    "inject_updated_at": "<instant>",
+    "inject_all_teams": false,
+    "inject_exercise": null,
+    "inject_scenario": null,
+    "inject_depends_on": [],
+    "inject_depends_duration": 0,
+    "inject_execution_threshold_minutes": null,
+    "inject_injector_contract": {
+      "convertedContent": {
+        "fields": []
+      },
+      "listened": true,
+      "injector_contract_external_id": null,
+      "injector_contract_labels": {},
+      "injector_contract_manual": false,
+      "injector_contract_content": "{\"fields\":[]}",
+      "injector_contract_custom": false,
+      "injector_contract_needs_executor": false,
+      "injector_contract_execution_threshold_minutes": null,
+      "injector_contract_platforms": [],
+      "injector_contract_tags": [],
+      "injector_contract_payload": null,
+      "injector_contract_created_at": "<instant>",
+      "injector_contract_updated_at": "<instant>",
+      "injector_contract_attack_patterns": [],
+      "injector_contract_domains": [],
+      "injector_contract_vulnerabilities": [],
+      "injector_contract_atomic_testing": false,
+      "injector_contract_import_available": false,
+      "injector_contract_id": "<uuid>",
+      "injector_contract_arch": null,
+      "injector_contract_injectors": [
+        "<uuid>"
+      ],
+      "injector_contract_providing": [],
+      "injector_contract_payload_status": null,
+      "injector_contract_payload_author_user": null,
+      "injector_contract_payload_author": null,
+      "injector_contract_injector_names": {
+        "<uuid>": "<uuid>"
+      },
+      "injector_contract_injector_type": "<uuid>",
+      "injector_contract_payload_author_organization": null
+    },
+    "inject_injector": null,
+    "inject_user": null,
+    "inject_scheduled_by": null,
+    "inject_launched_by": null,
+    "inject_status": null,
+    "inject_collect_status": "COLLECTING",
+    "inject_tags": [],
+    "inject_teams": [],
+    "inject_assets": [],
+    "inject_asset_groups": [],
+    "inject_secret_references": [],
+    "inject_documents": [],
+    "inject_communications": [],
+    "inject_expectations": [],
+    "inject_authorisation": null,
+    "inject_type": "<uuid>",
+    "inject_date": "<instant>",
+    "inject_attack_patterns": [],
+    "inject_sent_at": null,
+    "inject_contract_domains": [],
+    "inject_kill_chain_phases": [],
+    "inject_users_number": 0,
+    "inject_testable": false,
+    "inject_communications_number": 0,
+    "inject_communications_not_ack_number": 0
+  },
+  "assets": [
+    {
+      "asset_id": "asset-001",
+      "asset_name": "reference-endpoint",
+      "asset_hostname": "reference-host",
+      "asset_ips": [
+        "192.0.2.10"
+      ],
+      "asset_seen_ip": "192.0.2.10",
+      "asset_agents": []
+    }
+  ],
+  "assetGroups": [
+    {
+      "asset_group_id": "group-001",
+      "asset_group_name": "reference-group"
+    }
+  ],
+  "attachments": {
+    "credential_references": [
+      "secret-ref-1"
+    ],
+    "authorisation_code": "auth-code"
+  }
+}
