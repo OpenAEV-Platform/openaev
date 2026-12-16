@@ -1,5 +1,5 @@
 ---
-applyTo: "openaev-model/src/main/java/**/*.java,openaev-api/src/main/java/**/*.java"
+applyTo: "openaev-model/src/main/java/**/*.java,openaev-api/src/main/java/io/openaev/*.java,openaev-api/src/main/java/org/**,openaev-api/src/main/java/io/openaev/aop/**,openaev-api/src/main/java/io/openaev/api/**,openaev-api/src/main/java/io/openaev/authorisation/**,openaev-api/src/main/java/io/openaev/collectors/**,openaev-api/src/main/java/io/openaev/config/**,openaev-api/src/main/java/io/openaev/debug/**,openaev-api/src/main/java/io/openaev/diagnostics/**,openaev-api/src/main/java/io/openaev/ee/**,openaev-api/src/main/java/io/openaev/execution/**,openaev-api/src/main/java/io/openaev/executors/**,openaev-api/src/main/java/io/openaev/expectation/**,openaev-api/src/main/java/io/openaev/export/**,openaev-api/src/main/java/io/openaev/finding/**,openaev-api/src/main/java/io/openaev/health/**,openaev-api/src/main/java/io/openaev/healthcheck/**,openaev-api/src/main/java/io/openaev/helper/**,openaev-api/src/main/java/io/openaev/importer/**,openaev-api/src/main/java/io/openaev/injectors/**,openaev-api/src/main/java/io/openaev/integration/**,openaev-api/src/main/java/io/openaev/logging/**,openaev-api/src/main/java/io/openaev/notification/**,openaev-api/src/main/java/io/openaev/opencrq/**,openaev-api/src/main/java/io/openaev/opencti/**,openaev-api/src/main/java/io/openaev/output_processor/**,openaev-api/src/main/java/io/openaev/processor/**,openaev-api/src/main/java/io/openaev/ratelimit/**,openaev-api/src/main/java/io/openaev/rest/**,openaev-api/src/main/java/io/openaev/runner/**,openaev-api/src/main/java/io/openaev/scheduler/**,openaev-api/src/main/java/io/openaev/schema/**,openaev-api/src/main/java/io/openaev/search/**,openaev-api/src/main/java/io/openaev/secrets/**,openaev-api/src/main/java/io/openaev/security/**,openaev-api/src/main/java/io/openaev/service/**,openaev-api/src/main/java/io/openaev/sso/**,openaev-api/src/main/java/io/openaev/telemetry/**,openaev-api/src/main/java/io/openaev/tools/**,openaev-api/src/main/java/io/openaev/utils/**,openaev-api/src/main/java/io/openaev/xtm/**,openaev-api/src/main/java/io/openaev/xtmhub/**,openaev-api/src/main/java/io/openaev/xtmone/**"
 description: "Multi-tenancy rules: tenant isolation, dual-scope entities, TxCtx, background jobs"
 ---
 
@@ -44,14 +44,16 @@ description: "Multi-tenancy rules: tenant isolation, dual-scope entities, TxCtx,
 6. Never return `tenant_id` in an API response: `@JsonIgnore` on the tenant relation.
 7. Unique constraints on a tenant-scoped entity are composite `(field, tenant_id)`.
 8. A join on an id that repeats across tenants (composite unique index with `tenant_id`) constrains both
-   sides to the same tenant. `SharedTenantKeyJoinArchTest` checks it; keys in `shared-tenant-keys.txt`,
-   reasoned exceptions in `shared-tenant-key-join-waivers.txt`.
+   sides to the same tenant: the id alone is not a tenant boundary. `SharedTenantKeyJoinArchTest` fails the
+   build; keys in `shared-tenant-keys.txt`, reasoned exceptions in `shared-tenant-key-join-waivers.txt`, whose
+   `reaches-active-table:` reasons are checked against the gated tables.
 9. A new endpoint on tenant-scoped data is mapped under `TENANT_PREFIX` only, never also on a short
-   `/api/...` route.
+   `/api/...` route: without the tenant in the URI, a write is ambiguous for a user in several tenants.
 10. Ids named in a request body resolve with `findAllByIdInTenant(ids, tenantId)` (or
     `findAllByIdInAndTenantId`) and the tenant of the entity written; never `findAllById` or
     `getReferenceById`. Copy `TagRepository`. `LinkedIdResolutionArchTest` fails on a new tenant-less
-    call; `linked-id-resolution-baseline.txt` only shrinks. The guard misses `findById` on a body id,
+    call; `linked-id-resolution-baseline.txt` pins the calls per method and only shrinks. A new tenant table's
+    link sites resolve with the tenant in the change that adds it. The guard misses `findById` on a body id,
     generic helpers, `SecurityPlatformRepository.findAllByIds`, `AiTargetRepository.findAiTargetsByIds`,
     `InjectorContractRepository.findAllByIdOrExternalIdIn`, `deleteAllById`, `findAll(Specification)` and
     `entityManager.find`: check them by reading.
@@ -60,7 +62,8 @@ description: "Multi-tenancy rules: tenant isolation, dual-scope entities, TxCtx,
     `tenantScopedJobRunner.runInTenant(tenantId, ...)` or `TenantScopedTransaction`; without it a gated read
     returns no rows.
 13. Background work names the tenant of every row it writes, from the owning row or its parent
-    (`ParentTenant.inherit`); never a default tenant.
+    (`ParentTenant.inherit`); never a default tenant. Every reader it reaches takes the tenant of its row or a
+    `TxCtx`.
 14. A background write of a row with no tenant column runs in a one-tenant scope (`runInTenant`,
     `TxCtx.forTenant`) so its entity events carry that tenant.
 15. No thread-local tenant and no `#tenantContext` SpEL in a `@Query` (`ThreadLocalFieldsArchTest`,

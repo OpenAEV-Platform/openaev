@@ -35,8 +35,11 @@ and name the instruction file.
   is gated by `useEnterpriseEdition().isValidated`.
 - **Documentation**: a change to a mechanism documented in `docs/` (tenant isolation, attack path, injector and
   collector contracts, translations, REST API, bulk snapshot export) updates that page in the same PR or links a
-  follow-up doc issue. Never ask for a user page in `docs/`: the user documentation is generated elsewhere. A new
-  endpoint is documented by Swagger only.
+  follow-up doc issue. Never ask for a user page in `docs/`: the user documentation is generated at
+  https://filigran.io/docs/ from the code. A new endpoint is documented by Swagger only; a change to an endpoint
+  with its own section in `docs/rest-api.md` updates that section.
+- **Architecture layers in existing code**: a layering infraction the PR did not introduce is still flagged, as
+  `suggestion (non-blocking):`, asking to fix it or open an issue (search for an existing one first).
 - **Refactoring in progress**: a PR that changes code covered by an open `refactoring-in-progress` issue, or builds
   on the model it replaces, is blocking until the refactoring owners agree.
 - **Follow-ups**: a point the PR leaves for later has its own issue, linked in the thread; ask for the link when it
@@ -50,7 +53,7 @@ and name the instruction file.
 - A migration using the default tenant UUID `2cffad3a-0001-4078-b0e2-ef74274022c3` (seed data)
 - Hardcoded credentials in test mock setup
 - Legacy `io.openaev.rest` controllers passing the tenant to services
-- Code the pull request does not change
+- Other issues in code the pull request does not change (layering infractions excepted, see above)
 
 ## Review Style
 

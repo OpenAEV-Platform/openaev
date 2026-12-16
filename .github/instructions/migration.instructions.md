@@ -79,6 +79,19 @@ public class V6_20261124100000000__Add_tenant_to_alerts extends BaseJavaMigratio
 
    A new field on an indexed model needs no migration: the engine drivers add it to the existing index at boot. Re-feed only if the existing documents must carry its value.
 
+## Tenant Columns
+
+Multi-tenancy rules do not load on migration files; these are the ones a migration needs.
+
+- A tenant-scoped table has `tenant_id NOT NULL`, a FK to `tenants` with `ON DELETE CASCADE`, and an index on it.
+  On an existing table, add the column, backfill the existing rows with the default tenant
+  `2cffad3a-0001-4078-b0e2-ef74274022c3`, then set `NOT NULL`.
+- Unique constraints on a tenant-scoped table are composite `(field, tenant_id)`.
+- A dual-scope table (Settings, User, Role, Group) keeps `tenant_id` nullable (`NULL` = platform) and uses partial
+  unique indexes.
+- A data `INSERT` into a tenant table lists `tenant_id`: several legacy tenant columns default to the default tenant.
+- A join on an id that repeats across tenants constrains both sides to the same tenant.
+
 ## Anti-Patterns
 
 - ❌ SQL files instead of Java migrations — project uses Java-based Flyway

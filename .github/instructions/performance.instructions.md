@@ -54,7 +54,7 @@ Repositories that are used with `ReferenceResolver` must expose a `countByIdIn(S
 
 - Prefer repository methods or `@Query` JPQL over `CrudRepository.findAll()` when filtering
 - Use `existsById()` instead of `findById().isPresent()` for existence checks
-- Use `@Modifying @Query` for bulk updates/deletes (`deleteById()` loads the row first), within the write-correctness limits of orm.instructions.md
+- Use `@Modifying @Query` for bulk updates/deletes (`deleteById()` loads the row first), only when the entity is not `@Indexable`, `@AuditDiffTracked` or streamed: a bulk write skips the listener chain (orm.instructions.md). Otherwise keep the session delete
 - Use projections (DTO queries) for read-heavy endpoints that don't need the full entity
 - Add database indexes on columns used in WHERE, ORDER BY, and JOIN conditions
 - Verify with `EXPLAIN` on realistic data volumes (>= 100k rows) that new indexes are actually

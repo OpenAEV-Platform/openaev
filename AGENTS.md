@@ -1,7 +1,7 @@
 # AGENTS.md
 
-> **Quick reference index.** Rules live in [.github/instructions/](.github/instructions/). Build, tests, CI, skills, agents,
-> ADRs and pull requests: [agent-workflow.instructions.md](.github/instructions/agent-workflow.instructions.md).
+> **Quick reference index.** Rules live in [.github/instructions/](.github/instructions/). Build, tests, CI
+> and pull requests: [agent-workflow.instructions.md](.github/instructions/agent-workflow.instructions.md).
 
 ## What is OpenAEV?
 
@@ -84,12 +84,14 @@ Do NOT look for conventions here — they live in dedicated instruction files, a
 | **Security** (auth, RBAC, tenant isolation) | [security.instructions.md](.github/instructions/security.instructions.md) | Java in `openaev-api`, `openaev-model`; TS in `openaev-front/src` |
 | **Performance** (queries, caching, patterns) | [performance.instructions.md](.github/instructions/performance.instructions.md) | Java in `openaev-api`, `openaev-model` |
 | **ORM** (write correctness, native-query justification, test methodology) | [orm.instructions.md](.github/instructions/orm.instructions.md) | Java in `openaev-api`, `openaev-model`, `openaev-api` `*Test.java` |
-| **Multi-Tenancy** (isolation, filters, context) | [multi-tenancy.instructions.md](.github/instructions/multi-tenancy.instructions.md) | Java in `openaev-api`, `openaev-model`, `**/migration/**` |
+| **Multi-Tenancy** (isolation, filters, context) | [multi-tenancy.instructions.md](.github/instructions/multi-tenancy.instructions.md) | Java in `openaev-api` (except migrations) and `openaev-model` |
 | **Testing** (unit, integration, coverage) | [testing.instructions.md](.github/instructions/testing.instructions.md) | `*Test*.java`, `**/test/**`, `*.test.*`, `*.spec.*`, `tests_e2e/**` |
 | **CI** (workflows, composite actions, template injection) | [ci.instructions.md](.github/instructions/ci.instructions.md) | `.github/workflows/**`, `.github/actions/**` |
 | **Code Style** (comments, back and front) | [code-style.instructions.md](.github/instructions/code-style.instructions.md) | All files |
 | **Code Review** (review checklist) | [code-review.instructions.md](.github/instructions/code-review.instructions.md) | All files |
-| **Agent Workflow** (build, tests, CI, skills, agents, ADRs, PRs; hidden from code review) | [agent-workflow.instructions.md](.github/instructions/agent-workflow.instructions.md) | All files |
+| **Agent Workflow** (build, tests, CI, PRs; hidden from code review) | [agent-workflow.instructions.md](.github/instructions/agent-workflow.instructions.md) | All files |
+| **ADRs** (numbering, scripts) | [adr.instructions.md](.github/instructions/adr.instructions.md) | `adr/**` |
+| **Instruction files** (where rules live, imports, agent mapping) | [instructions-maintenance.instructions.md](.github/instructions/instructions-maintenance.instructions.md) | `AGENTS.md`, `CLAUDE.md`, `.github/instructions`, `.github/agents`, `.claude` |
 | **Chaining Engine** (steps, conditions, queues, state, workflows) | [chaining-engine.instructions.md](.github/instructions/chaining-engine.instructions.md) | `**/chaining/**`, `QueueChainingJob`, `WorkflowTimeoutJob`, workflow entities and repositories |
 | **Findings Refactoring** (temporary: target model of epic #7848, what is being removed) | [findings-refactoring.instructions.md](.github/instructions/findings-refactoring.instructions.md) | `**/finding/**`, `**/findings/**`, `Finding*` entities, repositories and migrations |
 

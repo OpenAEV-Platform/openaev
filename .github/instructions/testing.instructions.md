@@ -49,7 +49,7 @@ result.andExpect(status().isNoContent());
 ```java
 // Wrong: literal copied from the source
 .header("X-Chat-Client-Id", id)
-// Right: constant imported from the controller
+// Right: constant imported from the source class (XtmOneClient)
 .header(CHAT_CLIENT_ID_HEADER, id)
 ```
 
@@ -64,8 +64,11 @@ assertThat(trace.getStatus()).isEqualTo(BUSY);
 
 - CI fails a test whose code reads an active tenant table with an empty scope or writes a `tenant_id` outside its
   scope. Fix the test scope first (fixtures in `TenantScopedTransaction`, membership via `TenantIsolationTestHelper`).
-- `@ExpectsEmptyScopeReads` / `@WaivesUnscopedReads` only as described in testing-reference.instructions.md, each
-  with its line in `test-scoped-read-waivers.txt`.
+- `@ExpectsEmptyScopeReads("reason")` only on a test whose subject is the empty answer (it turns the gate off for
+  the whole test); `@WaivesUnscopedReads` only on a positive-outcome test that cannot avoid the reads it names, each
+  with `tables=`. Either annotation adds its line to `test-scoped-read-waivers.txt`.
+- `failclosed-baseline.txt` / `writeattr-baseline.txt` are the last resort, for a production site safe by design,
+  with a comment giving the reason and the test that pins it.
 
 ## Integration Tests (Service)
 
