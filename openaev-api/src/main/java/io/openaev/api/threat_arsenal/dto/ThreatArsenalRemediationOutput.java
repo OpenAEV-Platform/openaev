@@ -27,8 +27,11 @@ public record ThreatArsenalRemediationOutput(
         List<GuidanceReference> references,
     @NotNull @JsonProperty("threat_arsenal_remediation_base_criticality")
         AssetCriticality baseCriticality,
-    @Schema(description = "Who wrote it: a person, XTM One, or XTM One before the action changed")
+    @Schema(description = "Who wrote it: a person or XTM One")
         @NotNull
         @JsonProperty("threat_arsenal_remediation_author")
         GuidanceAuthor author,
+    @Schema(description = "Written for an earlier version of the action: it needs a check")
+        @JsonProperty("threat_arsenal_remediation_outdated")
+        boolean outdated,
     @NotNull @JsonProperty("threat_arsenal_remediation_updated_at") Instant updatedAt) {}

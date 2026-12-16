@@ -106,12 +106,16 @@ public class Remediation implements TenantBase, Auditable {
   @Column(name = "remediation_base_criticality", nullable = false)
   private AssetCriticality baseCriticality = AssetCriticality.UNKNOWN;
 
-  // Set by the server only, never taken from a request: it tells users whether the text still
-  // needs a human check.
+  // Set by the server only, never taken from a request: who wrote the text.
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(name = "remediation_author", nullable = false)
   private GuidanceAuthor author = GuidanceAuthor.HUMAN;
+
+  // Set by the server only: true when the text was written for an earlier version of the action,
+  // so it needs a human check. The author stays as it was.
+  @Column(name = "remediation_outdated", nullable = false)
+  private boolean outdated;
 
   @Column(name = "remediation_created_at", updatable = false, nullable = false)
   private Instant createdAt;

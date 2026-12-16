@@ -15,13 +15,13 @@ public class V6_20261215100000000__Add_remediations extends BaseJavaMigration {
   @Override
   public void migrate(Context context) throws Exception {
     try (Statement statement = context.getConnection().createStatement()) {
-      // Who wrote the remediation, shared with the mitigations. Not author_enum: that type holds
-      // AI_OUTDATED for the detection rules, while a remediation of either author gets outdated.
+      // Who wrote the remediation, shared with the mitigations. Not author_enum: that type mixes
+      // the author with AI_OUTDATED, while here whether the text is outdated is its own column.
       statement.execute(
           """
           DO $$
           BEGIN
-            CREATE TYPE guidance_author_enum AS ENUM ('HUMAN', 'AI', 'OUTDATED');
+            CREATE TYPE guidance_author_enum AS ENUM ('HUMAN', 'AI');
           EXCEPTION
             WHEN duplicate_object THEN NULL;
           END
@@ -47,6 +47,7 @@ public class V6_20261215100000000__Add_remediations extends BaseJavaMigration {
             remediation_references JSONB NOT NULL DEFAULT '[]',
             remediation_base_criticality VARCHAR(255) NOT NULL DEFAULT 'UNKNOWN',
             remediation_author guidance_author_enum NOT NULL DEFAULT 'HUMAN',
+            remediation_outdated BOOLEAN NOT NULL DEFAULT false,
             remediation_created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             remediation_updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
             CONSTRAINT remediations_injector_contract_fk

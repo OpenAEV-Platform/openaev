@@ -2646,6 +2646,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       // Assert
       String duplicateId = JsonPath.read(duplicateResponse, "$.injector_contract_id");
       assertEquals(GuidanceAuthor.AI, savedRemediation(duplicateId).getAuthor());
+      assertFalse(savedRemediation(duplicateId).isOutdated());
       assertEquals(GuidanceAuthor.AI, savedRemediation(actionId).getAuthor());
     }
 
@@ -2696,8 +2697,12 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       // Assert
       String newVersionId = JsonPath.read(updateResponse, "$.injector_contract_id");
       assertNotEquals(actionId, newVersionId);
-      assertEquals(GuidanceAuthor.OUTDATED, savedRemediation(newVersionId).getAuthor());
-      assertEquals(GuidanceAuthor.HUMAN, savedRemediation(actionId).getAuthor());
+      Remediation copied = savedRemediation(newVersionId);
+      Remediation original = savedRemediation(actionId);
+      assertEquals(GuidanceAuthor.HUMAN, copied.getAuthor());
+      assertTrue(copied.isOutdated());
+      assertEquals(GuidanceAuthor.HUMAN, original.getAuthor());
+      assertFalse(original.isOutdated());
     }
 
     @Test

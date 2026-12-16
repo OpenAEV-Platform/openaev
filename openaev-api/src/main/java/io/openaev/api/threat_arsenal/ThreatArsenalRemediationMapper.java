@@ -28,10 +28,11 @@ public class ThreatArsenalRemediationMapper {
         remediation.getReferences(),
         remediation.getBaseCriticality(),
         remediation.getAuthor(),
+        remediation.isOutdated(),
         remediation.getUpdatedAt());
   }
 
-  /** Copies the content of the input onto the remediation. The author is left as it is. */
+  /** Copies the content of the input onto the remediation. Author and outdated are left as is. */
   public static void copyContent(
       ThreatArsenalRemediationInput input, Remediation target) {
     target.setTitle(input.title());
@@ -47,7 +48,7 @@ public class ThreatArsenalRemediationMapper {
         requireNonNullElse(input.baseCriticality(), AssetCriticality.UNKNOWN));
   }
 
-  /** Copies the content of one remediation onto another. The author is left as it is. */
+  /** Copies the content of one remediation onto another. Author and outdated are left as is. */
   public static void copyContent(Remediation source, Remediation target) {
     target.setTitle(source.getTitle());
     target.setSummary(source.getSummary());

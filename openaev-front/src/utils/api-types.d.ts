@@ -15115,8 +15115,8 @@ export interface ThreatArsenalRemediationInput {
 }
 
 export interface ThreatArsenalRemediationOutput {
-  /** Who wrote it: a person, XTM One, or XTM One before the action changed */
-  threat_arsenal_remediation_author: "HUMAN" | "AI" | "OUTDATED";
+  /** Who wrote it: a person or XTM One */
+  threat_arsenal_remediation_author: "HUMAN" | "AI";
   threat_arsenal_remediation_base_criticality:
     | "VERY_HIGH"
     | "HIGH"
@@ -15127,6 +15127,8 @@ export interface ThreatArsenalRemediationOutput {
   threat_arsenal_remediation_id: string;
   threat_arsenal_remediation_impact?: string;
   threat_arsenal_remediation_no_patch_reason?: string;
+  /** Written for an earlier version of the action: it needs a check */
+  threat_arsenal_remediation_outdated?: boolean;
   threat_arsenal_remediation_patch_status: "PATCH" | "NO_PATCH";
   threat_arsenal_remediation_prerequisites: string[];
   threat_arsenal_remediation_references: GuidanceReference[];
