@@ -17,9 +17,42 @@
     "scenario_lessons_enabled": false,
     "scenario_dependencies": null
   },
-  "scenario_teams": [],
-  "scenario_users": [],
-  "scenario_organizations": [],
+  "scenario_teams": [
+    {
+      "team_id": "<uuid>",
+      "team_name": "reference-team",
+      "team_description": null,
+      "team_tags": [],
+      "team_organization": null,
+      "team_users": [
+        "<uuid>"
+      ],
+      "team_contextual": false
+    }
+  ],
+  "scenario_users": [
+    {
+      "user_id": "<uuid>",
+      "user_firstname": "Reference",
+      "user_lastname": "Player",
+      "user_lang": "auto",
+      "user_email": "reference-player@openaev.io",
+      "user_phone": null,
+      "user_pgp_key": null,
+      "user_country": null,
+      "user_city": null,
+      "user_tags": [],
+      "user_organization": "<uuid>"
+    }
+  ],
+  "scenario_organizations": [
+    {
+      "organization_id": "<uuid>",
+      "organization_name": "reference-organization",
+      "organization_description": "Filigran test organization",
+      "organization_tags": []
+    }
+  ],
   "scenario_injects": [
     {
       "inject_id": "<uuid>",
@@ -58,20 +91,20 @@
         "injector_contract_vulnerabilities": [],
         "injector_contract_atomic_testing": false,
         "injector_contract_import_available": false,
-        "injector_contract_id": "<uuid>",
-        "injector_contract_injectors": [
-          "<uuid>"
-        ],
-        "injector_contract_providing": [],
         "injector_contract_payload_status": null,
-        "injector_contract_payload_author_user": null,
         "injector_contract_payload_author": null,
         "injector_contract_injector_names": {
           "<uuid>": "OpenAEV Implant"
         },
         "injector_contract_injector_type": "openaev_implant",
+        "injector_contract_payload_author_user": null,
+        "injector_contract_payload_author_organization": null,
+        "injector_contract_id": "<uuid>",
         "injector_contract_arch": null,
-        "injector_contract_payload_author_organization": null
+        "injector_contract_providing": [],
+        "injector_contract_injectors": [
+          "<uuid>"
+        ]
       },
       "inject_tags": [
         "<uuid>"
@@ -105,8 +138,35 @@
       "document_tags": []
     }
   ],
-  "scenario_channels": [],
-  "scenario_articles": [],
+  "scenario_channels": [
+    {
+      "channel_id": "<uuid>",
+      "channel_type": "Journal",
+      "channel_name": "reference-channel",
+      "channel_description": "This is a very respected publication and very serious",
+      "channel_mode": null,
+      "channel_primary_color_dark": null,
+      "channel_primary_color_light": null,
+      "channel_secondary_color_dark": null,
+      "channel_secondary_color_light": null,
+      "channel_logo_dark": null,
+      "channel_logo_light": null
+    }
+  ],
+  "scenario_articles": [
+    {
+      "article_id": "<uuid>",
+      "article_name": "reference-article",
+      "article_content": "Lorem",
+      "article_author": "Charles Foster Kane",
+      "article_shares": 1,
+      "article_likes": 2,
+      "article_comments": 4,
+      "article_exercise": null,
+      "article_channel": "<uuid>",
+      "article_documents": []
+    }
+  ],
   "scenario_challenges": [],
   "scenario_variables": [
     {

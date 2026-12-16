@@ -10,17 +10,22 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Article;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.User;
 import io.openaev.database.model.Variable;
 import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.TagRepository;
+import io.openaev.database.repository.TeamRepository;
+import io.openaev.database.repository.UserRepository;
 import io.openaev.database.repository.VariableRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.constants.Constants;
@@ -65,6 +70,8 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
   @Autowired private TagRepository tagRepository;
   @Autowired private VariableRepository variableRepository;
   @Autowired private DocumentRepository documentRepository;
+  @Autowired private TeamRepository teamRepository;
+  @Autowired private UserRepository userRepository;
   @Autowired private InjectorContractFixture injectorContractFixture;
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
 
@@ -122,6 +129,23 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
     assertThat(inject.getDocuments()).isEmpty();
   }
 
+  /** The bundle's team, its player and the player's organization, and its article. */
+  private void assertImportedPeopleAndArticle(
+      String prefix, Collection<Team> teams, Collection<Article> articles) {
+    Team team =
+        teamRepository
+            .findByNameAndTenantIdIn(prefix + "-team", List.of(Tenant.DEFAULT_TENANT_UUID))
+            .orElseThrow();
+    assertThat(teams).extracting(Team::getId).containsExactly(team.getId());
+    User player = userRepository.findByEmailIgnoreCase(prefix + "-player@openaev.io").orElseThrow();
+    assertThat(team.getUsers()).extracting(User::getId).containsExactly(player.getId());
+    assertThat(player.organizationOfTenant(Tenant.DEFAULT_TENANT_UUID).getName())
+        .isEqualTo(prefix + "-organization");
+    assertThat(articles)
+        .extracting(Article::getName, article -> article.getChannel().getName())
+        .containsExactly(tuple(prefix + "-article", prefix + "-channel"));
+  }
+
   @Nested
   @DisplayName("Scenario bundle")
   class ScenarioBundle {
@@ -140,21 +164,25 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
       Scenario scenario =
           StreamSupport.stream(scenarioRepository.findAll().spliterator(), false)
               .filter(
-                  s -> s.getName().equals("ms001-scenario" + Constants.IMPORTED_OBJECT_NAME_SUFFIX))
+                  s ->
+                      s.getName()
+                          .equals("reference-scenario" + Constants.IMPORTED_OBJECT_NAME_SUFFIX))
               .findFirst()
               .orElseThrow();
       assertThat(scenario.getDescription()).isEqualTo("A crisis scenario for my enterprise");
-      assertThat(scenario.getSubtitle()).isEqualTo("ms001 scenario subtitle");
+      assertThat(scenario.getSubtitle()).isEqualTo("reference scenario subtitle");
       assertThat(scenario.getCategory()).isEqualTo("crisis-communication");
       assertThat(scenario.getMainFocus()).isEqualTo(Scenario.MAIN_FOCUS_INCIDENT_RESPONSE);
       assertThat(scenario.getSeverity()).isEqualTo(Scenario.SEVERITY.high);
-      assertThat(scenario.getHeader()).isEqualTo("ms001 scenario header");
-      assertThat(scenario.getFooter()).isEqualTo("ms001 scenario footer");
+      assertThat(scenario.getHeader()).isEqualTo("reference scenario header");
+      assertThat(scenario.getFooter()).isEqualTo("reference scenario footer");
       assertThat(scenario.isLessonsEnabled()).isTrue();
       assertThat(scenario.isLessonsAnonymized()).isTrue();
       assertImportedInject(
-          injectRepository.findByScenarioId(scenario.getId()), "ms001-scenario-inject");
-      assertThat(tagRepository.findByNameIgnoreCase("ms001-scenario-inject-tag")).hasSize(1);
+          injectRepository.findByScenarioId(scenario.getId()), "reference-scenario-inject");
+      assertThat(tagRepository.findByNameIgnoreCase("reference-scenario-inject-tag")).hasSize(1);
+      assertImportedPeopleAndArticle(
+          "reference-scenario", scenario.getTeams(), scenario.getArticles());
       assertThat(
               variablesMatching(
                   v -> v.getScenario() != null && v.getScenario().getId().equals(scenario.getId())))
@@ -184,21 +212,23 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
               .filter(
                   e ->
                       e.getName()
-                          .equals("ms001-simulation" + Constants.IMPORTED_OBJECT_NAME_SUFFIX))
+                          .equals("reference-simulation" + Constants.IMPORTED_OBJECT_NAME_SUFFIX))
               .findFirst()
               .orElseThrow();
       assertThat(simulation.getDescription()).isEqualTo("A crisis exercise for my enterprise");
-      assertThat(simulation.getSubtitle()).isEqualTo("ms001 simulation subtitle");
+      assertThat(simulation.getSubtitle()).isEqualTo("reference simulation subtitle");
       assertThat(simulation.getCategory()).isEqualTo("crisis-communication");
       assertThat(simulation.getMainFocus()).isEqualTo(Scenario.MAIN_FOCUS_INCIDENT_RESPONSE);
       assertThat(simulation.getSeverity()).isEqualTo(Scenario.SEVERITY.high);
-      assertThat(simulation.getHeader()).isEqualTo("ms001 simulation header");
-      assertThat(simulation.getFooter()).isEqualTo("ms001 simulation footer");
+      assertThat(simulation.getHeader()).isEqualTo("reference simulation header");
+      assertThat(simulation.getFooter()).isEqualTo("reference simulation footer");
       assertThat(simulation.isLessonsEnabled()).isTrue();
       assertThat(simulation.isLessonsAnonymized()).isTrue();
       assertImportedInject(
-          injectRepository.findByExerciseId(simulation.getId()), "ms001-simulation-inject");
-      assertThat(tagRepository.findByNameIgnoreCase("ms001-simulation-inject-tag")).hasSize(1);
+          injectRepository.findByExerciseId(simulation.getId()), "reference-simulation-inject");
+      assertThat(tagRepository.findByNameIgnoreCase("reference-simulation-inject-tag")).hasSize(1);
+      assertImportedPeopleAndArticle(
+          "reference-simulation", simulation.getTeams(), simulation.getArticles());
       assertThat(
               variablesMatching(
                   v ->

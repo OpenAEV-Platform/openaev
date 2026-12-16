@@ -8,25 +8,36 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.Article;
+import io.openaev.database.model.Channel;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Organization;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.ZipUtils;
+import io.openaev.utils.fixtures.ArticleFixture;
+import io.openaev.utils.fixtures.ChannelFixture;
 import io.openaev.utils.fixtures.DocumentFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.InjectorFixture;
+import io.openaev.utils.fixtures.OrganizationFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.TagFixture;
 import io.openaev.utils.fixtures.TeamFixture;
+import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.VariableFixture;
+import io.openaev.utils.fixtures.composers.ArticleComposer;
+import io.openaev.utils.fixtures.composers.ChannelComposer;
 import io.openaev.utils.fixtures.composers.DocumentComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
+import io.openaev.utils.fixtures.composers.OrganizationComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.fixtures.composers.TagComposer;
 import io.openaev.utils.fixtures.composers.TeamComposer;
+import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.fixtures.composers.VariableComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +68,10 @@ class ScenarioExportReferenceTest extends IntegrationTest {
   @Autowired private VariableComposer variableComposer;
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private InjectorFixture injectorFixture;
+  @Autowired private UserComposer userComposer;
+  @Autowired private OrganizationComposer organizationComposer;
+  @Autowired private ArticleComposer articleComposer;
+  @Autowired private ChannelComposer channelComposer;
 
   @BeforeEach
   void setUp() {
@@ -68,6 +83,10 @@ class ScenarioExportReferenceTest extends IntegrationTest {
     teamComposer.reset();
     variableComposer.reset();
     injectorContractComposer.reset();
+    userComposer.reset();
+    organizationComposer.reset();
+    articleComposer.reset();
+    channelComposer.reset();
   }
 
   /** An inject with a fixed content: the fixture's content holds a date taken from the clock. */
@@ -82,13 +101,36 @@ class ScenarioExportReferenceTest extends IntegrationTest {
     return inject;
   }
 
+  /** A team with one player, who belongs to an organization. */
+  private TeamComposer.Composer referenceTeam() {
+    Organization organization = OrganizationFixture.createOrganization();
+    organization.setName("reference-organization");
+    return teamComposer
+        .forTeam(TeamFixture.createTeamWithName("reference-team"))
+        .withUser(
+            userComposer
+                .forUser(UserFixture.getUser("Reference", "Player", "reference-player@openaev.io"))
+                .withOrganization(organizationComposer.forOrganization(organization)));
+  }
+
+  /** An article published in a channel. */
+  private ArticleComposer.Composer referenceArticle() {
+    Article article = ArticleFixture.getDefaultArticle();
+    article.setName("reference-article");
+    Channel channel = ChannelFixture.getChannel();
+    channel.setName("reference-channel");
+    return articleComposer.forArticle(article).withChannel(channelComposer.forChannel(channel));
+  }
+
   @Nested
-  @DisplayName("Export with every option")
-  class ExportWithEveryOption {
+  @DisplayName("Export with teams, players and variable values")
+  class ExportWithTeamsAndPlayers {
 
     @Test
     @Tag("rfc_oaev_0002_tst_020")
-    @DisplayName("given a composed scenario, when exported, then its JSON matches the reference")
+    @DisplayName(
+        "given a scenario with a team, a player, an article and an inject, when exported, then"
+            + " its JSON matches the reference")
     void given_a_composed_scenario_should_export_the_reference_json() throws Exception {
       // Arrange
       Scenario scenario =
@@ -106,6 +148,8 @@ class ScenarioExportReferenceTest extends IntegrationTest {
                       .withDocument(documentComposer.forDocument(DocumentFixture.getDocumentJpeg()))
                       .withTeam(teamComposer.forTeam(TeamFixture.getEmptyTeam())))
               .withVariable(variableComposer.forVariable(VariableFixture.getVariable()))
+              .withTeam(referenceTeam())
+              .withArticle(referenceArticle())
               .persist()
               .get();
       entityManager.flush();
