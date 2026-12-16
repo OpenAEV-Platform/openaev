@@ -2,10 +2,6 @@
 
 > Source: [Notion — Code Standards](https://app.notion.com/p/1c48fce17f2a8038ab6ff70ceec52fba) · Area: Back-end · Status: Mandatory
 
-## Lombok
-
-Use **Lombok** to reduce boilerplate code (getters, setters, constructors, etc.). See [Lombok documentation](https://projectlombok.org/) and the "Lombok for boilerplate reduction" section below.
-
 ## DTOs (Data Transfer Objects)
 
 Use DTOs to **decouple the internal entity structure** from the data exposed by the API. Never expose JPA entities directly through controllers.

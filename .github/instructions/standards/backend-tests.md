@@ -46,7 +46,7 @@ void given_existingAssetGroup_should_deleteAssetGroupSuccessfully()
 
 ### JSON asserts
 
-The [JsonUnit](https://github.com/lukas-krecan/JsonUnit) library is available in `openbas-api`. Use it to make JSON asserts easier to read and to avoid parsing code in tests.
+The [JsonUnit](https://github.com/lukas-krecan/JsonUnit) library is available in `openaev-api`. Use it to make JSON asserts easier to read and to avoid parsing code in tests.
 
 The library works best with string representations of JSON, both for the actual and the expected values.
 

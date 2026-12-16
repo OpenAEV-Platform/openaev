@@ -8,7 +8,7 @@ Follow these guidelines to keep the documentation **consistent, professional and
 
 - Prefer the **active voice**: write “Run the command” ✅, not “The command should be run” ❌.
 - Use the **present tense** where possible.
-- Cybersecurity terms: capitalize proper nouns and frameworks (**OpenBAS**, **MITRE ATT&CK**, **REST API**, **Payload**, **Asset**).
+- Cybersecurity terms: capitalize proper nouns and frameworks (**OpenAEV**, **MITRE ATT&CK**, **REST API**, **Payload**, **Asset**).
 - Spell out acronyms the first time you use them (e.g. **IOC (Indicator of Compromise)**).
 
 ## Usage-driven approach (no “click-click” docs)

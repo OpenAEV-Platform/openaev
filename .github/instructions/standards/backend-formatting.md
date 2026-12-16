@@ -33,3 +33,7 @@ To run it on save, go to `Settings` > `Tools` > `Actions on Save` and enable `Ru
 ### IntelliJ Maven project
 
 After you reload the Maven project, Spotless appears in the Maven plugins list. Double-click a goal to check or apply the formatting.
+
+### Git hook
+
+The repository's `pre-commit` hook runs Spotless: see [Conventional Commits → Git hooks](organization-conventional-commits.md#git-hooks).

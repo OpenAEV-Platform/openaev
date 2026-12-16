@@ -9,7 +9,7 @@ The backend code follows a **layer-based package structure**.
 ## Example
 
 ```text
-io.openbas
+io.openaev
     /config        # configuration classes
     /security      # Spring Security configs
     /injectors     # business logic injectors

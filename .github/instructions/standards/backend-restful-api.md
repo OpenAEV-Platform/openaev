@@ -70,6 +70,6 @@ public ExerciseSimple latestExerciseByExternalReference(
 
 ## Open items (not yet decided)
 
-- Add `@Deprecated` to endpoints whose format is inconsistent (e.g. `xx_xx`).
+- Add `@Deprecated` to endpoints whose format is inconsistent (e.g. `xx_xx`), following the [Deprecation Strategy](backend-deprecation-strategy.md).
 - Consider using `ResponseEntity`.
 - Consider verb-based service method names, e.g. `scenarioService.findAssetById` rather than `scenarioService.assetgroupsbyId`.

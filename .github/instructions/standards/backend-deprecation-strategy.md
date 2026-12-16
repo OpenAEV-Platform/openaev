@@ -83,7 +83,7 @@ public Iterable<InjectOutput> exerciseInjectsSimple(@PathVariable @NotBlank fina
 - The old endpoint can be moved to a dedicated package so it is easy to remove:
 
 ```text
-src/main/java/io/openbas
+src/main/java/io/openaev
 ├── rest
 └── rest-deprecated
     └── date-> year_week

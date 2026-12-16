@@ -6,4 +6,4 @@
 - Try adding constraints.
 - Check your foreign keys. You can also add indexes on foreign keys.
 - Check your queries with `EXPLAIN ANALYZE`.
-- Consider testing your PRs with a dump from pre-release and staging.
+- Consider testing your PRs with a dump from pre-release and staging: see [Database Procedure](database-procedure.md).

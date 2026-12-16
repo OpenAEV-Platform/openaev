@@ -1,7 +1,7 @@
 # Mandatory coding standards
 
-The coding standards of the OpenAEV team, one file per standard. Each file expresses one page of the Notion
-database "Coding standards and Best practices" and links back to it. Files marked **Draft** are not settled yet.
+The coding standards of the OpenAEV team. Each file expresses one or more pages of the Notion database
+"Coding standards and Best practices" and links back to them. Files marked **Draft** are not settled yet.
 
 The domain conventions that Copilot and Claude Code load automatically stay in the `*.instructions.md` files of
 the parent folder (see [AGENTS.md](../../../AGENTS.md#where-to-find-conventions)).
@@ -54,8 +54,7 @@ the parent folder (see [AGENTS.md](../../../AGENTS.md#where-to-find-conventions)
 | Code Quality Metrics | [organization-code-quality-metrics.md](organization-code-quality-metrics.md) |
 | Conventional Commits | [organization-conventional-commits.md](organization-conventional-commits.md) |
 | PRs: comments convention | [organization-pr-comments-convention.md](organization-pr-comments-convention.md) |
-| Snyk for IDE | [organization-snyk-for-ide.md](organization-snyk-for-ide.md) |
-| SonarQube for IDE | [organization-sonarqube-for-ide.md](organization-sonarqube-for-ide.md) |
+| IDE code analysis: SonarQube and Snyk | [organization-ide-code-analysis.md](organization-ide-code-analysis.md) |
 | Splitting a feature in several PRs | [organization-splitting-a-feature-in-several-prs.md](organization-splitting-a-feature-in-several-prs.md) |
 
 ## Documentation

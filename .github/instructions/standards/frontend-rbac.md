@@ -4,7 +4,7 @@
 
 ## Where permissions live
 
-Everything related to front-end permissions is in `src/utils/permissions/` of the front-end module (written as `openbas-front/src/utils/permissions/` in the source page, before the rename to OpenAEV):
+Everything related to front-end permissions is in `openaev-front/src/utils/permissions/`:
 
 - `ability.ts`: the CASL logic. Rules are built here from capabilities and grants.
 - `PermissionsProvider.tsx`: the provider.
