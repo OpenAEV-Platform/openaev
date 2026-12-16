@@ -28,8 +28,8 @@
         }
       ]
     },
-    "inject_created_at": "<instant>",
-    "inject_updated_at": "<instant>",
+    "inject_created_at": "<instant:frac:Z>",
+    "inject_updated_at": "<instant:frac:Z>",
     "inject_all_teams": false,
     "inject_exercise": null,
     "inject_scenario": null,
@@ -51,19 +51,18 @@
       "injector_contract_platforms": [],
       "injector_contract_tags": [],
       "injector_contract_payload": null,
-      "injector_contract_created_at": "<instant>",
-      "injector_contract_updated_at": "<instant>",
+      "injector_contract_created_at": "<instant:frac:Z>",
+      "injector_contract_updated_at": "<instant:frac:Z>",
       "injector_contract_attack_patterns": [],
       "injector_contract_domains": [],
       "injector_contract_vulnerabilities": [],
       "injector_contract_atomic_testing": false,
       "injector_contract_import_available": false,
-      "injector_contract_arch": null,
+      "injector_contract_id": "<uuid>",
       "injector_contract_injectors": [
         "<uuid>"
       ],
       "injector_contract_providing": [],
-      "injector_contract_id": "<uuid>",
       "injector_contract_payload_status": null,
       "injector_contract_payload_author_user": null,
       "injector_contract_payload_author": null,
@@ -71,6 +70,7 @@
         "<uuid>": "<uuid>"
       },
       "injector_contract_injector_type": "<uuid>",
+      "injector_contract_arch": null,
       "injector_contract_payload_author_organization": null
     },
     "inject_injector": null,
@@ -88,16 +88,16 @@
     "inject_communications": [],
     "inject_expectations": [],
     "inject_authorisation": null,
-    "inject_sent_at": null,
-    "inject_contract_domains": [],
-    "inject_communications_number": 0,
-    "inject_communications_not_ack_number": 0,
+    "inject_type": "<uuid>",
+    "inject_date": "<instant:frac:Z>",
+    "inject_attack_patterns": [],
     "inject_kill_chain_phases": [],
     "inject_users_number": 0,
     "inject_testable": false,
-    "inject_attack_patterns": [],
-    "inject_type": "<uuid>",
-    "inject_date": "<instant>"
+    "inject_sent_at": null,
+    "inject_contract_domains": [],
+    "inject_communications_number": 0,
+    "inject_communications_not_ack_number": 0
   },
   "assets": [
     {

@@ -159,7 +159,7 @@ class AuditLogJsonReferenceTest extends IntegrationTest {
         }
       }
     }
-    return MAPPER.writeValueAsString(tree);
+    return MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(tree);
   }
 
   private static void sort(JsonNode node) {

@@ -18,8 +18,8 @@
   "exercise_lessons_enabled": false,
   "exercise_scenario": null,
   "exercise_launched_by_user": null,
-  "exercise_created_at": "<instant>",
-  "exercise_updated_at": "<instant>",
+  "exercise_created_at": "<instant:frac:Z>",
+  "exercise_updated_at": "<instant:frac:Z>",
   "exercise_teams_users": [],
   "exercise_tags": [
     "<uuid>"
