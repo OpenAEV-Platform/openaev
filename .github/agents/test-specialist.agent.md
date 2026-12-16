@@ -69,7 +69,7 @@ For every feature, ensure coverage of:
 
 ## Coverage Requirements
 
-[copilot-instructions.md › Testing](../copilot-instructions.md#testing) and [Important Notes](../copilot-instructions.md#important-notes) 9.
+[AGENTS.md › Testing](../../AGENTS.md#testing).
 
 ## Output Format
 
