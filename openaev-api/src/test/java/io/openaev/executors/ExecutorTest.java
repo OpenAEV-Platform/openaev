@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.architecture.JsonReferenceFiles;
 import io.openaev.database.helper.ExecutionTraceRepositoryHelper;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Injector;
@@ -16,8 +18,9 @@ import io.openaev.execution.ExecutableInjectDTO;
 import io.openaev.execution.ExecutableInjectDTOMapper;
 import io.openaev.execution.ExecutionExecutorService;
 import io.openaev.execution.UnexecutableInjectException;
-import io.openaev.integration.Manager;
 import io.openaev.integration.ManagerFactory;
+import io.openaev.rest.asset.endpoint.output.EndpointTargetOutput;
+import io.openaev.rest.asset_group.form.AssetGroupSimple;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.rest.inject.service.ResolvedAssetsToExecute;
@@ -26,6 +29,8 @@ import io.openaev.service.RabbitmqService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.service.payload.PayloadRevocationService;
 import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
+import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
@@ -35,6 +40,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -658,6 +664,78 @@ class ExecutorTest {
       assertThat(executor.maxConcurrentPublishes()).isEqualTo(10);
       when(rabbitmqService.getPublishThreads()).thenReturn(1);
       assertThat(executor.maxConcurrentPublishes()).isEqualTo(1);
+    }
+  }
+
+  @Nested
+  @DisplayName("execute - JSON published to an injector (RFC-OAEV-0002)")
+  class PublishedJson {
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_026")
+    @DisplayName("Given an external inject, execute should publish the reference JSON")
+    void given_externalInject_should_publishTheReferenceJson() throws Exception {
+      // Arrange
+      ReflectionTestUtils.setField(executor, "mapper", ObjectMapperHelper.openAEVJsonMapper());
+      Injector injector = new Injector();
+      injector.setId("injector-003");
+      injector.setTenantId(TENANT_ID);
+      injector.setType("openaev_test_injector");
+      injector.setExternal(true);
+      when(inject.getInjector()).thenReturn(injector);
+      when(connectorInstanceService.hasStartedConnectorInstanceForInjector("injector-003"))
+          .thenReturn(true);
+      when(injectStatusService.initializeInjectStatus(INJECT_ID, ExecutionStatus.EXECUTING))
+          .thenReturn(mock(InjectStatus.class));
+      InjectStatus injectStatus = mock(InjectStatus.class);
+      when(injectStatus.getId()).thenReturn("status-003");
+      when(injectStatusRepository.findByInjectId(INJECT_ID)).thenReturn(Optional.of(injectStatus));
+      when(injectStatusRepository.findById("status-003")).thenReturn(Optional.of(injectStatus));
+      when(injectService.resolveAllAssetsToExecute(inject)).thenReturn(List.of());
+      when(injectService.getAuthorisationCodeIfNeeded(executableInject)).thenReturn("auth-code");
+      when(executableInjectDTOMapper.toExecutableInjectDTO(executableInject, "auth-code"))
+          .thenReturn(referenceDto());
+      ArgumentCaptor<String> jsonCaptor = ArgumentCaptor.forClass(String.class);
+
+      // Act
+      executor.execute(executableInject);
+
+      // Assert
+      verify(rabbitmqService).publish(any(), jsonCaptor.capture());
+      JsonReferenceFiles.assertSameJson(
+          "rabbitmq/executable-inject.json",
+          JsonReferenceFiles.indent(
+              JsonReferenceFiles.withoutVolatileValues(jsonCaptor.getValue())));
+    }
+
+    private ExecutableInjectDTO referenceDto() {
+      Inject published =
+          InjectFixture.createInject(
+              InjectorContractFixture.createDefaultInjectorContract(), "reference-inject");
+      published.setTenant(new Tenant(TENANT_ID));
+      // The fixture's expiration follows the clock: fix it so the reference stays the same
+      ((ObjectNode) published.getContent().path("expectations").get(0))
+          .put("expectation_expiration_time", 3_600_000L);
+      return ExecutableInjectDTO.builder()
+          .injection(published)
+          .assets(
+              Set.of(
+                  EndpointTargetOutput.builder()
+                      .id("asset-001")
+                      .name("reference-endpoint")
+                      .hostname("reference-host")
+                      .ips(Set.of("192.0.2.10"))
+                      .seenIp("192.0.2.10")
+                      .agents(Set.of())
+                      .build()))
+          .assetGroups(
+              Set.of(AssetGroupSimple.builder().id("group-001").name("reference-group").build()))
+          .attachments(
+              ExecutableInjectDTO.Attachments.builder()
+                  .credentialReferences(List.of("secret-ref-1"))
+                  .authorisationCode("auth-code")
+                  .build())
+          .build();
     }
   }
 }
