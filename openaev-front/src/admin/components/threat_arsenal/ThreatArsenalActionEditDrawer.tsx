@@ -51,8 +51,10 @@ const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClo
   };
 
   const onSubmitInjectorContractEdit = (data: InjectorContractFormValues) => {
+    // The remediation is not edited here: sending it back would mark it as written by a person.
+    const { action_remediation: _remediation, ...details } = edit?.details ?? {};
     onSubmitEdit({
-      ...edit?.details,
+      ...details,
       action_name: edit?.details.action_labels ? tPick(edit.details.action_labels) : '',
       action_tags: data.injector_contract_tags,
       action_attack_patterns: data.injector_contract_attack_patterns,
@@ -80,6 +82,7 @@ const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClo
               handleClose={onClose}
               editing
               filigranValues={edit.filigranValues}
+              savedRemediation={edit.details.action_remediation}
               initialValues={{
                 ...buildInitialValues(edit.details, tPick(edit.details.action_labels)),
                 payload_id: payloadId,
