@@ -367,7 +367,9 @@ class StoredJsonReferenceTest extends IntegrationTest {
         for (Field field : type.getDeclaredFields()) {
           Convert convert = field.getAnnotation(Convert.class);
           if (convert != null && convert.converter() == ContentConverter.class) {
-            fields.put(entity, field);
+            assertNull(
+                fields.put(entity, field),
+                entity.getSimpleName() + " has a second converted field: the test handles one");
           }
         }
       }
