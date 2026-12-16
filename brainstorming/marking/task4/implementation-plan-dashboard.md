@@ -25,7 +25,7 @@
 | Step | What | Note |
 |---|---|---|
 | ✅ 10 | Reuse code between the es8, es9 and OpenSearch services | Reader filter written once (`EngineReadFilter`) |
-| ✅ 11 | Simplify `EngineReadScope` / its resolver, reuse more of the stream visibility | Rights view once per tenant, named registry factories, two guard tests; integration tests still to run |
+| ✅ 11 | Simplify `EngineReadScope` / its resolver, reuse more of the stream visibility | Rights view once per tenant, named registry factories, two guard tests |
 | 🔴 12 | Test matrix: what is left to test | |
 | 🔴 13 | Assets carry the ids of simulations the reader cannot see | Question to Soumaya: option (b)? |
 | 🔴 14 | Asset labels in breakdowns ("deleted") | Waiting for Soumaya |
@@ -362,7 +362,6 @@ simplification, and for what they could reuse of `StreamVisibility`.
   endpoints, while the SQL hides it with its one location's asset (step 17).
 - **Several markings on one asset** (`EngineReadScopeResolverIntegrationTest`). An asset marked GREEN and
   RED stays hidden for a GREEN reader until the reader holds both, through the real `HIDDEN_ASSETS_SQL`.
-  Compiled, **not run**: it needs the Docker services.
 
 **What the stream shares and what it does not.** `StreamVisibility` decides per event, in Java, from the
 markings of the rows an event points to. The engine only receives sets of ids per reader, so the code is
