@@ -4,8 +4,9 @@ import { Route, Routes } from 'react-router';
 import { errorWrapper } from '../../../../components/Error';
 import NotFound from '../../../../components/NotFound';
 import type { InjectResultOverviewOutput } from '../../../../utils/api-types';
-import { externalContractTypesWithFindings } from '../../../../utils/injector_contract/InjectorContractUtils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import SnapshotRemediationProvider from '../../threat_arsenal/utils/SnapshotRemediationProvider';
+import { hasTechnicalAction } from './atomicTestingTabUtils';
 
 interface Props { injectResultOverview: InjectResultOverviewOutput }
 
@@ -14,16 +15,20 @@ const AtomicTestingExecutionDetails = lazy(() => import('./AtomicTestingExecutio
 const AtomicTestingFindings = lazy(() => import('./AtomicTestingFindings'));
 const AtomicTestingPayloadInfo = lazy(() => import('./payload_info/AtomicTestingPayloadInfo'));
 const AtomicTestingRemediations = lazy(() => import('./AtomicTestingRemediations'));
+const AtomicTestingRemediation = lazy(() => import('./AtomicTestingRemediation'));
 
 const AtomicTestingRoutes = ({ injectResultOverview }: Props) => {
+  const isRemediationEnabled = useIsFeatureEnabled('MITIGATION_REMEDIATION');
   return (
     <SnapshotRemediationProvider>
       <Routes>
         <Route path="" element={errorWrapper(AtomicTesting)()} />
         <Route path="execution_details" element={errorWrapper(AtomicTestingExecutionDetails)()} />
-        {(injectResultOverview.inject_injector_contract?.injector_contract_payload
-          || externalContractTypesWithFindings.includes(injectResultOverview.inject_type ?? '')) && (
+        {hasTechnicalAction(injectResultOverview) && (
           <Route path="findings" element={errorWrapper(AtomicTestingFindings)()} />
+        )}
+        {isRemediationEnabled && hasTechnicalAction(injectResultOverview) && (
+          <Route path="remediation" element={errorWrapper(AtomicTestingRemediation)()} />
         )}
         {injectResultOverview.inject_injector_contract?.injector_contract_payload && (
           <>

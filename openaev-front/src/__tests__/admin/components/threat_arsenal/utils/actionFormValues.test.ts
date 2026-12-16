@@ -4,8 +4,14 @@ import {
   buildInitialValues,
   remediationsInput,
   toActionInput,
+  withRemediationIfChanged,
 } from '../../../../../admin/components/threat_arsenal/utils/actionFormValues';
-import { type DetectionRemediation, type ThreatArsenalActionFullOutput } from '../../../../../utils/api-types';
+import {
+  type DetectionRemediation,
+  type ThreatArsenalActionFullOutput,
+  type ThreatArsenalRemediationInput,
+  type ThreatArsenalRemediationOutput,
+} from '../../../../../utils/api-types';
 import { type ThreatArsenalActionCreateCustomInput } from '../../../../../utils/api-types-custom';
 
 const aRemediation = (platform: string, values: string): DetectionRemediation => ({
@@ -23,6 +29,26 @@ const anAction = (overrides: Partial<ThreatArsenalActionFullOutput> = {}) => ({
   command_content: 'whoami',
   ...overrides,
 }) as ThreatArsenalActionFullOutput;
+
+const aSavedRemediation = (overrides: Partial<ThreatArsenalRemediationOutput> = {}): ThreatArsenalRemediationOutput => ({
+  threat_arsenal_remediation_id: 'remediation-1',
+  threat_arsenal_remediation_author: 'AI',
+  threat_arsenal_remediation_updated_at: '2026-12-01T00:00:00Z',
+  threat_arsenal_remediation_patch_status: 'PATCH',
+  threat_arsenal_remediation_base_criticality: 'HIGH',
+  threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
+  threat_arsenal_remediation_content: {
+    guidance_steps: [{ step_title: 'Set AES only' }],
+    guidance_prerequisites: ['Domain admin rights'],
+  },
+  ...overrides,
+});
+
+const withRemediation = (remediation: ThreatArsenalRemediationInput) => ({
+  ...anAction(),
+  action_name: 'An action',
+  action_remediation: remediation,
+}) as unknown as ThreatArsenalActionCreateCustomInput;
 
 const roundTrip = (action: ThreatArsenalActionFullOutput) => toActionInput(
   buildInitialValues(action, 'An action') as ThreatArsenalActionCreateCustomInput,
@@ -99,6 +125,79 @@ describe('actionFormValues', () => {
       // Assert
       expect(input.action_cleanup_executor).toBe(expectedExecutor);
       expect(input.action_cleanup_command).toBe(expectedCommand);
+    });
+  });
+
+  describe('remediation', () => {
+    it('given a saved remediation should fill the form without what the server sets', () => {
+      // Act
+      const values = buildInitialValues(anAction({ action_remediation: aSavedRemediation() }), 'An action');
+
+      // Assert
+      expect(values.action_remediation).toEqual({
+        threat_arsenal_remediation_patch_status: 'PATCH',
+        threat_arsenal_remediation_base_criticality: 'HIGH',
+        threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
+        threat_arsenal_remediation_no_patch_reason: '',
+        threat_arsenal_remediation_content: {
+          guidance_summary: '',
+          guidance_steps: [{ step_title: 'Set AES only' }],
+          guidance_prerequisites: ['Domain admin rights'],
+          guidance_impact: '',
+          guidance_rollback: '',
+          guidance_references: [],
+        },
+      });
+    });
+
+    it('given an action without remediation should leave the form empty', () => {
+      // Act
+      const values = buildInitialValues(anAction(), 'An action');
+
+      // Assert
+      expect(values.action_remediation).toBeUndefined();
+    });
+
+    it('given an unchanged remediation should not send it', () => {
+      // Arrange
+      const data = withRemediation({ threat_arsenal_remediation_title: 'Disable RC4 for Kerberos' });
+
+      // Act
+      const input = withRemediationIfChanged(data, false);
+
+      // Assert
+      expect('action_remediation' in input).toBe(false);
+    });
+
+    it('given a changed remediation with a patch should drop the no patch reason', () => {
+      // Arrange
+      const data = withRemediation({
+        threat_arsenal_remediation_patch_status: 'PATCH',
+        threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
+        threat_arsenal_remediation_no_patch_reason: 'Typed before switching back to a patch',
+      });
+
+      // Act
+      const input = withRemediationIfChanged(data, true);
+
+      // Assert
+      expect(input.action_remediation?.threat_arsenal_remediation_title).toBe('Disable RC4 for Kerberos');
+      expect(input.action_remediation?.threat_arsenal_remediation_no_patch_reason).toBeUndefined();
+    });
+
+    it('given a changed remediation without patch should send the reason', () => {
+      // Arrange
+      const data = withRemediation({
+        threat_arsenal_remediation_patch_status: 'NO_PATCH',
+        threat_arsenal_remediation_title: 'Kerberoasting',
+        threat_arsenal_remediation_no_patch_reason: 'Kerberos works this way by design',
+      });
+
+      // Act
+      const input = withRemediationIfChanged(data, true);
+
+      // Assert
+      expect(input.action_remediation?.threat_arsenal_remediation_no_patch_reason).toBe('Kerberos works this way by design');
     });
   });
 });
