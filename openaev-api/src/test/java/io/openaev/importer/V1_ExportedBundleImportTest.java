@@ -100,7 +100,7 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
         .getFirst();
   }
 
-  private void assertImportedInject(Collection<Inject> injects, String title) {
+  private void assertImportedInject(Collection<Inject> injects, String title, Team team) {
     assertThat(injects).hasSize(1);
     Inject inject = injects.iterator().next();
     assertThat(inject.getTitle()).isEqualTo(title);
@@ -117,10 +117,15 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
         .extracting(io.openaev.database.model.Tag::getName)
         .containsExactly(title + "-tag");
     assertThat(inject.getDocuments()).isEmpty();
+    assertThat(inject.getTeams()).extracting(Team::getId).containsExactly(team.getId());
   }
 
-  /** The bundle's team, its player and the player's organization, and its article. */
-  private void assertImportedPeopleAndArticle(
+  /**
+   * The bundle's team, its player and the player's organization, and its article.
+   *
+   * @return the imported team
+   */
+  private Team assertImportedPeopleAndArticle(
       String prefix, Collection<Team> teams, Collection<Article> articles) {
     Team team =
         teamRepository
@@ -134,6 +139,7 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
     assertThat(articles)
         .extracting(Article::getName, article -> article.getChannel().getName())
         .containsExactly(tuple(prefix + "-article", prefix + "-channel"));
+    return team;
   }
 
   @Nested
@@ -167,11 +173,12 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
       assertThat(scenario.getFooter()).isEqualTo("reference scenario footer");
       assertThat(scenario.isLessonsEnabled()).isTrue();
       assertThat(scenario.isLessonsAnonymized()).isTrue();
+      Team team =
+          assertImportedPeopleAndArticle(
+              "reference-scenario", scenario.getTeams(), scenario.getArticles());
       assertImportedInject(
-          injectRepository.findByScenarioId(scenario.getId()), "reference-scenario-inject");
+          injectRepository.findByScenarioId(scenario.getId()), "reference-scenario-inject", team);
       assertThat(tagRepository.findByNameIgnoreCase("reference-scenario-inject-tag")).hasSize(1);
-      assertImportedPeopleAndArticle(
-          "reference-scenario", scenario.getTeams(), scenario.getArticles());
       assertThat(
               select(
                   "select v from Variable v where v.scenario.id = :value",
@@ -214,11 +221,14 @@ class V1_ExportedBundleImportTest extends IntegrationTest {
       assertThat(simulation.getFooter()).isEqualTo("reference simulation footer");
       assertThat(simulation.isLessonsEnabled()).isTrue();
       assertThat(simulation.isLessonsAnonymized()).isTrue();
+      Team team =
+          assertImportedPeopleAndArticle(
+              "reference-simulation", simulation.getTeams(), simulation.getArticles());
       assertImportedInject(
-          injectRepository.findByExerciseId(simulation.getId()), "reference-simulation-inject");
+          injectRepository.findByExerciseId(simulation.getId()),
+          "reference-simulation-inject",
+          team);
       assertThat(tagRepository.findByNameIgnoreCase("reference-simulation-inject-tag")).hasSize(1);
-      assertImportedPeopleAndArticle(
-          "reference-simulation", simulation.getTeams(), simulation.getArticles());
       assertThat(
               select(
                   "select v from Variable v where v.exercise.id = :value",
