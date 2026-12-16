@@ -150,6 +150,13 @@
                 <artifactId>parsson</artifactId>
                 <version>1.1.9</version>
             </dependency>
+            <!-- yasson 3.0.6+ is published only as org.eclipse.yasson:yasson; the Spring Boot BOM manages the
+                 org.eclipse:yasson coordinate (3.0.5), so the version is set here on the new coordinate. -->
+            <dependency>
+                <groupId>org.eclipse.yasson</groupId>
+                <artifactId>yasson</artifactId>
+                <version>3.0.7</version>
+            </dependency>
             <!-- opensaml-saml-impl pulls velocity-engine-core 2.3.x, which shades commons-io 2.8.0 and triggers
                  CVE-2024-47554 in dependency scanning (not exploitable here: XmlStreamReader absent). Velocity 2.4.x removes the shaded commons-io. -->
             <dependency>
