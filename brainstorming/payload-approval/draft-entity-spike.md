@@ -84,7 +84,7 @@ editable, separate from `payload_name`) on `payloads`. A draft is saved through 
 number and a contract, but never becomes `latestVersion`.
 
 Johanah Lekeu worked this option out in full on branch `approval-path-same-table`; [tech-design.md](./tech-design.md)
-§10 compares it with option E, row by row.
+§10 compares it with option E, row by row, and [options-comparison.md](./options-comparison.md) sums up both.
 
 | ✅ Pros | ❌ Cons |
 |---|---|
