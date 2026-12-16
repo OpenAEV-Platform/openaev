@@ -119,6 +119,7 @@ import org.hibernate.engine.spi.SharedSessionContractImplementor;
 import org.hibernate.persister.entity.AbstractEntityPersister;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -217,6 +218,7 @@ class StoredJsonReferenceTest extends IntegrationTest {
   class Coverage {
 
     @Test
+    @Tag("rfc_oaev_0002_tst_002")
     @DisplayName("given the entity model, every JSON column has a case")
     void given_the_entity_model_should_have_a_case_per_json_column() {
       // Arrange
@@ -250,6 +252,7 @@ class StoredJsonReferenceTest extends IntegrationTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @Tag("rfc_oaev_0002_tst_002")
     @MethodSource("cases")
     @DisplayName("given an entity, when saved, then each JSON column holds the reference text")
     void given_an_entity_should_store_the_reference_text(Case aCase) {
@@ -278,6 +281,7 @@ class StoredJsonReferenceTest extends IntegrationTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @Tag("rfc_oaev_0002_tst_003")
     @MethodSource("cases")
     @DisplayName("given the reference text in a JSON column, when loaded, then the values match")
     void given_the_reference_text_should_load_the_same_values(Case aCase) {
