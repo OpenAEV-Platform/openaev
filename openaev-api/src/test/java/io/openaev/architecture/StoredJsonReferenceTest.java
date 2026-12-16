@@ -8,6 +8,7 @@ import static io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.tableOf;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -294,6 +295,8 @@ class StoredJsonReferenceTest extends IntegrationTest {
       }
       entityManager.clear();
 
+      assertFalse(entityManager.contains(entity), "the session must load the row, not return it");
+
       // Act
       Object loaded = entityManager.find(entity.getClass(), id);
 
@@ -396,6 +399,8 @@ class StoredJsonReferenceTest extends IntegrationTest {
     return entityManager.getEntityManagerFactory().getPersistenceUnitUtil().getIdentifier(entity);
   }
 
+  // Native SQL reaches the raw column text past the JSON type; callers flush before a read and
+  // clear the session after a write.
   private String readColumn(Object entity, Object id, StoredColumn column) {
     Map<String, Object> key = rowKey(entity, id);
     Query query =
