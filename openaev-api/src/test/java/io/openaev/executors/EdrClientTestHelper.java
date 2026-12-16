@@ -25,6 +25,10 @@ import org.mockito.stubbing.OngoingStubbing;
 
 public final class EdrClientTestHelper {
 
+  // What the JSON parser says of a reply starting with "not json": a parse error, whatever its
+  // type.
+  public static final String NOT_JSON_PARSE_ERROR = "Unrecognized token 'not'";
+
   private EdrClientTestHelper() {}
 
   public static void givenEdrHttpClient(

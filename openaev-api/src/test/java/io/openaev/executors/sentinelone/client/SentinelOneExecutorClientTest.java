@@ -1,5 +1,6 @@
 package io.openaev.executors.sentinelone.client;
 
+import static io.openaev.executors.EdrClientTestHelper.NOT_JSON_PARSE_ERROR;
 import static io.openaev.executors.EdrClientTestHelper.assertNotRefused;
 import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
@@ -275,7 +276,8 @@ class SentinelOneExecutorClientTest {
       givenReplies(httpClient, reply(200, "not json {"));
 
       // Act & Assert
-      assertNotRefused(() -> client.executeScript("agent-1", "script-1", "whoami"));
+      assertNotRefused(() -> client.executeScript("agent-1", "script-1", "whoami"))
+          .hasMessageContaining(NOT_JSON_PARSE_ERROR);
     }
 
     @Test
@@ -286,7 +288,8 @@ class SentinelOneExecutorClientTest {
       givenReplies(httpClient, reply(200, "not json {"));
 
       // Act & Assert
-      assertNotRefused(() -> client.scriptStatus("task-1"));
+      assertNotRefused(() -> client.scriptStatus("task-1"))
+          .hasMessageContaining(NOT_JSON_PARSE_ERROR);
     }
 
     @Test

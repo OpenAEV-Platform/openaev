@@ -1,5 +1,6 @@
 package io.openaev.executors.tanium.client;
 
+import static io.openaev.executors.EdrClientTestHelper.NOT_JSON_PARSE_ERROR;
 import static io.openaev.executors.EdrClientTestHelper.assertNotRefused;
 import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
@@ -127,7 +128,8 @@ class TaniumExecutorClientTest {
       givenReplies(httpClient, reply(200, "not json {"));
 
       // Act & Assert
-      assertNotRefused(() -> client.executeAction("endpoint-1", 42, "whoami"));
+      assertNotRefused(() -> client.executeAction("endpoint-1", 42, "whoami"))
+          .hasMessageContaining(NOT_JSON_PARSE_ERROR);
     }
 
     @Test
@@ -139,7 +141,7 @@ class TaniumExecutorClientTest {
       givenReplies(httpClient, reply(200, "not json {"));
 
       // Act & Assert
-      assertNotRefused(() -> client.endpoints("1"));
+      assertNotRefused(() -> client.endpoints("1")).hasMessageContaining(NOT_JSON_PARSE_ERROR);
     }
 
     @Test
@@ -150,7 +152,7 @@ class TaniumExecutorClientTest {
       givenReplies(httpClient, reply(200, "not json {"));
 
       // Act & Assert
-      assertNotRefused(() -> client.computerGroup("1"));
+      assertNotRefused(() -> client.computerGroup("1")).hasMessageContaining(NOT_JSON_PARSE_ERROR);
     }
 
     @Test
