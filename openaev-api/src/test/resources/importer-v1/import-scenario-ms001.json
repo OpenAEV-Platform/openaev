@@ -1,0 +1,372 @@
+{
+  "export_version" : 1,
+  "scenario_information" : {
+    "scenario_id" : "b513294b-7120-4a2d-ab42-40f38ca55091",
+    "scenario_name" : "ms001-scenario",
+    "scenario_description" : "A crisis scenario for my enterprise",
+    "scenario_subtitle" : "A crisis scenario",
+    "scenario_category" : "crisis-communication",
+    "scenario_main_focus" : null,
+    "scenario_severity" : null,
+    "scenario_default_kill_chain" : null,
+    "scenario_message_header" : "SIMULATION HEADER",
+    "scenario_message_footer" : "SIMULATION FOOTER",
+    "scenario_tags" : [ ],
+    "scenario_documents" : [ ],
+    "scenario_lessons_anonymized" : false,
+    "scenario_lessons_enabled" : false,
+    "scenario_dependencies" : null
+  },
+  "scenario_teams" : [ ],
+  "scenario_users" : [ ],
+  "scenario_organizations" : [ ],
+  "scenario_injects" : [ {
+    "inject_id" : "ffe8c011-0394-4104-8d76-7267330a4501",
+    "inject_title" : "ms001-scenario-inject",
+    "inject_description" : null,
+    "inject_country" : null,
+    "inject_city" : null,
+    "inject_enabled" : true,
+    "inject_content" : {
+      "subject" : "reference",
+      "body" : "<p>reference</p>",
+      "expectations" : [ ]
+    },
+    "inject_all_teams" : false,
+    "inject_depends_on" : [ ],
+    "inject_depends_duration" : 0,
+    "inject_injector_contract" : {
+      "convertedContent" : {
+        "config" : {
+          "type" : "openaev_email",
+          "label" : {
+            "en" : "Email",
+            "fr" : "Email"
+          },
+          "color_dark" : "#cddc39",
+          "color_light" : "#cddc39"
+        },
+        "label" : {
+          "en" : "Send individual mails",
+          "fr" : "Envoyer des mails individuels"
+        },
+        "manual" : false,
+        "fields" : [ {
+          "key" : "teams",
+          "label" : "Teams",
+          "mandatory" : false,
+          "readOnly" : false,
+          "mandatoryGroups" : null,
+          "mandatoryConditionFields" : null,
+          "mandatoryConditionValues" : null,
+          "visibleConditionFields" : null,
+          "visibleConditionValues" : null,
+          "linkedFields" : [ ],
+          "linkedValues" : [ ],
+          "argumentType" : null,
+          "cardinality" : "n",
+          "defaultValue" : [ ],
+          "type" : "team"
+        }, {
+          "key" : "recipients",
+          "label" : "Recipients",
+          "mandatory" : false,
+          "readOnly" : false,
+          "mandatoryGroups" : null,
+          "mandatoryConditionFields" : null,
+          "mandatoryConditionValues" : null,
+          "visibleConditionFields" : null,
+          "visibleConditionValues" : null,
+          "linkedFields" : [ ],
+          "linkedValues" : [ ],
+          "argumentType" : null,
+          "defaultValue" : "",
+          "type" : "text"
+        }, {
+          "key" : "subject",
+          "label" : "Subject",
+          "mandatory" : true,
+          "readOnly" : false,
+          "mandatoryGroups" : null,
+          "mandatoryConditionFields" : null,
+          "mandatoryConditionValues" : null,
+          "visibleConditionFields" : null,
+          "visibleConditionValues" : null,
+          "linkedFields" : [ ],
+          "linkedValues" : [ ],
+          "argumentType" : null,
+          "defaultValue" : "",
+          "type" : "text"
+        }, {
+          "key" : "body",
+          "label" : "Body",
+          "mandatory" : true,
+          "readOnly" : false,
+          "mandatoryGroups" : null,
+          "mandatoryConditionFields" : null,
+          "mandatoryConditionValues" : null,
+          "visibleConditionFields" : null,
+          "visibleConditionValues" : null,
+          "linkedFields" : [ ],
+          "linkedValues" : [ ],
+          "argumentType" : null,
+          "defaultValue" : "",
+          "richText" : true,
+          "type" : "textarea"
+        }, {
+          "key" : "encrypted",
+          "label" : "Encrypted",
+          "mandatory" : false,
+          "readOnly" : false,
+          "mandatoryGroups" : null,
+          "mandatoryConditionFields" : null,
+          "mandatoryConditionValues" : null,
+          "visibleConditionFields" : null,
+          "visibleConditionValues" : null,
+          "linkedFields" : [ ],
+          "linkedValues" : [ ],
+          "argumentType" : null,
+          "defaultValue" : false,
+          "type" : "checkbox"
+        }, {
+          "key" : "attachments",
+          "label" : "Attachments",
+          "mandatory" : false,
+          "readOnly" : false,
+          "mandatoryGroups" : null,
+          "mandatoryConditionFields" : null,
+          "mandatoryConditionValues" : null,
+          "visibleConditionFields" : null,
+          "visibleConditionValues" : null,
+          "linkedFields" : [ ],
+          "linkedValues" : [ ],
+          "argumentType" : null,
+          "cardinality" : "n",
+          "defaultValue" : [ ],
+          "type" : "attachment"
+        }, {
+          "key" : "expectations",
+          "label" : "Expectations",
+          "mandatory" : false,
+          "readOnly" : false,
+          "mandatoryGroups" : null,
+          "mandatoryConditionFields" : null,
+          "mandatoryConditionValues" : null,
+          "visibleConditionFields" : null,
+          "visibleConditionValues" : null,
+          "linkedFields" : [ ],
+          "linkedValues" : [ ],
+          "argumentType" : null,
+          "cardinality" : "n",
+          "defaultValue" : [ ],
+          "availableExpectations" : [ {
+            "expectation_type" : "MANUAL",
+            "expectation_name" : "Manual expectation",
+            "expectation_description" : null,
+            "expectation_score" : 100.0,
+            "expectation_expectation_group" : false,
+            "expectation_expiration_time" : 86400,
+            "expectation_is_multi_selectable" : true,
+            "expectation_is_predefined" : false,
+            "expectation_order" : null,
+            "expectation_expected_security_platform_types" : [ ]
+          } ],
+          "type" : "expectation"
+        } ],
+        "variables" : [ {
+          "key" : "document_uri",
+          "label" : "Http user link to upload the document (only for document expectation)",
+          "type" : "String",
+          "cardinality" : "1",
+          "children" : [ ]
+        }, {
+          "key" : "user",
+          "label" : "User that will receive the injection",
+          "type" : "Object",
+          "cardinality" : "1",
+          "children" : [ {
+            "key" : "user.id",
+            "label" : "Id of the user in the platform",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          }, {
+            "key" : "user.email",
+            "label" : "Email of the user",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          }, {
+            "key" : "user.firstname",
+            "label" : "First name of the user",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          }, {
+            "key" : "user.lastname",
+            "label" : "Last name of the user",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          }, {
+            "key" : "user.lang",
+            "label" : "Language of the user",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          }, {
+            "key" : "user.pgpKey",
+            "label" : "PGP key of the user",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          }, {
+            "key" : "user.phone",
+            "label" : "Phone number of the user",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          } ]
+        }, {
+          "key" : "exercise",
+          "label" : "Exercise of the current injection",
+          "type" : "Object",
+          "cardinality" : "1",
+          "children" : [ {
+            "key" : "exercise.id",
+            "label" : "Id of the simulation in the platform",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          }, {
+            "key" : "exercise.name",
+            "label" : "Name of the simulation",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          }, {
+            "key" : "exercise.description",
+            "label" : "Description of the simulation",
+            "type" : "String",
+            "cardinality" : "1",
+            "children" : [ ]
+          } ]
+        }, {
+          "key" : "teams",
+          "label" : "List of team names for the injection",
+          "type" : "String",
+          "cardinality" : "n",
+          "children" : [ ]
+        }, {
+          "key" : "player_uri",
+          "label" : "Player interface platform link",
+          "type" : "String",
+          "cardinality" : "1",
+          "children" : [ ]
+        }, {
+          "key" : "challenges_uri",
+          "label" : "Challenges interface platform link",
+          "type" : "String",
+          "cardinality" : "1",
+          "children" : [ ]
+        }, {
+          "key" : "scoreboard_uri",
+          "label" : "Scoreboard interface platform link",
+          "type" : "String",
+          "cardinality" : "1",
+          "children" : [ ]
+        }, {
+          "key" : "lessons_uri",
+          "label" : "Lessons learned interface platform link",
+          "type" : "String",
+          "cardinality" : "1",
+          "children" : [ ]
+        } ],
+        "context" : { },
+        "contract_id" : "138ad8f8-32f8-4a22-8114-aaa12322bd09",
+        "contract_attack_patterns_external_ids" : [ ],
+        "is_atomic_testing" : true,
+        "needs_executor" : false,
+        "platforms" : [ "Service" ],
+        "domains" : [ {
+          "listened" : true,
+          "domain_id" : null,
+          "domain_name" : "Tabletop",
+          "domain_color" : "#FFCC33",
+          "domain_created_at" : null,
+          "domain_updated_at" : null
+        }, {
+          "listened" : true,
+          "domain_id" : null,
+          "domain_name" : "E-mail Infiltration",
+          "domain_color" : "#FF6666",
+          "domain_created_at" : null,
+          "domain_updated_at" : null
+        } ],
+        "outputs" : [ ]
+      },
+      "listened" : true,
+      "injector_contract_external_id" : null,
+      "injector_contract_labels" : {
+        "en" : "Send individual mails",
+        "fr" : "Envoyer des mails individuels"
+      },
+      "injector_contract_manual" : false,
+      "injector_contract_content" : "{\"config\":{\"type\":\"openaev_email\",\"label\":{\"en\":\"Email\",\"fr\":\"Email\"},\"color_dark\":\"#cddc39\",\"color_light\":\"#cddc39\"},\"label\":{\"en\":\"Send individual mails\",\"fr\":\"Envoyer des mails individuels\"},\"manual\":false,\"fields\":[{\"key\":\"teams\",\"label\":\"Teams\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"type\":\"team\"},{\"key\":\"recipients\",\"label\":\"Recipients\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"type\":\"text\"},{\"key\":\"subject\",\"label\":\"Subject\",\"mandatory\":true,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"type\":\"text\"},{\"key\":\"body\",\"label\":\"Body\",\"mandatory\":true,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":\"\",\"richText\":true,\"type\":\"textarea\"},{\"key\":\"encrypted\",\"label\":\"Encrypted\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"defaultValue\":false,\"type\":\"checkbox\"},{\"key\":\"attachments\",\"label\":\"Attachments\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"type\":\"attachment\"},{\"key\":\"expectations\",\"label\":\"Expectations\",\"mandatory\":false,\"readOnly\":false,\"mandatoryGroups\":null,\"mandatoryConditionFields\":null,\"mandatoryConditionValues\":null,\"visibleConditionFields\":null,\"visibleConditionValues\":null,\"linkedFields\":[],\"linkedValues\":[],\"argumentType\":null,\"cardinality\":\"n\",\"defaultValue\":[],\"availableExpectations\":[{\"expectation_type\":\"MANUAL\",\"expectation_name\":\"Manual expectation\",\"expectation_description\":null,\"expectation_score\":100.0,\"expectation_expectation_group\":false,\"expectation_expiration_time\":86400,\"expectation_is_multi_selectable\":true,\"expectation_is_predefined\":false,\"expectation_order\":null,\"expectation_expected_security_platform_types\":[]}],\"type\":\"expectation\"}],\"variables\":[{\"key\":\"document_uri\",\"label\":\"Http user link to upload the document (only for document expectation)\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user\",\"label\":\"User that will receive the injection\",\"type\":\"Object\",\"cardinality\":\"1\",\"children\":[{\"key\":\"user.id\",\"label\":\"Id of the user in the platform\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.email\",\"label\":\"Email of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.firstname\",\"label\":\"First name of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.lastname\",\"label\":\"Last name of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.lang\",\"label\":\"Language of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.pgpKey\",\"label\":\"PGP key of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"user.phone\",\"label\":\"Phone number of the user\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}]},{\"key\":\"exercise\",\"label\":\"Exercise of the current injection\",\"type\":\"Object\",\"cardinality\":\"1\",\"children\":[{\"key\":\"exercise.id\",\"label\":\"Id of the simulation in the platform\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"exercise.name\",\"label\":\"Name of the simulation\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"exercise.description\",\"label\":\"Description of the simulation\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}]},{\"key\":\"teams\",\"label\":\"List of team names for the injection\",\"type\":\"String\",\"cardinality\":\"n\",\"children\":[]},{\"key\":\"player_uri\",\"label\":\"Player interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"challenges_uri\",\"label\":\"Challenges interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"scoreboard_uri\",\"label\":\"Scoreboard interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]},{\"key\":\"lessons_uri\",\"label\":\"Lessons learned interface platform link\",\"type\":\"String\",\"cardinality\":\"1\",\"children\":[]}],\"context\":{},\"contract_id\":\"138ad8f8-32f8-4a22-8114-aaa12322bd09\",\"contract_attack_patterns_external_ids\":[],\"is_atomic_testing\":true,\"needs_executor\":false,\"platforms\":[\"Service\"],\"domains\":[{\"listened\":true,\"domain_id\":null,\"domain_name\":\"Tabletop\",\"domain_color\":\"#FFCC33\",\"domain_created_at\":null,\"domain_updated_at\":null},{\"listened\":true,\"domain_id\":null,\"domain_name\":\"E-mail Infiltration\",\"domain_color\":\"#FF6666\",\"domain_created_at\":null,\"domain_updated_at\":null}],\"outputs\":[]}",
+      "injector_contract_custom" : false,
+      "injector_contract_needs_executor" : false,
+      "injector_contract_execution_threshold_minutes" : null,
+      "injector_contract_platforms" : [ "Service" ],
+      "injector_contract_tags" : [ ],
+      "injector_contract_payload" : null,
+      "injector_contract_created_at" : "2026-12-16T09:35:00.639308Z",
+      "injector_contract_updated_at" : "2026-12-16T09:35:00.639323Z",
+      "injector_contract_attack_patterns" : [ ],
+      "injector_contract_domains" : [ "cc0b2ebe-8cd6-4815-9d1f-37bb371edbd8", "53b60f73-60ff-4b2f-aab1-2cb913853130" ],
+      "injector_contract_vulnerabilities" : [ ],
+      "injector_contract_atomic_testing" : true,
+      "injector_contract_import_available" : true,
+      "injector_contract_injectors" : [ "41b4dd55-5bd1-4614-98cd-9e3770753306" ],
+      "injector_contract_payload_status" : null,
+      "injector_contract_payload_author" : "5aca464e-7882-463f-b3ba-18c1eca06084",
+      "injector_contract_injector_names" : {
+        "41b4dd55-5bd1-4614-98cd-9e3770753306" : "Email"
+      },
+      "injector_contract_injector_type" : "openaev_email",
+      "injector_contract_providing" : [ ],
+      "injector_contract_payload_author_user" : null,
+      "injector_contract_arch" : null,
+      "injector_contract_id" : "138ad8f8-32f8-4a22-8114-aaa12322bd09",
+      "injector_contract_payload_author_organization" : "5aca464e-7882-463f-b3ba-18c1eca06084"
+    },
+    "inject_tags" : [ "2d8598dd-0858-4e84-9fdf-75a5af8b1626" ],
+    "inject_teams" : [ "08b542ce-81a3-419d-9180-89ccc84b4377" ],
+    "inject_documents" : [ {
+      "inject_id" : "ffe8c011-0394-4104-8d76-7267330a4501",
+      "document_id" : "f89a5fba-ed2e-4d41-a61c-e74149c17d18",
+      "document_attached" : true,
+      "document_name" : "A document"
+    } ]
+  } ],
+  "scenario_tags" : [ {
+    "tag_id" : "2d8598dd-0858-4e84-9fdf-75a5af8b1626",
+    "tag_name" : "ms001-scenario-inject-tag",
+    "tag_color" : "#ffffff"
+  } ],
+  "scenario_documents" : [ {
+    "document_id" : "f89a5fba-ed2e-4d41-a61c-e74149c17d18",
+    "document_name" : "A document",
+    "document_target" : null,
+    "document_description" : null,
+    "document_tags" : [ ]
+  } ],
+  "scenario_channels" : [ ],
+  "scenario_articles" : [ ],
+  "scenario_challenges" : [ ],
+  "scenario_variables" : [ {
+    "variable_id" : "6b5794b1-130c-47bd-acbf-214ef67ce810",
+    "variable_key" : "variable_key",
+    "variable_value" : "variable value",
+    "variable_description" : "variable description"
+  } ]
+}
