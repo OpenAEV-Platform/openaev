@@ -5,6 +5,8 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.utils.mapper.AssetGroupMapper;
 import io.openaev.utils.mapper.EndpointMapper;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -18,7 +20,7 @@ public class ExecutableInjectDTOMapper {
   final InjectService injectService;
 
   public ExecutableInjectDTO toExecutableInjectDTO(
-      ExecutableInject executableInject, String authorisationCode) {
+      ExecutableInject executableInject, String authorisationCode, Set<String> documentIds) {
     // Marking-filtered, flat asset list: executors pre-cache it via cacheAssetsToExecute(...);
     // direct callers that don't (e.g. atomic testing, chaining) fall back to resolving it fresh
     // here - same fallback pattern as AbstractTechnicalBehavior. Using executableInject.getAssets()
@@ -47,10 +49,12 @@ public class ExecutableInjectDTOMapper {
                 .map(assetGroupMapper::toAssetGroupSimple)
                 .collect(Collectors.toSet()))
         .attachments(
-            executableInject.getSecretReferenceIds() != null
-                    && !executableInject.getSecretReferenceIds().isEmpty()
+            authorisationCode != null
                 ? ExecutableInjectDTO.Attachments.builder()
-                    .credentialReferences(executableInject.getSecretReferenceIds())
+                    .credentialReferences(
+                        Objects.requireNonNullElse(
+                            executableInject.getSecretReferenceIds(), List.of()))
+                    .documentIds(List.copyOf(documentIds))
                     .authorisationCode(authorisationCode)
                     .build()
                 : null)

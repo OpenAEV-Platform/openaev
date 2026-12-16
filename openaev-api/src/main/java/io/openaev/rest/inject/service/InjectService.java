@@ -2294,17 +2294,19 @@ public class InjectService {
   }
 
   /**
-   * Creates and stores a fresh authorisation code when the inject carries secret references.
+   * Creates and stores a fresh authorisation code when the inject carries secret references or
+   * documents; only its hash is stored.
    *
-   * @param executableInject the executable inject to check for secret references
-   * @return the raw authorisation code, or {@code null} when the inject has no secret references
+   * @return the raw authorisation code, or {@code null} when the inject has neither
    */
   public String getAuthorisationCodeIfNeeded(ExecutableInject executableInject) {
-    if (executableInject.getSecretReferenceIds() == null
-        || executableInject.getSecretReferenceIds().isEmpty()) {
+    Inject inject = executableInject.getInjection().getInject();
+    boolean hasSecretReferences =
+        executableInject.getSecretReferenceIds() != null
+            && !executableInject.getSecretReferenceIds().isEmpty();
+    if (!hasSecretReferences && injectDocumentIds(inject).isEmpty()) {
       return null;
     }
-    Inject inject = executableInject.getInjection().getInject();
     String rawCode = UUID.randomUUID().toString();
     String hashedCode = hashWithSHA256(rawCode);
 
@@ -2402,5 +2404,62 @@ public class InjectService {
       credentialMetricCollector.addResolutionFailure(e.getErrorCode());
       throw e;
     }
+  }
+
+  /**
+   * Resolves a document of an inject in progress, for the holder of its authorisation code.
+   *
+   * @param ctx the request's tenant scope
+   * @param injectId the identifier of the owning inject
+   * @param input the document identifier and authorisation code received with the inject
+   * @return the document, in the inject's tenant
+   * @throws ElementNotFoundException when the inject cannot be found in this scope, or the document
+   *     is not one of the inject's documents
+   * @throws ForbiddenException when the inject is not in progress or the code is invalid
+   */
+  @Transactional(readOnly = true)
+  public Document getInjectDocumentOrThrow(
+      TxCtx ctx, String injectId, InjectAttachmentInput input) {
+    Inject inject = injectInScope(ctx, injectId);
+    if (!verifyInjectStatusIsInProgress(inject)
+        || !verifyAuthorisationCode(injectId, input.getAuthorisation())) {
+      throw new ForbiddenException("Access denied");
+    }
+    if (!injectDocumentIds(inject).contains(input.getAttachmentId())) {
+      throw new ElementNotFoundException("Document not found");
+    }
+    return documentService.documentInTenant(input.getAttachmentId(), inject.getTenant().getId());
+  }
+
+  /** Attached documents, the payload's file, and the document arguments of the inject content. */
+  public Set<String> injectDocumentIds(Inject inject) {
+    Set<String> ids = new HashSet<>();
+    inject.getDocuments().stream()
+        .filter(InjectDocument::isAttached)
+        .forEach(injectDocument -> ids.add(injectDocument.getDocument().getId()));
+    inject
+        .getPayload()
+        .ifPresent(
+            payload -> {
+              payload.getAttachedDocument().ifPresent(document -> ids.add(document.getId()));
+              documentArgumentIds(payload, inject.getContent()).forEach(ids::add);
+            });
+    return ids;
+  }
+
+  private Stream<String> documentArgumentIds(Payload payload, ObjectNode content) {
+    if (payload.getArguments() == null) {
+      return Stream.empty();
+    }
+    return payload.getArguments().stream()
+        .filter(argument -> PrimitiveType.Document == argument.getType())
+        .map(
+            argument -> {
+              JsonNode value = content == null ? null : content.get(argument.getKey());
+              return value != null && !value.asText().isEmpty()
+                  ? value.asText()
+                  : argument.getDefaultValue();
+            })
+        .filter(StringUtils::isNotBlank);
   }
 }
