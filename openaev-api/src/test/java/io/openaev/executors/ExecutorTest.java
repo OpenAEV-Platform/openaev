@@ -294,7 +294,9 @@ class ExecutorTest {
       when(injectStatusRepository.findById("status-002")).thenReturn(Optional.of(injectStatus));
       when(injectService.resolveAllAssetsToExecute(inject)).thenReturn(List.of());
       when(injectService.getAuthorisationCodeIfNeeded(executableInject)).thenReturn("auth-code");
-      when(executableInjectDTOMapper.toExecutableInjectDTO(executableInject, "auth-code"))
+      when(injectService.injectDocumentIds(inject)).thenReturn(Set.of("document-1"));
+      when(executableInjectDTOMapper.toExecutableInjectDTO(
+              executableInject, "auth-code", Set.of("document-1")))
           .thenReturn(dto);
 
       ArgumentCaptor<String> jsonCaptor = ArgumentCaptor.forClass(String.class);
@@ -458,7 +460,7 @@ class ExecutorTest {
               .assets(Set.of())
               .assetGroups(Set.of())
               .build();
-      when(executableInjectDTOMapper.toExecutableInjectDTO(eq(executableInject), any()))
+      when(executableInjectDTOMapper.toExecutableInjectDTO(eq(executableInject), any(), any()))
           .thenReturn(dto);
     }
 

@@ -10,6 +10,7 @@ import io.openaev.rest.asset_group.form.AssetGroupSimple;
 import io.openaev.rest.inject.service.AssetToExecute;
 import io.openaev.rest.inject.service.InjectService;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -83,7 +84,7 @@ class ExecutableInjectDTOMapperTest {
     when(endpointMapper.toEndpointTargetOutput(endpointGreen))
         .thenReturn(outputForEndpoint(endpointGreen));
 
-    ExecutableInjectDTO dto = mapper.toExecutableInjectDTO(executableInject, null);
+    ExecutableInjectDTO dto = mapper.toExecutableInjectDTO(executableInject, null, Set.of());
 
     assertThat(dto.getAssets())
         .extracting(EndpointTargetOutput::getId)
@@ -109,7 +110,7 @@ class ExecutableInjectDTOMapperTest {
     when(endpointMapper.toEndpointTargetOutput(endpointGreen))
         .thenReturn(outputForEndpoint(endpointGreen));
 
-    ExecutableInjectDTO dto = mapper.toExecutableInjectDTO(executableInject, null);
+    ExecutableInjectDTO dto = mapper.toExecutableInjectDTO(executableInject, null, Set.of());
 
     assertThat(dto.getAssets())
         .extracting(EndpointTargetOutput::getId)
@@ -130,7 +131,7 @@ class ExecutableInjectDTOMapperTest {
     when(endpointMapper.toEndpointTargetOutput(any(Endpoint.class)))
         .thenAnswer(invocation -> outputForEndpoint(invocation.getArgument(0)));
 
-    ExecutableInjectDTO dto = mapper.toExecutableInjectDTO(executableInject, null);
+    ExecutableInjectDTO dto = mapper.toExecutableInjectDTO(executableInject, null, Set.of());
 
     assertThat(dto.getAssets())
         .extracting(EndpointTargetOutput::getId)
@@ -152,11 +153,31 @@ class ExecutableInjectDTOMapperTest {
     when(assetGroupMapper.toAssetGroupSimple(groupB)).thenReturn(outputForAssetGroup(groupB));
 
     // Act
-    ExecutableInjectDTO dto = mapper.toExecutableInjectDTO(executableInject, null);
+    ExecutableInjectDTO dto = mapper.toExecutableInjectDTO(executableInject, null, Set.of());
 
     // Assert
     assertThat(dto.getAssetGroups())
         .extracting(AssetGroupSimple::getId)
         .containsExactlyInAnyOrder("group-a", "group-b");
+  }
+
+  @Test
+  @DisplayName(
+      "the DTO carries the authorisation code and the document ids of an inject without secret "
+          + "references")
+  void given_injectWithDocumentsOnly_should_sendTheCodeAndTheDocumentIds() {
+    // Arrange
+    Inject inject = inject();
+    ExecutableInject executableInject = executableInject(inject, List.of());
+    executableInject.cacheAssetsToExecute(List.of());
+
+    // Act
+    ExecutableInjectDTO dto =
+        mapper.toExecutableInjectDTO(executableInject, "auth-code", Set.of("document-1"));
+
+    // Assert
+    assertThat(dto.getAttachments().getAuthorisationCode()).isEqualTo("auth-code");
+    assertThat(dto.getAttachments().getCredentialReferences()).isEmpty();
+    assertThat(dto.getAttachments().getDocumentIds()).containsExactly("document-1");
   }
 }

@@ -36,6 +36,9 @@ public class ExecutableInjectDTO {
     @JsonProperty("credential_references")
     private List<String> credentialReferences;
 
+    @JsonProperty("document_ids")
+    private List<String> documentIds;
+
     @JsonProperty("authorisation_code")
     private String authorisationCode;
   }
