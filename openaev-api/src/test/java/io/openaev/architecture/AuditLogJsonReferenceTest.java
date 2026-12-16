@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.aop.audit_log.AuditLogTestHelper;
@@ -19,8 +22,10 @@ import io.openaev.service.PlatformSettingsService;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
-import net.javacrumbs.jsonunit.core.Option;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,6 +64,7 @@ class AuditLogJsonReferenceTest extends IntegrationTest {
   private static final Path AUDIT_LOG_FILE = Path.of("target/test-audit-log-reference/audit.log");
   private static final String APPENDER_NAME = "AUDIT_LOG_REFERENCE_APPENDER";
   private static final String EVENT_PREFIX = "[AUDIT] ";
+  private static final ObjectMapper MAPPER = new ObjectMapper();
   private static final String ROLE_NAME = "reference-audit-role";
   private static final String ROLE_DESCRIPTION = "role of the audit log reference";
 
@@ -134,11 +140,36 @@ class AuditLogJsonReferenceTest extends IntegrationTest {
         AUDIT_LOG_FILE, sizeBefore, expectedSnippet);
   }
 
-  private static void assertSameEvents(String path, String events) {
+  private static void assertSameEvents(String path, String events) throws Exception {
     JsonReferenceFiles.assertSameJson(
-        path,
-        JsonReferenceFiles.withoutVolatileValues(asArray(events)),
-        Option.IGNORING_ARRAY_ORDER);
+        path, JsonReferenceFiles.withoutVolatileValues(withSortedCapabilities(asArray(events))));
+  }
+
+  // Capabilities are a set: the audit log writes them in no fixed order.
+  private static String withSortedCapabilities(String events) throws Exception {
+    JsonNode tree = MAPPER.readTree(events);
+    for (JsonNode capabilities : tree.findValues("role_capabilities")) {
+      sort(capabilities);
+    }
+    for (JsonNode change : tree.findValues("changes")) {
+      for (JsonNode fieldChange : change) {
+        if ("capabilities".equals(fieldChange.path("field").asText())) {
+          sort(fieldChange.get("old_value"));
+          sort(fieldChange.get("new_value"));
+        }
+      }
+    }
+    return MAPPER.writeValueAsString(tree);
+  }
+
+  private static void sort(JsonNode node) {
+    if (node instanceof ArrayNode array) {
+      List<JsonNode> sorted = new ArrayList<>();
+      array.forEach(sorted::add);
+      sorted.sort(Comparator.comparing(JsonNode::asText));
+      array.removeAll();
+      array.addAll(sorted);
+    }
   }
 
   private String createRole() throws Exception {
