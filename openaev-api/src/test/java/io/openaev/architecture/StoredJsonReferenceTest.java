@@ -3,6 +3,7 @@ package io.openaev.architecture;
 import static io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.jsonFieldValues;
 import static io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.jsonFields;
 import static io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.jsonFieldsByTable;
+import static io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.mappedEntities;
 import static io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.tableOf;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,6 +14,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.JsonField;
+import io.openaev.database.converter.ContentConverter;
 import io.openaev.database.model.AiAttack;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
@@ -39,6 +41,7 @@ import io.openaev.database.model.InjectDependencyId;
 import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.database.model.InjectExpectationTrace;
 import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Notification;
 import io.openaev.database.model.NotificationTrigger;
 import io.openaev.database.model.NotificationTriggerEventType;
@@ -95,6 +98,7 @@ import io.openaev.utils.fixtures.CatalogConnectorFixture;
 import io.openaev.utils.fixtures.ConnectorInstanceFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import io.openaev.utils.fixtures.StepFixture;
@@ -103,10 +107,12 @@ import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Query;
 import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -138,9 +144,8 @@ class StoredJsonReferenceTest extends IntegrationTest {
 
   private static final String FOLDER = "db/";
 
-  /** The columns written with Jackson through {@code ContentConverter} rather than a JSON type. */
-  private static final Map<Class<?>, String> CONVERTED_FIELDS =
-      Map.of(Inject.class, "content", ExecutionTrace.class, "structuredOutput");
+  /** The fields written with Jackson through {@code ContentConverter} rather than a JSON type. */
+  private static final Map<Class<?>, Field> CONVERTED_FIELDS = convertedFields();
 
   private static final Instant FIXED_INSTANT = Instant.parse("2026-01-02T03:04:05.123456789Z");
   private static final String FIXED_ID_1 = "0f6d3c52-8a8b-4c43-9d0e-0a9f2a4c8b01";
@@ -148,6 +153,7 @@ class StoredJsonReferenceTest extends IntegrationTest {
 
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private InjectComposer injectComposer;
+  @Autowired private InjectorFixture injectorFixture;
 
   /** One row to store: the entity type it is built as, and how to build it. */
   record Case(String name, Class<?> type, Supplier<Object> build) {
@@ -201,7 +207,8 @@ class StoredJsonReferenceTest extends IntegrationTest {
         new Case("inject dependency", InjectDependency.class, this::injectDependency),
         new Case("user event", UserEvent.class, this::userEvent),
         new Case("inject", Inject.class, this::inject),
-        new Case("execution trace", ExecutionTrace.class, this::executionTrace));
+        new Case("execution trace", ExecutionTrace.class, this::executionTrace),
+        new Case("injector contract", InjectorContract.class, this::injectorContract));
   }
 
   @Nested
@@ -218,14 +225,15 @@ class StoredJsonReferenceTest extends IntegrationTest {
               .flatMap(
                   entry -> entry.getValue().stream().map(table -> columnKey(table, entry.getKey())))
               .collect(Collectors.toCollection(TreeSet::new));
+      CONVERTED_FIELDS.forEach((entity, field) -> expected.add(columnKey(tableOf(entity), field)));
 
       // Act
       Set<String> covered =
           allCases()
               .flatMap(
                   aCase ->
-                      jsonFields(aCase.type()).stream()
-                          .map(field -> columnKey(tableOf(aCase.type()), field)))
+                      storedColumns(aCase.type()).stream()
+                          .map(column -> column.table() + "." + column.column()))
               .collect(Collectors.toCollection(TreeSet::new));
 
       // Assert
@@ -325,6 +333,25 @@ class StoredJsonReferenceTest extends IntegrationTest {
     }
   }
 
+  private static String columnKey(String table, Field field) {
+    return table + "." + field.getAnnotation(Column.class).name();
+  }
+
+  private static Map<Class<?>, Field> convertedFields() {
+    Map<Class<?>, Field> fields = new HashMap<>();
+    for (Class<?> entity : mappedEntities()) {
+      for (Class<?> type = entity; type != Object.class; type = type.getSuperclass()) {
+        for (Field field : type.getDeclaredFields()) {
+          Convert convert = field.getAnnotation(Convert.class);
+          if (convert != null && convert.converter() == ContentConverter.class) {
+            fields.put(entity, field);
+          }
+        }
+      }
+    }
+    return fields;
+  }
+
   private static List<StoredColumn> storedColumns(Class<?> type) {
     String table = tableOf(type);
     List<StoredColumn> columns = new ArrayList<>();
@@ -332,7 +359,8 @@ class StoredJsonReferenceTest extends IntegrationTest {
       columns.add(column(field.declaringClass(), field.fieldName(), table));
     }
     if (CONVERTED_FIELDS.containsKey(type)) {
-      columns.add(column(type, CONVERTED_FIELDS.get(type), table));
+      Field converted = CONVERTED_FIELDS.get(type);
+      columns.add(column(converted.getDeclaringClass(), converted.getName(), table));
     }
     return columns;
   }
@@ -351,11 +379,9 @@ class StoredJsonReferenceTest extends IntegrationTest {
     Map<String, Object> values = new LinkedHashMap<>();
     jsonFieldValues(entity).forEach((field, value) -> values.put(field.key(), value));
     if (CONVERTED_FIELDS.containsKey(type)) {
-      StoredColumn converted = column(type, CONVERTED_FIELDS.get(type), tableOf(type));
+      StoredColumn converted = storedColumns(type).getLast();
       try {
-        values.put(
-            type.getSimpleName() + "." + converted.field().getName(),
-            converted.field().get(entity));
+        values.put(converted.fieldKey(), converted.field().get(entity));
       } catch (IllegalAccessException e) {
         throw new IllegalStateException(e);
       }
@@ -1007,6 +1033,18 @@ class StoredJsonReferenceTest extends IntegrationTest {
     inject.setTenant(defaultTenant());
     inject.setContent(trickyTree());
     return inject;
+  }
+
+  // The column is written from the String field content, not by the converter: the Write case
+  // pins that text, the Read case what the converter loads from it.
+  private Object injectorContract() {
+    InjectorContract contract = new InjectorContract();
+    contract.setId(FIXED_ID_1);
+    contract.setTenant(defaultTenant());
+    contract.addInjector(injectorFixture.getWellKnownOaevImplantInjector());
+    contract.setContent(trickyTree().toString());
+    contract.setConvertedContent(trickyTree());
+    return contract;
   }
 
   private Object executionTrace() {
