@@ -1,5 +1,7 @@
 package io.openaev.execution;
 
+import static io.openaev.integration.impl.executors.caldera.CalderaExecutorIntegration.CALDERA_EXECUTOR_TYPE;
+
 import com.google.common.annotations.VisibleForTesting;
 import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditEventOrigin;
@@ -98,13 +100,15 @@ public class ExecutionExecutorService {
     // summary showing the platform distributing the payload to the resolved agents.
     saveDistributionTrace(agents, injectStatus);
 
+    String injectAuthorisation = authorisationCode(inject, agentsByExecutor.keySet());
+
     for (Map.Entry<io.openaev.database.model.Executor, Set<Agent>> entry :
         agentsByExecutor.entrySet()) {
       io.openaev.database.model.Executor executor = entry.getKey();
       Set<Agent> executorAgents = entry.getValue();
       logInjectExecutingEvent(inject, executor, executorAgents);
       launchBatchExecutorContextForAgent(
-          executorAgents, executor, inject, injectStatus, atLeastOneExecution);
+          executorAgents, executor, inject, injectStatus, injectAuthorisation, atLeastOneExecution);
     }
 
     if (!atLeastOneExecution.get()) {
@@ -112,11 +116,27 @@ public class ExecutionExecutorService {
     }
   }
 
+  /**
+   * One authorisation code per inject, shared by all its agents: it goes in the implant launch
+   * command and lets the implant fetch the inject's secrets and documents. Only its hash is stored,
+   * so it is created once here and not per agent. Null when the inject has neither, except for
+   * Caldera: it fills the command from traits and does not run it when one is missing.
+   */
+  private String authorisationCode(Inject inject, Set<Executor> executors) {
+    if (executors.isEmpty()) {
+      return null;
+    }
+    return executors.stream().anyMatch(executor -> CALDERA_EXECUTOR_TYPE.equals(executor.getType()))
+        ? injectService.createAuthorisationCode(inject)
+        : injectService.getAuthorisationCodeIfNeeded(inject);
+  }
+
   private void launchBatchExecutorContextForAgent(
       Set<Agent> agents,
       Executor executor,
       Inject inject,
       InjectStatus injectStatus,
+      String injectAuthorisation,
       AtomicBoolean atLeastOneExecution) {
     if (!agents.isEmpty()) {
       // A missing connector instance or token is final for this executor: its agents get an error
@@ -152,14 +172,15 @@ public class ExecutionExecutorService {
                 .orElseThrow(() -> new UnsupportedOperationException("Token not found"));
         List<Agent> agentsProcessed =
             executorContextService.launchBatchExecutorSubprocess(
-                inject, injectStatus, agents, token);
+                inject, injectStatus, agents, token, injectAuthorisation);
         List<Agent> remainingAgents = new ArrayList<>(agents);
         remainingAgents.removeAll(agentsProcessed);
         // Also handle individual execution for executor context services whose batch
         // implementation is a no-op (e.g. OpenAEV agent)
         for (Agent agent : remainingAgents) {
           Endpoint assetEndpoint = (Endpoint) Hibernate.unproxy(agent.getAsset());
-          executorContextService.launchExecutorSubprocess(inject, assetEndpoint, agent, token);
+          executorContextService.launchExecutorSubprocess(
+              inject, assetEndpoint, agent, token, injectAuthorisation);
         }
         atLeastOneExecution.set(true);
         actionMetricCollector.addExecutorUsedCount(executor.getType());

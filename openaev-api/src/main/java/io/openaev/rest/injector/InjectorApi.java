@@ -269,7 +269,7 @@ public class InjectorApi extends RestBehavior {
     String resourcePath = "/openaev-implant/" + resolvedPlatform + "/" + resolvedArch + "/";
 
     if (implantBinaryOrigin.equals("local")) { // if we want the local binaries
-      filename = "openaev-implant-" + version + (resolvedPlatform.equals("windows") ? ".exe" : "");
+      filename = "openaev-implant" + (resolvedPlatform.equals("windows") ? ".exe" : "");
       in = getClass().getResourceAsStream("/implants" + resourcePath + filename);
     } else if (implantBinaryOrigin.equals(
         "repository")) { // if we want a specific version from artifactory

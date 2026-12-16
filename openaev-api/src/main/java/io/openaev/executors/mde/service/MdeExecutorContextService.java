@@ -57,14 +57,16 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   // The implant gets the OpenAEV agent id; MDE reaches the device by its own id in send.
   @Override
-  protected MdeAction newAction(Injector injector, Inject inject, Agent agent, String token) {
+  protected MdeAction newAction(
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
     Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
     boolean isWindows = platform == Endpoint.PLATFORM_TYPE.Windows;
     // First removes the implant folders older than a day.
     String command =
         (isWindows ? WINDOWS_CLEAN_PAYLOADS_COMMAND : UNIX_CLEAN_PAYLOADS_COMMAND)
             + ";"
-            + IMPLANT_COMMAND.build(openAEVConfig, injector, inject, agent, platform, token);
+            + IMPLANT_COMMAND.build(
+                openAEVConfig, injector, inject, agent, platform, token, injectAuthorisation);
     MdeAction action = new MdeAction();
     action.setAgent(agent);
     action.setScriptName(isWindows ? config.getWindowsScriptName() : config.getUnixScriptName());

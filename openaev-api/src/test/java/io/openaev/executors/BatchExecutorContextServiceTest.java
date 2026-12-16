@@ -828,7 +828,8 @@ class BatchExecutorContextServiceTest {
     }
 
     @Override
-    protected String newAction(Injector injector, Inject inject, Agent agent, String token) {
+    protected String newAction(
+        Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
       return agent.getExternalReference();
     }
   }
