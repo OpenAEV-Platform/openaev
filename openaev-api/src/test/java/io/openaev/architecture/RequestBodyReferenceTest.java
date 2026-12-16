@@ -2,6 +2,7 @@ package io.openaev.architecture;
 
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import io.openaev.IntegrationTest;
@@ -46,7 +47,8 @@ class RequestBodyReferenceTest extends IntegrationTest {
 
     @Test
     @Tag("rfc_oaev_0002_tst_029")
-    @DisplayName("given a property the input does not declare, when posted, then the answer matches")
+    @DisplayName(
+        "given a property the input does not declare, when posted, then the answer matches")
     void given_an_undeclared_property_should_return_the_reference_answer() throws Exception {
       // Arrange
       String body = "{\"scenario_name\": \"reference-scenario\", \"scenario_undeclared\": 42}";
@@ -63,7 +65,8 @@ class RequestBodyReferenceTest extends IntegrationTest {
     @DisplayName("given a severity no constant matches, when posted, then the answer matches")
     void given_an_unknown_enum_value_should_return_the_reference_answer() throws Exception {
       // Arrange
-      String body = "{\"scenario_name\": \"reference-scenario\", \"scenario_severity\": \"extreme\"}";
+      String body =
+          "{\"scenario_name\": \"reference-scenario\", \"scenario_severity\": \"extreme\"}";
 
       // Act
       String answer = postScenario(body);
@@ -78,12 +81,12 @@ class RequestBodyReferenceTest extends IntegrationTest {
     MockHttpServletResponse response =
         mvc.perform(
                 post(tenantUri(TENANT_SCENARIO_URI))
+                    .with(csrf())
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(body))
             .andReturn()
             .getResponse();
-    return "{\"status\": %d, \"body\": %s}"
-        .formatted(response.getStatus(), response.getContentAsString(StandardCharsets.UTF_8));
+    return "{\"status\": %d, \"body\": %s}".formatted(response.getStatus(), bodyOf(response));
   }
 
   private static void assertMatchesReference(String file, String answer) {
@@ -91,7 +94,12 @@ class RequestBodyReferenceTest extends IntegrationTest {
         JsonReferenceFiles.exposesTenant(answer),
         file + " exposes a tenant field, which no API response may carry");
     JsonReferenceFiles.assertSameJson(
-        "api/" + file,
-        JsonReferenceFiles.indent(JsonReferenceFiles.withoutVolatileValues(answer)));
+        "api/" + file, JsonReferenceFiles.indent(JsonReferenceFiles.withoutVolatileValues(answer)));
+  }
+
+  /** The answer's body, or {@code null} when it has none, so the answer stays one JSON document. */
+  private static String bodyOf(MockHttpServletResponse response) throws Exception {
+    String body = response.getContentAsString(StandardCharsets.UTF_8);
+    return body.isEmpty() ? "null" : body;
   }
 }
