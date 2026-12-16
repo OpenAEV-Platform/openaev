@@ -5,16 +5,21 @@ import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.openaev.architecture.JsonReferenceFiles;
+import io.openaev.architecture.SentRequests;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
 import io.openaev.executors.exception.ExecutorBusyException;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -110,5 +115,50 @@ class CrowdStrikeExecutorClientTest {
 
     // Act & Assert
     assertRefused(() -> client.executeAction("device-1", "script", "whoami"));
+  }
+
+  @Nested
+  @DisplayName("JSON exchanged with the EDR (RFC-OAEV-0002)")
+  class JsonExchange {
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Fails the command without calling it a refusal when its reply is not JSON")
+    void given_malformedCommandReply_should_failWithoutRefusing() throws Exception {
+      // Arrange
+      givenReplies(httpClient, AUTHENTICATED, SESSION, reply(201, "not json {"));
+
+      // Act & Assert
+      assertNotRefused(() -> client.executeAction("device-1", "script", "whoami"));
+      assertThatThrownBy(() -> client.executeAction("device-1", "script", "whoami"))
+          .hasMessageContaining("Unexpected response for request on");
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Refuses the command when the login reply is not JSON")
+    void given_malformedLoginReply_should_refuse() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(201, "not json {"));
+
+      // Act & Assert
+      assertRefused(() -> client.executeAction("device-1", "script", "whoami"));
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_026")
+    @DisplayName("Sends the reference request bodies for a command")
+    void given_command_should_sendReferenceBodies() throws Exception {
+      // Arrange
+      givenReplies(httpClient, AUTHENTICATED, SESSION, reply(201, "{}"));
+
+      // Act
+      assertThatCode(() -> client.executeAction("device-1", "script", "whoami"))
+          .doesNotThrowAnyException();
+
+      // Assert
+      JsonReferenceFiles.assertSameJson(
+          "executors/crowdstrike-execute-action.json", SentRequests.capturedFrom(httpClient));
+    }
   }
 }
