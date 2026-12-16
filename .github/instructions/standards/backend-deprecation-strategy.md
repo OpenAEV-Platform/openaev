@@ -80,14 +80,12 @@ public Iterable<InjectOutput> exerciseInjectsSimple(@PathVariable @NotBlank fina
 }
 ```
 
-- The old endpoint can be moved to a dedicated package so it is easy to remove:
+- The old endpoint stays next to the new one, in the same `api/{feature}` package (see [Package Structure](backend-package-structure.md)). Do not create a separate package for deprecated endpoints: `@Deprecated` and the removal date in the Swagger documentation are enough to find and remove it.
 
 ```text
-src/main/java/io/openaev
-├── rest
-└── rest-deprecated
-    └── date-> year_week
-        └── ExerciseInjectApi.class
+src/main/java/io/openaev/api
+└── exercise
+    └── ExerciseInjectApi.java   # new endpoint + @Deprecated old endpoint calling it
 ```
 
 ### Changes to the model
