@@ -25,8 +25,8 @@ import org.mockito.stubbing.OngoingStubbing;
 
 public final class EdrClientTestHelper {
 
-  // What the JSON parser says of a reply starting with "not json": a parse error, whatever its
-  // type.
+  // What the JSON parser says of a reply starting with "not json". The message, not the type, is
+  // asserted: it is the same in Jackson 2 and 3 and shows the failure is a parse failure.
   public static final String NOT_JSON_PARSE_ERROR = "Unrecognized token 'not'";
 
   private EdrClientTestHelper() {}
