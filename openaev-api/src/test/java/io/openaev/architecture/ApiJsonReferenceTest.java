@@ -9,6 +9,7 @@ import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Finding;
@@ -20,13 +21,18 @@ import io.openaev.utils.ZipUtils;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.FindingFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.TagFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.FindingComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectExpectationComposer;
+import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.fixtures.composers.TagComposer;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -60,6 +66,9 @@ class ApiJsonReferenceTest extends IntegrationTest {
   @Autowired private TagComposer tagComposer;
   @Autowired private FindingComposer findingComposer;
   @Autowired private EndpointComposer endpointComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private InjectExpectationComposer injectExpectationComposer;
+  @Autowired private InjectorFixture injectorFixture;
 
   @BeforeEach
   void setUp() {
@@ -70,6 +79,8 @@ class ApiJsonReferenceTest extends IntegrationTest {
     tagComposer.reset();
     findingComposer.reset();
     endpointComposer.reset();
+    injectorContractComposer.reset();
+    injectExpectationComposer.reset();
   }
 
   @Nested
@@ -129,8 +140,7 @@ class ApiJsonReferenceTest extends IntegrationTest {
     @DisplayName("given an atomic testing, when read, then its JSON matches the reference")
     void given_an_atomic_testing_should_return_the_reference_json() throws Exception {
       // Arrange
-      Inject atomicTesting =
-          injectComposer.forInject(InjectFixture.getInjectWithoutContract()).persist().get();
+      Inject atomicTesting = referenceInject("reference-atomic-testing").persist().get();
       flushAndClear();
 
       // Act
@@ -198,12 +208,29 @@ class ApiJsonReferenceTest extends IntegrationTest {
     Exercise simulation =
         exerciseComposer
             .forExercise(exercise)
-            .withInject(injectComposer.forInject(InjectFixture.getInjectWithoutContract()))
+            .withInject(referenceInject("reference-simulation-inject"))
             .withTag(tagComposer.forTag(TagFixture.getTagWithText("reference-simulation-tag")))
             .persist()
             .get();
     flushAndClear();
     return simulation;
+  }
+
+  /** An inject with a contract, a content node and one detection expectation. */
+  private InjectComposer.Composer referenceInject(String title) {
+    Inject inject = InjectFixture.createInject(null, title);
+    // The fixture's expiration follows the clock: fix it so the reference stays the same
+    ((ObjectNode) inject.getContent().path("expectations").get(0))
+        .put("expectation_expiration_time", 3_600_000L);
+    return injectComposer
+        .forInject(inject)
+        .withInjectorContract(
+            injectorContractComposer
+                .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                .withInjector(injectorFixture.getWellKnownOaevImplantInjector()))
+        .withExpectation(
+            injectExpectationComposer.forExpectation(
+                InjectExpectationFixture.createDefaultDetectionInjectExpectation()));
   }
 
   private void flushAndClear() {
