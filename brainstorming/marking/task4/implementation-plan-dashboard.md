@@ -23,16 +23,20 @@
 
 | Step | What | Note |
 |---|---|---|
-| 🔴 10 | Assets carry the ids of simulations the reader cannot see | Question to Soumaya: option (b)? |
-| 🔴 11 | Asset labels in breakdowns ("deleted") | Waiting for Soumaya |
-| 🔴 12 | Expectation scores per reader | A group score still counts hidden assets |
-| 🔴 13 | Execution status per reader | Stored status leaks through filters and breakdowns |
-| 🟡 14 | Chained runs: hide by lineage (ADR-026) | Only asset markings are applied today |
-| 🔴 15 | Follow the new findings model (#7848) | Steps 7a, 7c, 7e and 4 tests are out of date |
-| 🟡 16–20 | Five related bugs, one issue each | Still in the code on `main` (2026-12-14) |
-| 🟡 21 | ADR, user documentation, release note | After step 23 |
-| 🟡 22 | End-to-end checks (§4) and a Playwright spec | API tests done; 12 manual checks and the spec left |
-| 🟡 23 | Performance on a `main` dump, SLO | |
+| 🔴 10 | Bug: asset count in the Statistics tab of a time-based scenario | To reproduce |
+| 🔴 11 | Reuse code between the es8, es9 and OpenSearch services | |
+| 🔴 12 | Simplify `EngineReadScope` / its resolver, reuse more of the stream visibility | |
+| 🔴 13 | Test matrix: what is left to test | |
+| 🔴 14 | Assets carry the ids of simulations the reader cannot see | Question to Soumaya: option (b)? |
+| 🔴 15 | Asset labels in breakdowns ("deleted") | Waiting for Soumaya |
+| 🔴 16 | Expectation scores per reader | A group score still counts hidden assets |
+| 🔴 17 | Execution status per reader | Stored status leaks through filters and breakdowns |
+| 🟡 18 | Chained runs: hide by lineage (ADR-026) | Only asset markings are applied today |
+| 🔴 19 | Follow the new findings model (#7848) | Steps 7a, 7c, 7e and 4 tests are out of date |
+| 🟡 Bugs 1–5 | Five related bugs, one issue each | Still in the code on `main` (2026-12-14) |
+| 🟡 20 | ADR, user documentation, release note | After step 22 |
+| 🟡 21 | End-to-end checks (§3) and a Playwright spec | API tests done; 12 manual checks and the spec left |
+| 🟡 22 | Performance on a `main` dump, SLO | |
 
 ---
 
@@ -66,13 +70,15 @@ tenant-prefixed form `/api/tenants/{tenantId}/…`.
 | `GET attack_patterns/coverage` | `AttackPatternCoverageApi` | `AttackPatternService.getGlobalCoverage` → `multiTermHistogram` |
 | `POST snapshot/{attack,vulnerability}-observations/search` (dev feature `BULK_SNAPSHOT_EXPORT`) | `SnapshotObservationApi` | `SnapshotObservationService` → `searchCursorPaged` |
 
+
+**🔴 TODO: challlenge this statement:** 
 **Related, but not an engine read:** `GET custom-dashboards/{customDashboardId}` (and the home,
 scenario and simulation `…/dashboard` GETs) return the dashboard **definition** from SQL: its widgets
 and their configuration. The page then calls the endpoints above for the data. These GETs need no
 engine filter. But widget filters can hold ids chosen by the author (e.g. an asset id): still to check
 whether a widget configuration pointing at a hidden asset reveals anything.
 
-## 3) Delivery steps
+## 2) Delivery steps
 
 #### ✅ Step 1 — Failing tests first
 
@@ -91,7 +97,7 @@ each indexed type
   - **grant**: when the capability is missing and the type is grant-managed, the user's grants of
     the matching `Grant.GRANT_RESOURCE_TYPE` (`RawUserAuth.getUser_grants()` already carries it);
   - **marking**: the hidden asset ids, under the same clearance as the SQL rewrite.
-- **No cache** in the POC: the scope is resolved on every call. Caching is a step 23 decision,
+- **No cache** in the POC: the scope is resolved on every call. Caching is a step 22 decision,
   driven by the measurements.
 
 #### ✅ Step 4 — Filters in `buildQuery`
@@ -102,7 +108,7 @@ Next to `tenantFilter(ctx)`:
 2. **grant**: per grant-managed index, `(base_entity = X AND grant-key ∈ allowed ids) OR …`;
 3. **marking**: `must_not terms(<asset field of X>, hidden ids)`, per index.
 
-#### ✅ Step 5 — Buckets, labels and returned documents
+#### 🔴 Step 5 — Buckets, labels and returned documents => TO REVIEW
 
 A **bucket** is one group of an Elasticsearch aggregation, i.e. one bar or slice of a chart. In a
 "scenarios broken down by asset" widget there is one bucket per asset: its key is the asset id,
@@ -116,7 +122,7 @@ What `buildQuery` does not cover:
 - **returned documents**: hidden asset ids stripped from every `*_side` array of `entities` results.
 
 **Known gap**: for a user without `ACCESS_ASSETS`, the asset names of a breakdown do not resolve and
-the bars are labelled **"deleted"** (§4.5). Fixed in step 11, once Soumaya picks Option 1 or 2.
+the bars are labelled **"deleted"** (§4.5). Fixed in step 15, once Soumaya picks Option 1 or 2.
 
 **DoD**: a scenario targeting `ASSET_GREEN` and `ASSET_RED` shows only `ASSET_GREEN` in its "by
 asset" breakdown and in its returned `base_assets_side`.
@@ -154,7 +160,7 @@ set on the document). With `MARKING` off, nothing changes.
 
 **Tests.** `EngineReadScopeGrantIntegrationTest` (real grant rows): scenario grant only, simulation
 grant, simulation grant revoked, atomic testing. `CursorPagedSearchTest`: a simulation grant reveals
-its observation, a scenario grant alone does not. Matrix rows G2, G6, G8–G11 (step 22).
+its observation, a scenario grant alone does not. Matrix rows G2, G6, G8–G11 (step 21).
 
 #### ✅ Step 7b — Filters on targeted assets: only visible assets count (2026-10-21)
 
@@ -180,9 +186,9 @@ asset get the same query as before.
 **Tests.** `EngineReadScopeIntegrationTest`, group "Filters on dependency fields": 10 cases on
 inject targets, the same field and rule as scenarios (`eq`, `not_eq`, `empty`, `not_empty`,
 `contains` on part of an id, ranges, a parameter, an unrestricted reader); 7 of them fail without
-the fix. Matrix rows M14–M16 (step 22).
+the fix. Matrix rows M14–M16 (step 21).
 
-#### ✅ Step 7c — Findings on several endpoints: one visible endpoint is enough (review fix) (2026-10-23)
+####  🔴 Step 7c — Findings on several endpoints: one visible endpoint is enough => TO REVIEW
 
 **Use case.** Asset `RED` is `TLP:RED`, asset `GREEN` is `TLP:GREEN`. A scan produced finding `F1` on
 `GREEN` and `RED`, finding `F2` on `RED` only, finding `F3` on no endpoint. A `TLP:GREEN` reader opens
@@ -207,16 +213,16 @@ with **one** visible asset (`MarkingDerivedTables.FROM_ASSETS`, `MarkingLinkedTa
   visible (option 1: the visible-references script of 7b, `exists` negated, only for readers with
   hidden assets).
 - Returned findings: hidden endpoint ids stripped (`stripHiddenAssets`).
-- If the script costs too much on a large findings index (step 23), option 2: an indexed endpoint
+- If the script costs too much on a large findings index (step 22), option 2: an indexed endpoint
   count and a `terms_set` query, no security data in the index.
 
 **Tests.** `EngineReadScopeResolverIntegrationTest`, group "Findings linked to several endpoints"
 (real markings): `F1` listed with `GREEN` only, count 2, no `RED` bucket, both endpoints once `RED` is
-granted, `F1` hidden once `GREEN` is re-marked `RED`. Matrix rows M6, M10 (step 22). Regression run
+granted, `F1` hidden once `GREEN` is re-marked `RED`. Matrix rows M6, M10 (step 21). Regression run
 (engine, dashboards, findings, 551 tests): green, apart from `FindingRefeedEndToEndTest`, brought by
 the `main` merge, which read the index with no scope; it now passes an unrestricted one.
 
-#### ✅ Step 7d — Security platforms on a visible asset: a hidden platform is not shown (review fix) (2026-10-23)
+####  🔴 Step 7d — Security platforms on a visible asset: a hidden platform is not shown => TO REVIEW
 
 **Use case.** Asset `GREEN` is `TLP:GREEN`. Security platform `EDR-RED` is `TLP:RED` (a security
 platform is an asset, so it can be marked), `EDR-X` is unmarked. Both report a detection on an
@@ -247,7 +253,7 @@ hidden platform kept its bucket, matched filters and stayed in the returned docu
 asset" (real markings): the expectation listed with `EDR-X` only, no `EDR-RED` bucket, a filter on
 `EDR-RED` matches nothing, all back once `RED` is granted. `EngineReadScopeTest` (unit): both
 observation fields stripped, nothing stripped for an unrestricted reader; 5 of them fail without the
-fix. Matrix row M17 (step 22).
+fix. Matrix row M17 (step 21).
 
 #### ✅ Step 7e — Observations whose run is not named: fail closed (review fix) (2026-10-23)
 
@@ -312,7 +318,14 @@ for the export with `MARKING` off only.
 The es8 changes replayed on `os3/OpenSearchService`. `EngineReadScopeQueryParityTest` checks that the
 three engines send the same query for the same scope.
 
-#### 🔴 Step 10 — Assets carry the ids of simulations the reader cannot see
+#### 🔴 Step 10 — Bug: asset count in the Statistics tab of a time-based scenario => DG
+Create a time-based scenario (test it for chining too) with 2 assets TLP:Red, no marking
+Red user launch secanio, check statistic tab
+Green user, check statistics tab, asset number
+#### 🔴 Step 11 — TODO ElasticService try to reuse code ES8/9 and OS => DG
+#### 🔴 Step 12 — TODO EngineReadScope/Resolver: could we simplify or reuse more of the StreamVisibility => DG
+#### 🔴 Step 13 — TODO a test matrix: what is left to tests, ask Claude => CK
+#### 🔴 Step 14 — Assets carry the ids of simulations the reader cannot see
 
 **Problem.** An indexed asset (`EsAsset`) carries the ids of the simulations, scenarios and findings
 it was involved in (`base_simulation_side`, `base_scenario_side`, `base_findings_side`), and widgets
@@ -332,7 +345,7 @@ of `S2` and `S3`, which he cannot open. He learns they exist and which assets th
 
 > ❓ **QUESTION** ❓ to Soumaya: is option (b) ok?
 
-#### 🔴 Step 11 — Asset labels in breakdowns
+#### 🔴 Step 15 — Asset labels in breakdowns
 
 **Problem.** A Manager without `ACCESS_ASSETS` but with `ACCESS_ASSESSMENT` opens "scenarios broken
 down by target asset". Each bar is the id of an asset within their clearance, taken from the
@@ -353,12 +366,12 @@ scenario.
 
 > ❓ **QUESTION** ❓ to Soumaya: is option 1 ok?
 
-#### 🔴 Principle for steps 12 and 13: the same value as the REST API and the UI
+#### 🔴 Principle for steps 16 and 17: the same value as the REST API and the UI
 
 With `MARKING` on, every dashboard number is per reader: a count or a list covers what the reader can
 see, as the REST lists do. That is the model, and such a number means "what you can see".
 
-Steps 12 and 13 are another kind of value: a summary computed earlier over every asset and stored on
+Steps 16 and 17 are another kind of value: a summary computed earlier over every asset and stored on
 the document (a group score, an execution status). Shown as stored, it carries the hidden data: a
 `TLP:GREEN` reader sees "failed" without any failed asset they can see. That is a leak, not a partial
 number.
@@ -378,7 +391,7 @@ Otherwise the same person reads "Partial" on the inject page and "Failed" on the
 > everything? An on-screen "some data hidden" indicator would contradict "absent, no placeholder" and
 > reveal that hidden data exists.
 
-#### 🔴 Step 12 — Expectation scores per reader
+#### 🔴 Step 16 — Expectation scores per reader
 
 **Problem.** `inject_expectation_score` is indexed as stored, and widgets can filter and aggregate on it.
 An expectation is hidden only through its asset (`base_asset_side`):
@@ -403,11 +416,11 @@ Java. An Elasticsearch aggregation cannot do that.
 principle above the group row is absent for a reader with a hidden member, rather than wrong; the
 per-asset rows stay. Option 2 would give a third rule; option 3 leaves the leak.
 
-**DoD**: a `TLP:GREEN` reader never gets a score that counts a RED asset; a check added to §4.
+**DoD**: a `TLP:GREEN` reader never gets a score that counts a RED asset; a check added to §3.
 
 > ❓ **QUESTION** ❓ to Soumaya: which way to go? Option 1 ok?
 
-#### 🔴 Step 13 — Execution status per reader
+#### 🔴 Step 17 — Execution status per reader
 
 **Problem.** `EsInject.inject_status` is the stored `injects_statuses.status_name`, indexed as is and
 filterable. ADR-024 recomputes the status from the reader's clearance at read time, in the REST paths
@@ -420,7 +433,7 @@ RED targets.
 1. For a reader with hidden assets in the tenant: refuse `inject_status` as a filter or group-by, and
    strip it from returned injects (or replace it with the visible status, computed like the REST API).
 2. Compute in the resolver the injects whose visible status differs from the stored one for this
-   reader, and exclude or relabel them. Per-reader cost to measure (step 23).
+   reader, and exclude or relabel them. Per-reader cost to measure (step 22).
 3. Known gap for the POC, recorded in ADR-024 and the dashboard ADR.
 
 **Recommended**: option 1, by the principle above. A returned inject carries the visible status,
@@ -428,11 +441,11 @@ computed as the REST API does (`InjectVisibleStatusService`); a filter or a brea
 `inject_status`, which Elasticsearch cannot recompute, is refused for a reader with hidden assets in the
 tenant. Excluding the injects (option 2) would hide more than the REST API does.
 
-**DoD**: no widget shows a status the REST API would not show the same reader; a check added to §4.
+**DoD**: no widget shows a status the REST API would not show the same reader; a check added to §3.
 
 > ❓ **QUESTION** ❓ to Soumaya: which way to go? Option 1 ok?
 
-#### 🟡 Step 14 — Chained runs: hide by lineage
+#### 🟡 Step 18 — Chained runs: hide by lineage
 
 **Problem.** ADR-026 hides a chained step, and what it found, when it consumed data from a RED asset,
 even on a GREEN asset: the attack path rows freeze `marking_levels`, filtered in SQL by
@@ -443,9 +456,9 @@ injects, expectations and findings. ADR-026 says it: "Elasticsearch reads stay u
 not see, with the predicate of `MarkingDimension` (not a copy of it), and the scope excludes them and
 their children. Frozen levels: a re-marking does not change a past run, unlike asset markings.
 
-**DoD**: a `TLP:GREEN` reader sees nothing of a step that exists only through RED data; a check added to §4.
+**DoD**: a `TLP:GREEN` reader sees nothing of a step that exists only through RED data; a check added to §3.
 
-#### 🔴 Step 15 — Follow the new findings model (#7848)
+#### 🔴 Step 19 — Follow the new findings model (#7848)
 
 **Problem.** A finding is now one per type, value and location, with occurrences across injects:
 `base_endpoint_side` holds one asset; `base_inject_side`, `base_simulation_side` and
@@ -461,7 +474,70 @@ their children. Frozen levels: a re-marking does not change a past run, unlike a
 
 **DoD**: the registry and the 4 tests match the new model; the #7848 owners' answers are recorded here.
 
-#### 🟡 Step 16 — 🪲 `fix(atomic-testing): edit form shows no target asset without ACCESS_ASSETS`
+#### 🟡 Step 20 — ADR and documentation
+
+- **ADR**: dashboards filtered by capability, grant and marking, with security resolved in SQL and
+  ids passed to Elasticsearch. It records the one-rule decision (§4.5), the sync-lag analysis (§4.6)
+  and the SLO from step 22.
+- **User documentation** (`docs/`) and **release note**: this is a behaviour change. Users who only
+  hold `ACCESS_DASHBOARDS` will see less than today: no assets without `ACCESS_ASSETS`, no findings
+  without `ACCESS_FINDINGS`, only their granted scenarios without `ACCESS_ASSESSMENT`, no data of
+  assets above their clearance. The OpenGRC snapshot export changes the same way: it now also hides the
+  observations of assets above the caller's clearance (observations copy `asset_name` and
+  `asset_hostname`, so the whole observation is excluded). Confirm with the OpenGRC side which user
+  the export runs as, and that its role holds `SNAPSHOT_OBSERVATION` (and `ACCESS_ASSESSMENT` if it
+  must see every scenario).
+
+#### 🟡 Step 21 — End-to-end checks (API tests done; manual checks and Playwright left)
+
+The rules are covered by API integration tests (list in §3). What is left is to see them through the
+product: the manual checks C1–C12 of §3, then the Playwright spec below.
+
+**Playwright** (`openaev-front/tests_e2e/`): possible today, with what CI already provides.
+- The e2e job starts a search engine (Elasticsearch 9 by default, now ported), runs with every preview
+  feature on (`application-ci.properties`: `openaev.enabled-dev-features=*`, so `MARKING`), and
+  logs in the personas `admin` (`TLP:RED`), `manager` (`TLP:AMBER`), `observer` (`TLP:GREEN`).
+- Template: `tests/assets/assets-listing.spec.ts`, which already checks these clearances on the asset
+  list with `utils/markedAssets.ts` (`createMarkedAssets`, `CLEARANCE_CASES`).
+- New spec `tests/dashboards/dashboard-marking.spec.ts`, checks C1–C3:
+  1. `beforeAll`, as admin through the API: `createMarkedAssets(suffix)`, then a custom dashboard with
+     one "Endpoints" list widget filtered on the suffix. Needs a new `CustomDashboardApiHelpers`
+     (`POST /api/custom-dashboards`, `POST /api/custom-dashboards/{id}/widgets`).
+  2. For each persona of `CLEARANCE_CASES`: open the dashboard; expect the visible assets with a
+     timeout of about 45 s (indexing is asynchronous, every 15 s), then the absence of the others.
+  3. `afterAll`: delete the dashboard and the assets.
+- Not through the UI: the global search. No screen calls `/api/dashboards/search` (the top bar uses the
+  SQL full-text search); `DashboardSearchApiTest` and the parity test cover it.
+- Grants (C5, C6) need a scenario run: kept in the API tests rather than in Playwright.
+
+**DoD**: C1–C12 done by hand on one engine, with the date here; the Playwright spec green in CI.
+
+#### 🟡 Step 22 — Performance measurement
+
+Following §4.7 of the design.
+
+- **Data**: a restored **main-environment dump** (the `dev-db-restore` procedure), reindexed, plus the
+  generated small / medium / large profiles of §4.7.
+- **Readers**: admin (baseline, equal to `main`), a user with every capability and hidden assets, and a
+  grant-only user with hidden assets (worst case).
+- **Measures**:
+  - scope build time (user load, hidden-assets query, `EXPLAIN ANALYZE`);
+  - Elasticsearch `took` and `profile` on one widget;
+  - endpoint p50 / p95, for a 10-widget dashboard with 1 and 20 concurrent users;
+  - Elasticsearch query-cache hit rate and heap;
+  - the size of the grant and hidden-asset lists.
+- Add `@LogExecutionTime` to the dashboard endpoints first (the convention requires it; they lack
+  it).
+
+**AC**:
+- the numbers are recorded here, per profile and per reader, against the admin baseline;
+- they are turned into an **SLO** (e.g. widget p95 within X % of the baseline on the medium
+  profile), written in the dashboard ADR (step 20);
+- the threshold above which a list fails closed (`terms` limit) is decided;
+- if the SLO is missed, the mitigations of §4.7 are planned: scope cache per (user, tenant), an
+  indexable hidden-assets query, shorter grant lists.
+
+#### 🟡 Bug 1 — 🪲 `fix(atomic-testing): edit form shows no target asset without ACCESS_ASSETS`
 
 **Description.** In an atomic testing, the detail view lists the target assets through the atomic
 testing's own permission, but the edit form loads them from the asset catalogue, which needs
@@ -488,14 +564,14 @@ Scenarios and simulations do not have the bug: their forms use endpoints scoped 
   context at them. Size S.
 - Design: `tech-design-dashboard.md` §1.1–1.3.
 
-#### 🟡 Step 17 — 🪲 `fix(injects): "Add assets" offered without ACCESS_ASSETS`
+#### 🟡 Bug 2 — 🪲 `fix(injects): "Add assets" offered without ACCESS_ASSETS`
 
 **Description.** The "Add" button of an inject's targets opens the asset picker, which searches the
 asset catalogue (`ACCESS_ASSETS`). It is shown to users without that capability, in scenarios,
 simulations and atomic testings, and opens an empty picker.
 
 **Reproducible steps**
-1. Same role as step 16 (no `ACCESS_ASSETS`, `MANAGE_ASSESSMENT` kept).
+1. Same role as Bug 1 (no `ACCESS_ASSETS`, `MANAGE_ASSESSMENT` kept).
 2. Log in as Amber, open a scenario, edit one of its injects, Targets section.
 3. Click "Add assets" (or "Add asset groups").
 
@@ -506,7 +582,7 @@ simulations and atomic testings, and opens an empty picker.
 **Additional information.** `InjectAddEndpoints.tsx` and `InjectAddAssetGroups.tsx` have no ability
 check; gate them with `ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS)`. Size XS.
 
-#### 🟡 Step 18 — 🪲 `fix(findings): embedded findings rows link to a page the user cannot open`
+#### 🟡 Bug 3 — 🪲 `fix(findings): embedded findings rows link to a page the user cannot open`
 
 **Description.** The Findings tab of a scenario, simulation or atomic testing lists findings through
 the parent's permission, but every row links to the finding detail page, which needs
@@ -526,7 +602,7 @@ guarded by `ACCESS_FINDINGS`; `GET /api/findings/{id}` → `403`).
 **Additional information.** `FindingList.tsx:244` (row `Link`); route `findings/:findingId` in
 `admin/Index.tsx` (`ProtectedRoute` on `ACCESS_FINDINGS`). Size XS.
 
-#### 🟡 Step 19 — 🪲 `fix(assets): asset posture data checked on ACCESS_DASHBOARDS instead of ACCESS_ASSETS`
+#### 🟡 Bug 4 — 🪲 `fix(assets): asset posture data checked on ACCESS_DASHBOARDS instead of ACCESS_ASSETS`
 
 **Description.** The asset pages (detail, asset group detail, posture score column of the lists,
 security platform detail) load their posture and statistics through
@@ -559,7 +635,7 @@ with the asset's posture data.
 
 Design: §3.1.
 
-#### 🟡 Step 20 — 🪲 `fix(dashboard): custom home dashboard widgets need ACCESS_TENANT_SETTINGS`
+#### 🟡 Bug 5 — 🪲 `fix(dashboard): custom home dashboard widgets need ACCESS_TENANT_SETTINGS`
 
 **Description.** Follow-up of
 [OpenAEV-Platform/openaev#8367](https://github.com/OpenAEV-Platform/openaev/issues/8367): the
@@ -581,71 +657,9 @@ checked on `TENANT_SETTING` READ, i.e. `ACCESS_TENANT_SETTINGS`, an administrati
 **Additional information.** `TenantSettingsApi.java` (`@AccessControl(READ, TENANT_SETTING)` on the
 six `home-dashboard/*` data endpoints); same change as [OpenAEV-Platform/openaev#8368](https://github.com/OpenAEV-Platform/openaev/pull/8368). Size XS.
 
-#### 🟡 Step 21 — ADR and documentation
-
-- **ADR**: dashboards filtered by capability, grant and marking, with security resolved in SQL and
-  ids passed to Elasticsearch. It records the one-rule decision (§4.5), the sync-lag analysis (§4.6)
-  and the SLO from step 23.
-- **User documentation** (`docs/`) and **release note**: this is a behaviour change. Users who only
-  hold `ACCESS_DASHBOARDS` will see less than today: no assets without `ACCESS_ASSETS`, no findings
-  without `ACCESS_FINDINGS`, only their granted scenarios without `ACCESS_ASSESSMENT`, no data of
-  assets above their clearance. The OpenGRC snapshot export changes the same way: it now also hides the
-  observations of assets above the caller's clearance (observations copy `asset_name` and
-  `asset_hostname`, so the whole observation is excluded). Confirm with the OpenGRC side which user
-  the export runs as, and that its role holds `SNAPSHOT_OBSERVATION` (and `ACCESS_ASSESSMENT` if it
-  must see every scenario).
-
-#### 🟡 Step 22 — End-to-end checks (API tests done; manual checks and Playwright left)
-
-The rules are covered by API integration tests (list in §4). What is left is to see them through the
-product: the manual checks C1–C12 of §4, then the Playwright spec below.
-
-**Playwright** (`openaev-front/tests_e2e/`): possible today, with what CI already provides.
-- The e2e job starts a search engine (Elasticsearch 9 by default, now ported), runs with every preview
-  feature on (`application-ci.properties`: `openaev.enabled-dev-features=*`, so `MARKING`), and
-  logs in the personas `admin` (`TLP:RED`), `manager` (`TLP:AMBER`), `observer` (`TLP:GREEN`).
-- Template: `tests/assets/assets-listing.spec.ts`, which already checks these clearances on the asset
-  list with `utils/markedAssets.ts` (`createMarkedAssets`, `CLEARANCE_CASES`).
-- New spec `tests/dashboards/dashboard-marking.spec.ts`, checks C1–C3:
-  1. `beforeAll`, as admin through the API: `createMarkedAssets(suffix)`, then a custom dashboard with
-     one "Endpoints" list widget filtered on the suffix. Needs a new `CustomDashboardApiHelpers`
-     (`POST /api/custom-dashboards`, `POST /api/custom-dashboards/{id}/widgets`).
-  2. For each persona of `CLEARANCE_CASES`: open the dashboard; expect the visible assets with a
-     timeout of about 45 s (indexing is asynchronous, every 15 s), then the absence of the others.
-  3. `afterAll`: delete the dashboard and the assets.
-- Not through the UI: the global search. No screen calls `/api/dashboards/search` (the top bar uses the
-  SQL full-text search); `DashboardSearchApiTest` and the parity test cover it.
-- Grants (C5, C6) need a scenario run: kept in the API tests rather than in Playwright.
-
-**DoD**: C1–C12 done by hand on one engine, with the date here; the Playwright spec green in CI.
-
-#### 🟡 Step 23 — Performance measurement
-
-Following §4.7 of the design.
-
-- **Data**: a restored **main-environment dump** (the `dev-db-restore` procedure), reindexed, plus the
-  generated small / medium / large profiles of §4.7.
-- **Readers**: admin (baseline, equal to `main`), a user with every capability and hidden assets, and a
-  grant-only user with hidden assets (worst case).
-- **Measures**:
-  - scope build time (user load, hidden-assets query, `EXPLAIN ANALYZE`);
-  - Elasticsearch `took` and `profile` on one widget;
-  - endpoint p50 / p95, for a 10-widget dashboard with 1 and 20 concurrent users;
-  - Elasticsearch query-cache hit rate and heap;
-  - the size of the grant and hidden-asset lists.
-- Add `@LogExecutionTime` to the dashboard endpoints first (the convention requires it; they lack
-  it).
-
-**AC**:
-- the numbers are recorded here, per profile and per reader, against the admin baseline;
-- they are turned into an **SLO** (e.g. widget p95 within X % of the baseline on the medium
-  profile), written in the dashboard ADR (step 21);
-- the threshold above which a list fails closed (`terms` limit) is decided;
-- if the SLO is missed, the mitigations of §4.7 are planned: scope cache per (user, tenant), an
-  indexable hidden-assets query, shorter grant lists.
 ---
 
-## 4) End-to-end checks
+## 3) End-to-end checks
 
 **Already automated** (API integration tests, run on the three engines):
 
@@ -694,5 +708,5 @@ Log in as the user, open the "Marking check" dashboard (unless the step says oth
 | C11 | observer | Same checks with `MARKING` off (`openaev.enabled-dev-features` without it) | The three assets, as on `main` |
 | C12 | observer | Same dashboard on es8, es9 and OpenSearch | Same result (also `EngineReadScopeQueryParityTest`) |
 
-**Not checkable yet**: expectation scores (step 12), execution status (step 13), chained-run lineage
-(step 14), asset labels "deleted" for a reader without `ACCESS_ASSETS` (step 11).
+**Not checkable yet**: expectation scores (step 16), execution status (step 17), chained-run lineage
+(step 18), asset labels "deleted" for a reader without `ACCESS_ASSETS` (step 15).
