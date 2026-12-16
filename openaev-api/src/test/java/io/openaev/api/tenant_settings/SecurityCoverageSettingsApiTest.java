@@ -186,13 +186,15 @@ class SecurityCoverageSettingsApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given the feature flag off should answer 404 and store nothing")
+    @DisplayName("given the feature flag off should answer 404 to a read and an update")
     void given_flagOff_should_answer404() throws Exception {
       // Arrange
       givenFlagAndLicense(false, true);
       String tenantId = tenantHelper.createTenantWithCurrentUser("soc-approval-no-flag").getId();
 
       // Act + Assert
+      mvc.perform(get(uriOf(tenantId)).accept(MediaType.APPLICATION_JSON))
+          .andExpect(status().isNotFound());
       putSettings(uriOf(tenantId), true).andExpect(status().isNotFound());
       assertThat(readStoredValue(tenantId)).isNull();
     }

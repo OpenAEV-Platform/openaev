@@ -49,9 +49,13 @@ public class SecurityCoverageSettingsApi {
       description =
           "Whether imported scenarios wait for a Launch: false when the rule cannot apply")
   @Transactional(readOnly = true)
-  @ApiResponses(@ApiResponse(responseCode = "200", description = "The Security Coverage settings"))
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The Security Coverage settings"),
+    @ApiResponse(responseCode = "404", description = "The feature is not enabled")
+  })
   public SecurityCoverageSettingsOutput securityCoverageSettings(
       TxCtx ctx, @PathVariable String tenantId) {
+    refuseIfFeatureDisabled();
     return new SecurityCoverageSettingsOutput(
         tenantSettingsService.isSocApprovalRequired(ctx, tenantId));
   }
@@ -74,10 +78,14 @@ public class SecurityCoverageSettingsApi {
       TxCtx ctx,
       @PathVariable String tenantId,
       @Valid @RequestBody SecurityCoverageSettingsInput input) {
+    refuseIfFeatureDisabled();
+    return new SecurityCoverageSettingsOutput(
+        tenantSettingsService.updateSocApprovalRequired(tenantId, input.requireSocApproval()));
+  }
+
+  private void refuseIfFeatureDisabled() {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS)) {
       throw new ElementNotFoundException("Security Coverage settings not found");
     }
-    return new SecurityCoverageSettingsOutput(
-        tenantSettingsService.updateSocApprovalRequired(tenantId, input.requireSocApproval()));
   }
 }
