@@ -6,9 +6,11 @@ import { Link } from 'react-router';
 
 import { useFormatter } from '../../../../components/i18n';
 import ItemMarkings from '../../../../components/ItemMarkings';
+import { XtmOneRowMark } from '../../../../components/xtm/XtmOnePivot';
+import { OpenCrqRowMark } from '../../../../components/xtm/XtmOpenCrq';
 import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
 import type { InjectTarget } from '../../../../utils/api-types';
-import { getTargetOverviewLabel, getTargetOverviewUrl, isAssets } from '../../../../utils/target/TargetUtils';
+import { getTargetOverviewLabel, getTargetOverviewUrl } from '../../../../utils/target/TargetUtils';
 import { useIsFeatureEnabled } from '../../../../utils/utils';
 import NewAtomicTestingResult from './NewAtomicTestingResult';
 import TargetIcon from './TargetIcon';
@@ -72,7 +74,13 @@ const NewTargetListItem: React.FC<Props> = ({ onClick, target, selected }) => {
         >
           {target?.target_name}
         </Text>
-        {isAssets(target) && <OpenCtiRowMark kind="assets" objectKey={target.target_name} />}
+        {target.target_type === 'ASSETS' && (
+          <>
+            <XtmOneRowMark kind="assets" objectKey={target.target_hostname} sourceUrl={target.target_external_reference} />
+            <OpenCtiRowMark kind="assets" objectKey={target.target_hostname} sourceUrl={target.target_external_reference} />
+            <OpenCrqRowMark kind="assets" objectKey={target.target_hostname} sourceUrl={target.target_external_reference} />
+          </>
+        )}
         {markingIds.length > 0 && <ItemMarkings markingIds={markingIds} limit={1} />}
       </div>
       {overviewUrl && (

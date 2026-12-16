@@ -5400,6 +5400,8 @@ export interface EndpointTarget {
     | "PARTIAL"
     | "UNKNOWN"
     | "SUCCESS";
+  target_external_reference?: string;
+  target_hostname?: string;
   target_human_response_status?:
     | "FAILED"
     | "PENDING"
