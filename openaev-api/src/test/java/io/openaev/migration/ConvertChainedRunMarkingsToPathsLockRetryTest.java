@@ -7,7 +7,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.migration.V6_20261214100100000__Convert_chained_run_markings_to_paths.MarkingColumn;
+import io.openaev.migration.V6_20261217100100000__Convert_chained_run_markings_to_paths.MarkingColumn;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -20,16 +20,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Migration V6_20261214100100000: the swap of a marking column")
+@DisplayName("Migration V6_20261217100100000: the swap of a marking column")
 class ConvertChainedRunMarkingsToPathsLockRetryTest {
 
   private static final MarkingColumn COLUMN =
       new MarkingColumn("attackpath_finding", "marking_levels", "marking_levels_paths");
   private static final String RENAME =
       "ALTER TABLE attackpath_finding RENAME COLUMN marking_levels_paths TO marking_levels";
-
-  private final V6_20261214100100000__Convert_chained_run_markings_to_paths migration =
-      new V6_20261214100100000__Convert_chained_run_markings_to_paths(List.of(COLUMN), 1L, "1s", 0);
+  private final V6_20261217100100000__Convert_chained_run_markings_to_paths migration =
+      new V6_20261217100100000__Convert_chained_run_markings_to_paths(List.of(COLUMN), 1L, "1s", 0);
 
   @Mock private Connection connection;
   @Mock private Statement statement;

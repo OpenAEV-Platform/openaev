@@ -4,7 +4,7 @@ import static io.openaev.migration.MigrationTestHelper.contextOn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.migration.V6_20261214100100000__Convert_chained_run_markings_to_paths.MarkingColumn;
+import io.openaev.migration.V6_20261217100100000__Convert_chained_run_markings_to_paths.MarkingColumn;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -26,7 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  * migration commits each range on its own autocommit connection.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@DisplayName("Migration V6_20261214100100000: chained run markings become paths")
+@DisplayName("Migration V6_20261217100100000: chained run markings become paths")
 class ConvertChainedRunMarkingsToPathsMigrationTest extends IntegrationTest {
 
   private static final String TABLE = "marking_paths_migration_test";
@@ -34,8 +34,8 @@ class ConvertChainedRunMarkingsToPathsMigrationTest extends IntegrationTest {
       new MarkingColumn(TABLE, "marking_levels", "marking_levels_paths");
 
   /** One page a batch, a short lock timeout and no wait between retries. */
-  private final V6_20261214100100000__Convert_chained_run_markings_to_paths migration =
-      new V6_20261214100100000__Convert_chained_run_markings_to_paths(List.of(COLUMN), 1L, "1s", 0);
+  private final V6_20261217100100000__Convert_chained_run_markings_to_paths migration =
+      new V6_20261217100100000__Convert_chained_run_markings_to_paths(List.of(COLUMN), 1L, "1s", 0);
 
   @Autowired private DataSource dataSource;
 

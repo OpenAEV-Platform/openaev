@@ -32,7 +32,7 @@ import org.springframework.stereotype.Component;
  * </ul>
  */
 @Component
-public class V6_20261214100000000__Add_marking_paths_functions extends BaseJavaMigration {
+public class V6_20261217100000000__Add_marking_paths_functions extends BaseJavaMigration {
 
   /** A merge function: {@code %1$s} its name, {@code %2$s} the cover test of two paths. */
   private static final String MERGE =
@@ -87,6 +87,9 @@ public class V6_20261214100000000__Add_marking_paths_functions extends BaseJavaM
               CROSS JOIN LATERAL (
                 SELECT ARRAY(SELECT jsonb_array_elements_text(j.path)) AS levels) AS l
               WHERE cardinality(l.levels) > 0
+                AND NOT EXISTS (
+                  SELECT 1 FROM unnest(l.levels) AS t
+                  WHERE t = '' OR t IS NULL)
                 AND (l.levels <@ allowed
                      OR (NOT l.levels && denied
                          AND is_marking_level_set_allowed(l.levels, row_tenant_id))))

@@ -53,7 +53,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends BaseJavaMigration {
+public class V6_20261217100100000__Convert_chained_run_markings_to_paths extends BaseJavaMigration {
 
   /** One column to convert, and the temporary column filled before the swap. */
   record MarkingColumn(String table, String column, String pathsColumn) {
@@ -104,11 +104,11 @@ public class V6_20261214100100000__Convert_chained_run_markings_to_paths extends
   private final String lockTimeout;
   private final int lockRetryMillis;
 
-  public V6_20261214100100000__Convert_chained_run_markings_to_paths() {
+  public V6_20261217100100000__Convert_chained_run_markings_to_paths() {
     this(COLUMNS, null, LOCK_TIMEOUT, LOCK_RETRY_MILLIS);
   }
 
-  V6_20261214100100000__Convert_chained_run_markings_to_paths(
+  V6_20261217100100000__Convert_chained_run_markings_to_paths(
       List<MarkingColumn> columns,
       Long pagesPerBatchOverride,
       String lockTimeout,

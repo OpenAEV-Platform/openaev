@@ -313,6 +313,29 @@ class MarkingLevelFunctionsTest {
     }
 
     @Test
+    @DisplayName("hides a row whose path contains blank elements, never written")
+    void given_pathWithBlankElements_should_hideTheRow() {
+      // Arrange
+      inScope(TENANT);
+      holding("lvl-top");
+
+      // Act: a path with one level and one blank element
+      Object visible =
+          entityManager
+              .createNativeQuery(
+                  "SELECT "
+                      + predicate
+                      + " FROM (SELECT CAST(:levels AS jsonb) AS marking_levels,"
+                      + " CAST(:t AS text) AS tenant_id) r")
+              .setParameter("levels", "[[\"LVL:X:1\", \"\"]]")
+              .setParameter("t", TENANT)
+              .getSingleResult();
+
+      // Assert
+      assertThat(visible).isEqualTo(false);
+    }
+
+    @Test
     @DisplayName("keeps a row with several paths when the clearance covers one of them")
     void given_severalPaths_should_beVisibleWhenOneIsCovered() {
       // Arrange
