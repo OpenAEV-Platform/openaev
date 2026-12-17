@@ -627,6 +627,14 @@ Following §4.7 of the design.
 - they are turned into an **SLO** (e.g. widget p95 within X % of the baseline on the medium
   profile), written in the dashboard ADR (step 20);
 - the threshold above which a list fails closed (`terms` limit) is decided;
+- 🔴 **check whether the `terms` limit can be reached at all.** Elasticsearch / OpenSearch refuse a
+  `terms` query above 65,536 values (`index.max_terms_count`), and `tenantClause` sends every hidden
+  asset id of a tenant in each read (and the grant ids in `grantedQuery`). Count, on the `main` dump and
+  on the large profile, the hidden assets of the worst reader and the largest grant list. Not reached
+  (the likely case, the limit is big): record the maximum seen here and move on. Reached: the review
+  of PR #8430 suggested splitting the list into bounded `terms` clauses joined by a `should` (same
+  match, no access lost), tested at 10,000 / 10,001 / 65,537 ids; the aggregation `exclude` and the
+  script parameter would also need a check;
 - if the SLO is missed, the mitigations of §4.7 are planned: scope cache per (user, tenant), an
   indexable hidden-assets query, shorter grant lists.
 
