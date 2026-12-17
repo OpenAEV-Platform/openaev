@@ -72,27 +72,14 @@ public record EngineReadScope(
       Set<String> parentRequiredEntities) {
 
     /** Every type readable, no grant filter, no hidden asset. */
-    public static final TenantRules ALL = new TenantRules(true, Set.of(), Map.of(), Set.of());
+    public static final TenantRules ALL =
+        new TenantRules(true, Set.of(), Map.of(), Set.of(), Set.of());
 
     public TenantRules {
       readableEntities = Set.copyOf(readableEntities);
       grantFilters = Map.copyOf(grantFilters);
       hiddenAssetIds = Set.copyOf(hiddenAssetIds);
       parentRequiredEntities = Set.copyOf(parentRequiredEntities);
-    }
-
-    /** Rules that need a grant key on the types the registry marks {@code parentRequired}. */
-    public TenantRules(
-        boolean unrestricted,
-        Set<String> readableEntities,
-        Map<String, List<GrantKey>> grantFilters,
-        Set<String> hiddenAssetIds) {
-      this(
-          unrestricted,
-          readableEntities,
-          grantFilters,
-          hiddenAssetIds,
-          EngineSecurityRegistry.PARENT_REQUIRED_ENTITIES);
     }
 
     /** Nothing to filter in this tenant. */
@@ -130,7 +117,14 @@ public record EngineReadScope(
       Set<String> hiddenAssetIds) {
     return new EngineReadScope(
         false,
-        Map.of(tenantId, new TenantRules(false, readableEntities, grantFilters, hiddenAssetIds)),
+        Map.of(
+            tenantId,
+            new TenantRules(
+                false,
+                readableEntities,
+                grantFilters,
+                hiddenAssetIds,
+                EngineSecurityRegistry.PARENT_REQUIRED_ENTITIES)),
         null);
   }
 
@@ -156,10 +150,10 @@ public record EngineReadScope(
    */
   public TenantRules sharedRules() {
     if (tenantRules.isEmpty()) {
-      return new TenantRules(false, Set.of(), Map.of(), Set.of());
+      return new TenantRules(false, Set.of(), Map.of(), Set.of(), Set.of());
     }
     if (tenantRules.values().stream().allMatch(TenantRules::unrestricted)) {
-      return new TenantRules(true, Set.of(), Map.of(), hiddenAssetIds());
+      return new TenantRules(true, Set.of(), Map.of(), hiddenAssetIds(), Set.of());
     }
     Set<String> shared = new HashSet<>(EngineSecurityRegistry.entities().keySet());
     for (TenantRules rules : tenantRules.values()) {
@@ -168,7 +162,7 @@ public record EngineReadScope(
         shared.removeAll(rules.grantFilters().keySet());
       }
     }
-    return new TenantRules(false, shared, Map.of(), hiddenAssetIds());
+    return new TenantRules(false, shared, Map.of(), hiddenAssetIds(), Set.of());
   }
 
   /**

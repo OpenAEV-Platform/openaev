@@ -215,8 +215,13 @@ public class EngineReadScopeResolver {
       }
     }
     return everythingReadable
-        ? new EngineReadScope.TenantRules(true, Set.of(), Map.of(), hiddenAssetIds)
-        : new EngineReadScope.TenantRules(false, readableEntities, grantFilters, hiddenAssetIds);
+        ? new EngineReadScope.TenantRules(true, Set.of(), Map.of(), hiddenAssetIds, Set.of())
+        : new EngineReadScope.TenantRules(
+            false,
+            readableEntities,
+            grantFilters,
+            hiddenAssetIds,
+            EngineSecurityRegistry.PARENT_REQUIRED_ENTITIES);
   }
 
   /**

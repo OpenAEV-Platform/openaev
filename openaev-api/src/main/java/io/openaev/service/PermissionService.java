@@ -582,19 +582,6 @@ public class PermissionService {
     return user.getCapabilities().contains(requiredCapability);
   }
 
-  /**
-   * {@link #hasCapabilityPermission} in an explicit tenant, on the user as {@link #rightsIn} gives
-   * it. Used when one request reads several tenants (the engine reads of dashboards), each with its
-   * own rights.
-   */
-  public boolean hasCapabilityPermissionInTenant(
-      @NotNull final User user,
-      @NotNull final String tenantId,
-      @NotNull final ResourceType resourceType,
-      @NotNull final Action action) {
-    return hasCapabilityPermission(rightsIn(user, tenantId), resourceType, action);
-  }
-
   /** Checks whether the user's BYPASS capability covers the requested resource scope. */
   private static boolean isBypassGranted(User user, ResourceType resourceType, Action action) {
     boolean hasPlatformBypass = user.hasPlatformBypass();

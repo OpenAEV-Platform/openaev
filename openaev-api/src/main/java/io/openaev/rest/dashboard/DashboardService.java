@@ -39,6 +39,7 @@ public class DashboardService {
   private final EngineService engineService;
   private final WidgetService widgetService;
   private final EsSecurityDomainService esSecurityDomainService;
+  private final EngineReadScopeResolver scopeResolver;
 
   private final BaseEntityValidator baseEntityValidator;
 
@@ -64,8 +65,6 @@ public class DashboardService {
         .forEach((entity, entityFields) -> fields.put(entity, List.copyOf(entityFields)));
     return fields;
   }
-
-  private final EngineReadScopeResolver scopeResolver;
 
   /**
    * Retrieves count data from Elasticsearch for a specific widget based on its configuration.

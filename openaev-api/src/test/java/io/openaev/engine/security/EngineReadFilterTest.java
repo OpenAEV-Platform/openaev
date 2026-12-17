@@ -76,7 +76,8 @@ class EngineReadFilterTest {
         Map.of(
             EsBase.SIMULATION_ENTITY,
             List.of(new EngineReadScope.GrantKey("base_id", Set.of(simulationId)))),
-        Set.of());
+        Set.of(),
+        EngineSecurityRegistry.PARENT_REQUIRED_ENTITIES);
   }
 
   @Test
