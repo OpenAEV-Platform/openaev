@@ -40,6 +40,7 @@ import io.openaev.database.repository.SettingRepository;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.AssetGroupService;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.stix.SecurityCoverageService;
 import io.openaev.stix.objects.constants.CommonProperties;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -58,6 +59,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -65,10 +67,12 @@ import org.mockserver.configuration.Configuration;
 import org.mockserver.integration.ClientAndServer;
 import org.mockserver.socket.PortFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -111,6 +115,8 @@ class StixApiTest extends IntegrationTest {
   @Autowired private InjectorContractFixture injectorContractFixture;
   @MockitoSpyBean private SecurityCoverageService securityCoverageService;
   @MockitoSpyBean private LicenseCacheManager licenseCacheManager;
+  @MockitoSpyBean private PreviewFeatureService previewFeatureService;
+  @Autowired private CacheManager cacheManager;
   @Autowired private SettingRepository settingRepository;
   @Autowired private TenantIsolationTestHelper tenantIsolationTestHelper;
 
@@ -1222,6 +1228,12 @@ class StixApiTest extends IntegrationTest {
   @DisplayName("SOC approval of imported scenarios")
   class SocApprovalOfImportedScenarios {
 
+    /** {@code isFeatureEnabled} is cached: a stub on the spy is not read otherwise. */
+    @AfterEach
+    void evictCachedFlag() {
+      cacheManager.getCache("global").evict(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS);
+    }
+
     private void givenLicense(boolean license) {
       doReturn(license).when(licenseCacheManager).isEnterpriseEditionActive();
     }
@@ -1274,6 +1286,25 @@ class StixApiTest extends IntegrationTest {
       assertThat(scenario.isAwaitingApproval()).isTrue();
       assertThat(scenario.getRecurrence()).isNotNull();
       assertThat(scenario.getRecurrenceStart()).isNotNull();
+    }
+
+    @Test
+    @DisplayName(
+        "given the rule on and the feature flag off should create the scenario not waiting")
+    void given_ruleOnAndFlagOff_should_createTheScenarioNotWaiting() throws Exception {
+      // Arrange
+      givenLicense(true);
+      givenRuleTurnedOnIn(requestTenantId());
+      doReturn(false)
+          .when(AopTestUtils.<PreviewFeatureService>getUltimateTargetObject(previewFeatureService))
+          .isFeatureEnabled(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS);
+      evictCachedFlag();
+
+      // Act
+      Scenario scenario = importScenario(stixSecurityCoverage);
+
+      // Assert
+      assertThat(scenario.isAwaitingApproval()).isFalse();
     }
 
     @Test
