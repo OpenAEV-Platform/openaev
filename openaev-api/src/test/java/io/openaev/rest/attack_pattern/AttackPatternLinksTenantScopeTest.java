@@ -390,7 +390,8 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
     String id = UUID.randomUUID().toString();
     jdbc.update(
         "INSERT INTO mitigations (mitigation_id, mitigation_name, mitigation_external_id,"
-            + " tenant_id) VALUES (?, ?, ?, ?)",
+            + " mitigation_author, tenant_id)"
+            + " VALUES (?, ?, ?, CAST('COLLECTOR' AS guidance_author_enum), ?)",
         id,
         "attack-pattern-links-" + id,
         "M-" + id,

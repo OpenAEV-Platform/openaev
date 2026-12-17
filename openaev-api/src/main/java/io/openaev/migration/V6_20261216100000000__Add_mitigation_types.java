@@ -32,12 +32,16 @@ public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigratio
             ADD COLUMN IF NOT EXISTS mitigation_details JSONB,
             ADD COLUMN IF NOT EXISTS mitigation_base_criticality VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_criticality VARCHAR(255),
+            ADD COLUMN IF NOT EXISTS mitigation_source VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_author guidance_author_enum,
             ADD COLUMN IF NOT EXISTS mitigation_outdated BOOLEAN NOT NULL DEFAULT false,
             ADD COLUMN IF NOT EXISTS mitigation_injector_contract_id VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_inject_id VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_asset_id VARCHAR(255);
           """);
+      // A collector is the author of what it imports. The new value cannot be used as an enum
+      // value in this transaction, so the check below compares the author as text.
+      statement.execute("ALTER TYPE guidance_author_enum ADD VALUE IF NOT EXISTS 'COLLECTOR'");
       // Action and inject mitigations have no external id: only collector ones do, which the check
       // below keeps. The STIX id, log sources and threat hunting techniques move to
       // mitigation_details: the table was never written to, so there is nothing to copy.
@@ -71,10 +75,10 @@ public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigratio
               FOREIGN KEY (mitigation_security_platform) REFERENCES assets (asset_id)
               ON DELETE CASCADE;
           """);
-      // Each type has its own parent: a collector mitigation has an external id and no author, an
-      // action one a contract, an inject one an inject (and maybe an asset). Action and inject
-      // mitigations are written by a person or the AI, for a control type, and never carry a
-      // collector's ids, so a collector upsert can never match them.
+      // Each type has its own parent: a collector mitigation has an external id and the collector
+      // as author, an action one a contract, an inject one an inject (and maybe an asset). Action
+      // and inject mitigations are written by a person or the AI, for a control type, and never
+      // carry a collector's ids, so a collector upsert can never match them.
       statement.execute(
           """
           ALTER TABLE mitigations
@@ -86,19 +90,21 @@ public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigratio
                 AND mitigation_injector_contract_id IS NULL
                 AND mitigation_inject_id IS NULL
                 AND mitigation_asset_id IS NULL
-                AND mitigation_author IS NULL)
+                AND mitigation_author::text = 'COLLECTOR')
               OR (mitigation_type = 'ACTION'
                 AND mitigation_external_id IS NULL
                 AND mitigation_injector_contract_id IS NOT NULL
                 AND mitigation_inject_id IS NULL
                 AND mitigation_asset_id IS NULL
-                AND mitigation_author IS NOT NULL
+                AND mitigation_author::text IN ('HUMAN', 'AI')
+                AND mitigation_source IS NULL
                 AND mitigation_control_type IS NOT NULL)
               OR (mitigation_type = 'INJECT'
                 AND mitigation_external_id IS NULL
                 AND mitigation_inject_id IS NOT NULL
                 AND mitigation_injector_contract_id IS NULL
-                AND mitigation_author IS NOT NULL
+                AND mitigation_author::text IN ('HUMAN', 'AI')
+                AND mitigation_source IS NULL
                 AND mitigation_control_type IS NOT NULL)
             );
           """);

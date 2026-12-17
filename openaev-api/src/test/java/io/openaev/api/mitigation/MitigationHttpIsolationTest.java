@@ -281,8 +281,9 @@ class MitigationHttpIsolationTest extends IntegrationTest {
     entityManager
         .createNativeQuery(
             "INSERT INTO mitigations"
-                + " (mitigation_id, mitigation_name, mitigation_external_id, tenant_id)"
-                + " VALUES (?1, ?2, ?3, ?4)")
+                + " (mitigation_id, mitigation_name, mitigation_external_id, mitigation_author,"
+                + "  tenant_id)"
+                + " VALUES (?1, ?2, ?3, CAST('COLLECTOR' AS guidance_author_enum), ?4)")
         .setParameter(1, id)
         .setParameter(2, name)
         .setParameter(3, externalId)

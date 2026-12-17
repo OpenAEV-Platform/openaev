@@ -62,12 +62,26 @@ public class MitigationInputFixture {
         null,
         assetId,
         null,
+        null,
         null);
   }
 
   private static MitigationInput collectorInput(
       String name, String description, String externalId) {
     return new MitigationInput(
-        name, description, null, null, null, null, null, null, null, null, null, externalId, null);
+        name,
+        description,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        externalId,
+        "test-collector",
+        null);
   }
 }

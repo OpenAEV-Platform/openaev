@@ -39,6 +39,11 @@ public record MitigationInput(
     @Schema(description = "Id of the mitigation in its collector; collector mitigations only")
         @JsonProperty("mitigation_external_id")
         String externalId,
+    @Schema(
+            description =
+                "The collector that imported it, by name or id; collector mitigations only")
+        @JsonProperty("mitigation_source")
+        String source,
     @ArraySchema(schema = @Schema(type = "string")) @JsonProperty("mitigation_attack_patterns")
         List<String> attackPatternsIds) {
 

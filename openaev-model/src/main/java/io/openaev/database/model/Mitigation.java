@@ -116,7 +116,7 @@ public abstract class Mitigation implements TenantBase {
   @JsonIgnore
   private AssetCriticality criticality;
 
-  // Set by the server only: who wrote the text. Empty for a collector mitigation.
+  // Set by the server only: who wrote the text (a person, the AI or a collector).
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.NAMED_ENUM)
   @Column(name = "mitigation_author")

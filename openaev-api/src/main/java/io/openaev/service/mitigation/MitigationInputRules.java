@@ -36,6 +36,7 @@ public final class MitigationInputRules {
 
   private static void refuseCollectorFields(MitigationInput input) {
     refuse(input.externalId() != null, "mitigation_external_id");
+    refuse(input.source() != null, "mitigation_source");
     refuse(!input.attackPatternsIds().isEmpty(), "mitigation_attack_patterns");
   }
 

@@ -4,10 +4,12 @@ import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.api.mitigation.dto.MitigationOutput;
 import io.openaev.database.model.ActionMitigation;
 import io.openaev.database.model.Asset;
+import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.InjectMitigation;
 import io.openaev.database.model.Mitigation;
 import io.openaev.database.model.SecurityPlatform;
+import java.util.List;
 import java.util.Optional;
 
 public class MitigationMapper {
@@ -16,11 +18,15 @@ public class MitigationMapper {
 
   public static MitigationOutput toOutput(Mitigation mitigation) {
     String externalId = null;
+    String source = null;
+    List<String> attackPatternIds = null;
     String assetId = null;
     String type = ActionMitigation.TYPE;
     if (mitigation instanceof CollectorMitigation collector) {
       type = CollectorMitigation.TYPE;
       externalId = collector.getExternalId();
+      source = collector.getSource();
+      attackPatternIds = collector.getAttackPatterns().stream().map(AttackPattern::getId).toList();
     } else if (mitigation instanceof InjectMitigation inject) {
       type = InjectMitigation.TYPE;
       assetId = Optional.ofNullable(inject.getAsset()).map(Asset::getId).orElse(null);
@@ -42,7 +48,11 @@ public class MitigationMapper {
         mitigation.getDetails(),
         mitigation.getAuthor(),
         mitigation.isOutdated(),
+        mitigation.getBaseCriticality(),
+        mitigation.getCriticality(),
         externalId,
+        source,
+        attackPatternIds,
         assetId,
         mitigation.getUpdatedAt());
   }
@@ -64,6 +74,7 @@ public class MitigationMapper {
     target.setDetails(input.details());
     if (target instanceof CollectorMitigation collector) {
       collector.setExternalId(input.externalId());
+      collector.setSource(input.source());
     }
   }
 }

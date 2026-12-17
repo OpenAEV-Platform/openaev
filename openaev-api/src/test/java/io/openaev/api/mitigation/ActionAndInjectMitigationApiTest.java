@@ -219,7 +219,9 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$[0].mitigation_id").value(written.getId()))
           .andExpect(jsonPath("$[1].mitigation_id").value(collectorMitigation.getId()))
-          .andExpect(jsonPath("$[1].mitigation_type").value(CollectorMitigation.TYPE));
+          .andExpect(jsonPath("$[1].mitigation_type").value(CollectorMitigation.TYPE))
+          .andExpect(jsonPath("$[1].mitigation_author").value(GuidanceAuthor.COLLECTOR.name()))
+          .andExpect(jsonPath("$[1].mitigation_attack_patterns[0]").value(attackPattern.getId()));
     }
 
     @Test
@@ -475,6 +477,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
         input.details(),
         assetId,
         externalId,
+        input.source(),
         attackPatternIds);
   }
 
