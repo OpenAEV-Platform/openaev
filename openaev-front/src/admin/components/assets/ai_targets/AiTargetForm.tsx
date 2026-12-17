@@ -2,7 +2,7 @@ import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent } from 'react';
-import { FormProvider, type SubmitHandler, useForm } from 'react-hook-form';
+import { Controller, FormProvider, type SubmitHandler, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import MarkingFieldController from '../../../../components/fields/MarkingFieldController';
@@ -11,10 +11,14 @@ import TagFieldController from '../../../../components/fields/TagFieldController
 import TextFieldController from '../../../../components/fields/TextFieldController';
 import { useFormatter } from '../../../../components/i18n';
 import { type AiTargetInput } from '../../../../utils/api-types';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { zodImplement } from '../../../../utils/Zod';
 import { CRITICALITY_OPTIONS, criticalityItems } from '../asset-categories';
 import { withoutNullValues } from '../asset-stream-values';
 import useAssetMarkingsPicker from '../useAssetMarkingsPicker';
+import AiTargetCredentialField from './AiTargetCredentialField';
 
 interface Props {
   onSubmit: SubmitHandler<AiTargetInput>;
@@ -69,7 +73,7 @@ const DEFAULT_VALUES: AiTargetInput = {
   ai_target_endpoint: '',
   ai_target_model: '',
   ai_target_system_prompt: '',
-  ai_target_token: '',
+  ai_target_credential: null,
   asset_criticality: 'UNKNOWN',
   asset_description: '',
   asset_tags: [],
@@ -86,6 +90,8 @@ const AiTargetForm: FunctionComponent<Props> = ({
   const theme = useTheme();
 
   const { showMarkings, withMarkings } = useAssetMarkingsPicker();
+  const ability = useAbility();
+  const showCredential = useIsFeatureEnabled('CREDENTIAL_ASSET') && ability.can(ACTIONS.ACCESS, SUBJECTS.CREDENTIALS);
 
   const methods = useForm<AiTargetInput>({
     mode: 'onTouched',
@@ -97,7 +103,7 @@ const AiTargetForm: FunctionComponent<Props> = ({
         ai_target_endpoint: z.string().optional().nullable(),
         ai_target_model: z.string().optional().nullable(),
         ai_target_system_prompt: z.string().optional().nullable(),
-        ai_target_token: z.string().optional().nullable(),
+        ai_target_credential: z.string().optional().nullable(),
         ai_target_configuration: z.record(z.string(), z.unknown()).optional(),
         asset_criticality: z.enum(CRITICALITY_OPTIONS).optional(),
         asset_description: z.string().optional(),
@@ -147,12 +153,15 @@ const AiTargetForm: FunctionComponent<Props> = ({
         <TextFieldController name="ai_target_endpoint" label={t('Endpoint URL')} placeholder="https://api.openai.com/v1" />
         <TextFieldController name="ai_target_model" label={t('Model')} placeholder="gpt-4o" />
         <TextFieldController name="ai_target_system_prompt" label={t('System prompt (optional)')} multiline rows={3} />
-        <TextFieldController
-          name="ai_target_token"
-          type="password"
-          label={t('API token (optional)')}
-          helperText={t('Credential used to reach the target. Leave empty for targets that require no authentication.')}
-        />
+        {showCredential && (
+          <Controller
+            control={methods.control}
+            name="ai_target_credential"
+            render={({ field }) => (
+              <AiTargetCredentialField value={field.value} onChange={field.onChange} disabled={isSubmitting} />
+            )}
+          />
+        )}
         <TextFieldController name="asset_description" label={t('Description')} multiline rows={2} />
         <TagFieldController name="asset_tags" label={t('Tags')} />
         {showMarkings && (

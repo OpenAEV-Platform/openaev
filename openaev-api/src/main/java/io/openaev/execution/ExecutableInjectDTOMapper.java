@@ -5,7 +5,6 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.utils.mapper.AssetGroupMapper;
 import io.openaev.utils.mapper.EndpointMapper;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +30,10 @@ public class ExecutableInjectDTOMapper {
       assetsToExecute =
           injectService.resolveAllAssetsToExecute(executableInject.getInjection().getInject());
     }
+    List<String> credentialReferenceIds =
+        executableInject.credentialReferenceIds(
+            injectService.targetsSentToInjector(
+                executableInject.getInjection().getInject(), assetsToExecute));
     return ExecutableInjectDTO.builder()
         .injection(executableInject.getInjection())
         .assets(
@@ -51,9 +54,7 @@ public class ExecutableInjectDTOMapper {
         .attachments(
             authorisationCode != null
                 ? ExecutableInjectDTO.Attachments.builder()
-                    .credentialReferences(
-                        Objects.requireNonNullElse(
-                            executableInject.getSecretReferenceIds(), List.of()))
+                    .credentialReferences(credentialReferenceIds)
                     .documentIds(List.copyOf(documentIds))
                     .authorisationCode(authorisationCode)
                     .build()

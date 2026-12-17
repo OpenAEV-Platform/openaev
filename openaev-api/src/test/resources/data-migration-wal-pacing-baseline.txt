@@ -103,3 +103,4 @@ V6_20261112060000000__Add_tenant_id_to_execution_traces | released | paces with 
 V6_20261112130000000__Rename_default_vulnerability_expectations | released | shipped before the rule, found UPDATE injects
 V6_20261126100000000__Fix_inject_status_sent_date_precision | released | raises the precision of a timestamp column, which PostgreSQL does without rewriting the table
 V6_20261130100000000__Move_legacy_admins_to_admin_groups | bounded | deletes only the sessions of the users that held the legacy admin flag, a handful of accounts
+V6_20261209120100000__Remove_ai_target_token_from_inject_content | bounded | rewrites only the injects of AI targets that still carry a token, a recent feature with few injects
