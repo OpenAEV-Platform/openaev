@@ -72,12 +72,27 @@ tenant-prefixed form `/api/tenants/{tenantId}/…`.
 | `POST snapshot/{attack,vulnerability}-observations/search` (dev feature `BULK_SNAPSHOT_EXPORT`) | `SnapshotObservationApi` | `SnapshotObservationService` → `searchCursorPaged` |
 
 
-**🔴 TODO: challlenge this statement:** 
 **Related, but not an engine read:** `GET custom-dashboards/{customDashboardId}` (and the home,
 scenario and simulation `…/dashboard` GETs) return the dashboard **definition** from SQL: its widgets
 and their configuration. The page then calls the endpoints above for the data. These GETs need no
-engine filter. But widget filters can hold ids chosen by the author (e.g. an asset id): still to check
-whether a widget configuration pointing at a hidden asset reveals anything.
+engine filter.
+
+A widget filter can hold ids chosen by the author, such as the id of a hidden asset. What the reader
+gets from it:
+
+- **The opaque id only.** The definition carries no name. The frontend resolves the label with
+  `POST /api/assets/options` (`AssetService.getOptionsByIds` → `assetRepository.findAllById`), a SQL
+  read of `assets`, the root table of the marking rewrite: a hidden id resolves to no option.
+- **No data.** The data endpoints remove hidden ids from `eq` / `not_eq` filter values, and the
+  reader filter is ANDed with the widget filter, so a widget filtered on a hidden asset returns
+  nothing and cannot be used to probe it.
+- **Not covered by marking:** text the author wrote in a widget or dashboard title (an asset name
+  typed by hand). That holds for any resource and is not an engine matter.
+
+Pinned by `AssetOptionsMarkingIsolationTest`: a reader cleared `TLP:GREEN` POSTs a GREEN and a RED
+asset id to `/api/assets/options` and gets the GREEN option only. The test passes; it has not been
+run with the marking turned off to see the RED id come back. Filters on other types (scenarios,
+teams, tags) resolve through their own `/options` endpoints and are outside this question.
 
 ## 2) Delivery steps
 
