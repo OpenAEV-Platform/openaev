@@ -17,8 +17,19 @@ public record MarkingPaths(List<List<String>> paths) {
   public static final MarkingPaths UNMARKED = new MarkingPaths(List.of());
 
   private static final Comparator<List<String>> ORDER =
-      Comparator.<List<String>>comparingInt(List::size)
-          .thenComparing(path -> String.join(",", path));
+      (left, right) -> {
+        int size = Integer.compare(left.size(), right.size());
+        if (size != 0) {
+          return size;
+        }
+        for (int index = 0; index < left.size(); index++) {
+          int entry = left.get(index).compareTo(right.get(index));
+          if (entry != 0) {
+            return entry;
+          }
+        }
+        return 0;
+      };
 
   public MarkingPaths {
     paths = List.copyOf(paths);
