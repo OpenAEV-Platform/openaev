@@ -29,7 +29,8 @@ public class OpenAEVExecutorContextService extends ExecutorContextService {
       String agentId,
       Endpoint.PLATFORM_TYPE platform,
       Endpoint.PLATFORM_ARCH arch,
-      String token) {
+      String token,
+      String injectAuthorisation) {
     Injector injector = injectorOf(inject);
 
     return switch (platform) {
@@ -43,6 +44,7 @@ public class OpenAEVExecutorContextService extends ExecutorContextService {
             agentId,
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
@@ -56,14 +58,16 @@ public class OpenAEVExecutorContextService extends ExecutorContextService {
       @NotNull final Inject inject,
       @NotNull final Endpoint assetEndpoint,
       @NotNull final Agent agent,
-      @NotNull final String token) {
+      @NotNull final String token,
+      final String injectAuthorisation) {
     Endpoint.PLATFORM_TYPE platform = assetEndpoint.getPlatform();
     Endpoint.PLATFORM_ARCH arch = assetEndpoint.getArch();
     if (platform == null) {
       throw new RuntimeException("Unsupported null platform");
     }
     AssetAgentJob assetAgentJob = new AssetAgentJob();
-    assetAgentJob.setCommand(computeCommand(inject, agent.getId(), platform, arch, token));
+    assetAgentJob.setCommand(
+        computeCommand(inject, agent.getId(), platform, arch, token, injectAuthorisation));
     assetAgentJob.setAgent(agent);
     assetAgentJob.setInject(inject);
     assetAgentJob.setTenant(inject.getTenant());

@@ -1,5 +1,6 @@
 package io.openaev.integration.impl.injectors.openaev;
 
+import static io.openaev.executors.ExecutorHelper.INJECT_AUTHORISATION;
 import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.MDE_EXECUTOR_NAME;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_NAME;
 
@@ -171,7 +172,9 @@ final class OpenaevImplantCommandBuilder {
             + " validation task - inject #{inject} - agent #{agent} - safe to ignore - will"
             + " self-delete after execution';$implantArgs = '--uri ' + $server + ' --token ' +"
             + " $token + ' --unsecured-certificate ' + $unsecured_certificate + ' --with-proxy ' +"
-            + " $with_proxy + ' --agent-id #{agent} --inject-id #{inject} --tenant-id"
+            + " $with_proxy + ' --agent-id #{agent} --inject-id #{inject}"
+            + INJECT_AUTHORISATION
+            + " --tenant-id"
             + " #{tenant}';$action = New-ScheduledTaskAction -Execute \"$location\\$filename\""
             + " -Argument $implantArgs;$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM'"
             + " -LogonType ServiceAccount -RunLevel Highest;$settings ="
@@ -219,7 +222,9 @@ final class OpenaevImplantCommandBuilder {
             + " Outbound -Program \"$location\\$filename\" -Action Allow | Out-Null;$proc=Start-Process"
             + " -FilePath \"$location\\$filename\" -ArgumentList \"--uri $server --token $token"
             + " --unsecured-certificate $unsecured_certificate --with-proxy $with_proxy --agent-id"
-            + " #{agent} --inject-id #{inject} --tenant-id #{tenant}\" -WindowStyle hidden -PassThru;"
+            + " #{agent} --inject-id #{inject}"
+            + INJECT_AUTHORISATION
+            + " --tenant-id #{tenant}\" -WindowStyle hidden -PassThru;"
             + "if(-not $proc.WaitForExit("
             + (timeoutSeconds * 1000L)
             + ")){Stop-Process -Id $proc.Id -Force;exit 124};"
@@ -248,7 +253,9 @@ final class OpenaevImplantCommandBuilder {
             + dlUri("linux", arch.name())
             + " > $location/$filename;chmod +x $location/$filename;$location/$filename --uri"
             + " $server --token $token --unsecured-certificate $unsecured_certificate --with-proxy"
-            + " $with_proxy --agent-id #{agent} --inject-id #{inject} --tenant-id #{tenant} & pid=$!;"
+            + " $with_proxy --agent-id #{agent} --inject-id #{inject}"
+            + INJECT_AUTHORISATION
+            + " --tenant-id #{tenant} & pid=$!;"
             + waitForImplant(timeoutSeconds));
   }
 
@@ -276,7 +283,9 @@ final class OpenaevImplantCommandBuilder {
             + dlUri("macos", arch.name())
             + " > $location/$filename;chmod +x $location/$filename;$location/$filename --uri"
             + " $server --token $token --unsecured-certificate $unsecured_certificate --with-proxy"
-            + " $with_proxy --agent-id #{agent} --inject-id #{inject} --tenant-id #{tenant} & pid=$!;"
+            + " $with_proxy --agent-id #{agent} --inject-id #{inject}"
+            + INJECT_AUTHORISATION
+            + " --tenant-id #{tenant} & pid=$!;"
             + waitForImplant(timeoutSeconds));
   }
 

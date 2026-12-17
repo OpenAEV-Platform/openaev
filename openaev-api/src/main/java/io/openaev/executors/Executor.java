@@ -96,9 +96,9 @@ public class Executor {
    * the publish. Runs inside the caller's current transaction; opens none itself.
    */
   private ExternalPublish prepareExternalPublish(
-      ExecutableInject executableInject, Injector injector) throws Exception {
+      ExecutableInject executableInject, Injector injector, String authorisationCode)
+      throws Exception {
     Inject inject = executableInject.getInjection().getInject();
-    String authorisationCode = injectService.getAuthorisationCodeIfNeeded(executableInject);
     Set<String> documentIds = injectService.injectDocumentIds(inject);
     String jsonInject =
         mapper.writeValueAsString(
@@ -234,14 +234,20 @@ public class Executor {
         this.injectStatusService.initializeInjectStatus(inject.getId(), EXECUTING);
     inject.setStatus(updatedStatus);
     ResolvedAssetsToExecute resolvedAssets = resolvedAssetsToExecute(executableInject, inject);
-    if (Boolean.TRUE.equals(injectorContract.getNeedsExecutor())) {
-      this.executionExecutorService.launchExecutorContext(inject, resolvedAssets);
+    boolean needsExecutor = Boolean.TRUE.equals(injectorContract.getNeedsExecutor());
+    String authorisationCode =
+        needsExecutor || injector.isExternal()
+            ? injectService.getAuthorisationCodeIfNeeded(executableInject)
+            : null;
+    if (needsExecutor) {
+      this.executionExecutorService.launchExecutorContext(
+          inject, resolvedAssets, authorisationCode);
     } else {
       this.executionExecutorService.saveInjectorTargetsTraces(resolvedAssets, updatedStatus);
     }
     if (injector.isExternal()) {
       return ExecutionPhase1Result.pendingPublish(
-          prepareExternalPublish(executableInject, injector));
+          prepareExternalPublish(executableInject, injector, authorisationCode));
     } else {
       return ExecutionPhase1Result.completed(executeInternal(executableInject, injector));
     }

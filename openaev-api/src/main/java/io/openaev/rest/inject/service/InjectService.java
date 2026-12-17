@@ -98,7 +98,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.*;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -1264,27 +1263,6 @@ public class InjectService {
     return injects;
   }
 
-  /**
-   * Check if the user is allowed to operate on the injects based on security challenge
-   *
-   * @param injects the injects to check
-   * @param authoriseFunction the function to check if the user has the relevant privilege on
-   *     injects
-   * @return List of all authorised Injects
-   */
-  public InjectAuthorisationResult authorise(
-      List<Inject> injects, BiFunction<SecurityExpression, String, Boolean> authoriseFunction) {
-    InjectAuthorisationResult result = new InjectAuthorisationResult();
-    for (Inject inject : injects) {
-      if (authoriseFunction.apply(getAmbientSecurityExpression(), inject.getId())) {
-        result.addAuthorised(inject);
-      } else {
-        result.addUnauthorised(inject);
-      }
-    }
-    return result;
-  }
-
   public Inject updateInject(
       @NotBlank final String injectId, @jakarta.validation.constraints.NotNull InjectInput input) {
     Inject inject =
@@ -2295,18 +2273,29 @@ public class InjectService {
 
   /**
    * Creates and stores a fresh authorisation code when the inject carries secret references or
-   * documents; only its hash is stored.
+   * documents; only its hash is stored. The injector and the agents of one execution share it.
    *
+   * @param executableInject Executable inject
    * @return the raw authorisation code, or {@code null} when the inject has neither
    */
   public String getAuthorisationCodeIfNeeded(ExecutableInject executableInject) {
-    Inject inject = executableInject.getInjection().getInject();
     boolean hasSecretReferences =
         executableInject.getSecretReferenceIds() != null
             && !executableInject.getSecretReferenceIds().isEmpty();
-    if (!hasSecretReferences && injectDocumentIds(inject).isEmpty()) {
+    if (!hasSecretReferences
+        && injectDocumentIds(executableInject.getInjection().getInject()).isEmpty()) {
       return null;
     }
+    return createAuthorisationCode(executableInject.getInjection().getInject());
+  }
+
+  /**
+   * Creates and stores a fresh authorisation code for the inject, replacing the previous one; only
+   * its hash is stored. For launches that need a code whatever the inject carries (Caldera).
+   *
+   * @return the raw authorisation code
+   */
+  public String createAuthorisationCode(Inject inject) {
     String rawCode = UUID.randomUUID().toString();
     String hashedCode = hashWithSHA256(rawCode);
 

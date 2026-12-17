@@ -13,11 +13,16 @@ public abstract class ExecutorContextService {
 
   /** Launches the inject on one agent: called for each agent the batch launch did not take. */
   public abstract void launchExecutorSubprocess(
-      Inject inject, Endpoint assetEndpoint, Agent agent, String token) throws AgentException;
+      Inject inject, Endpoint assetEndpoint, Agent agent, String token, String injectAuthorisation)
+      throws AgentException;
 
   /** Launches the inject on all the agents at once. Returns the agents it took. */
   public List<Agent> launchBatchExecutorSubprocess(
-      Inject inject, InjectStatus injectStatus, Set<Agent> agents, String token) {
+      Inject inject,
+      InjectStatus injectStatus,
+      Set<Agent> agents,
+      String token,
+      String injectAuthorisation) {
     return List.of();
   }
 
