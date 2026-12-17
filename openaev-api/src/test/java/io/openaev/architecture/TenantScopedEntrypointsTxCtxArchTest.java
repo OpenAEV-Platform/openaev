@@ -139,7 +139,6 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.document.DocumentApi#documentTags",
           "io.openaev.rest.document.DocumentApi#updateDocumentInformation",
           "io.openaev.rest.document.DocumentApi#downloadDocument",
-          "io.openaev.rest.document.DocumentApi#downloadDocumentForAgent",
           "io.openaev.rest.document.DocumentApi#deleteDocument",
           // documents (v2): the player lists walk the article and challenge documents through
           // DocumentService#getPlayerDocuments and the player download serves one of them; a lost
