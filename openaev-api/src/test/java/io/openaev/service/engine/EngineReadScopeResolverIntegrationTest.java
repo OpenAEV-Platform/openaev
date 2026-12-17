@@ -369,11 +369,12 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given BYPASS in the default tenant only, should not clear tenant B's markings")
-    void given_bypassInDefaultTenantOnly_should_notClearTenantB() throws Exception {
+    @DisplayName("given BYPASS in the default tenant only, should clear no marking in either tenant")
+    void given_bypassInDefaultTenantOnly_should_clearNoMarking() throws Exception {
       // -- ARRANGE --
-      // BYPASS in the default tenant clears its markings there; tenant B is only read with
-      // ACCESS_ASSETS and no clearance, so its marked asset stays hidden.
+      // BYPASS does not widen the marking clearance (see MarkingClearanceCacheManager): in the
+      // default tenant the reader still holds TLP:GREEN only, so RED stays hidden, and tenant B's
+      // marked asset stays hidden too.
       tenantHelper.grantCapabilitiesInTenant(DEFAULT_TENANT, Set.of(Capability.BYPASS));
       clearanceCache.evictForUser(userId);
       TxCtx bothTenants = TxCtx.forTenants(List.of(DEFAULT_TENANT, tenantB));
@@ -384,9 +385,10 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
       List<String> restAssets = searchEndpointIds(DEFAULT_TENANT + "," + tenantB);
 
       // -- ASSERT --
+      assertThat(scope.tenantRules().get(DEFAULT_TENANT).hiddenAssetIds()).contains(red);
       assertThat(scope.tenantRules().get(tenantB).hiddenAssetIds()).contains(tenantBGreen);
-      assertThat(dashboardAssets).contains(red, green).doesNotContain(tenantBGreen);
-      assertThat(restAssets).contains(red, green).doesNotContain(tenantBGreen);
+      assertThat(dashboardAssets).contains(green).doesNotContain(red, tenantBGreen);
+      assertThat(restAssets).contains(green).doesNotContain(red, tenantBGreen);
     }
   }
 
