@@ -177,8 +177,7 @@ public final class ChainingMarkings {
   }
 
   /**
-   * The marking an input or step-data JSON carries; unmarked when it carries none. A flat list of
-   * ids, written before markings had paths, is one path.
+   * The marking an input or step-data JSON carries; unmarked when it carries none.
    *
    * @throws IllegalStateException when the JSON holds a marking that cannot be read: reading it as
    *     unmarked would show the step and what it produced to every reader
@@ -207,12 +206,11 @@ public final class ChainingMarkings {
   }
 
   /**
-   * The paths a JSON value holds: a list of paths, or a flat list of ids (one path). Unmarked when
-   * the value is null.
+   * The paths a JSON value holds: a list of paths. Unmarked when the value is null.
    *
-   * @throws IllegalStateException when it is neither, or holds an empty list, an empty path or a
-   *     blank id: unmarked is always stored as null, and {@code marking_level_paths_allowed} hides
-   *     such a row
+   * @throws IllegalStateException when it is not a list of paths, or holds an empty list, an empty
+   *     path or a blank id: unmarked is always stored as null, and {@code
+   *     marking_level_paths_allowed} hides such a row
    */
   public static MarkingPaths fromJsonArray(String json) {
     return json == null ? MarkingPaths.UNMARKED : fromJsonArray(JsonParser.parseString(json));
@@ -231,9 +229,6 @@ public final class ChainingMarkings {
       throw new IllegalStateException("Unreadable " + KEY + ": not an array");
     }
     List<JsonElement> elements = markings.getAsJsonArray().asList();
-    if (!elements.isEmpty() && elements.stream().allMatch(JsonElement::isJsonPrimitive)) {
-      return checked(List.of(elements.stream().map(JsonElement::getAsString).toList()));
-    }
     List<List<String>> paths = new ArrayList<>();
     for (JsonElement path : elements) {
       if (!path.isJsonArray()

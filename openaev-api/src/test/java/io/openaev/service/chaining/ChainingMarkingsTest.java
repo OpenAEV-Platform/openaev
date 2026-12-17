@@ -81,16 +81,6 @@ class ChainingMarkingsTest {
   class FromJson {
 
     @Test
-    @DisplayName("reads a flat list of ids, written before paths existed, as one path")
-    void given_flatList_should_returnOnePath() {
-      // Arrange
-      String json = "{\"Port\":\"445\",\"_chaining_markings\":[\"b\",\"a\"]}";
-
-      // Act / Assert
-      assertThat(ChainingMarkings.fromJson(json).paths()).containsExactly(List.of("a", "b"));
-    }
-
-    @Test
     @DisplayName("reads a list of paths, each sorted, shortest first")
     void given_listOfPaths_should_returnThemSorted() {
       // Arrange
@@ -122,6 +112,7 @@ class ChainingMarkingsTest {
           "{\"_chaining_markings\":[\"\"]}",
           "{\"_chaining_markings\":[{\"id\":\"red\"}]}",
           "{\"_chaining_markings\":[[\"red\"],\"amber\"]}",
+          "{\"_chaining_markings\":[\"red\",\"amber\"]}",
           "{\"_chaining_markings\":[\"red\"",
         })
     @DisplayName("refuses a marking it cannot read rather than reading it as unmarked")

@@ -42,9 +42,6 @@ steps | growing | chaining runtime state, one set of rows per inject run
 steps_delay_queue | growing | chaining runtime state, one set of rows per inject run
 conditions | growing | chaining runtime state, one set of rows per inject run
 autonomous_events | growing | chaining runtime state, one set of rows per inject run
-workflow_state_entries | growing | chaining runtime state, one set of rows per inject run
-attackpath_execution | growing | chaining runtime state, one set of rows per inject run
-attackpath_finding | growing | chaining runtime state, one set of rows per inject run
 security_coverages | growing | one row per coverage import or per send: grows with use
 security_coverage_send_job | growing | one row per coverage import or per send: grows with use
 spring_session | growing | one row per login session: grows with every sign-in

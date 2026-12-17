@@ -82,8 +82,9 @@ order (driver 3), with one predicate per row (driver 4).
   twice.
 - **Storage.** `attackpath_execution.marking_levels`, `attackpath_finding.marking_levels` and
   `workflow_state_entries.chaining_marking_ids` become JSON lists of paths; `step_data._chaining_markings` holds
-  a list of paths and still reads the former flat list as one path. `NULL` stays unmarked; an empty list is never
-  written. The type change rewrites growing tables, so it follows ADR-023 (paced, resumable).
+  a list of paths, and a flat list of ids is refused as unreadable. `NULL` stays unmarked; an empty list is never
+  written. Each column is dropped and added again as `jsonb` (nullable, no default): catalog-only changes, no
+  rewrite. The MARKING feature is in development and no customer has used it, so no value is converted.
 - **Read.** Visible when one path is contained in the levels the clearance covers, computed once per statement as
   today; the slow fallback stays per path. JSON was measured against a child table with one row per path
   (100 000 rows, 1 to 27 paths): reading one simulation went from about 3 ms today to 9 to 15 ms in JSON and
@@ -103,14 +104,14 @@ order (driver 3), with one predicate per row (driver 4).
 - The paths of a step multiply with the values it consumes; most rows keep a single path, but the worst case
   grows with the chain.
 - The filter costs 3 to 5 times today's on the attack path, a few milliseconds per page.
-- A paced migration of three growing tables, though it only rewrites the rows that hold a marking.
-- During a rolling upgrade, a trigger converts what a node of the previous release writes until the swap. After
-  it, that node fails on these columns (an error, never a wrong marking) until it is upgraded.
+- The columns are dropped and added again: the rows that held a marking under the former `text[]` format are
+  unmarked after the migration, and simulations run with `MARKING` on must be relaunched. A node of the previous
+  release fails on these columns until it is upgraded (an error, never a wrong marking).
 
 ### Neutral
 
 - Only rows written since the attack path marking (3.261210.0) with `MARKING` on hold a value; every other row is
-  `NULL` and stays unmarked, so the migration converts few rows. Step data written before keeps its flat list,
-  read as one path.
+  `NULL` and stays unmarked, and nothing is converted. Step data written with a flat list of ids is refused, not
+  read.
 - No REST contract change; the Findings menu is still not covered (ADR-026, issue #9978).
 - Nothing changes with `MARKING` off.
