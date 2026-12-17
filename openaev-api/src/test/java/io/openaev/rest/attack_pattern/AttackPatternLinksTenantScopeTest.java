@@ -2,8 +2,8 @@ package io.openaev.rest.attack_pattern;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.rest.attack_pattern.AttackPatternApi.ATTACK_PATTERN_URI;
-import static io.openaev.rest.mitigation.MitigationApi.MITIGATION_URI;
-import static io.openaev.rest.mitigation.MitigationApi.TENANT_MITIGATION_URI;
+import static io.openaev.api.mitigation.MitigationApi.MITIGATION_URI;
+import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;

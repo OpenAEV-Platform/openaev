@@ -240,7 +240,7 @@ import io.openaev.rest.lessons.ExerciseLessonsApi;
 import io.openaev.rest.lessons.ScenarioLessonsApi;
 import io.openaev.rest.lessons_template.LessonsTemplateApi;
 import io.openaev.rest.mapper.MapperApi;
-import io.openaev.rest.mitigation.MitigationApi;
+import io.openaev.api.mitigation.MitigationApi;
 import io.openaev.rest.payload.PayloadApi;
 import io.openaev.rest.payload.service.PayloadCreationService;
 import io.openaev.rest.payload.service.PayloadService;

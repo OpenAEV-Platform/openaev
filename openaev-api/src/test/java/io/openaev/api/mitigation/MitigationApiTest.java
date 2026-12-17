@@ -1,8 +1,8 @@
-package io.openaev.rest.mitigation;
+package io.openaev.api.mitigation;
 
 import static io.openaev.config.TenantUriUtils.TENANT_ID_PATH_VARIABLE;
-import static io.openaev.rest.mitigation.MitigationApi.MITIGATION_URI;
-import static io.openaev.rest.mitigation.MitigationApi.TENANT_MITIGATION_URI;
+import static io.openaev.api.mitigation.MitigationApi.MITIGATION_URI;
+import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createDefaultMitigationInput;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationInput;
@@ -21,7 +21,7 @@ import io.openaev.database.model.Capability;
 import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.CollectorMitigationRepository;
-import io.openaev.rest.mitigation.form.MitigationUpsertInput;
+import io.openaev.api.mitigation.dto.MitigationUpsertInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RowTenantScope;
@@ -162,7 +162,7 @@ class MitigationApiTest extends IntegrationTest {
     }
 
     @ParameterizedTest(name = "{0} on the {1} URL")
-    @MethodSource("io.openaev.rest.mitigation.MitigationApiTest#everyWrite")
+    @MethodSource("io.openaev.api.mitigation.MitigationApiTest#everyWrite")
     @WithMockUser
     @DisplayName("Given a member with the capability, should apply the write")
     void given_memberWithWriteCapability_should_applyTheWrite(Write write, UrlForm form)
@@ -184,7 +184,7 @@ class MitigationApiTest extends IntegrationTest {
   class Administrator {
 
     @ParameterizedTest(name = "{0} on the {1} URL")
-    @MethodSource("io.openaev.rest.mitigation.MitigationApiTest#everyWrite")
+    @MethodSource("io.openaev.api.mitigation.MitigationApiTest#everyWrite")
     @WithMockUser(isAdmin = true)
     @DisplayName("Given an administrator, should apply the write")
     void given_administrator_should_applyTheWrite(Write write, UrlForm form) throws Exception {

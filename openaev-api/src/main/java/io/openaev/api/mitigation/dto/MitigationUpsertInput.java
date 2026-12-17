@@ -1,4 +1,4 @@
-package io.openaev.rest.mitigation.form;
+package io.openaev.api.mitigation.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.ArrayList;

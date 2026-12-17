@@ -1,4 +1,4 @@
-package io.openaev.rest.mitigation.form;
+package io.openaev.api.mitigation.dto;
 
 import static io.openaev.config.AppConfig.MANDATORY_MESSAGE;
 

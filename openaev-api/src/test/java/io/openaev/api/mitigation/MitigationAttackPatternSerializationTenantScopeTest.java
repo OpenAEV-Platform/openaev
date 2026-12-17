@@ -1,4 +1,4 @@
-package io.openaev.rest.mitigation;
+package io.openaev.api.mitigation;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;

@@ -535,12 +535,12 @@ MeApi.updatePassword -> User.teams | NOT ESTABLISHED | read 2026-12-02, not meas
 MeApi.updateProfile -> User.isPlayer() | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
 MeApi.updateProfile -> User.tags | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
 MeApi.updateProfile -> User.teams | NOT ESTABLISHED | read 2026-12-02, not measured: loaded inside the transaction: hydrateUserForResponse initialises teams and tags (RestBehavior.java:972-977), isPlayer reads the initialised teams (User.java:503), every handler is @Transactional (MeApi.java)
-MitigationApi.createMitigation -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
+MitigationApi.createMitigation -> CollectorMitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
 MitigationApi.injectorContracts -> AttackPattern.killChainPhases | NOT ESTABLISHED | not written by any measured test response
-MitigationApi.mitigation -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
-MitigationApi.mitigations -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
-MitigationApi.updateMitigation -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
-MitigationApi.upsertMitigation -> Mitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
+MitigationApi.mitigation -> CollectorMitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
+MitigationApi.mitigations -> CollectorMitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
+MitigationApi.updateMitigation -> CollectorMitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
+MitigationApi.upsertMitigation -> CollectorMitigation.attackPatterns | ATTENUATED | measured: initialised inside the transaction whenever written
 OrganizationApi.createOrganization -> Communication.getExercise() | NOT ESTABLISHED | not written by any measured test response
 OrganizationApi.createOrganization -> Communication.users | NOT ESTABLISHED | not written by any measured test response
 OrganizationApi.createOrganization -> ContractOutputElement.tags | NOT ESTABLISHED | not written by any measured test response

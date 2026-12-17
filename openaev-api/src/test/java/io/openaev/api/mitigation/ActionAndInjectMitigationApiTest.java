@@ -2,7 +2,7 @@ package io.openaev.api.mitigation;
 
 import static io.openaev.api.mitigation.ActionMitigationApi.ACTION_MITIGATIONS_URL;
 import static io.openaev.api.mitigation.InjectMitigationApi.INJECT_MITIGATIONS_URL;
-import static io.openaev.rest.mitigation.MitigationApi.TENANT_MITIGATION_URI;
+import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationWriteInput;

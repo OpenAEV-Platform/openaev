@@ -1,4 +1,4 @@
-package io.openaev.rest.mitigation;
+package io.openaev.api.mitigation;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.helper.StreamHelper.fromIterable;
@@ -18,9 +18,9 @@ import io.openaev.database.specification.AttackPatternSpecification;
 import io.openaev.rest.attack_pattern.AttackPatternInitializer;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
-import io.openaev.rest.mitigation.form.MitigationCreateInput;
-import io.openaev.rest.mitigation.form.MitigationUpdateInput;
-import io.openaev.rest.mitigation.form.MitigationUpsertInput;
+import io.openaev.api.mitigation.dto.MitigationCreateInput;
+import io.openaev.api.mitigation.dto.MitigationUpdateInput;
+import io.openaev.api.mitigation.dto.MitigationUpsertInput;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;

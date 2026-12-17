@@ -1,4 +1,4 @@
-package io.openaev.rest.mitigation;
+package io.openaev.api.mitigation;
 
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationInput;
