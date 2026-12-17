@@ -13,7 +13,6 @@ import { useFormatter } from '../../../../components/i18n';
 import { type AiTargetInput } from '../../../../utils/api-types';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { zodImplement } from '../../../../utils/Zod';
 import { CRITICALITY_OPTIONS, criticalityItems } from '../asset-categories';
 import { withoutNullValues } from '../asset-stream-values';
@@ -91,7 +90,7 @@ const AiTargetForm: FunctionComponent<Props> = ({
 
   const { showMarkings, withMarkings } = useAssetMarkingsPicker();
   const ability = useAbility();
-  const showCredential = useIsFeatureEnabled('CREDENTIAL_ASSET') && ability.can(ACTIONS.ACCESS, SUBJECTS.CREDENTIALS);
+  const showCredential = ability.can(ACTIONS.ACCESS, SUBJECTS.CREDENTIALS);
 
   const methods = useForm<AiTargetInput>({
     mode: 'onTouched',
