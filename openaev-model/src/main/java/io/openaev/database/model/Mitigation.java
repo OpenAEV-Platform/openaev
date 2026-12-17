@@ -34,8 +34,6 @@ import org.hibernate.type.SqlTypes;
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "mitigation_type")
 @EntityListeners(ModelBaseListener.class)
-// mitigations is scoped by the statement inspector (can_access_tenant), which gates every tenant
-// table but the self-isolated ones.
 public abstract class Mitigation implements TenantBase {
 
   @Id

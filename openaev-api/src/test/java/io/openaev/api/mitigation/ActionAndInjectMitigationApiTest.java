@@ -213,6 +213,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
     void given_existingMitigation_should_listItFirst() throws Exception {
       // Arrange
       ActionMitigation written = createActionMitigation("Template");
+      String attackPatternId = collectorMitigation.getAttackPatterns().getFirst().getId();
 
       // Act & Assert
       mvc.perform(get(actionMitigationsUri()))
@@ -221,7 +222,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
           .andExpect(jsonPath("$[1].mitigation_id").value(collectorMitigation.getId()))
           .andExpect(jsonPath("$[1].mitigation_type").value(CollectorMitigation.TYPE))
           .andExpect(jsonPath("$[1].mitigation_author").value(GuidanceAuthor.COLLECTOR.name()))
-          .andExpect(jsonPath("$[1].mitigation_attack_patterns[0]").value(attackPattern.getId()));
+          .andExpect(jsonPath("$[1].mitigation_attack_patterns[0]").value(attackPatternId));
     }
 
     @Test
