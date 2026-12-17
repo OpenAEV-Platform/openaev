@@ -1,4 +1,4 @@
-import { Button, Chip, IconButton, Spinner, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { Button, Chip, IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
 import { DeleteOutlined } from '@mui/icons-material';
 import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText } from '@mui/material';
 import { FileChartOutline } from 'mdi-material-ui';
@@ -170,7 +170,7 @@ const ReportingGenerationsTab: FunctionComponent<Props> = ({ generations, onRelo
           hint={t('Generate the report to produce its first downloadable output.')}
         />
         {canManage && onGenerate && (
-          <Button type="button" startIcon={generating ? <Spinner size="sm" tone="inherit" /> : undefined} disabled={generating} onClick={onGenerate} style={{ marginTop: -3 }}>
+          <Button type="button" loading={generating} onClick={onGenerate} style={{ marginTop: -3 }}>
             {generating ? t('Generating...') : t('Generate now')}
           </Button>
         )}

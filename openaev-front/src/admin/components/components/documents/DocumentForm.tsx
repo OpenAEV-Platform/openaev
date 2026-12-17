@@ -1,4 +1,4 @@
-import { Button, Spinner } from '@filigran/design-system';
+import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -119,7 +119,7 @@ const DocumentForm: FunctionComponent<Props> = ({
           <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
             {t('Cancel')}
           </Button>
-          <Button startIcon={isSubmitting && <Spinner size="md" />} type="submit" disabled={!isDirty || isSubmitting}>
+          <Button loading={isSubmitting} type="submit" disabled={!isDirty}>
             {editing ? t('Update') : t('Create')}
           </Button>
         </div>
