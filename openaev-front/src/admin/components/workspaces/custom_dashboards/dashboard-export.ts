@@ -1,5 +1,6 @@
 import { toBlob } from 'html-to-image';
 
+import { exportPixelRatio } from '../../../../utils/exportPixelRatio';
 import { download } from '../../../../utils/utils';
 
 export type DashboardFormat = 'png' | 'pdf';
@@ -88,10 +89,13 @@ const captureGrid = async (grid: HTMLElement, backgroundColor: string, signal: A
       timer = setTimeout(() => {
         reject(new Error('Dashboard capture timed out'));
       }, CAPTURE_TIMEOUT_MS);
+      const width = grid.scrollWidth;
+      const height = grid.scrollHeight;
       Promise.resolve(toBlob(grid, {
         backgroundColor,
-        width: grid.scrollWidth,
-        height: grid.scrollHeight,
+        width,
+        height,
+        pixelRatio: exportPixelRatio(width, height),
         filter: includeInExport,
       })).then(resolve, reject);
     });

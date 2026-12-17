@@ -3,6 +3,7 @@ import { PDFDict, PDFDocument, PDFName, PDFStream } from 'pdf-lib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CAPTURE_TIMEOUT_MS, type DashboardFormat, exportDashboard } from '../../../../../admin/components/workspaces/custom_dashboards/dashboard-export';
+import { MAX_EXPORT_PIXELS, MAX_EXPORT_SIDE } from '../../../../../utils/exportPixelRatio';
 import { download } from '../../../../../utils/utils';
 
 vi.mock('html-to-image', () => ({ toBlob: vi.fn() }));
@@ -19,20 +20,31 @@ const capture = async (grid: HTMLElement, format: DashboardFormat, signal = new 
   await result;
 };
 
+const setScrollSize = (grid: HTMLElement, width: number, height: number) => {
+  Object.defineProperties(grid, {
+    scrollWidth: {
+      value: width,
+      configurable: true,
+    },
+    scrollHeight: {
+      value: height,
+      configurable: true,
+    },
+  });
+};
+
 describe('dashboard export', () => {
   let grid: HTMLDivElement;
   beforeEach(() => {
     vi.useFakeTimers();
     grid = document.createElement('div');
     grid.innerHTML = '<div data-widget-mounted><div><h4 class="MuiTypography-h4">Title</h4><span>Sample</span><button>Edit</button></div><button>42</button><span class="react-resizable-handle"></span></div>';
-    Object.defineProperties(grid, {
-      scrollWidth: { value: 800 },
-      scrollHeight: { value: 1200 },
-    });
+    setScrollSize(grid, 800, 1200);
     vi.mocked(toBlob).mockResolvedValue(png);
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.resetAllMocks();
   });
@@ -168,5 +180,65 @@ describe('dashboard export', () => {
       expect(removeListenerSpy).toHaveBeenCalledWith(event, listener);
     }
     expect(download).not.toHaveBeenCalled();
+  });
+
+  it('retains full scroll dimensions and uses full DPR up to 2 for normal-sized dashboards', async () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    setScrollSize(grid, 800, 1200);
+
+    await capture(grid, 'png');
+
+    const options = vi.mocked(toBlob).mock.calls[0][1]!;
+    expect(options).toMatchObject({
+      width: 800,
+      height: 1200,
+      pixelRatio: 2,
+    });
+  });
+
+  it('bounds pixelRatio by pixel area at DPR 2 for a large 4000x5000 dashboard while retaining full scroll dimensions', async () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    setScrollSize(grid, 4000, 5000);
+
+    await capture(grid, 'png');
+
+    const options = vi.mocked(toBlob).mock.calls[0][1]!;
+    const expectedRatio = Math.sqrt(MAX_EXPORT_PIXELS / (4000 * 5000));
+    expect(options.width).toBe(4000);
+    expect(options.height).toBe(5000);
+    expect(options.pixelRatio).toBeCloseTo(expectedRatio, 10);
+    expect(options.pixelRatio).toBeLessThan(2);
+    expect(options.pixelRatio).toBeLessThan(MAX_EXPORT_SIDE / 5000);
+    expect(Math.floor(4000 * options.pixelRatio!)).toBeLessThanOrEqual(MAX_EXPORT_SIDE);
+    expect(Math.floor(5000 * options.pixelRatio!)).toBeLessThanOrEqual(MAX_EXPORT_SIDE);
+    expect(Math.floor(4000 * options.pixelRatio!) * Math.floor(5000 * options.pixelRatio!)).toBeLessThanOrEqual(MAX_EXPORT_PIXELS);
+  });
+
+  it.each([
+    {
+      label: 'extreme width',
+      width: 16384,
+      height: 500,
+      expectedRatio: MAX_EXPORT_SIDE / 16384,
+    },
+    {
+      label: 'extreme height',
+      width: 500,
+      height: 16384,
+      expectedRatio: MAX_EXPORT_SIDE / 16384,
+    },
+  ])('bounds pixelRatio by side limit for $label while retaining full scroll dimensions', async ({ width, height, expectedRatio }) => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    setScrollSize(grid, width, height);
+
+    await capture(grid, 'png');
+
+    const options = vi.mocked(toBlob).mock.calls[0][1]!;
+    expect(options.width).toBe(width);
+    expect(options.height).toBe(height);
+    expect(options.pixelRatio).toBe(expectedRatio);
+    expect(width * options.pixelRatio!).toBeLessThanOrEqual(MAX_EXPORT_SIDE);
+    expect(height * options.pixelRatio!).toBeLessThanOrEqual(MAX_EXPORT_SIDE);
+    expect((width * options.pixelRatio!) * (height * options.pixelRatio!)).toBeLessThanOrEqual(MAX_EXPORT_PIXELS);
   });
 });
