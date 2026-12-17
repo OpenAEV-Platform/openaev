@@ -575,17 +575,22 @@ public class ScenarioService {
 
   // -- RECURRENCE --
 
-  /** Scenario is recurring AND end date is after now */
+  /** Scenario is recurring AND end date is after now AND not awaiting approval */
   public List<Scenario> recurringScenarios(@NotNull final Instant instant) {
     return this.scenarioRepository.findAll(
         ScenarioSpecification.isRecurring()
+            .and(ScenarioSpecification.notAwaitingApproval())
             .and(ScenarioSpecification.recurrenceStopDateAfter(instant)));
   }
 
-  /** Scenario is recurring AND start date is before now OR stop date is before now */
+  /**
+   * Scenario is recurring AND not awaiting approval AND start date is before now OR stop date is
+   * before now. A waiting scenario keeps its schedule until its Launch.
+   */
   public List<Scenario> potentialOutdatedRecurringScenario(@NotNull final Instant instant) {
     return this.scenarioRepository.findAll(
         ScenarioSpecification.isRecurring()
+            .and(ScenarioSpecification.notAwaitingApproval())
             .and(
                 ScenarioSpecification.recurrenceStartDateBefore(instant)
                     .or(ScenarioSpecification.recurrenceStopDateBefore(instant))));
