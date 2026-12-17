@@ -910,10 +910,11 @@ in filigran-design-system).
 ## 2026-12-03 — Spinner: CircularProgress on button, panel and loader sites
 
 - Branch: fds/spinner-20261203
-- Changed: Loader.tsx (payloads), DocumentForm.tsx, CustomDomainInstructionsPanel.tsx,
-  ReportingGenerationsTab.tsx, EntityReportsPanel.tsx, CredentialForm.tsx,
-  ThreatArsenalScenarioUpdateComponent.tsx; new `libComponentUsage` entry `Spinner`
-  (guards `imported-from-library`, `no-hardcoded-padding`).
+- Changed: Loader.tsx (payloads), ReportingPage.tsx, EntityReportsPanel.tsx,
+  CredentialForm.tsx; new `libComponentUsage` entry `Spinner`
+  (guards `imported-from-library`, `no-hardcoded-padding`). DocumentForm.tsx,
+  CustomDomainInstructionsPanel.tsx, ReportingGenerationsTab.tsx and
+  ThreatArsenalScenarioUpdateComponent.tsx use the `Button` `loading` prop instead.
 - Mapping: 14px and 16px -> `sm` (16px), 18px and 20px -> `md` (20px), 24px -> `lg`
   (24px); MUI `color="inherit"` -> `tone="inherit"`, default colour -> `tone="brand"`
   (library default). The `thickness={1}` of the payloads loader is dropped (the
