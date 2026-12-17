@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @Data
 public class XtmHubCollectorConfig {
 
-  @Value("${openbas.xtm.hub.collector.enable:${openaev.xtm.hub.collector.enable:false}}")
+  @Value("${openbas.xtm.hub.collector.enable:${openaev.xtm.hub.collector.enable:true}}")
   private boolean enable;
 
   @NotBlank
