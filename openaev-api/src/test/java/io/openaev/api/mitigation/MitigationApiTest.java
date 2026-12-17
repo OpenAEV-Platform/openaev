@@ -215,8 +215,8 @@ class MitigationApiTest extends IntegrationTest {
     return switch (write) {
       case CREATE -> attachJsonBody(post(base), createMitigationInput(NEW_NAME, createdExternalId));
       case UPSERT -> {
-        MitigationUpsertInput input = new MitigationUpsertInput();
-        input.setMitigations(List.of(createMitigationInput(NEW_NAME, seededExternalId)));
+        MitigationUpsertInput input =
+            new MitigationUpsertInput(List.of(createMitigationInput(NEW_NAME, seededExternalId)));
         yield attachJsonBody(post(base + "/upsert"), input);
       }
       case UPDATE ->

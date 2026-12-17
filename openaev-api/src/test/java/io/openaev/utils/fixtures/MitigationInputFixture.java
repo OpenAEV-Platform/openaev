@@ -23,11 +23,8 @@ public class MitigationInputFixture {
   }
 
   public static MitigationCreateInput createMitigationInput(String name, String externalId) {
-    MitigationCreateInput input = new MitigationCreateInput();
-    input.setName(name);
-    input.setExternalId(externalId);
-    input.setDescription(DEFAULT_MITIGATION_DESCRIPTION);
-    return input;
+    return new MitigationCreateInput(
+        null, name, DEFAULT_MITIGATION_DESCRIPTION, externalId, null, null, null);
   }
 
   public static MitigationUpdateInput createDefaultMitigationUpdateInput() {
@@ -35,10 +32,7 @@ public class MitigationInputFixture {
   }
 
   public static MitigationUpdateInput createMitigationUpdateInput(String name, String externalId) {
-    MitigationUpdateInput input = new MitigationUpdateInput();
-    input.setName(name);
-    input.setExternalId(externalId);
-    return input;
+    return new MitigationUpdateInput(name, null, externalId, null);
   }
 
   /** A mitigation written by a person on an action or an inject, with one step and one link. */

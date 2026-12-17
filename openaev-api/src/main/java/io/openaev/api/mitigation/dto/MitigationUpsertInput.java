@@ -1,13 +1,13 @@
 package io.openaev.api.mitigation.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.util.ArrayList;
+import jakarta.validation.Valid;
 import java.util.List;
-import lombok.Data;
 
-@Data
-public class MitigationUpsertInput {
+public record MitigationUpsertInput(
+    @JsonProperty("mitigations") List<@Valid MitigationCreateInput> mitigations) {
 
-  @JsonProperty("mitigations")
-  private List<MitigationCreateInput> mitigations = new ArrayList<>();
+  public MitigationUpsertInput {
+    mitigations = mitigations == null ? List.of() : mitigations;
+  }
 }

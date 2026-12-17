@@ -28,7 +28,6 @@ public class CollectorMitigation extends Mitigation {
 
   @Column(name = "mitigation_stix_id")
   @JsonProperty("mitigation_stix_id")
-  @NotBlank
   private String stixId;
 
   @Queryable(searchable = true, sortable = true)

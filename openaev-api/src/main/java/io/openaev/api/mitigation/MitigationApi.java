@@ -1,5 +1,6 @@
 package io.openaev.api.mitigation;
 
+import static io.openaev.api.mitigation.MitigationMapper.copyCollectorContent;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
@@ -125,9 +126,9 @@ public class MitigationApi extends RestBehavior {
       TxCtx ctx, @Valid @RequestBody MitigationCreateInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     CollectorMitigation mitigation = new CollectorMitigation();
-    mitigation.setUpdateAttributes(input);
+    copyCollectorContent(input, mitigation);
     mitigation.setAttackPatterns(
-        attackPatternRepository.findAllByIdInTenant(input.getAttackPatternsIds(), tenantId));
+        attackPatternRepository.findAllByIdInTenant(input.attackPatternsIds(), tenantId));
     mitigation.setTenant(new Tenant(tenantId));
     return hydrated(collectorMitigationRepository.save(mitigation));
   }
@@ -150,10 +151,10 @@ public class MitigationApi extends RestBehavior {
         this.collectorMitigationRepository
             .findById(mitigationId)
             .orElseThrow(ElementNotFoundException::new);
-    mitigation.setUpdateAttributes(input);
+    copyCollectorContent(input, mitigation);
     mitigation.setAttackPatterns(
         attackPatternRepository.findAllByIdInTenant(
-            input.getAttackPatternsIds(), mitigation.getTenant().getId()));
+            input.attackPatternsIds(), mitigation.getTenant().getId()));
     mitigation.setUpdatedAt(Instant.now());
     return hydrated(collectorMitigationRepository.save(mitigation));
   }
@@ -166,7 +167,7 @@ public class MitigationApi extends RestBehavior {
   public Iterable<CollectorMitigation> upsertMitigation(
       TxCtx ctx, @Valid @RequestBody MitigationUpsertInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    List<MitigationCreateInput> mitigations = input.getMitigations();
+    List<MitigationCreateInput> mitigations = input.mitigations();
     return hydrated(new ArrayList<>(upsertMitigations(mitigations, tenantId)));
   }
 
@@ -175,35 +176,23 @@ public class MitigationApi extends RestBehavior {
     List<CollectorMitigation> upserted = new ArrayList<>();
     mitigations.forEach(
         mitigationInput -> {
-          String mitigationExternalId = mitigationInput.getExternalId();
           Optional<CollectorMitigation> optionalMitigation =
-              collectorMitigationRepository.findByExternalId(mitigationExternalId);
+              collectorMitigationRepository.findByExternalId(mitigationInput.externalId());
           List<AttackPattern> attackPatterns =
-              !mitigationInput.getAttackPatternsIds().isEmpty()
+              !mitigationInput.attackPatternsIds().isEmpty()
                   ? attackPatternRepository.findAllByIdInTenant(
-                      mitigationInput.getAttackPatternsIds(), tenantId)
+                      mitigationInput.attackPatternsIds(), tenantId)
                   : List.of();
-          if (optionalMitigation.isEmpty()) {
-            CollectorMitigation newMitigation = new CollectorMitigation();
-            newMitigation.setStixId(mitigationInput.getStixId());
-            newMitigation.setExternalId(mitigationExternalId);
-            newMitigation.setAttackPatterns(attackPatterns);
-            newMitigation.setName(mitigationInput.getName());
-            newMitigation.setDescription(mitigationInput.getDescription());
-            newMitigation.setLogSources(mitigationInput.getLogSources());
-            newMitigation.setThreatHuntingTechniques(mitigationInput.getThreatHuntingTechniques());
-            newMitigation.setTenant(new Tenant(tenantId));
-            upserted.add(newMitigation);
-          } else {
-            CollectorMitigation mitigation = optionalMitigation.get();
-            mitigation.setStixId(mitigationInput.getStixId());
-            mitigation.setAttackPatterns(attackPatterns);
-            mitigation.setName(mitigationInput.getName());
-            mitigation.setDescription(mitigationInput.getDescription());
-            mitigation.setLogSources(mitigationInput.getLogSources());
-            mitigation.setThreatHuntingTechniques(mitigationInput.getThreatHuntingTechniques());
-            upserted.add(mitigation);
-          }
+          CollectorMitigation mitigation =
+              optionalMitigation.orElseGet(
+                  () -> {
+                    CollectorMitigation newMitigation = new CollectorMitigation();
+                    newMitigation.setTenant(new Tenant(tenantId));
+                    return newMitigation;
+                  });
+          copyCollectorContent(mitigationInput, mitigation);
+          mitigation.setAttackPatterns(attackPatterns);
+          upserted.add(mitigation);
         });
     return fromIterable(this.collectorMitigationRepository.saveAll(upserted));
   }

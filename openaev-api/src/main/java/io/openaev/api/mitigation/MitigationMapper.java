@@ -2,8 +2,10 @@ package io.openaev.api.mitigation;
 
 import static java.util.Objects.requireNonNullElse;
 
+import io.openaev.api.mitigation.dto.MitigationCreateInput;
 import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.api.mitigation.dto.MitigationOutput;
+import io.openaev.api.mitigation.dto.MitigationUpdateInput;
 import io.openaev.database.model.ActionMitigation;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.CollectorMitigation;
@@ -67,5 +69,21 @@ public class MitigationMapper {
     target.setContent(input.content());
     target.setSteps(new ArrayList<>(requireNonNullElse(input.steps(), List.of())));
     target.setReferences(new ArrayList<>(requireNonNullElse(input.references(), List.of())));
+  }
+
+  /** The attack patterns are ids, so the caller resolves them in the tenant of the mitigation. */
+  public static void copyCollectorContent(MitigationCreateInput input, CollectorMitigation target) {
+    target.setStixId(input.stixId());
+    target.setName(input.name());
+    target.setDescription(input.description());
+    target.setExternalId(input.externalId());
+    target.setLogSources(input.logSources().toArray(String[]::new));
+    target.setThreatHuntingTechniques(input.threatHuntingTechniques());
+  }
+
+  public static void copyCollectorContent(MitigationUpdateInput input, CollectorMitigation target) {
+    target.setName(input.name());
+    target.setDescription(input.description());
+    target.setExternalId(input.externalId());
   }
 }
