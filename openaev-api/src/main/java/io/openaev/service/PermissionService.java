@@ -630,25 +630,32 @@ public class PermissionService {
   }
 
   /**
+   * Whether a user is a platform administrator, as {@link #isPlatformAdministrator(User)} decides
+   * it, from the state the database holds: its admin flag, or the all-rights capability among the
+   * capabilities of the roles of its platform groups.
+   *
+   * @param adminFlag the admin flag the user holds in the database
+   * @param platformCapabilities the capabilities the roles of the user's platform groups hold in
+   *     the database
+   */
+  public boolean isPlatformAdministratorOnState(
+      final boolean adminFlag, @NotNull final Set<Capability> platformCapabilities) {
+    return adminFlag || platformCapabilities.contains(Capability.BYPASS);
+  }
+
+  /**
    * Writing a platform administrator, its profile, its tenant memberships or its account, takes a
-   * platform administrator. The target is one as {@link #isPlatformAdministrator} decides it, on
-   * the state the database holds: its admin flag, or the all-rights capability among the
-   * capabilities of the roles of its platform groups. The caller is read only when the target is
-   * one.
+   * platform administrator. The caller is read only when the target is one.
    *
    * @param caller the user who asks for the write
-   * @param targetAdmin the admin flag the target holds in the database
-   * @param targetPlatformCapabilities the capabilities the roles of the target's platform groups
-   *     hold in the database
+   * @param targetIsPlatformAdministrator whether the target is a platform administrator, as {@link
+   *     #isPlatformAdministratorOnState} decides it
    * @throws ForbiddenException when the target is a platform administrator and the caller is not
    */
   public void assertMayWriteUser(
-      @NotNull final User caller,
-      final boolean targetAdmin,
-      @NotNull final Set<Capability> targetPlatformCapabilities) {
+      @NotNull final User caller, final boolean targetIsPlatformAdministrator) {
     PrivilegeEscalationValidator.assertCanWriteUser(
-        targetAdmin || targetPlatformCapabilities.contains(Capability.BYPASS),
-        () -> isPlatformAdministrator(caller));
+        targetIsPlatformAdministrator, () -> isPlatformAdministrator(caller));
   }
 
   private Target resolveTarget(
