@@ -1,10 +1,9 @@
 # Payload Approval: Technical Design
 
 **Status**: draft. §1 describes what is already on `main`; §2 onward is the approval design, option E of the
-[draft spike](./draft-entity-spike.md) (drafts in their own typed tables), to review. Its delivery is split in
-[implementation-plan.md](./implementation-plan.md). Johanah Lekeu's research of option A (branch
-`approval-path-same-table`) is compared with it in §10; [options-comparison.md](./options-comparison.md) sums up
-both on functional, technical and cost views.
+[draft spike](./draft-entity-spike.md) (drafts in their own typed tables), to review. Johanah Lekeu's research of
+option A (branch `approval-path-same-table`) is compared with it in §10;
+[options-comparison.md](./options-comparison.md) sums up both on functional, technical and cost views.
 
 **Builds on**: the Scenario Factory work (epic #5912, issue #8969): the platform side by Romuald Lemesle in
 this repository, and the Python side (`scenarios` repository and its collector) by Laurent Giovannoni (§1.1).
