@@ -32,7 +32,7 @@
         <pyroscope.version>2.9.2</pyroscope.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <jackson-bom.version>3.3.1</jackson-bom.version>
-        <jackson-2-bom.version>2.23.0</jackson-2-bom.version>
+        <jackson-2-bom.version>2.23.1</jackson-2-bom.version>
         <netty.version>4.2.22.Final</netty.version>
         <commons-lang3.version>3.22.0</commons-lang3.version>
         <tomcat.version>11.0.30</tomcat.version>
