@@ -369,7 +369,8 @@ class EngineReadScopeResolverIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given BYPASS in the default tenant only, should clear no marking in either tenant")
+    @DisplayName(
+        "given BYPASS in the default tenant only, should clear no marking in either tenant")
     void given_bypassInDefaultTenantOnly_should_clearNoMarking() throws Exception {
       // -- ARRANGE --
       // BYPASS does not widen the marking clearance (see MarkingClearanceCacheManager): in the
