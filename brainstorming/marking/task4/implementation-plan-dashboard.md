@@ -29,14 +29,15 @@
 | 🔴 12 | Test matrix: what is left to test | |
 | 🔴 13 | Assets carry the ids of simulations the reader cannot see | Question to Soumaya: option (b)? |
 | 🔴 14 | Asset labels in breakdowns ("deleted") | Waiting for Soumaya |
-| 🔴 15 | Expectation scores per reader | A group score still counts hidden assets |
-| 🔴 16 | Execution status per reader | Stored status leaks through filters and breakdowns |
-| 🟡 17 | Chained runs: hide by lineage (ADR-026) | Only asset markings are applied today |
-| 🔴 18 | Follow the new findings model (#7848) | Steps 7a, 7c, 7e and 4 tests are out of date |
+| 🔴 15 | Deleting a simulation opens its observations to a scenario-only reader | Review finding of PR #8430 (blocking) |
+| 🔴 16 | Expectation scores per reader | A group score still counts hidden assets |
+| 🔴 17 | Execution status per reader | Stored status leaks through filters and breakdowns |
+| 🟡 18 | Chained runs: hide by lineage (ADR-026) | Only asset markings are applied today |
+| 🔴 19 | Follow the new findings model (#7848) | Steps 7a, 7c, 7e and 4 tests are out of date |
 | 🟡 Bugs 1–5 | Five related bugs, one issue each | Still in the code on `main` (2026-12-14) |
-| 🟡 19 | ADR, user documentation, release note | After step 21 |
-| 🟡 20 | End-to-end checks (§3) and a Playwright spec | API tests done; 12 manual checks and the spec left |
-| 🟡 21 | Performance on a `main` dump, SLO | |
+| 🟡 20 | ADR, user documentation, release note | After step 22 |
+| 🟡 21 | End-to-end checks (§3) and a Playwright spec | API tests done; 12 manual checks and the spec left |
+| 🟡 22 | Performance on a `main` dump, SLO | |
 
 ---
 
@@ -97,7 +98,7 @@ each indexed type
   - **grant**: when the capability is missing and the type is grant-managed, the user's grants of
     the matching `Grant.GRANT_RESOURCE_TYPE` (`RawUserAuth.getUser_grants()` already carries it);
   - **marking**: the hidden asset ids, under the same clearance as the SQL rewrite.
-- **No cache** in the POC: the scope is resolved on every call. Caching is a step 21 decision,
+- **No cache** in the POC: the scope is resolved on every call. Caching is a step 22 decision,
   driven by the measurements.
 
 #### ✅ Step 4 — Filters in `buildQuery`
@@ -160,7 +161,7 @@ set on the document). With `MARKING` off, nothing changes.
 
 **Tests.** `EngineReadScopeGrantIntegrationTest` (real grant rows): scenario grant only, simulation
 grant, simulation grant revoked, atomic testing. `CursorPagedSearchTest`: a simulation grant reveals
-its observation, a scenario grant alone does not. Matrix rows G2, G6, G8–G11 (step 20).
+its observation, a scenario grant alone does not. Matrix rows G2, G6, G8–G11 (step 21).
 
 #### ✅ Step 7b — Filters on targeted assets: only visible assets count (2026-10-21)
 
@@ -186,7 +187,7 @@ asset get the same query as before.
 **Tests.** `EngineReadScopeIntegrationTest`, group "Filters on dependency fields": 10 cases on
 inject targets, the same field and rule as scenarios (`eq`, `not_eq`, `empty`, `not_empty`,
 `contains` on part of an id, ranges, a parameter, an unrestricted reader); 7 of them fail without
-the fix. Matrix rows M14–M16 (step 20).
+the fix. Matrix rows M14–M16 (step 21).
 
 ####  🔴 Step 7c — Findings on several endpoints: one visible endpoint is enough => TO REVIEW
 
@@ -213,12 +214,12 @@ with **one** visible asset (`MarkingDerivedTables.FROM_ASSETS`, `MarkingLinkedTa
   visible (option 1: the visible-references script of 7b, `exists` negated, only for readers with
   hidden assets).
 - Returned findings: hidden endpoint ids stripped (`stripHiddenAssets`).
-- If the script costs too much on a large findings index (step 21), option 2: an indexed endpoint
+- If the script costs too much on a large findings index (step 22), option 2: an indexed endpoint
   count and a `terms_set` query, no security data in the index.
 
 **Tests.** `EngineReadScopeResolverIntegrationTest`, group "Findings linked to several endpoints"
 (real markings): `F1` listed with `GREEN` only, count 2, no `RED` bucket, both endpoints once `RED` is
-granted, `F1` hidden once `GREEN` is re-marked `RED`. Matrix rows M6, M10 (step 20). Regression run
+granted, `F1` hidden once `GREEN` is re-marked `RED`. Matrix rows M6, M10 (step 21). Regression run
 (engine, dashboards, findings, 551 tests): green, apart from `FindingRefeedEndToEndTest`, brought by
 the `main` merge, which read the index with no scope; it now passes an unrestricted one.
 
@@ -253,7 +254,7 @@ hidden platform kept its bucket, matched filters and stayed in the returned docu
 asset" (real markings): the expectation listed with `EDR-X` only, no `EDR-RED` bucket, a filter on
 `EDR-RED` matches nothing, all back once `RED` is granted. `EngineReadScopeTest` (unit): both
 observation fields stripped, nothing stripped for an unrestricted reader; 5 of them fail without the
-fix. Matrix row M17 (step 20).
+fix. Matrix row M17 (step 21).
 
 #### ✅ Step 7e — Observations whose run is not named: fail closed (review fix) (2026-10-23)
 
@@ -351,7 +352,7 @@ simplification, and for what they could reuse of `StreamVisibility`.
   (`rightsIn`). The view is now taken once per tenant and used for every capability check and for the
   grants. Same answers, since the old call was `hasCapabilityPermission(rightsIn(...))`. A dashboard page
   resolves the scope once per widget, so this cuts hundreds of user copies per page load (to measure in
-  step 21).
+  step 22).
 - **Registry: named factories.** `EntitySecurity` had two positional constructors
   (`new EntitySecurity(a, b, c, List.of(), List.of("x"))`). They are replaced by `open`, `grantManaged`,
   `linkedToAssetsThrough` and `requiringParent`. Same content.
@@ -359,7 +360,7 @@ simplification, and for what they could reuse of `StreamVisibility`.
   `MarkingDerivedTables` must be classified as indexed (`injects_expectations`, `findings`) or not. A new
   derived table fails the test until someone decides, and an indexed one must be hidden with its asset in
   the registry. It guards a drift that already exists: the registry says a finding can sit on several
-  endpoints, while the SQL hides it with its one location's asset (step 17).
+  endpoints, while the SQL hides it with its one location's asset (step 18).
 - **Several markings on one asset** (`EngineReadScopeResolverIntegrationTest`). An asset marked GREEN and
   RED stays hidden for a GREEN reader until the reader holds both, through the real `HIDDEN_ASSETS_SQL`.
 
@@ -373,7 +374,7 @@ not reusable. What is shared already: the clearance (`MarkingScopeSupplier`). Wh
 - The stream derives its rules from `MarkingDerivedTables` and the JPA mapping; the engine registry is
   written by hand. Deriving it would remove the drift for good but is bigger than this PR: the test above
   is the cheaper guard.
-- The visible execution status (`InjectStatusUtils.visibleStatus`) is the part to reuse, in step 16.
+- The visible execution status (`InjectStatusUtils.visibleStatus`) is the part to reuse, in step 17.
 
 **Left as is.**
 - `EngineReadScope.stripHiddenAssets` (about 70 lines, six `Es*` models) could move to its own class so the
@@ -423,12 +424,47 @@ scenario.
 
 > ❓ **QUESTION** ❓ to Soumaya: is option 1 ok?
 
-#### 🔴 Principle for steps 15 and 16: the same value as the REST API and the UI
+#### 🔴 Step 15 — Deleting a simulation opens its observations to a scenario-only reader
+
+**Problem.** Review finding of PR #8430 (blocking), confirmed in the code. An attack or vulnerability
+observation carries `base_simulation_side` (its latest replay) and `base_scenario_side`. The simulation
+is deliberately not in `base_dependencies`, so deleting it keeps the observation. But the delete runs
+`SIDE_CLEANUP_SCRIPT` (es8, es9, OpenSearch), which removes the deleted id from every `base_*_side`
+field: the simulation key disappears, the scenario key stays. `grantedQuery` then reads the scenario
+as the most specific owner, and a scenario grant matches. `parentRequired` (step 7e) does not help: it
+only closes documents with no key at all.
+
+**Use case.** Bob has `ACCESS_DASHBOARDS`, a grant on scenario `S1` and none on its simulation `X`.
+Observation `O` of `X` is closed to him (7a: a scenario grant never opens a simulation). An admin deletes
+`X`: `O` is now open to Bob. Until the next indexing pass picks another replay, if there is one.
+
+**Options** (to decide):
+1. **Preserve the ownership.** The cleanup must not erase the simulation id of these types: keep it in a
+   field the grant filter checks (a tombstone such as `base_deleted_simulation_side`), so a deleted
+   simulation still closes the document to scenario grants. Needs a mapping change and a re-feed.
+2. **Fail closed.** For `parentRequired` types, a document whose simulation key is gone matches no
+   grant, only the bypass reads it. Simple, but it also hides the observation from a reader legitimately
+   granted on the scenario. Safe only if no observation has a scenario key without ever having had a
+   simulation: the SQL requires a replay, so it holds for the two observation types.
+
+**To check first.** The same cleanup removes the simulation key from every `ASSESSMENT_KEYS` type
+(injects, expectations, findings, vulnerable endpoints). Which of them can outlive their simulation, and
+so show the same widening? Findings overlap with step 19.
+
+**Tests.** Today none covers the deletion for a scenario-only reader (`CursorPagedSearchTest`, group
+"restrictions", has the simulation-granted and no-grant readers only). Add: scenario-linked simulation, a
+reader with a scenario grant only; observation hidden before the delete and still hidden after
+(`bulkDelete`); the admin still reads it. It must fail without the fix.
+
+**DoD**: no reader sees after a deletion what they could not see before it; the es8, es9 and OpenSearch
+cleanups behave the same (`EngineReadScopeQueryParityTest` or a twin test).
+
+#### 🔴 Principle for steps 16 and 17: the same value as the REST API and the UI
 
 With `MARKING` on, every dashboard number is per reader: a count or a list covers what the reader can
 see, as the REST lists do. That is the model, and such a number means "what you can see".
 
-Steps 15 and 16 are another kind of value: a summary computed earlier over every asset and stored on
+Steps 16 and 17 are another kind of value: a summary computed earlier over every asset and stored on
 the document (a group score, an execution status). Shown as stored, it carries the hidden data: a
 `TLP:GREEN` reader sees "failed" without any failed asset they can see. That is a leak, not a partial
 number.
@@ -448,7 +484,7 @@ Otherwise the same person reads "Partial" on the inject page and "Failed" on the
 > everything? An on-screen "some data hidden" indicator would contradict "absent, no placeholder" and
 > reveal that hidden data exists.
 
-#### 🔴 Step 15 — Expectation scores per reader
+#### 🔴 Step 16 — Expectation scores per reader
 
 **Problem.** `inject_expectation_score` is indexed as stored, and widgets can filter and aggregate on it.
 An expectation is hidden only through its asset (`base_asset_side`):
@@ -477,7 +513,7 @@ per-asset rows stay. Option 2 would give a third rule; option 3 leaves the leak.
 
 > ❓ **QUESTION** ❓ to Soumaya: which way to go? Option 1 ok?
 
-#### 🔴 Step 16 — Execution status per reader
+#### 🔴 Step 17 — Execution status per reader
 
 **Problem.** `EsInject.inject_status` is the stored `injects_statuses.status_name`, indexed as is and
 filterable. ADR-024 recomputes the status from the reader's clearance at read time, in the REST paths
@@ -490,7 +526,7 @@ RED targets.
 1. For a reader with hidden assets in the tenant: refuse `inject_status` as a filter or group-by, and
    strip it from returned injects (or replace it with the visible status, computed like the REST API).
 2. Compute in the resolver the injects whose visible status differs from the stored one for this
-   reader, and exclude or relabel them. Per-reader cost to measure (step 21).
+   reader, and exclude or relabel them. Per-reader cost to measure (step 22).
 3. Known gap for the POC, recorded in ADR-024 and the dashboard ADR.
 
 **Recommended**: option 1, by the principle above. A returned inject carries the visible status,
@@ -502,7 +538,7 @@ tenant. Excluding the injects (option 2) would hide more than the REST API does.
 
 > ❓ **QUESTION** ❓ to Soumaya: which way to go? Option 1 ok?
 
-#### 🟡 Step 17 — Chained runs: hide by lineage
+#### 🟡 Step 18 — Chained runs: hide by lineage
 
 **Problem.** ADR-026 hides a chained step, and what it found, when it consumed data from a RED asset,
 even on a GREEN asset: the attack path rows freeze `marking_levels`, filtered in SQL by
@@ -515,7 +551,7 @@ their children. Frozen levels: a re-marking does not change a past run, unlike a
 
 **DoD**: a `TLP:GREEN` reader sees nothing of a step that exists only through RED data; a check added to §3.
 
-#### 🔴 Step 18 — Follow the new findings model (#7848)
+#### 🔴 Step 19 — Follow the new findings model (#7848)
 
 **Problem.** A finding is now one per type, value and location, with occurrences across injects:
 `base_endpoint_side` holds one asset; `base_inject_side`, `base_simulation_side` and
@@ -531,11 +567,11 @@ their children. Frozen levels: a re-marking does not change a past run, unlike a
 
 **DoD**: the registry and the 4 tests match the new model; the #7848 owners' answers are recorded here.
 
-#### 🟡 Step 19 — ADR and documentation
+#### 🟡 Step 20 — ADR and documentation
 
 - **ADR**: dashboards filtered by capability, grant and marking, with security resolved in SQL and
   ids passed to Elasticsearch. It records the one-rule decision (§4.5), the sync-lag analysis (§4.6)
-  and the SLO from step 21.
+  and the SLO from step 22.
 - **User documentation** (`docs/`) and **release note**: this is a behaviour change. Users who only
   hold `ACCESS_DASHBOARDS` will see less than today: no assets without `ACCESS_ASSETS`, no findings
   without `ACCESS_FINDINGS`, only their granted scenarios without `ACCESS_ASSESSMENT`, no data of
@@ -545,7 +581,7 @@ their children. Frozen levels: a re-marking does not change a past run, unlike a
   the export runs as, and that its role holds `SNAPSHOT_OBSERVATION` (and `ACCESS_ASSESSMENT` if it
   must see every scenario).
 
-#### 🟡 Step 20 — End-to-end checks (API tests done; manual checks and Playwright left)
+#### 🟡 Step 21 — End-to-end checks (API tests done; manual checks and Playwright left)
 
 The rules are covered by API integration tests (list in §3). What is left is to see them through the
 product: the manual checks C1–C12 of §3, then the Playwright spec below.
@@ -569,7 +605,7 @@ product: the manual checks C1–C12 of §3, then the Playwright spec below.
 
 **DoD**: C1–C12 done by hand on one engine, with the date here; the Playwright spec green in CI.
 
-#### 🟡 Step 21 — Performance measurement
+#### 🟡 Step 22 — Performance measurement
 
 Following §4.7 of the design.
 
@@ -589,7 +625,7 @@ Following §4.7 of the design.
 **AC**:
 - the numbers are recorded here, per profile and per reader, against the admin baseline;
 - they are turned into an **SLO** (e.g. widget p95 within X % of the baseline on the medium
-  profile), written in the dashboard ADR (step 19);
+  profile), written in the dashboard ADR (step 20);
 - the threshold above which a list fails closed (`terms` limit) is decided;
 - if the SLO is missed, the mitigations of §4.7 are planned: scope cache per (user, tenant), an
   indexable hidden-assets query, shorter grant lists.
@@ -765,5 +801,5 @@ Log in as the user, open the "Marking check" dashboard (unless the step says oth
 | C11 | observer | Same checks with `MARKING` off (`openaev.enabled-dev-features` without it) | The three assets, as on `main` |
 | C12 | observer | Same dashboard on es8, es9 and OpenSearch | Same result (also `EngineReadScopeQueryParityTest`) |
 
-**Not checkable yet**: expectation scores (step 15), execution status (step 16), chained-run lineage
-(step 17), asset labels "deleted" for a reader without `ACCESS_ASSETS` (step 14).
+**Not checkable yet**: expectation scores (step 16), execution status (step 17), chained-run lineage
+(step 18), observations after a simulation delete (step 15), asset labels "deleted" for a reader without `ACCESS_ASSETS` (step 14).
