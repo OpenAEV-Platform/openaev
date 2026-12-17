@@ -2,6 +2,8 @@ package io.openaev.service.mitigation;
 
 import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.database.model.guidance.GuidanceAuthor.HUMAN;
+import static io.openaev.service.mitigation.MitigationInputRules.checkAction;
+import static io.openaev.service.mitigation.MitigationInputRules.checkInject;
 
 import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.database.model.ActionMitigation;
@@ -15,7 +17,6 @@ import io.openaev.database.model.Mitigation;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.repository.MitigationRepository;
 import io.openaev.rest.collector.service.CollectorService;
-import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.injector_contract.InjectorContractService;
@@ -85,7 +86,7 @@ public class MitigationService {
   // -- CREATE --
 
   public ActionMitigation createForAction(String tenantId, String actionId, MitigationInput input) {
-    refuseAsset(input);
+    checkAction(input);
     InjectorContract action = injectorContractService.injectorContractInTenant(actionId, tenantId);
     ActionMitigation mitigation = new ActionMitigation();
     mitigation.setTenant(action.getTenant());
@@ -95,6 +96,7 @@ public class MitigationService {
   }
 
   public InjectMitigation createForInject(String tenantId, String injectId, MitigationInput input) {
+    checkInject(input);
     Inject inject = injectService.injectInTenant(injectId, tenantId);
     InjectMitigation mitigation = new InjectMitigation();
     mitigation.setTenant(inject.getTenant());
@@ -108,7 +110,7 @@ public class MitigationService {
 
   public ActionMitigation updateForAction(
       String tenantId, String actionId, String mitigationId, MitigationInput input) {
-    refuseAsset(input);
+    checkAction(input);
     ActionMitigation mitigation = actionMitigation(tenantId, actionId, mitigationId);
     writeContent(mitigation, input, tenantId);
     return mitigationRepository.save(mitigation);
@@ -116,6 +118,7 @@ public class MitigationService {
 
   public InjectMitigation updateForInject(
       String tenantId, String injectId, String mitigationId, MitigationInput input) {
+    checkInject(input);
     InjectMitigation mitigation = injectMitigation(tenantId, injectId, mitigationId);
     mitigation.setAsset(asset(input.assetId(), tenantId));
     writeContent(mitigation, input, tenantId);
@@ -166,13 +169,6 @@ public class MitigationService {
     return mitigationRepository
         .findInjectMitigation(tenantId, injectId, mitigationId)
         .orElseThrow(() -> new ElementNotFoundException("Mitigation not found"));
-  }
-
-  // An action template applies to every host, so it names none.
-  private void refuseAsset(MitigationInput input) {
-    if (input.assetId() != null) {
-      throw new BadRequestException("An action mitigation has no asset");
-    }
   }
 
   // Resolved in the tenant of the mitigation, under the reader's marking: an asset of another

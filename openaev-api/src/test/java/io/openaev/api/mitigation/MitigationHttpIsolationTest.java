@@ -168,9 +168,6 @@ class MitigationHttpIsolationTest extends IntegrationTest {
             + "\"mitigation_external_id\":\""
             + sharedExternalId
             + "\","
-            + "\"mitigation_stix_id\":\"course-of-action--"
-            + UUID.randomUUID()
-            + "\","
             + "\"mitigation_attack_patterns\":[]}]}";
     mvc.perform(
             post(TENANT_MITIGATIONS + "/upsert", tenantA)
@@ -284,14 +281,12 @@ class MitigationHttpIsolationTest extends IntegrationTest {
     entityManager
         .createNativeQuery(
             "INSERT INTO mitigations"
-                + " (mitigation_id, mitigation_name, mitigation_external_id,"
-                + "  mitigation_stix_id, tenant_id)"
-                + " VALUES (?1, ?2, ?3, ?4, ?5)")
+                + " (mitigation_id, mitigation_name, mitigation_external_id, tenant_id)"
+                + " VALUES (?1, ?2, ?3, ?4)")
         .setParameter(1, id)
         .setParameter(2, name)
         .setParameter(3, externalId)
-        .setParameter(4, "course-of-action--" + UUID.randomUUID())
-        .setParameter(5, tenantId)
+        .setParameter(4, tenantId)
         .executeUpdate();
     return id;
   }

@@ -28,22 +28,26 @@ public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigratio
             ADD COLUMN IF NOT EXISTS mitigation_architecture VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_privilege VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_os_version TEXT,
-            ADD COLUMN IF NOT EXISTS mitigation_content TEXT,
-            ADD COLUMN IF NOT EXISTS mitigation_steps JSONB NOT NULL DEFAULT '[]',
-            ADD COLUMN IF NOT EXISTS mitigation_references JSONB NOT NULL DEFAULT '[]',
+            ADD COLUMN IF NOT EXISTS mitigation_content JSONB NOT NULL DEFAULT '{}',
+            ADD COLUMN IF NOT EXISTS mitigation_details JSONB,
+            ADD COLUMN IF NOT EXISTS mitigation_base_criticality VARCHAR(255),
+            ADD COLUMN IF NOT EXISTS mitigation_criticality VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_author guidance_author_enum,
             ADD COLUMN IF NOT EXISTS mitigation_outdated BOOLEAN NOT NULL DEFAULT false,
             ADD COLUMN IF NOT EXISTS mitigation_injector_contract_id VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_inject_id VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_asset_id VARCHAR(255);
           """);
-      // Action and inject mitigations have no STIX or external id: only collector ones do, which
-      // the check below keeps.
+      // Action and inject mitigations have no external id: only collector ones do, which the check
+      // below keeps. The STIX id, log sources and threat hunting techniques move to
+      // mitigation_details: the table was never written to, so there is nothing to copy.
       statement.execute(
           """
           ALTER TABLE mitigations
-            ALTER COLUMN mitigation_stix_id DROP NOT NULL,
-            ALTER COLUMN mitigation_external_id DROP NOT NULL;
+            ALTER COLUMN mitigation_external_id DROP NOT NULL,
+            DROP COLUMN IF EXISTS mitigation_stix_id,
+            DROP COLUMN IF EXISTS mitigation_log_sources,
+            DROP COLUMN IF EXISTS mitigation_threat_hunting_techniques;
           """);
       // The contract key is (id, tenant): naming both, a mitigation can only point to a contract
       // of its own tenant. Deleting the parent (action, inject, asset or security platform)
@@ -85,7 +89,6 @@ public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigratio
                 AND mitigation_author IS NULL)
               OR (mitigation_type = 'ACTION'
                 AND mitigation_external_id IS NULL
-                AND mitigation_stix_id IS NULL
                 AND mitigation_injector_contract_id IS NOT NULL
                 AND mitigation_inject_id IS NULL
                 AND mitigation_asset_id IS NULL
@@ -93,7 +96,6 @@ public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigratio
                 AND mitigation_control_type IS NOT NULL)
               OR (mitigation_type = 'INJECT'
                 AND mitigation_external_id IS NULL
-                AND mitigation_stix_id IS NULL
                 AND mitigation_inject_id IS NOT NULL
                 AND mitigation_injector_contract_id IS NULL
                 AND mitigation_author IS NOT NULL

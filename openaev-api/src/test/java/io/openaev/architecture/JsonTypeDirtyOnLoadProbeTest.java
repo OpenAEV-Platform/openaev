@@ -80,6 +80,9 @@ import io.openaev.database.model.guidance.GuidanceAuthor;
 import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.guidance.MitigationContent;
+import io.openaev.database.model.guidance.MitigationDetails;
+import io.openaev.database.model.guidance.MitigationRule;
 import io.openaev.database.model.remediation.Remediation;
 import io.openaev.database.model.scenario.ScenarioRevision;
 import io.openaev.engine.api.DateHistogramWidget;
@@ -193,8 +196,8 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
           "Scenario.autonomousConfig",
           "ScenarioRevision.content",
           "Remediation.content",
-          "Mitigation.steps",
-          "Mitigation.references");
+          "Mitigation.content",
+          "Mitigation.details");
 
   /**
    * Fields measured although their table is not tenant-active yet, because a dirty-on-load defect
@@ -576,18 +579,38 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
     mitigation.setName("probe");
     mitigation.setControlType(MitigationControlType.DETECTION);
     mitigation.setAuthor(GuidanceAuthor.HUMAN);
-    mitigation.setSteps(
-        new ArrayList<>(
+    mitigation.setContent(
+        new MitigationContent(
+            "Detect the dump",
             List.of(
                 new GuidanceStep(
                     "Add the rule",
                     "Import the query in the SIEM",
                     "index=windows EventCode=4688",
                     GuidanceStep.ChangeRisk.LOW,
-                    "Read-only search"))));
-    mitigation.setReferences(
-        new ArrayList<>(
+                    "Read-only search")),
+            List.of(new MitigationRule("spl", "index=windows EventCode=4688")),
+            List.of("Process creation logs are collected"),
+            null,
+            null,
             List.of(new GuidanceReference("Vendor guide", "https://example.com/guide"))));
+    mitigation.setDetails(
+        new MitigationDetails(
+            null,
+            List.of("Process creation"),
+            null,
+            "probe author",
+            "DRL-1.1",
+            null,
+            null,
+            null,
+            null,
+            null,
+            "high",
+            "stable",
+            null,
+            null,
+            null));
 
     assertNoUpdateOnLoad("mitigations", mitigation, ActionMitigation.class);
   }

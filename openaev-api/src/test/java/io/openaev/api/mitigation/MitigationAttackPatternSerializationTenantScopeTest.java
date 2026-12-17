@@ -125,11 +125,10 @@ class MitigationAttackPatternSerializationTenantScopeTest extends IntegrationTes
     String id = UUID.randomUUID().toString();
     jdbc.update(
         "INSERT INTO mitigations (mitigation_id, mitigation_name, mitigation_external_id,"
-            + " mitigation_stix_id, tenant_id) VALUES (?, ?, ?, ?, ?)",
+            + " tenant_id) VALUES (?, ?, ?, ?)",
         id,
         "mitigation-" + id,
         "M" + id.substring(0, 8),
-        "course-of-action--" + UUID.randomUUID(),
         tenantId);
     seededMitigations.add(id);
     return id;

@@ -13,7 +13,6 @@ import io.openaev.database.model.attackpath.AttackPathFinding;
 import io.openaev.database.model.attackpath.AttackPathGraphVersion;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
-import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -110,7 +109,6 @@ class ExplicitTenantAttributionTest extends IntegrationTest {
     void given_mitigationWithoutTenant_should_refuseTheInsert() {
       // Arrange
       CollectorMitigation mitigation = new CollectorMitigation();
-      mitigation.setStixId("course-of-action--" + UUID.randomUUID());
       mitigation.setExternalId("M0000");
       mitigation.setName("mitigation without tenant");
 

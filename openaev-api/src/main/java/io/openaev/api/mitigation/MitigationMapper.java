@@ -1,19 +1,13 @@
 package io.openaev.api.mitigation;
 
-import static java.util.Objects.requireNonNullElse;
-
-import io.openaev.api.mitigation.dto.MitigationCreateInput;
 import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.api.mitigation.dto.MitigationOutput;
-import io.openaev.api.mitigation.dto.MitigationUpdateInput;
 import io.openaev.database.model.ActionMitigation;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.InjectMitigation;
 import io.openaev.database.model.Mitigation;
 import io.openaev.database.model.SecurityPlatform;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 
 public class MitigationMapper {
@@ -45,8 +39,7 @@ public class MitigationMapper {
         mitigation.getPrivilege(),
         mitigation.getOsVersion(),
         mitigation.getContent(),
-        mitigation.getSteps(),
-        mitigation.getReferences(),
+        mitigation.getDetails(),
         mitigation.getAuthor(),
         mitigation.isOutdated(),
         externalId,
@@ -55,8 +48,9 @@ public class MitigationMapper {
   }
 
   /**
-   * Copies the plain fields of the input onto the mitigation. The vendor and the asset are ids, so
-   * the service resolves them in the tenant of the mitigation; the author is set by the server.
+   * Copies the plain fields of the input onto the mitigation. The vendor, the asset and the attack
+   * patterns are ids, so they are resolved in the tenant of the mitigation; the author and the
+   * criticality are set by the server.
    */
   public static void copyContent(MitigationInput input, Mitigation target) {
     target.setName(input.name());
@@ -67,23 +61,9 @@ public class MitigationMapper {
     target.setPrivilege(input.privilege());
     target.setOsVersion(input.osVersion());
     target.setContent(input.content());
-    target.setSteps(new ArrayList<>(requireNonNullElse(input.steps(), List.of())));
-    target.setReferences(new ArrayList<>(requireNonNullElse(input.references(), List.of())));
-  }
-
-  /** The attack patterns are ids, so the caller resolves them in the tenant of the mitigation. */
-  public static void copyCollectorContent(MitigationCreateInput input, CollectorMitigation target) {
-    target.setStixId(input.stixId());
-    target.setName(input.name());
-    target.setDescription(input.description());
-    target.setExternalId(input.externalId());
-    target.setLogSources(input.logSources().toArray(String[]::new));
-    target.setThreatHuntingTechniques(input.threatHuntingTechniques());
-  }
-
-  public static void copyCollectorContent(MitigationUpdateInput input, CollectorMitigation target) {
-    target.setName(input.name());
-    target.setDescription(input.description());
-    target.setExternalId(input.externalId());
+    target.setDetails(input.details());
+    if (target instanceof CollectorMitigation collector) {
+      collector.setExternalId(input.externalId());
+    }
   }
 }

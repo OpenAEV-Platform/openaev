@@ -9,16 +9,14 @@ import io.hypersistence.utils.hibernate.type.json.JsonType;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.guidance.GuidanceAuthor;
-import io.openaev.database.model.guidance.GuidanceReference;
-import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.guidance.MitigationContent;
+import io.openaev.database.model.guidance.MitigationDetails;
 import io.openaev.helper.MonoIdSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import lombok.Data;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.Type;
@@ -94,20 +92,29 @@ public abstract class Mitigation implements TenantBase {
   @JsonProperty("mitigation_os_version")
   private String osVersion;
 
-  // The body of the mitigation when it is one text, e.g. a detection query or a detection rule.
-  @Column(name = "mitigation_content", columnDefinition = "text")
+  // The card body (steps, rules, references...): read whole, never filtered on.
+  @Type(JsonType.class)
+  @Column(name = "mitigation_content", nullable = false)
   @JsonProperty("mitigation_content")
-  private String content;
+  private MitigationContent content = MitigationContent.empty();
 
+  // Where the mitigation comes from (STIX id, rule author and license...); empty when written here.
   @Type(JsonType.class)
-  @Column(name = "mitigation_steps", nullable = false)
-  @JsonProperty("mitigation_steps")
-  private List<GuidanceStep> steps = new ArrayList<>();
+  @Column(name = "mitigation_details")
+  @JsonProperty("mitigation_details")
+  private MitigationDetails details;
 
-  @Type(JsonType.class)
-  @Column(name = "mitigation_references", nullable = false)
-  @JsonProperty("mitigation_references")
-  private List<GuidanceReference> references = new ArrayList<>();
+  // Set by the server only, from the XTM One answer: the rating of the weakness, then that rating
+  // combined with the most critical asset, saved so it is not computed again on every read.
+  @Enumerated(EnumType.STRING)
+  @Column(name = "mitigation_base_criticality")
+  @JsonIgnore
+  private AssetCriticality baseCriticality;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "mitigation_criticality")
+  @JsonIgnore
+  private AssetCriticality criticality;
 
   // Set by the server only: who wrote the text. Empty for a collector mitigation.
   @Enumerated(EnumType.STRING)

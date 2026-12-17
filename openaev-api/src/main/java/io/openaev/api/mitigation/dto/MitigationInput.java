@@ -1,24 +1,29 @@
 package io.openaev.api.mitigation.dto;
 
+import static io.openaev.config.AppConfig.MANDATORY_MESSAGE;
+import static java.util.Objects.requireNonNullElse;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.MitigationControlType;
-import io.openaev.database.model.guidance.GuidanceReference;
-import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.guidance.MitigationContent;
+import io.openaev.database.model.guidance.MitigationDetails;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
 /**
- * A mitigation written on an action or an inject. It has no author field: the server decides who
- * wrote it.
+ * One input for every kind of mitigation. Each route takes the fields of its kind and refuses the
+ * others. It has no author or criticality field: the server sets them.
  */
 public record MitigationInput(
-    @NotBlank @JsonProperty("mitigation_name") String name,
+    @NotBlank(message = MANDATORY_MESSAGE) @JsonProperty("mitigation_name") String name,
     @JsonProperty("mitigation_description") String description,
-    @NotNull @JsonProperty("mitigation_control_type") MitigationControlType controlType,
+    @Schema(description = "Required on action and inject mitigations")
+        @JsonProperty("mitigation_control_type")
+        MitigationControlType controlType,
     @Schema(description = "Id of the vendor's security platform; empty when generic")
         @JsonProperty("mitigation_security_platform")
         String securityPlatformId,
@@ -26,9 +31,19 @@ public record MitigationInput(
     @JsonProperty("mitigation_architecture") Endpoint.PLATFORM_ARCH architecture,
     @JsonProperty("mitigation_privilege") Agent.PRIVILEGE privilege,
     @JsonProperty("mitigation_os_version") String osVersion,
-    @JsonProperty("mitigation_content") String content,
-    @JsonProperty("mitigation_steps") List<GuidanceStep> steps,
-    @JsonProperty("mitigation_references") List<GuidanceReference> references,
+    @JsonProperty("mitigation_content") MitigationContent content,
+    @JsonProperty("mitigation_details") MitigationDetails details,
     @Schema(description = "Id of the asset the mitigation is about; inject mitigations only")
         @JsonProperty("mitigation_asset_id")
-        String assetId) {}
+        String assetId,
+    @Schema(description = "Id of the mitigation in its collector; collector mitigations only")
+        @JsonProperty("mitigation_external_id")
+        String externalId,
+    @ArraySchema(schema = @Schema(type = "string")) @JsonProperty("mitigation_attack_patterns")
+        List<String> attackPatternsIds) {
+
+  public MitigationInput {
+    content = requireNonNullElse(content, MitigationContent.empty());
+    attackPatternsIds = requireNonNullElse(attackPatternsIds, List.of());
+  }
+}

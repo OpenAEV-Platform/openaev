@@ -1,13 +1,13 @@
 package io.openaev.api.mitigation;
 
-import static io.openaev.api.mitigation.MitigationMapper.copyCollectorContent;
+import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.helper.StreamHelper.fromIterable;
+import static io.openaev.service.mitigation.MitigationInputRules.checkCollector;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.api.mitigation.dto.MitigationCreateInput;
-import io.openaev.api.mitigation.dto.MitigationUpdateInput;
+import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.api.mitigation.dto.MitigationUpsertInput;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
@@ -22,6 +22,7 @@ import io.openaev.database.specification.AttackPatternSpecification;
 import io.openaev.rest.attack_pattern.AttackPatternInitializer;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.mitigation.MitigationInputRules;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -123,10 +124,11 @@ public class MitigationApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.ATTACK_PATTERN)
   @Transactional(rollbackFor = Exception.class)
   public CollectorMitigation createMitigation(
-      TxCtx ctx, @Valid @RequestBody MitigationCreateInput input) {
+      TxCtx ctx, @Valid @RequestBody MitigationInput input) {
+    checkCollector(input);
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     CollectorMitigation mitigation = new CollectorMitigation();
-    copyCollectorContent(input, mitigation);
+    copyContent(input, mitigation);
     mitigation.setAttackPatterns(
         attackPatternRepository.findAllByIdInTenant(input.attackPatternsIds(), tenantId));
     mitigation.setTenant(new Tenant(tenantId));
@@ -146,12 +148,13 @@ public class MitigationApi extends RestBehavior {
   public CollectorMitigation updateMitigation(
       TxCtx ctx,
       @NotBlank @PathVariable final String mitigationId,
-      @Valid @RequestBody MitigationUpdateInput input) {
+      @Valid @RequestBody MitigationInput input) {
+    checkCollector(input);
     CollectorMitigation mitigation =
         this.collectorMitigationRepository
             .findById(mitigationId)
             .orElseThrow(ElementNotFoundException::new);
-    copyCollectorContent(input, mitigation);
+    copyContent(input, mitigation);
     mitigation.setAttackPatterns(
         attackPatternRepository.findAllByIdInTenant(
             input.attackPatternsIds(), mitigation.getTenant().getId()));
@@ -167,12 +170,13 @@ public class MitigationApi extends RestBehavior {
   public Iterable<CollectorMitigation> upsertMitigation(
       TxCtx ctx, @Valid @RequestBody MitigationUpsertInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    List<MitigationCreateInput> mitigations = input.mitigations();
+    List<MitigationInput> mitigations = input.mitigations();
+    mitigations.forEach(MitigationInputRules::checkCollector);
     return hydrated(new ArrayList<>(upsertMitigations(mitigations, tenantId)));
   }
 
   private List<CollectorMitigation> upsertMitigations(
-      List<MitigationCreateInput> mitigations, String tenantId) {
+      List<MitigationInput> mitigations, String tenantId) {
     List<CollectorMitigation> upserted = new ArrayList<>();
     mitigations.forEach(
         mitigationInput -> {
@@ -190,7 +194,7 @@ public class MitigationApi extends RestBehavior {
                     newMitigation.setTenant(new Tenant(tenantId));
                     return newMitigation;
                   });
-          copyCollectorContent(mitigationInput, mitigation);
+          copyContent(mitigationInput, mitigation);
           mitigation.setAttackPatterns(attackPatterns);
           upserted.add(mitigation);
         });

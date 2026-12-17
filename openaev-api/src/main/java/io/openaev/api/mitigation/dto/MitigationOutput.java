@@ -6,13 +6,12 @@ import io.openaev.database.model.Agent;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.MitigationControlType;
 import io.openaev.database.model.guidance.GuidanceAuthor;
-import io.openaev.database.model.guidance.GuidanceReference;
-import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.guidance.MitigationContent;
+import io.openaev.database.model.guidance.MitigationDetails;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
-import java.util.List;
 
 /** One mitigation of a list that mixes the three kinds: the type says which fields are set. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -28,9 +27,8 @@ public record MitigationOutput(
     @JsonProperty("mitigation_architecture") Endpoint.PLATFORM_ARCH architecture,
     @JsonProperty("mitigation_privilege") Agent.PRIVILEGE privilege,
     @JsonProperty("mitigation_os_version") String osVersion,
-    @JsonProperty("mitigation_content") String content,
-    @NotNull @JsonProperty("mitigation_steps") List<GuidanceStep> steps,
-    @NotNull @JsonProperty("mitigation_references") List<GuidanceReference> references,
+    @NotNull @JsonProperty("mitigation_content") MitigationContent content,
+    @JsonProperty("mitigation_details") MitigationDetails details,
     @Schema(description = "Who wrote it; empty for a collector mitigation")
         @JsonProperty("mitigation_author")
         GuidanceAuthor author,

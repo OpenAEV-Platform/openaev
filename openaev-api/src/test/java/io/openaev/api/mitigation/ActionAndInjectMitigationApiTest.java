@@ -3,6 +3,7 @@ package io.openaev.api.mitigation;
 import static io.openaev.api.mitigation.ActionMitigationApi.ACTION_MITIGATIONS_URL;
 import static io.openaev.api.mitigation.InjectMitigationApi.INJECT_MITIGATIONS_URL;
 import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
+import static io.openaev.database.model.MitigationControlType.DETECTION;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationWriteInput;
@@ -63,6 +64,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
@@ -182,18 +185,27 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
           (ActionMitigation) readBack(JsonPath.read(response, "$.mitigation_id"));
       assertThat(stored.getInjectorContract().getId()).isEqualTo(action.getId());
       assertThat(stored.getControlType()).isEqualTo(MitigationControlType.DETECTION);
-      assertThat(stored.getSteps()).hasSize(1);
-      assertThat(stored.getReferences()).hasSize(1);
+      assertThat(stored.getContent().steps()).hasSize(1);
+      assertThat(stored.getContent().references()).hasSize(1);
     }
 
-    @Test
-    @DisplayName("given an asset in the body, should refuse it: a template names no host")
-    void given_asset_should_refuse() throws Exception {
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"asset", "external id", "attack patterns", "no control type"})
+    @DisplayName("given a field an action template does not take, should refuse it")
+    void given_fieldOfAnotherKind_should_refuse(String field) throws Exception {
       // Arrange
-      MitigationInput input = createMitigationWriteInput("With a host", endpoint.getId());
+      MitigationInput valid = createMitigationWriteInput("Refused", null);
+      MitigationInput input =
+          switch (field) {
+            case "asset" -> variant(valid, endpoint.getId(), null, List.of(), DETECTION);
+            case "external id" -> variant(valid, null, "M1036", List.of(), DETECTION);
+            case "attack patterns" -> variant(valid, null, null, List.of("any-id"), DETECTION);
+            default -> variant(valid, null, null, List.of(), null);
+          };
 
       // Act & Assert
       write(post(actionMitigationsUri()), input).andExpect(status().isBadRequest());
+      assertThat(mitigationRepository.findActionMitigations(TENANT, action.getId())).isEmpty();
     }
 
     @Test
@@ -441,6 +453,29 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
 
   private String injectMitigationsUri() {
     return tenantUri(INJECT_MITIGATIONS_URL).replace("{injectId}", inject.getId());
+  }
+
+  // The same input with the fields that tell one kind of mitigation from another replaced.
+  private static MitigationInput variant(
+      MitigationInput input,
+      String assetId,
+      String externalId,
+      List<String> attackPatternIds,
+      MitigationControlType controlType) {
+    return new MitigationInput(
+        input.name(),
+        input.description(),
+        controlType,
+        input.securityPlatformId(),
+        input.platform(),
+        input.architecture(),
+        input.privilege(),
+        input.osVersion(),
+        input.content(),
+        input.details(),
+        assetId,
+        externalId,
+        attackPatternIds);
   }
 
   private ResultActions write(MockHttpServletRequestBuilder request, MitigationInput input)

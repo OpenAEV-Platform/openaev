@@ -390,11 +390,10 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
     String id = UUID.randomUUID().toString();
     jdbc.update(
         "INSERT INTO mitigations (mitigation_id, mitigation_name, mitigation_external_id,"
-            + " mitigation_stix_id, tenant_id) VALUES (?, ?, ?, ?, ?)",
+            + " tenant_id) VALUES (?, ?, ?, ?)",
         id,
         "attack-pattern-links-" + id,
         "M-" + id,
-        "course-of-action--" + id,
         tenantId);
     trackDelete("DELETE FROM mitigations WHERE mitigation_id = ?", id);
     trackFirst("DELETE FROM mitigations_attack_patterns WHERE mitigation_id = ?", id);
