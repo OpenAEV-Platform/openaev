@@ -6,6 +6,7 @@ import static io.openaev.utils.time.TimeUtils.toInstant;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
 import io.openaev.executors.ExecutorService;
@@ -337,7 +338,7 @@ public class CalderaExecutorServiceTest {
     private Endpoint endpoint;
 
     @BeforeEach
-    void givenCalderaReadyToExploit() {
+    void givenCalderaReadyToExploit() throws JsonProcessingException {
       when(config.isEnable()).thenReturn(true);
       Injector injector = InjectorFixture.createDefaultPayloadInjector();
       injector.setId("injectorId");
