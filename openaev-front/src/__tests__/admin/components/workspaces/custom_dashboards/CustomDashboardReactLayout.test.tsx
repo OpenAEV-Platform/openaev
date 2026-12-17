@@ -33,12 +33,16 @@ vi.mock('@filigran/design-system', () => {
     MenuContent: Wrapper,
     MenuTrigger: Wrapper,
     Button: 'button',
-    MenuItem: ({ children, onSelect }: { children: ReactNode; onSelect: () => void }) => <button type="button" onClick={onSelect}>{children}</button>,
+    MenuItem: ({ children, onSelect }: {
+      children: ReactNode;
+      onSelect: () => void;
+    }) => <button type="button" onClick={onSelect}>{children}</button>,
   };
 });
 vi.mock('react-apexcharts', async () => {
   await chart.promise;
-  return { default: () => <div>Final chart</div> };
+  const label = 'Final chart';
+  return { default: () => <div>{label}</div> };
 });
 
 let finishLoading: () => void;
@@ -49,7 +53,8 @@ vi.mock('../../../../../admin/components/workspaces/custom_dashboards/widgets/Wi
       if (widget.widget_id === 'first') firstMount();
       else finishLoading = () => setLoading(false);
     }, [widget]);
-    if (widget.widget_id === 'first') return <div>Visible metric</div>;
+    const label = 'Visible metric';
+    if (widget.widget_id === 'first') return <div>{label}</div>;
     return loading ? <Loader /> : <Chart series={[]} />;
   },
 }));
@@ -72,7 +77,9 @@ const dashboard = (ids: string[], id = 'one') => {
   );
 };
 
-const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const advance = async (ms: number) => act(async () => {
+  await vi.advanceTimersByTimeAsync(ms);
+});
 const startExport = () => fireEvent.click(screen.getByText('Export as PNG'));
 const disabled = () => (screen.getByText('Export') as HTMLButtonElement).disabled;
 
