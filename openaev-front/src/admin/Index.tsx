@@ -120,8 +120,6 @@ const Index = () => {
 
   const chatbotMargin = useChatbotContentMargin();
   const chatbotTransition = useChatbotContentTransition(theme);
-  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
-  const isCatalogEnabled = useIsFeatureEnabled('CATALOG');
   const isMarkingEnabled = useIsFeatureEnabled('MARKING');
 
   const { currentUserTenant } = useAuth();
@@ -369,17 +367,15 @@ const Index = () => {
                 />
               )}
             />
-            {isCatalogEnabled && (
-              <Route
-                path="scenarios/available"
-                element={(
-                  <ProtectedRoute
-                    checks={ASSESSMENT_ACCESS_CHECKS}
-                    Component={errorWrapper(ScenariosAvailable)()}
-                  />
-                )}
-              />
-            )}
+            <Route
+              path="scenarios/available"
+              element={(
+                <ProtectedRoute
+                  checks={ASSESSMENT_ACCESS_CHECKS}
+                  Component={errorWrapper(ScenariosAvailable)()}
+                />
+              )}
+            />
             <Route
               path="autonomous/:runId"
               element={(
@@ -446,34 +442,30 @@ const Index = () => {
                 />
               )}
             />
-            { isCredentialAssetEnabled && (
-              <>
-                <Route
-                  path="credentials"
-                  element={(
-                    <ProtectedRoute
-                      checks={[{
-                        action: ACTIONS.ACCESS,
-                        subject: SUBJECTS.CREDENTIALS,
-                      }]}
-                      Component={errorWrapper(Credentials)()}
-                    />
-                  )}
+            <Route
+              path="credentials"
+              element={(
+                <ProtectedRoute
+                  checks={[{
+                    action: ACTIONS.ACCESS,
+                    subject: SUBJECTS.CREDENTIALS,
+                  }]}
+                  Component={errorWrapper(Credentials)()}
                 />
-                <Route
-                  path="credentials/:credentialId/*"
-                  element={(
-                    <ProtectedRoute
-                      checks={[{
-                        action: ACTIONS.ACCESS,
-                        subject: SUBJECTS.CREDENTIALS,
-                      }]}
-                      Component={errorWrapper(CredentialDetail)()}
-                    />
-                  )}
+              )}
+            />
+            <Route
+              path="credentials/:credentialId/*"
+              element={(
+                <ProtectedRoute
+                  checks={[{
+                    action: ACTIONS.ACCESS,
+                    subject: SUBJECTS.CREDENTIALS,
+                  }]}
+                  Component={errorWrapper(CredentialDetail)()}
                 />
-              </>
-            )}
+              )}
+            />
             <Route
               path="security_platforms"
               element={(
@@ -586,12 +578,10 @@ const Index = () => {
               path="threat-arsenal"
               element={errorWrapper(ThreatArsenal)()}
             />
-            {isCatalogEnabled && (
-              <Route
-                path="threat-arsenal/available"
-                element={errorWrapper(ThreatArsenalAvailable)()}
-              />
-            )}
+            <Route
+              path="threat-arsenal/available"
+              element={errorWrapper(ThreatArsenalAvailable)()}
+            />
             <Route
               path="integrations/*"
               element={(

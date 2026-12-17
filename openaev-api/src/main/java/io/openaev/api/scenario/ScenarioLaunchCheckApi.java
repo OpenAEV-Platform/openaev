@@ -3,12 +3,10 @@ package io.openaev.api.scenario;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.scenario.dto.ScenarioLaunchCheckOutput;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.scenario.ScenarioLaunchCheckService;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +16,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class ScenarioLaunchCheckApi {
 

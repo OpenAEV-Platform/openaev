@@ -11733,11 +11733,9 @@ export interface PlatformSettings {
     | "TENANT_FIELDS_FOR_SECURITY_COVERAGE"
     | "LEGACY_INGESTION_EXECUTION_TRACE"
     | "OPENAEV_TRIALS_XTMHUB"
-    | "CREDENTIAL_ASSET"
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
-    | "CATALOG"
     | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
@@ -12148,11 +12146,9 @@ export interface PublicPlatformSettings {
     | "TENANT_FIELDS_FOR_SECURITY_COVERAGE"
     | "LEGACY_INGESTION_EXECUTION_TRACE"
     | "OPENAEV_TRIALS_XTMHUB"
-    | "CREDENTIAL_ASSET"
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
-    | "CATALOG"
     | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */

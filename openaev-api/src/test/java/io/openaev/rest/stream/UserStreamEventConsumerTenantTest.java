@@ -37,6 +37,7 @@ import io.openaev.database.repository.UserRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.user.form.player.PlayerInput;
 import io.openaev.service.PermissionService;
+import io.openaev.service.StreamPermits;
 import io.openaev.service.StreamService;
 import io.openaev.service.UserService;
 import io.openaev.service.attackpath.AttackPathAccessControl;
@@ -258,7 +259,9 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
             attackPathAccessControl,
             mock(StreamClearanceService.class),
             unfilteredMarkings(),
-            mapper);
+            mapper,
+            mock(StreamPermits.class),
+            StreamService.DEFAULT_BUFFER_SIZE);
     warnings = new ListAppender<>();
     warnings.start();
     Logger streamLogger = (Logger) LoggerFactory.getLogger(STREAM_LOGGER);

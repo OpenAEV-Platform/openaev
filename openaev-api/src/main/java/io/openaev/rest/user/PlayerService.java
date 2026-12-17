@@ -162,7 +162,11 @@ public class PlayerService {
         ctx,
         "players",
         userIdsToDelete,
-        chunk -> chunk.forEach(id -> deletePlayerOfTenant(ctx, caller, id, detachScope)));
+        chunk -> {
+          // Every user of the chunk before the first check: see UserService#lockForWrite.
+          userService.lockForWrite(chunk);
+          chunk.forEach(id -> deletePlayerOfTenant(ctx, caller, id, detachScope));
+        });
   }
 
   public Page<PlayerOutput> playerPagination(
@@ -394,7 +398,7 @@ public class PlayerService {
   public User updatePlayer(TxCtx ctx, User caller, String userId, PlayerInput input) {
     User user = findPlayerOfWriteTenant(ctx, userId);
     ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
-    tenantUserService.assertCallerMayWrite(caller, user);
+    userService.assertMayWrite(caller, userId);
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     user.setFirstname(input.getFirstname());

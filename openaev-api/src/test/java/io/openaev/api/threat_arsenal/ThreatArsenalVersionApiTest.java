@@ -98,7 +98,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,CATALOG")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
 @DisplayName("Threat Arsenal payload versions")
 class ThreatArsenalVersionApiTest extends IntegrationTest {
 

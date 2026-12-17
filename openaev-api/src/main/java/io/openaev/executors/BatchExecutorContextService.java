@@ -51,11 +51,16 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   protected abstract ExecutorService executorService();
 
   /** Builds the action that runs the implant of this inject on one agent. */
-  protected abstract A newAction(Injector injector, Inject inject, Agent agent, String token);
+  protected abstract A newAction(
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation);
 
   @Override
   public final List<Agent> launchBatchExecutorSubprocess(
-      Inject inject, InjectStatus injectStatus, Set<Agent> agents, String token) {
+      Inject inject,
+      InjectStatus injectStatus,
+      Set<Agent> agents,
+      String token,
+      String injectAuthorisation) {
     executorService().checkLicense(executorName(), injectStatus);
     List<Agent> launched = new ArrayList<>(agents);
     // Hibernate does not always load the asset, even when it should.
@@ -65,7 +70,9 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
     List<AgentAction<A>> actions = new ArrayList<>();
     for (Agent agent : launched) {
       if (SUPPORTED_PLATFORMS.contains(((Endpoint) agent.getAsset()).getPlatform())) {
-        actions.add(new AgentAction<>(agent, newAction(injector, inject, agent, token)));
+        actions.add(
+            new AgentAction<>(
+                agent, newAction(injector, inject, agent, token, injectAuthorisation)));
       }
     }
     dispatch(inject, actions);
@@ -75,7 +82,11 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   // Every agent is launched with the batch.
   @Override
   public final void launchExecutorSubprocess(
-      Inject inject, Endpoint assetEndpoint, Agent agent, String token) {}
+      Inject inject,
+      Endpoint assetEndpoint,
+      Agent agent,
+      String token,
+      String injectAuthorisation) {}
 
   // -- DISPATCH: add the actions to the queue, with their time limit --
 

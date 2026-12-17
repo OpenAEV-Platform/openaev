@@ -2,6 +2,7 @@ package io.openaev.rest.payload;
 
 import static io.openaev.rest.payload.PayloadApi.PAYLOAD_URI;
 import static io.openaev.rest.payload.PayloadApi.TENANT_PAYLOAD_URI;
+import static io.openaev.rest.payload.PayloadSaveResponse.savedPayloadId;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.TagLinkJdbc.column;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -117,27 +118,29 @@ class PayloadRelationLinkTenantTest extends IntegrationTest {
       armRequest(payload);
 
       // -- Act --
-      mvc.perform(
-              put(PAYLOAD_URI + "/" + payload)
-                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      asJsonString(
-                          updateBody(
-                              List.of(domainInOther, domainInDefault),
-                              List.of(attackPatternInOther, attackPatternInDefault))))
-                  .with(csrf()))
-          .andExpect(status().isOk());
+      String saved =
+          savedPayloadId(
+              mvc.perform(
+                      put(PAYLOAD_URI + "/" + payload)
+                          .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
+                          .contentType(MediaType.APPLICATION_JSON)
+                          .content(
+                              asJsonString(
+                                  updateBody(
+                                      List.of(domainInOther, domainInDefault),
+                                      List.of(attackPatternInOther, attackPatternInDefault))))
+                          .with(csrf()))
+                  .andExpect(status().isOk()));
 
       // -- Assert --
       assertSoftly(
           soft -> {
-            soft.assertThat(column(entityManager, CONTRACT_DOMAINS, payload))
+            soft.assertThat(column(entityManager, CONTRACT_DOMAINS, saved))
                 .as(
                     "domains linked to the payload: kept %s, dropped %s",
                     domainInDefault, domainInOther)
                 .containsExactly(domainInDefault);
-            soft.assertThat(column(entityManager, CONTRACT_ATTACK_PATTERNS, payload))
+            soft.assertThat(column(entityManager, CONTRACT_ATTACK_PATTERNS, saved))
                 .as(
                     "attack patterns linked to the payload: kept %s, dropped %s",
                     attackPatternInDefault, attackPatternInOther)
@@ -197,18 +200,21 @@ class PayloadRelationLinkTenantTest extends IntegrationTest {
       armRequest(payload);
 
       // -- Act --
-      mvc.perform(
-              put(TENANT_PAYLOAD_URI + "/" + payload, Tenant.DEFAULT_TENANT_UUID)
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      asJsonString(
-                          updateBody(List.of(domainInOther), List.of(attackPatternInOther))))
-                  .with(csrf()))
-          .andExpect(status().isOk());
+      String saved =
+          savedPayloadId(
+              mvc.perform(
+                      put(TENANT_PAYLOAD_URI + "/" + payload, Tenant.DEFAULT_TENANT_UUID)
+                          .contentType(MediaType.APPLICATION_JSON)
+                          .content(
+                              asJsonString(
+                                  updateBody(
+                                      List.of(domainInOther), List.of(attackPatternInOther))))
+                          .with(csrf()))
+                  .andExpect(status().isOk()));
 
       // -- Assert --
-      assertThat(column(entityManager, CONTRACT_DOMAINS, payload)).isEmpty();
-      assertThat(column(entityManager, CONTRACT_ATTACK_PATTERNS, payload)).isEmpty();
+      assertThat(column(entityManager, CONTRACT_DOMAINS, saved)).isEmpty();
+      assertThat(column(entityManager, CONTRACT_ATTACK_PATTERNS, saved)).isEmpty();
     }
 
     @Test
@@ -221,18 +227,21 @@ class PayloadRelationLinkTenantTest extends IntegrationTest {
       armRequest(payload);
 
       // -- Act --
-      mvc.perform(
-              put(TENANT_PAYLOAD_URI + "/" + payload, Tenant.DEFAULT_TENANT_UUID)
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(
-                      asJsonString(
-                          updateBody(List.of(domainInDefault), List.of(attackPatternInDefault))))
-                  .with(csrf()))
-          .andExpect(status().isOk());
+      String saved =
+          savedPayloadId(
+              mvc.perform(
+                      put(TENANT_PAYLOAD_URI + "/" + payload, Tenant.DEFAULT_TENANT_UUID)
+                          .contentType(MediaType.APPLICATION_JSON)
+                          .content(
+                              asJsonString(
+                                  updateBody(
+                                      List.of(domainInDefault), List.of(attackPatternInDefault))))
+                          .with(csrf()))
+                  .andExpect(status().isOk()));
 
       // -- Assert --
-      assertThat(column(entityManager, CONTRACT_DOMAINS, payload)).containsExactly(domainInDefault);
-      assertThat(column(entityManager, CONTRACT_ATTACK_PATTERNS, payload))
+      assertThat(column(entityManager, CONTRACT_DOMAINS, saved)).containsExactly(domainInDefault);
+      assertThat(column(entityManager, CONTRACT_ATTACK_PATTERNS, saved))
           .containsExactly(attackPatternInDefault);
     }
 

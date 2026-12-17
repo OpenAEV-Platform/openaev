@@ -170,6 +170,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.payload.PayloadApi#documentsFromPayload",
           "io.openaev.rest.inject.InjectApi#getPayloadDocumentsByInjectIdAndPayloadId",
           "io.openaev.api.chaining.WorkflowApi#getWorkflowActionPayloadDocuments",
+          "io.openaev.rest.inject.InjectApi#resolveInjectAttachmentDocument",
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#createSecurityPlatform",
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#upsertSecurityPlatform",
           "io.openaev.injectors.phishing.api.PhishingLandingPageApi#updateLandingPageLogos",

@@ -4,10 +4,7 @@ import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  devFeatures: [] as string[],
-  launchScenario: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ launchScenario: vi.fn() }));
 
 // A real hook, so a flag read outside render fails the way it does in the browser.
 vi.mock('../../../../../store', async () => {
@@ -18,7 +15,7 @@ vi.mock('../../../../../store', async () => {
       scenario_name: 'Chained',
       scenario_workflow_id: 'workflow',
     }),
-    getPlatformSettings: () => ({ enabled_dev_features: mocks.devFeatures }),
+    getPlatformSettings: () => ({ enabled_dev_features: [] }),
     logged: () => ({}),
     getWorkflowConfiguration: () => undefined,
   };
@@ -73,7 +70,6 @@ vi.mock('../../../../../admin/components/scenarios/launch/useOpenLaunchedSimulat
 vi.mock('../../../../../admin/components/scenarios/scenario/ScenarioPopover', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/scenarios/scenario/ScenarioConfiguration', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/autonomous/AutonomousRunConfigDrawer', () => ({ default: () => null }));
-vi.mock('../../../../../admin/components/common/healthchecks/HealthcheckIndicator', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/common/injects/expectations/ExpectationsDriftIndicator', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/graph/ExploreInGraphButton', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/profile/triggers/TriggerSubscribeButton', () => ({ default: () => null }));
@@ -86,8 +82,7 @@ const Header = () => {
   return <ScenarioHeader openInstantiateSimulationAndStart={open} setOpenInstantiateSimulationAndStart={setOpen} />;
 };
 
-const renderHeader = (devFeatures: string[]) => {
-  mocks.devFeatures = devFeatures;
+const renderHeader = () => {
   mocks.launchScenario.mockResolvedValue({ simulation_id: 'simulation' });
   return render(
     <TooltipProvider>
@@ -106,9 +101,9 @@ describe('ScenarioHeader normal launch of a chained scenario', () => {
     vi.clearAllMocks();
   });
 
-  it('opens the launch check and starts the simulation with the catalogue preview', async () => {
+  it('opens the launch check and starts the simulation', async () => {
     // Arrange
-    renderHeader(['CATALOG']);
+    renderHeader();
 
     // Act
     fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
@@ -116,16 +111,5 @@ describe('ScenarioHeader normal launch of a chained scenario', () => {
 
     // Assert
     expect(mocks.launchScenario).toHaveBeenCalledWith('chained', expect.anything(), false);
-  });
-
-  it('asks for a confirmation without the catalogue preview', async () => {
-    // Arrange
-    renderHeader([]);
-
-    // Act
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
-
-    // Assert
-    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeTruthy();
   });
 });

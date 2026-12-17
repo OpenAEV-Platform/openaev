@@ -4,13 +4,11 @@ import static io.openaev.api.threat_arsenal.ThreatArsenalApi.TENANT_THREAT_ARSEN
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.catalog.dto.ContentChangeOutput;
 import io.openaev.api.catalog.dto.PayloadContentChangeOutput;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.catalog.history.ContentHistoryService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -28,7 +26,6 @@ import org.springframework.web.bind.annotation.RestController;
  * Who installed, uninstalled, revoked or lifted each version of a payload or a scenario, and when.
  */
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class ContentHistoryApi {
 

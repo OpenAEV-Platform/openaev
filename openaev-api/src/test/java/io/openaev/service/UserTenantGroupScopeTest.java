@@ -89,7 +89,7 @@ class UserTenantGroupScopeTest extends IntegrationTest {
 
     // Act: a platform operator with no tenant membership at all (TxCtx.missing()), attaching
     // tenant A and detaching tenant B.
-    userService.updateUser(TxCtx.missing(), user.getId(), input);
+    userService.updateUser(TxCtx.missing(), getUser(), user.getId(), input);
 
     // Assert
     assertThat(groupIdsOf(user.getId())).contains(groupA).doesNotContain(groupB);

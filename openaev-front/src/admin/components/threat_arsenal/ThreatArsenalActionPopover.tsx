@@ -16,7 +16,7 @@ import { type ThreatArsenalAction } from '../../../utils/api-types';
 import { MESSAGING$ } from '../../../utils/Environment';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
-import { download, useIsFeatureEnabled } from '../../../utils/utils';
+import { download } from '../../../utils/utils';
 import useCanUpdateAction from './hook/useCanUpdateAction';
 import { type OpenedTab } from './hook/useOpenedAction';
 import PayloadLiftDialog from './revocation/PayloadLiftDialog';
@@ -58,10 +58,9 @@ const ThreatArsenalActionPopover = ({
   // Dummy injectors were removed (#6779): an action whose injector is not registered has no injector type.
   const isUnregistered = action.action_injector_type == null;
   const isFromCollector = action.action_payload?.payload_collector_type != null;
-  const catalog = useIsFeatureEnabled('CATALOG');
-  const customized = isCustomizedCopy(action, catalog);
+  const customized = isCustomizedCopy(action);
   // A Filigran payload changes only through Customize.
-  const disableUpdate = isFromCollector || isUnregistered || (catalog && !!action.action_payload_managed);
+  const disableUpdate = isFromCollector || isUnregistered || !!action.action_payload_managed;
   const disableDuplicate = action.action_payload == null || isUnregistered;
   const disableJsonExport = action.action_payload == null || isUnregistered;
   // Orphaned actions can always be purged; collector actions only once deprecated.
@@ -114,7 +113,7 @@ const ThreatArsenalActionPopover = ({
 
   const hasDuplicateCapability = ability.can(ACTIONS.MANAGE, SUBJECTS.THREAT_ARSENALS);
   const hasUpdateCapability = useCanUpdateAction(action);
-  const canCustomize = hasDuplicateCapability && catalog && !!action.action_payload_managed && !action.action_payload_revoked;
+  const canCustomize = hasDuplicateCapability && !!action.action_payload_managed && !action.action_payload_revoked;
   const hasDeleteCapability = ability.can(ACTIONS.DELETE, SUBJECTS.THREAT_ARSENALS) || ability.can(ACTIONS.DELETE, SUBJECTS.RESOURCE, grantResourceId);
 
   const duplicateOff = !hasDuplicateCapability || !!disableDuplicate;

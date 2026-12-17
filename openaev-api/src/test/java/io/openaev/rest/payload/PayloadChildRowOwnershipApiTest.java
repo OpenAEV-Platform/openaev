@@ -853,6 +853,7 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
             parserOf(null, null, null, ParserMode.STDOUT, "oneKey", "one-(.*)"),
             parserOf(null, null, null, ParserMode.STDERR, "twoKey", "two-(.*)")));
     String payload = childRows.create(mvc, tenantA, input);
+    childRows.keepInPlace(tenantA, payload);
     List<String> parsers = childRows.ids(Kind.PARSER, tenantA, payload);
     assertThat(parsers).hasSize(2);
     String elementOne = only(idsUnder(Kind.ELEMENT, tenantA, payload, parsers.get(0)));
@@ -877,6 +878,8 @@ class PayloadChildRowOwnershipApiTest extends IntegrationTest {
     input.setOutputParsers(
         Set.of(parserWith(null, seed.mode(), element(null, name + "Key", seed.rule(), group))));
     input.setDetectionRemediations(List.of(remediation(null, platform, seed.text())));
-    return childRows.rowsOf(tenant, childRows.create(mvc, tenant, input));
+    String payload = childRows.create(mvc, tenant, input);
+    childRows.keepInPlace(tenant, payload);
+    return childRows.rowsOf(tenant, payload);
   }
 }

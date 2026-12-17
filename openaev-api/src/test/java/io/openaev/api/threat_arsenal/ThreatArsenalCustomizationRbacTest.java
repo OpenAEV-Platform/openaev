@@ -25,13 +25,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
 @WithMockUser(withCapabilities = {Capability.ACCESS_THREAT_ARSENALS})
-@TestPropertySource(properties = "openaev.enabled-dev-features=CATALOG")
 @DisplayName("Customized copies for a user who can only read the Threat Arsenal")
 class ThreatArsenalCustomizationRbacTest extends IntegrationTest {
 

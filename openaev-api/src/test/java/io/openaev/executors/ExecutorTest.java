@@ -16,6 +16,7 @@ import io.openaev.execution.ExecutableInjectDTO;
 import io.openaev.execution.ExecutableInjectDTOMapper;
 import io.openaev.execution.ExecutionExecutorService;
 import io.openaev.execution.UnexecutableInjectException;
+import io.openaev.integration.Manager;
 import io.openaev.integration.ManagerFactory;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
@@ -294,7 +295,9 @@ class ExecutorTest {
       when(injectStatusRepository.findById("status-002")).thenReturn(Optional.of(injectStatus));
       when(injectService.resolveAllAssetsToExecute(inject)).thenReturn(List.of());
       when(injectService.getAuthorisationCodeIfNeeded(executableInject)).thenReturn("auth-code");
-      when(executableInjectDTOMapper.toExecutableInjectDTO(executableInject, "auth-code"))
+      when(injectService.injectDocumentIds(inject)).thenReturn(Set.of("document-1"));
+      when(executableInjectDTOMapper.toExecutableInjectDTO(
+              executableInject, "auth-code", Set.of("document-1")))
           .thenReturn(dto);
 
       ArgumentCaptor<String> jsonCaptor = ArgumentCaptor.forClass(String.class);
@@ -309,6 +312,71 @@ class ExecutorTest {
           .contains("secret-ref-1");
       assertThat(payload.path("attachments").path("authorisation_code").asText())
           .isEqualTo("auth-code");
+    }
+
+    @Test
+    @DisplayName(
+        "External inject routed to agents should send the same code to the agents and the"
+            + " injector")
+    void given_externalInjectRoutedToAgents_should_createOneCodeForAgentsAndInjector()
+        throws Exception {
+      // Arrange
+      Injector injector = new Injector();
+      injector.setId("injector-004");
+      injector.setTenantId(TENANT_ID);
+      injector.setType("openaev_test_injector");
+      injector.setExternal(true);
+      when(inject.getInjector()).thenReturn(injector);
+      when(injectorContract.getNeedsExecutor()).thenReturn(true);
+      when(connectorInstanceService.hasStartedConnectorInstanceForInjector("injector-004"))
+          .thenReturn(true);
+      when(injectStatusService.initializeInjectStatus(INJECT_ID, ExecutionStatus.EXECUTING))
+          .thenReturn(mock(InjectStatus.class));
+      InjectStatus injectStatus = mock(InjectStatus.class);
+      when(injectStatus.getId()).thenReturn("status-004");
+      when(injectStatusRepository.findByInjectId(INJECT_ID)).thenReturn(Optional.of(injectStatus));
+      when(injectStatusRepository.findById("status-004")).thenReturn(Optional.of(injectStatus));
+      when(injectService.getAuthorisationCodeIfNeeded(executableInject)).thenReturn("auth-code");
+      when(injectService.injectDocumentIds(inject)).thenReturn(Set.of("document-1"));
+      ResolvedAssetsToExecute resolved = executableInject.getResolvedAssetsToExecute();
+
+      // Act
+      executor.execute(executableInject);
+
+      // Assert
+      verify(injectService, times(1)).getAuthorisationCodeIfNeeded(executableInject);
+      verify(executionExecutorService).launchExecutorContext(inject, resolved, "auth-code");
+      verify(executableInjectDTOMapper)
+          .toExecutableInjectDTO(executableInject, "auth-code", Set.of("document-1"));
+    }
+
+    @Test
+    @DisplayName("Internal inject not routed to agents should not create a code")
+    void given_internalInjectNotRoutedToAgents_should_notCreateCode() throws Exception {
+      // Arrange
+      Injector injector = new Injector();
+      injector.setId("injector-005");
+      injector.setTenantId(TENANT_ID);
+      injector.setType("openaev_test_injector");
+      injector.setExternal(false);
+      when(inject.getInjector()).thenReturn(injector);
+      when(connectorInstanceService.hasStartedConnectorInstanceForInjector("injector-005"))
+          .thenReturn(true);
+      when(injectStatusService.initializeInjectStatus(INJECT_ID, ExecutionStatus.EXECUTING))
+          .thenReturn(mock(InjectStatus.class));
+      io.openaev.executors.Injector internalInjector = mock(io.openaev.executors.Injector.class);
+      Manager manager = mock(Manager.class);
+      when(managerFactory.getManager(TENANT_ID)).thenReturn(manager);
+      when(manager.requestInjectorExecutorByType("openaev_test_injector"))
+          .thenReturn(internalInjector);
+      when(injectStatusRepository.findByInjectId(INJECT_ID))
+          .thenReturn(Optional.of(mock(InjectStatus.class)));
+
+      // Act
+      executor.execute(executableInject);
+
+      // Assert
+      verify(injectService, never()).getAuthorisationCodeIfNeeded(any());
     }
   }
 
@@ -355,7 +423,7 @@ class ExecutorTest {
       verify(injectService, times(1)).resolveAssetsToExecuteByClearance(inject);
       verify(executableInject).cacheAssetsToExecute(resolved);
       verify(executionExecutorService).saveInjectorTargetsTraces(resolved, status);
-      verify(executionExecutorService, never()).launchExecutorContext(any(), any());
+      verify(executionExecutorService, never()).launchExecutorContext(any(), any(), any());
     }
 
     @Test
@@ -401,7 +469,7 @@ class ExecutorTest {
       executor.execute(executableInject);
 
       // -------- Assert --------
-      verify(executionExecutorService).launchExecutorContext(inject, cached);
+      verify(executionExecutorService).launchExecutorContext(inject, cached, null);
       verify(executionExecutorService, never()).saveInjectorTargetsTraces(any(), any());
       verify(injectService, never()).resolveAssetsToExecuteByClearance(inject);
     }
@@ -427,7 +495,7 @@ class ExecutorTest {
       // -------- Assert --------
       verify(injectService, times(1)).resolveAssetsToExecuteByClearance(inject);
       verify(executableInject).cacheAssetsToExecute(resolved);
-      verify(executionExecutorService).launchExecutorContext(inject, resolved);
+      verify(executionExecutorService).launchExecutorContext(inject, resolved, null);
     }
   }
 
@@ -458,7 +526,7 @@ class ExecutorTest {
               .assets(Set.of())
               .assetGroups(Set.of())
               .build();
-      when(executableInjectDTOMapper.toExecutableInjectDTO(eq(executableInject), any()))
+      when(executableInjectDTOMapper.toExecutableInjectDTO(eq(executableInject), any(), any()))
           .thenReturn(dto);
     }
 
