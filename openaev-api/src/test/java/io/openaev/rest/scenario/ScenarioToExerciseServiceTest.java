@@ -15,7 +15,6 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.service.LoadService;
@@ -223,8 +222,7 @@ class ScenarioToExerciseServiceTest extends IntegrationTest {
     CustomDashboard customDashboardSaved = customDashboardRepository.save(defaultDashboard);
     settingRepository.save(
         settingRepository
-            .findByKeyAndTenantId(
-                TENANT_SIMULATION_DASHBOARD.key(), TenantContext.getCurrentTenant())
+            .findByKeyAndTenantId(TENANT_SIMULATION_DASHBOARD.key(), Tenant.DEFAULT_TENANT_UUID)
             .map(
                 s -> {
                   s.setValue(customDashboardSaved.getId());
@@ -234,7 +232,7 @@ class ScenarioToExerciseServiceTest extends IntegrationTest {
                 () -> {
                   Setting s =
                       new Setting(TENANT_SIMULATION_DASHBOARD.key(), customDashboardSaved.getId());
-                  s.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+                  s.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
                   return s;
                 }));
     // -- EXECUTE --

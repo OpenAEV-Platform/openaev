@@ -16,6 +16,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.service.threat_arsenal.ThreatArsenalDraftService;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -50,9 +51,8 @@ public class ThreatArsenalDraftApi {
       actionPerformed = Action.READ,
       resourceType = ResourceType.THREAT_ARSENAL)
   public List<PayloadDraftOutput> drafts(
-      // Sets the tenant scope of the transaction (payloads and payload_drafts are v2
-      // tenant-scoped).
-      TxCtx ctx, @NotBlank @PathVariable final String actionId) {
+      @RequireTenantSelector TxCtx ctx, @NotBlank @PathVariable final String actionId) {
+    TxCtxScopeUtils.requireOneTenantOfScope(ctx);
     return threatArsenalDraftService.drafts(actionId);
   }
 
@@ -76,7 +76,7 @@ public class ThreatArsenalDraftApi {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.THREAT_ARSENAL)
   public PayloadDraftOutput createDraft(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @NotBlank @PathVariable final String actionId,
       @Valid @RequestBody PayloadDraftInput input) {
     writeScopeResolver.tenantForWrite(ctx, null);
@@ -161,7 +161,7 @@ public class ThreatArsenalDraftApi {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.THREAT_ARSENAL)
   public ThreatArsenalAction publishDraft(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @NotBlank @PathVariable final String actionId,
       @NotBlank @PathVariable final String draftId,
       @Valid @RequestBody ThreatArsenalActionUpdateInput input) {
@@ -196,7 +196,7 @@ public class ThreatArsenalDraftApi {
   @Transactional
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.THREAT_ARSENAL)
   public PayloadDraftOutput createNewActionDraft(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody PayloadDraftInput input) {
+      TxCtx ctx, @Valid @RequestBody PayloadDraftInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     return threatArsenalDraftService.createNewActionDraft(tenantId, input.content());
   }
@@ -242,7 +242,7 @@ public class ThreatArsenalDraftApi {
   @Transactional
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.THREAT_ARSENAL)
   public ThreatArsenalAction publishNewActionDraft(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @NotBlank @PathVariable final String draftId,
       @Valid @RequestBody ThreatArsenalActionCreateInput input) {
     return threatArsenalDraftService.publishNewActionDraft(ctx, draftId, input);

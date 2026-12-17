@@ -79,7 +79,7 @@ public class TagRuleApiTest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void deleteTagRule() throws Exception {
     String assetGroupName = "assetGroupName";
     String tagName = "tagName";
@@ -97,7 +97,7 @@ public class TagRuleApiTest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void deleteTagRule_WITH_unexisting_id() throws Exception {
     mvc.perform(
             delete(TAG_RULE_URI + "/" + "randomid").accept(MediaType.APPLICATION_JSON).with(csrf()))
@@ -156,7 +156,7 @@ public class TagRuleApiTest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void updateTagRule() throws Exception {
 
     String assetGroupName1 = "assetGroupName1";
@@ -190,7 +190,7 @@ public class TagRuleApiTest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void updateTagRule_WITH_non_existing_tag() throws Exception {
 
     String assetGroupName1 = "assetGroupName1";
@@ -215,7 +215,7 @@ public class TagRuleApiTest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void updateTagRule_WITH_non_existing_id() throws Exception {
 
     String assetGroupName1 = "assetGroupName1";
@@ -240,7 +240,7 @@ public class TagRuleApiTest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void updateTagRule_WITH_non_existing_asset_group() throws Exception {
 
     String assetName1 = "assetGroupName1";
@@ -260,7 +260,7 @@ public class TagRuleApiTest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void findAllTagRules() throws Exception {
     TagRule tagRule1 = createTagRule("tag1", List.of("assetgroup1"));
     TagRule tagRule2 = createTagRule("tag2", List.of("assetgroup2"));
@@ -282,7 +282,7 @@ public class TagRuleApiTest extends IntegrationTest {
   }
 
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void searchTagRule() throws Exception {
     createTagRule("tag1", List.of("assetgroup1"));
     createTagRule("tag2", List.of("assetgroup2"));

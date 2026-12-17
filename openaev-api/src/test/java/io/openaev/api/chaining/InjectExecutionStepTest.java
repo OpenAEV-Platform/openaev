@@ -4,6 +4,7 @@ import static io.openaev.database.model.InjectorContract.AVAILABLE_EXPECTATIONS;
 import static io.openaev.database.model.InjectorContract.IS_PREDEFINED_EXPECTATION;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -18,7 +19,6 @@ import com.google.gson.JsonPrimitive;
 import io.openaev.IntegrationTest;
 import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.StepsCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -32,9 +32,12 @@ import io.openaev.database.repository.TenantRepository;
 import io.openaev.execution.ExecutionContext;
 import io.openaev.execution.ExecutionContextService;
 import io.openaev.execution.ExecutionExecutorException;
-import io.openaev.execution.PayloadRevokedException;
+import io.openaev.execution.UnexecutableInjectException;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
+import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.helper.RestBehavior;
+import io.openaev.rest.inject.form.InjectDocumentInput;
 import io.openaev.rest.inject.form.InjectInput;
 import io.openaev.rest.inject.output.AgentsAndAssetsAgentless;
 import io.openaev.rest.inject.service.InjectService;
@@ -48,8 +51,8 @@ import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.ScopeService;
 import io.openaev.service.chaining.StepService;
 import io.openaev.service.payload_approval.BlockedPayloadsException;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.ConditionUtils;
-import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.helpers.InjectTestHelper;
@@ -59,9 +62,11 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
@@ -71,10 +76,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Transactional
 // documents is v2-active: the run-path document resolution (getInjectFromDataStep) is scoped by the
-// statement inspector under the run's tenant scope, not by the removed v1 @Filter. The attachment
+// statement inspector under the run's tenant scope. The attachment
 // tests below arm the inspector and set that scope with setScopeOnCurrentTransaction, mirroring how
 // the production queue run (TenantScopedTransaction.forTenant) scopes the same JPQL query.
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 public class InjectExecutionStepTest extends IntegrationTest {
 
   @MockitoBean private InjectorContractService injectorContractService;
@@ -87,6 +91,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
   @MockitoBean private ExerciseTeamUserService exerciseTeamUserService;
   @MockitoBean private ExecutionContextService executionContextService;
   @MockitoBean private InjectExpectationService injectExpectationService;
+  @MockitoBean private TenantUserService tenantUserService;
   @Autowired private InjectorContractRepository injectorContractRepository;
   @Autowired private PayloadRepository payloadRepository;
   @Autowired private InjectorRepository injectorRepository;
@@ -99,7 +104,6 @@ public class InjectExecutionStepTest extends IntegrationTest {
   @Autowired AttackPathExecutionIngestionService attackPathExecutionIngestionService;
   ObjectMapper mapper = new ObjectMapper();
   @Autowired private InjectTestHelper injectTestHelper;
-  @Autowired private TenantIsolationTestHelper tenantIsolationTestHelper;
   @Autowired private EntityManager entityManager;
   @Autowired private PlatformTransactionManager transactionManager;
   String injectInputJson;
@@ -117,10 +121,16 @@ public class InjectExecutionStepTest extends IntegrationTest {
     injectorSaved.linkContract(injectorContractSaved);
     injectorRepository.save(injectorSaved);
 
-    doReturn(injectorContractSaved).when(injectorContractService).injectorContract(any());
+    doReturn(injectorContractSaved)
+        .when(injectorContractService)
+        .injectorContractInTenant(any(), eq(injectorContractSaved.getTenant().getId()));
     doReturn(new User()).when(userService).currentUser();
     doReturn(false).when(injectService).canApplyTargetType(any(), any());
     doReturn(new InjectStatus()).when(executor).directExecute(any());
+    // Every user is a member of the inject's tenant unless a test says otherwise
+    doAnswer(invocation -> usersOfIds(invocation.getArgument(1)))
+        .when(tenantUserService)
+        .findMembers(any(), anyList());
 
     doAnswer(
             invocation -> {
@@ -134,7 +144,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Inject injectExecuted = new Inject();
     injectExecuted.setId("INJECT-ID");
 
-    injectExecuted.setTenant(new Tenant(io.openaev.context.TenantContext.getCurrentTenant()));
+    injectExecuted.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     ExecutionTrace executionTrace = new ExecutionTrace();
     executionTrace.setStatus(ExecutionTraceStatus.EXECUTED);
@@ -331,6 +341,15 @@ public class InjectExecutionStepTest extends IntegrationTest {
             injectExecutionStep, "resolveBaseInjectContent", inject, contract);
     return ReflectionTestUtils.invokeMethod(
         injectExecutionStep, "updateContentWithInputs", step, base);
+  }
+
+  /**
+   * A ready step is saved in its workflow's tenant before it runs; the steps of these tests are
+   * built in memory, so they take the tenant of the test's fixtures here.
+   */
+  private static Step inTestTenant(Step step) {
+    step.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+    return step;
   }
 
   private Step stepWithPoolMapper(String stepId, String input) {
@@ -554,7 +573,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
     step.setData("{ invalid json }");
 
     ChainingException ex =
-        Assertions.assertThrows(ChainingException.class, () -> injectExecutionStep.run(step));
+        Assertions.assertThrows(
+            ChainingException.class, () -> injectExecutionStep.run(inTestTenant(step)));
     Assertions.assertEquals("Step (READY) : Error processing JSON to Inject ", ex.getMessage());
   }
 
@@ -566,10 +586,28 @@ public class InjectExecutionStepTest extends IntegrationTest {
     step.setData("{}");
     // ACT
     ChainingException ex =
-        Assertions.assertThrows(ChainingException.class, () -> injectExecutionStep.run(step));
+        Assertions.assertThrows(
+            ChainingException.class, () -> injectExecutionStep.run(inTestTenant(step)));
     // ASSERT
     Assertions.assertEquals(
         "Injector contract not found for step (READY) ID: step-ID", ex.getMessage());
+  }
+
+  @Test
+  @DisplayName("given a ready step with no tenant should refuse the run naming the step")
+  void given_readyStepWithNoTenant_should_refuseTheRunNamingTheStep() {
+    // ARRANGE: a step that names no tenant, so its inject has no tenant to be read in
+    Step step = new Step();
+    step.setId("step-with-no-tenant");
+    step.setData("{}");
+
+    // ACT
+    ChainingException ex =
+        Assertions.assertThrows(ChainingException.class, () -> injectExecutionStep.run(step));
+
+    // ASSERT: a ChainingException, which StepEventService#run answers by ending the step
+    Assertions.assertEquals(
+        "Step (READY) ID: step-with-no-tenant names no tenant", ex.getMessage());
   }
 
   /**
@@ -623,6 +661,159 @@ public class InjectExecutionStepTest extends IntegrationTest {
             stepTemplate.getData(), "inject_injector_contract.injector_contract_id"));
     assertEquals("output.message.ip", StepService.getField(stepTemplate.getInput(), "input.path"));
     assertEquals("[\"IPv4\"]", StepService.getField(stepTemplate.getInput(), "input.keyTypes"));
+  }
+
+  /**
+   * Seeds an injector and an injector contract linked to it in {@code tenant}, written in that
+   * tenant's scope and flushed before the caller sets its own scope, so no statement writes them
+   * from the scope of the test's own tenant.
+   */
+  private InjectorContract seedLinkedInjectorAndContractIn(Tenant tenant)
+      throws JsonProcessingException {
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenant.getId()));
+    Injector injectorToSave = InjectorFixture.createDefaultPayloadInjector();
+    injectorToSave.setTenantId(tenant.getId());
+    Injector injector = injectorRepository.save(injectorToSave);
+    InjectorContract contract = InjectorContractFixture.createImplantInjectorContract();
+    contract.setTenant(tenant);
+    contract.addInjector(injector);
+    InjectorContract contractSaved = injectorContractRepository.save(contract);
+    injector.linkContract(contractSaved);
+    injectorRepository.save(injector);
+    entityManager.flush();
+    return contractSaved;
+  }
+
+  /**
+   * Pins the tenant {@code InjectExecutionStep#create} passes for the contract: the simulation's
+   * own tenant, not the default tenant. The contract service is a mock that answers only for the
+   * exact (contract id, simulation tenant id) pair, and the contract row exists only under the
+   * simulation's tenant. Two checks fail when the computation takes the default tenant: the stub
+   * does not match (the mocked service returns {@code null}, failing {@code
+   * injectUtils.resolveInjector}) and the existence check, a repository query with an explicit
+   * tenant id predicate, finds no row for the default tenant.
+   *
+   * <p>This class arms the {@code documents} table only, so {@code injectors_contracts} is not
+   * isolated here: the test proves which tenant id the step passes on, and the explicit predicate
+   * of the existence check. It does not prove the statement inspector scopes the contract read.
+   */
+  @Test
+  public void given_simulationInAnotherTenant_should_resolveInjectorContractInSimulationsTenant()
+      throws Exception {
+    // PREPARE: a second tenant holding its own copy of the injector contract, under its own id. A
+    // bare tenant row is enough (no provisioning side effects, no mock user to attach), mirroring
+    // the foreign-tenant document test above.
+    Tenant otherTenant =
+        tenantRepository.save(
+            TenantFixture.getTenant("inject-execution-step-other-" + UUID.randomUUID()));
+    entityManager.flush();
+    String currentTenantId = Tenant.DEFAULT_TENANT_UUID;
+    InjectorContract otherContractSaved = seedLinkedInjectorAndContractIn(otherTenant);
+    // The caller belongs to both tenants and names neither, so the request scope holds both.
+    tenantTx.setScopeOnCurrentTransaction(
+        TxCtx.forTenants(List.of(currentTenantId, otherTenant.getId())));
+
+    doReturn(otherContractSaved)
+        .when(injectorContractService)
+        .injectorContractInTenant(eq(otherContractSaved.getId()), eq(otherTenant.getId()));
+
+    // No explicit injector id: resolveInjector's bare-id branch resolves in the test's own tenant,
+    // not otherTenant, and is not the computation under test here.
+    // Leaving the id blank exercises its other branch instead: auto-resolving from the contract's
+    // own linked injectors, the injector the seed linked to otherContractSaved.
+    String otherInjectInputJson =
+        injectInputJson
+            .replace(injectorContractSaved.getId(), otherContractSaved.getId())
+            .replace(
+                "\"inject_injector\": \""
+                    + injectorContractSaved.getInjectors().stream()
+                        .findFirst()
+                        .orElseThrow()
+                        .getId()
+                    + "\"",
+                "\"inject_injector\": \"\"");
+    InjectInput injectInput = mapper.readValue(otherInjectInputJson, InjectInput.class);
+    StepsCreateInput.StepInput step = InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
+
+    Workflow workflowTemplate = WorkflowFixture.getDefaultWorkflowTemplate();
+    Exercise simulationInOtherTenant = ExerciseFixture.createDefaultExercise();
+    simulationInOtherTenant.setTenant(otherTenant);
+    workflowTemplate.setSimulation(simulationInOtherTenant);
+
+    // ACT
+    Optional<Step> stepTemplateOpt = injectExecutionStep.create(step, workflowTemplate);
+
+    // ASSERT: the resolved contract is the simulation tenant's own copy.
+    assertTrue(stepTemplateOpt.isPresent());
+    assertEquals(
+        otherContractSaved.getId(),
+        StepService.getField(
+            stepTemplateOpt.get().getData(), "inject_injector_contract.injector_contract_id"));
+    verify(injectorContractService)
+        .injectorContractInTenant(eq(otherContractSaved.getId()), eq(otherTenant.getId()));
+  }
+
+  /**
+   * Pins the tenant {@link InjectExecutionStep#stepData} resolves a step's documents in: the parent
+   * simulation's own tenant, not the default tenant (#7961). A document id that only exists under
+   * another tenant must be refused exactly like an unknown id, the same contract {@code
+   * DocumentService#documentInTenant} already applies to a simulation inject's own create/update
+   * path (see {@code InjectDocumentLinkTenantTest}).
+   */
+  @Test
+  public void given_stepDocumentInAnotherTenant_should_refuseTheCreate() throws Exception {
+    // PREPARE: a document that exists, but only under another tenant.
+    Tenant otherTenant =
+        tenantRepository.save(
+            TenantFixture.getTenant("inject-execution-step-doc-" + UUID.randomUUID()));
+    Document documentInOtherTenant = DocumentFixture.getDocumentJpeg();
+    documentInOtherTenant.setTenant(otherTenant);
+    documentInOtherTenant = documentRepository.save(documentInOtherTenant);
+    entityManager.flush();
+
+    InjectInput injectInput = mapper.readValue(injectInputJson, InjectInput.class);
+    InjectDocumentInput documentInput = new InjectDocumentInput();
+    documentInput.setDocumentId(documentInOtherTenant.getId());
+    injectInput.setDocuments(List.of(documentInput));
+    StepsCreateInput.StepInput step = InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
+
+    Workflow workflowTemplate = WorkflowFixture.getDefaultWorkflowTemplate();
+    workflowTemplate.setSimulation(ExerciseFixture.createDefaultExercise());
+
+    // ACT & ASSERT: the simulation's own tenant (the default tenant here) has no such document.
+    assertThrows(
+        ElementNotFoundException.class, () -> injectExecutionStep.create(step, workflowTemplate));
+  }
+
+  /**
+   * The same-tenant counterpart of the test above: a document of the simulation's own tenant still
+   * links normally.
+   */
+  @Test
+  public void given_stepDocumentInTheSimulationsTenant_should_linkIt() throws Exception {
+    // PREPARE: a document that exists in the simulation's own tenant (the default tenant here).
+    Document ownDocument = DocumentFixture.getDocumentJpeg();
+    ownDocument.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+    ownDocument = documentRepository.save(ownDocument);
+    entityManager.flush();
+
+    InjectInput injectInput = mapper.readValue(injectInputJson, InjectInput.class);
+    InjectDocumentInput documentInput = new InjectDocumentInput();
+    documentInput.setDocumentId(ownDocument.getId());
+    injectInput.setDocuments(List.of(documentInput));
+    StepsCreateInput.StepInput step = InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
+
+    Workflow workflowTemplate = WorkflowFixture.getDefaultWorkflowTemplate();
+    workflowTemplate.setSimulation(ExerciseFixture.createDefaultExercise());
+
+    // ACT
+    Optional<Step> stepTemplateOpt = injectExecutionStep.create(step, workflowTemplate);
+
+    // ASSERT
+    assertTrue(stepTemplateOpt.isPresent());
+    JsonNode data = mapper.readTree(stepTemplateOpt.get().getData());
+    assertEquals(
+        ownDocument.getId(), data.withArray("inject_documents").get(0).get("document_id").asText());
   }
 
   /**
@@ -716,7 +907,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
         injectExecutionStep.ready(stepTemplate, "{\"input\" : \"do defined\"}", workflowRun);
     assertTrue(stepReadyOpt.isPresent());
     Step stepReady1 = stepReadyOpt.get();
-    Optional<Step> stepReadyOpt2 = injectExecutionStep.run(stepReady1);
+    Optional<Step> stepReadyOpt2 = injectExecutionStep.run(inTestTenant(stepReady1));
     assertTrue(stepReadyOpt2.isPresent());
     Step stepReady = stepReadyOpt2.get();
 
@@ -772,7 +963,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     assertTrue(stepReadyOpt.isPresent());
     Step stepReady = stepReadyOpt.get();
 
-    Optional<Step> stepRunOpt = injectExecutionStep.run(stepReady);
+    Optional<Step> stepRunOpt = injectExecutionStep.run(inTestTenant(stepReady));
     assertTrue(stepRunOpt.isPresent());
 
     // ASSERT
@@ -824,7 +1015,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     assertTrue(stepReadyOpt.isPresent());
     Step stepReady = stepReadyOpt.get();
 
-    Optional<Step> stepRunOpt = injectExecutionStep.run(stepReady);
+    Optional<Step> stepRunOpt = injectExecutionStep.run(inTestTenant(stepReady));
     assertTrue(stepRunOpt.isPresent());
 
     // ASSERT
@@ -839,6 +1030,48 @@ public class InjectExecutionStepTest extends IntegrationTest {
             .get(0)
             .path("expectation_name")
             .asText());
+  }
+
+  @Test
+  public void run_shouldKeepNoExpectations_whenStepDataHasEmptyExpectations()
+      throws JsonProcessingException, ChainingException {
+    // PREPARE
+    Workflow workflowTemplate = WorkflowFixture.getDefaultWorkflowTemplate();
+    workflowTemplate.setSimulation(ExerciseFixture.createDefaultExercise());
+
+    ObjectNode injectInputNode = (ObjectNode) mapper.readTree(injectInputJson);
+    ((ObjectNode) injectInputNode.get("inject_content"))
+        .set("expectations", mapper.createArrayNode());
+    InjectInput injectInput = mapper.treeToValue(injectInputNode, InjectInput.class);
+    StepsCreateInput.StepInput step = InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
+
+    ConditionCreateInput conditionMapper =
+        ConditionCreateInput.builder()
+            .keyTypes(List.of(PrimitiveType.IPv4))
+            .value("output.message.ip")
+            .type(ConditionType.MAPPER)
+            .build();
+    step.setConditions(Collections.singletonList(conditionMapper));
+
+    // ACT
+    Optional<Step> stepTemplateOpt = injectExecutionStep.create(step, workflowTemplate);
+    assertTrue(stepTemplateOpt.isPresent());
+    Step stepTemplate = stepTemplateOpt.get();
+
+    Workflow workflowRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
+
+    Optional<Step> stepReadyOpt =
+        injectExecutionStep.ready(stepTemplate, "{\"input\" : \"do defined\"}", workflowRun);
+    assertTrue(stepReadyOpt.isPresent());
+    Step stepReady = stepReadyOpt.get();
+
+    Optional<Step> stepRunOpt = injectExecutionStep.run(inTestTenant(stepReady));
+    assertTrue(stepRunOpt.isPresent());
+
+    // ASSERT
+    String injectId = StepService.getField(stepReady.getData(), "inject_id");
+    Inject createdInject = injectRepository.findById(injectId).orElseThrow();
+    assertTrue(createdInject.getContent().withArray("expectations").isEmpty());
   }
 
   @Test
@@ -891,7 +1124,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // ACT
     ChainingException ex =
-        Assertions.assertThrows(ChainingException.class, () -> injectExecutionStep.run(stepReady));
+        Assertions.assertThrows(
+            ChainingException.class, () -> injectExecutionStep.run(inTestTenant(stepReady)));
     // ASSERT
     Assertions.assertEquals(
         "Injector not found for injectorId "
@@ -937,7 +1171,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Step stepReady = stepReadyOpt.get();
 
     ChainingException ex =
-        Assertions.assertThrows(ChainingException.class, () -> injectExecutionStep.run(stepReady));
+        Assertions.assertThrows(
+            ChainingException.class, () -> injectExecutionStep.run(inTestTenant(stepReady)));
 
     // ASSERT
 
@@ -959,7 +1194,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Step stepReady = createReadyStepForRun();
 
     // Act
-    Optional<Step> stepRunOpt = injectExecutionStep.run(stepReady);
+    Optional<Step> stepRunOpt = injectExecutionStep.run(inTestTenant(stepReady));
 
     // Assert
     assertTrue(stepRunOpt.isEmpty(), "the step must be ended, not moved to RUN");
@@ -980,18 +1215,21 @@ public class InjectExecutionStepTest extends IntegrationTest {
   }
 
   @Test
-  void given_revokedPayload_should_failInjectWithErrorTrace() throws Exception {
-    // Arrange
-    doThrow(new PayloadRevokedException("Payload revoked: crashes DCs"))
-        .when(executor)
-        .directExecute(any());
+  void given_stoppedConnectorInstance_should_failInjectAndEndStepWithoutRollback()
+      throws Exception {
+    // Arrange: a final failure other than "no agent", here the injector's connector is stopped
+    String reason = "No started connector instance found for injector type: openaev_nmap";
+    doThrow(new UnexecutableInjectException(reason)).when(executor).directExecute(any());
     Step stepReady = createReadyStepForRun();
 
     // Act
-    Optional<Step> stepRunOpt = injectExecutionStep.run(stepReady);
+    Optional<Step> stepRunOpt = injectExecutionStep.run(inTestTenant(stepReady));
 
     // Assert
-    assertTrue(stepRunOpt.isEmpty(), "the step must be ended as a failure");
+    assertTrue(stepRunOpt.isEmpty(), "the step must be ended, not moved to RUN");
+    Boolean rollbackOnly =
+        new TransactionTemplate(transactionManager).execute(TransactionStatus::isRollbackOnly);
+    assertFalse(rollbackOnly, "the transaction must still be able to commit");
     String injectId = StepService.getField(stepReady.getData(), "inject_id");
     InjectStatus injectStatus =
         injectRepository.findById(injectId).orElseThrow().getStatus().orElseThrow();
@@ -1001,7 +1239,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
             .anyMatch(
                 trace ->
                     ExecutionTraceStatus.ERROR.equals(trace.getStatus())
-                        && "Payload revoked: crashes DCs".equals(trace.getMessage())));
+                        && reason.equals(trace.getMessage())),
+        "the failure reason must be kept as an error trace");
   }
 
   @Test
@@ -1020,7 +1259,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Act
     ChainingException ex =
-        assertThrows(ChainingException.class, () -> injectExecutionStep.run(stepReady));
+        assertThrows(
+            ChainingException.class, () -> injectExecutionStep.run(inTestTenant(stepReady)));
 
     // Assert
     assertTrue(ex.getMessage().startsWith("Inject execution failed. Inject ID: "));
@@ -1083,6 +1323,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     Exercise exercise = ExerciseFixture.createDefaultExercise();
     Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     inject.setExercise(exercise);
     inject.setTeams(new ArrayList<>(List.of(team)));
 
@@ -1114,12 +1355,69 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
   @Test
   void
+      given_audienceStepWithTeamMemberOutsideTenant_whenResolvingRecipients_thenOutsiderIsExcluded() {
+    // Arrange
+    User member = new User();
+    member.setId("user-member");
+    User outsider = new User();
+    outsider.setId("user-outsider");
+    Team team = new Team();
+    team.setId("team-1");
+    team.setName("Blue team");
+    team.setUsers(List.of(member, outsider));
+
+    Exercise exercise = ExerciseFixture.createDefaultExercise();
+    Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+    inject.setExercise(exercise);
+    inject.setTeams(new ArrayList<>(List.of(team)));
+
+    Step readyStep = audienceReadyStep(AUDIENCE_STEP_WITH_EXPLICIT_TEAMS_DATA);
+
+    doReturn(Set.of()).when(scopeService).getDeniedPlayerIds("workflow-1");
+    doReturn(List.of(member))
+        .when(tenantUserService)
+        .findMembers(eq(Tenant.DEFAULT_TENANT_UUID), anyList());
+    doAnswer(invocation -> mock(ExecutionContext.class))
+        .when(executionContextService)
+        .executionContext(any(User.class), any(Inject.class), anyString());
+
+    // Act
+    List<ExecutionContext> recipients =
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "resolveAudienceRecipients", inject, readyStep);
+
+    // Assert
+    assertNotNull(recipients);
+    assertEquals(1, recipients.size());
+    verify(executionContextService).executionContext(member, inject, "Blue team");
+    verify(executionContextService, never())
+        .executionContext(eq(outsider), any(Inject.class), anyString());
+    // The denylist stays the scope's own: enabling filters the tenant members by itself
+    verify(exerciseTeamUserService)
+        .enableTargetedTeamMembers(exercise.getId(), List.of("team-1"), Set.of());
+  }
+
+  private static List<User> usersOfIds(List<String> ids) {
+    return ids.stream()
+        .map(
+            id -> {
+              User user = new User();
+              user.setId(id);
+              return user;
+            })
+        .toList();
+  }
+
+  @Test
+  void
       given_audienceStepWithoutAudience_whenResolvingRecipients_thenScopePlayersAreDirectRecipients() {
     // Arrange
     User scopePlayer = new User();
     scopePlayer.setId("player-1");
 
     Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     inject.setExercise(ExerciseFixture.createDefaultExercise());
 
     Step readyStep = audienceReadyStep(AUDIENCE_STEP_WITHOUT_AUDIENCE_DATA);
@@ -1183,6 +1481,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     team.setUsers(List.of(player));
 
     Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     inject.setExercise(ExerciseFixture.createDefaultExercise());
     // Teams set by the scope audience fallback; the drawer itself holds no audience.
     inject.setTeams(new ArrayList<>(List.of(team)));
@@ -1231,6 +1530,17 @@ public class InjectExecutionStepTest extends IntegrationTest {
    */
   private Step emailReadyStep(List<String> drawerTeamIds, List<Document> drawerDocuments)
       throws Exception {
+    return emailReadyStep(drawerTeamIds, drawerDocuments, false);
+  }
+
+  /** Same as {@link #emailReadyStep(List)} with all-teams mode selected in the drawer. */
+  private Step emailReadyStepInAllTeamsMode() throws Exception {
+    return emailReadyStep(List.of(), List.of(), true);
+  }
+
+  private Step emailReadyStep(
+      List<String> drawerTeamIds, List<Document> drawerDocuments, boolean allTeams)
+      throws Exception {
     Injector emailInjector =
         injectorRepository.save(
             InjectorFixture.createInjector(
@@ -1244,7 +1554,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
     injectorRepository.save(emailInjector);
     doReturn(emailContractSaved)
         .when(injectorContractService)
-        .injectorContract(emailContractSaved.getId());
+        .injectorContractInTenant(
+            eq(emailContractSaved.getId()), eq(emailContractSaved.getTenant().getId()));
 
     String teamsJson =
         drawerTeamIds.stream()
@@ -1261,9 +1572,14 @@ public class InjectExecutionStepTest extends IntegrationTest {
          "inject_content":{"subject":"Subject","body":"Body"},
          "inject_depends_on":[],"inject_depends_duration":0,
          "inject_teams":[%s],"inject_assets":[],"inject_asset_groups":[],
-         "inject_documents":[%s],"inject_all_teams":false,"inject_tags":[],"inject_enabled":true}
+         "inject_documents":[%s],"inject_all_teams":%s,"inject_tags":[],"inject_enabled":true}
         """
-            .formatted(emailContractSaved.getId(), emailInjector.getId(), teamsJson, documentsJson);
+            .formatted(
+                emailContractSaved.getId(),
+                emailInjector.getId(),
+                teamsJson,
+                documentsJson,
+                allTeams);
     InjectInput injectInput = mapper.readValue(emailInputJson, InjectInput.class);
     StepsCreateInput.StepInput step = InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
 
@@ -1287,7 +1603,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Act
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert: empty drawer audience falls back to the workflow scope's teams.
     assertNotNull(inject);
@@ -1310,7 +1627,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Act
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert
     assertNotNull(inject);
@@ -1327,12 +1645,76 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Act
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert: the drawer audience stays authoritative, the scope is never consulted.
     assertNotNull(inject);
     assertEquals(List.of(drawerTeam.getId()), inject.getTeams().stream().map(Team::getId).toList());
     verify(scopeService, never()).getValidTeams(any());
+  }
+
+  @Test
+  void given_allTeamsStep_whenRunningAudience_thenWholeScopeAudienceIsRecipient() throws Exception {
+    // Arrange: the team and the player are only in the workflow scope, not in the simulation
+    // audience (exercise.getTeams() stays empty), which all-teams mode used to read (#7884).
+    Step readyStep = emailReadyStepInAllTeamsMode();
+    User member = new User();
+    member.setId("scope-member-1");
+    Team scopeTeam = new Team();
+    scopeTeam.setId("scope-team-1");
+    scopeTeam.setName("Scope team");
+    scopeTeam.setUsers(List.of(member));
+    User scopePlayer = new User();
+    scopePlayer.setId("scope-player-1");
+    doReturn(List.of(scopeTeam)).when(scopeService).getValidTeams(any());
+    doReturn(List.of(scopePlayer)).when(scopeService).getValidPlayers(any());
+    doReturn(Set.of()).when(scopeService).getDeniedPlayerIds(any());
+    doAnswer(invocation -> mock(ExecutionContext.class))
+        .when(executionContextService)
+        .executionContext(any(User.class), any(Inject.class), anyString());
+    Exercise exercise = ExerciseFixture.createDefaultExercise();
+
+    // Act
+    Inject inject =
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
+    assertNotNull(inject);
+    inject.setExercise(exercise);
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+    List<ExecutionContext> recipients =
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "resolveAudienceRecipients", inject, readyStep);
+
+    // Assert: all-teams mode targets the scope teams explicitly, so their members are enabled
+    // on the simulation and receive the inject, and adds the scope's individual players.
+    assertFalse(inject.isAllTeams());
+    assertEquals(List.of("scope-team-1"), inject.getTeams().stream().map(Team::getId).toList());
+    assertNotNull(recipients);
+    assertEquals(2, recipients.size());
+    verify(executionContextService).executionContext(member, inject, "Scope team");
+    verify(executionContextService).executionContext(scopePlayer, inject, "Direct execution");
+    verify(exerciseTeamUserService)
+        .enableTargetedTeamMembers(exercise.getId(), List.of("scope-team-1"), Set.of());
+  }
+
+  @Test
+  void given_allTeamsStepWithoutScopeTeam_whenBuildingInject_thenSimulationTeamsAreNotTargeted()
+      throws Exception {
+    // Arrange
+    Step readyStep = emailReadyStepInAllTeamsMode();
+    doReturn(List.of()).when(scopeService).getValidTeams(any());
+
+    // Act
+    Inject inject =
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
+
+    // Assert: all-teams mode only targets the scope teams, never the simulation teams; the
+    // MISSING_AUDIENCE_TARGETS healthcheck flags this case before launch.
+    assertNotNull(inject);
+    assertFalse(inject.isAllTeams());
+    assertTrue(inject.getTeams().isEmpty());
   }
 
   // ---------------------------------------------------------------------------
@@ -1348,9 +1730,10 @@ public class InjectExecutionStepTest extends IntegrationTest {
     Step readyStep = emailReadyStep(List.of(), List.of(attachment));
 
     // Act: scope the run-path resolution to the current tenant, as the production queue run does.
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert: the attachment round-trips and is re-parented onto the deserialized inject so the
     // cascade persist in run() can derive the @MapsId composite key.
@@ -1373,9 +1756,10 @@ public class InjectExecutionStepTest extends IntegrationTest {
     readyStep.setData(mapper.writeValueAsString(data));
 
     // Act: scope the run-path resolution to the current tenant, as the production queue run does.
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert: the scalar form resolves too, with document_attached defaulting to true.
     assertNotNull(inject);
@@ -1391,13 +1775,14 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // to the current tenant first, as the production queue run does, so both the scoped delete and
     // the run-path resolution run under it (documents is v2-active: the inspector scopes deletes).
     Document attachment = documentRepository.save(DocumentFixture.getDocumentJpeg());
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
     Step readyStep = emailReadyStep(List.of(), List.of(attachment));
     documentRepository.delete(attachment);
 
     // Act
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert: a deleted attachment degrades to "no attachment" instead of failing the step.
     assertNotNull(inject);
@@ -1413,22 +1798,20 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // that a foreign-tenant document is not resolved, so a disabled scope or a bypass of the
     // inspector would resolve it and fail here.
     Step readyStep = emailReadyStep(List.of());
-    String currentTenantId = TenantContext.getCurrentTenant();
+    String currentTenantId = Tenant.DEFAULT_TENANT_UUID;
     // A bare tenant row is enough here (no provisioning side effects): the document only needs a
     // foreign tenant to be stamped with, and the run-path lookup only reads documents.
     Tenant foreignTenant =
         tenantRepository.save(TenantFixture.getTenant("inject-doc-isolation-" + UUID.randomUUID()));
-    Document foreignDocument;
-    tenantIsolationTestHelper.switchToTenant(foreignTenant.getId(), entityManager);
-    try {
-      // documents is v2-active: the fixture stamps the default tenant, so attribute the foreign
-      // document to the foreign tenant explicitly instead of relying on the removed listener.
-      Document toSave = DocumentFixture.getDocumentJpeg();
-      toSave.setTenant(foreignTenant);
-      foreignDocument = documentRepository.save(toSave);
-    } finally {
-      tenantIsolationTestHelper.switchToTenant(currentTenantId, entityManager);
-    }
+    // documents is v2-active: the fixture stamps the default tenant, so the foreign document gets
+    // the foreign tenant explicitly. The flushes write each row before the run scope is set.
+    entityManager.flush();
+    entityManager.clear();
+    Document toSave = DocumentFixture.getDocumentJpeg();
+    toSave.setTenant(foreignTenant);
+    Document foreignDocument = documentRepository.save(toSave);
+    entityManager.flush();
+    entityManager.clear();
     ObjectNode data = (ObjectNode) mapper.readTree(readyStep.getData());
     ObjectNode link = mapper.createObjectNode();
     link.put("document_id", foreignDocument.getId());
@@ -1441,7 +1824,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // so the inspector scopes the document JPQL query and drops the foreign-tenant attachment.
     tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(currentTenantId));
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert: the foreign-tenant attachment degrades exactly like a deleted one - dropped, with
     // the step still executable - instead of leaking another tenant's document.
@@ -1478,7 +1862,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Act
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert: the injector is auto-resolved from the injector contract's linked injector instead
     // of failing with "Injector not found for injectorId null".
@@ -1509,7 +1894,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Act
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert
     assertNotNull(inject);
@@ -1517,6 +1903,69 @@ public class InjectExecutionStepTest extends IntegrationTest {
     assertEquals(
         injectorContractSaved.getInjectors().stream().findFirst().orElseThrow().getId(),
         inject.getInjector().getId());
+  }
+
+  @Test
+  @DisplayName(
+      "given a ready step of tenant B and a scope of the default tenant and B should resolve the"
+          + " injector reference in B")
+  void given_readyStepOfTenantBAndScopeOfDefaultTenantAndB_should_resolveInjectorReferenceInB()
+      throws Exception {
+    // Arrange: an injector and a contract of tenant B, a ready step of B naming them, and a scope
+    // that holds the default tenant too
+    String defaultTenantId = Tenant.DEFAULT_TENANT_UUID;
+    Tenant tenantB =
+        tenantRepository.save(
+            TenantFixture.getTenant("inject-execution-step-reader-" + UUID.randomUUID()));
+    entityManager.flush();
+    InjectorContract contractOfB = seedLinkedInjectorAndContractIn(tenantB);
+    String injectorOfBId = contractOfB.getInjectors().getFirst().getId();
+    tenantTx.setScopeOnCurrentTransaction(
+        TxCtx.forTenants(List.of(defaultTenantId, tenantB.getId())));
+    doReturn(contractOfB)
+        .when(injectorContractService)
+        .injectorContractInTenant(eq(contractOfB.getId()), eq(tenantB.getId()));
+    String injectOfBJson =
+        injectInputJson
+            .replace(injectorContractSaved.getId(), contractOfB.getId())
+            .replace(injectorContractSaved.getInjectors().getFirst().getId(), injectorOfBId);
+    StepsCreateInput.StepInput stepInput =
+        InjectExecutionStep.getInjectAsStepsCreateInput(
+            mapper.readValue(injectOfBJson, InjectInput.class));
+    Workflow workflowTemplate = WorkflowFixture.getDefaultWorkflowTemplate();
+    Exercise simulationOfB = ExerciseFixture.createDefaultExercise();
+    simulationOfB.setTenant(tenantB);
+    workflowTemplate.setSimulation(simulationOfB);
+    Step stepTemplate = injectExecutionStep.create(stepInput, workflowTemplate).orElseThrow();
+    Workflow workflowRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
+    Step readyStep = injectExecutionStep.ready(stepTemplate, null, workflowRun).orElseThrow();
+    readyStep.setTenant(tenantB);
+    // The queue run of a step is scoped to the step's tenant
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantB.getId()));
+    // The reader resolves references through the entity manager: watch which injector it asks for
+    InjectExecutionStep target = AopTestUtils.getUltimateTargetObject(injectExecutionStep);
+    Object beanEntityManager = ReflectionTestUtils.getField(target, "em");
+    EntityManager readerEntityManager =
+        mock(EntityManager.class, AdditionalAnswers.delegatesTo(entityManager));
+    ReflectionTestUtils.setField(target, "em", readerEntityManager);
+
+    // Act
+    Inject inject;
+    try {
+      inject = ReflectionTestUtils.invokeMethod(target, "getInjectFromDataStep", readyStep);
+    } finally {
+      ReflectionTestUtils.setField(target, "em", beanEntityManager);
+    }
+
+    // Assert: the reader names the tenant of the step, not the default one
+    verify(readerEntityManager)
+        .getReference(Injector.class, ConnectorCompositeId.of(injectorOfBId, tenantB.getId()));
+    verify(readerEntityManager, never())
+        .getReference(Injector.class, ConnectorCompositeId.of(injectorOfBId, defaultTenantId));
+    assertNotNull(inject);
+    assertEquals(tenantB.getId(), inject.getTenant().getId());
+    assertEquals(injectorOfBId, inject.getInjector().getId());
+    assertEquals(tenantB.getId(), inject.getInjector().getTenantId());
   }
 
   // ---------------------------------------------------------------------------
@@ -1557,7 +2006,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Act
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert: no desync - the elements resolve by their id and the field AFTER the collections
     // still binds to its own value instead of being consumed by the misaligned array parsing.
@@ -1588,7 +2038,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     // Act
     Inject inject =
-        ReflectionTestUtils.invokeMethod(injectExecutionStep, "getInjectFromDataStep", readyStep);
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
 
     // Assert
     assertNotNull(inject);
@@ -1623,6 +2074,57 @@ public class InjectExecutionStepTest extends IntegrationTest {
         assertThrows(
             BadRequestException.class, () -> injectExecutionStep.create(step, workflowTemplate));
     assertTrue(ex.getMessage().contains(missingContractId));
+  }
+
+  @Test
+  void create_shouldKeepItsAnswer_whenTheWorkflowHasNeitherSimulationNorScenario()
+      throws Exception {
+    // create() refuses a workflow with no parent before stepData() runs, whatever the contract
+    // is: moving the parent check ahead of the contract check inside stepData() leaves this answer
+    // unchanged.
+    String missingContractId = "missing-" + UUID.randomUUID();
+    InjectInput injectInput =
+        mapper.readValue(
+            injectInputJson.replace(injectorContractSaved.getId(), missingContractId),
+            InjectInput.class);
+    StepsCreateInput.StepInput step = InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
+    Workflow workflowTemplate = WorkflowFixture.getDefaultWorkflowTemplate();
+
+    ChainingException ex =
+        assertThrows(
+            ChainingException.class, () -> injectExecutionStep.create(step, workflowTemplate));
+
+    assertTrue(ex.getMessage().contains("Workflow has no simulation or scenario"));
+  }
+
+  @Test
+  void stepData_shouldAnswerWith400_whenNeitherParentIsGivenAndTheContractDoesNotExist()
+      throws Exception {
+    // The parent tenant is read before the contract is looked up, so a step with neither parent
+    // is refused by the parent check, not by the contract check. Both exceptions are client errors
+    // that the REST layer answers with 400, so the status a caller sees does not change.
+    String missingContractId = "missing-" + UUID.randomUUID();
+    InjectInput injectInput =
+        mapper.readValue(
+            injectInputJson.replace(injectorContractSaved.getId(), missingContractId),
+            InjectInput.class);
+    StepsCreateInput.StepInput step = InjectExecutionStep.getInjectAsStepsCreateInput(injectInput);
+
+    IllegalArgumentException ex =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                ReflectionTestUtils.invokeMethod(
+                    injectExecutionStep, "stepData", step, null, null));
+
+    assertEquals("Exactly one of exercise or scenario should be present", ex.getMessage());
+    assertEquals(
+        HttpStatus.BAD_REQUEST, new RestBehavior().handleIllegalArgument(ex).getStatusCode());
+    assertEquals(
+        HttpStatus.BAD_REQUEST,
+        new RestBehavior()
+            .handleBadRequestException(new BadRequestException("missing"))
+            .getStatusCode());
   }
 
   @Test
@@ -1680,7 +2182,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     assertTrue(stepReadyOpt.isPresent());
     Step stepReady = stepReadyOpt.get();
 
-    Optional<Step> stepReadyOpt2 = injectExecutionStep.run(stepReady);
+    Optional<Step> stepReadyOpt2 = injectExecutionStep.run(inTestTenant(stepReady));
     assertTrue(stepReadyOpt2.isPresent());
     Step stepRun = stepReadyOpt2.get();
 
@@ -1718,6 +2220,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
     return injectStatus;
   }
 
+  private static final String INJECT_TENANT_ID = "inject-tenant";
+
   private BaseInjectExpectation mockExpectation(boolean hasResult) {
     BaseInjectExpectation expectation = mock(BaseInjectExpectation.class);
     List<InjectExpectationResult> results =
@@ -1738,7 +2242,9 @@ public class InjectExecutionStepTest extends IntegrationTest {
     when(inject.getStatus()).thenReturn(Optional.of(injectStatus));
     when(injectService.inject(injectId)).thenReturn(inject);
     List<BaseInjectExpectation> expectations = List.of(mockExpectation(true));
-    when(injectExpectationService.findAllByInjectId(injectId)).thenReturn(expectations);
+    when(inject.getTenant()).thenReturn(new Tenant(INJECT_TENANT_ID));
+    when(injectExpectationService.findAllByInjectId(injectId, INJECT_TENANT_ID))
+        .thenReturn(expectations);
 
     // ACT
     injectExecutionStep.end(stepRun);
@@ -1761,7 +2267,9 @@ public class InjectExecutionStepTest extends IntegrationTest {
     // One resolved, one still pending -> not all resolved
     List<BaseInjectExpectation> expectations =
         List.of(mockExpectation(true), mockExpectation(false));
-    when(injectExpectationService.findAllByInjectId(injectId)).thenReturn(expectations);
+    when(inject.getTenant()).thenReturn(new Tenant(INJECT_TENANT_ID));
+    when(injectExpectationService.findAllByInjectId(injectId, INJECT_TENANT_ID))
+        .thenReturn(expectations);
 
     // ACT
     injectExecutionStep.end(stepRun);
@@ -1815,7 +2323,9 @@ public class InjectExecutionStepTest extends IntegrationTest {
     when(inject.getStatus()).thenReturn(Optional.of(injectStatus));
     when(injectService.inject(injectId)).thenReturn(inject);
     List<BaseInjectExpectation> expectations = List.of(mockExpectation(true));
-    when(injectExpectationService.findAllByInjectId(injectId)).thenReturn(expectations);
+    when(inject.getTenant()).thenReturn(new Tenant(INJECT_TENANT_ID));
+    when(injectExpectationService.findAllByInjectId(injectId, INJECT_TENANT_ID))
+        .thenReturn(expectations);
 
     // ACT
     injectExecutionStep.end(stepRun);
@@ -1940,6 +2450,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
   void given_injectWithPayloadCommands_whenGetCommand_thenResolvePayloadVariables() {
     // Arrange
     Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     InjectorContract contract = new InjectorContract();
     Command payload = new Command();
     payload.setExecutor("bash");
@@ -2072,7 +2583,9 @@ public class InjectExecutionStepTest extends IntegrationTest {
     status.addTrace(secondTrace);
     status.addTrace(thirdTrace);
     inject.setStatus(status);
-    doReturn(new AgentsAndAssetsAgentless(Set.of(agentOne, agentTwo), Set.of()))
+    doReturn(
+            new AgentsAndAssetsAgentless(
+                Set.of(agentOne, agentTwo), Set.of(), new HashSet<>(), new HashSet<>()))
         .when(injectService)
         .getAgentsAndAgentlessAssetsByInject(inject);
 
@@ -2126,7 +2639,8 @@ public class InjectExecutionStepTest extends IntegrationTest {
     status.addTrace(globalTrace);
     status.addTrace(endpointTrace);
     inject.setStatus(status);
-    doReturn(new AgentsAndAssetsAgentless(Set.of(agent), Set.of()))
+    doReturn(
+            new AgentsAndAssetsAgentless(Set.of(agent), Set.of(), new HashSet<>(), new HashSet<>()))
         .when(injectService)
         .getAgentsAndAgentlessAssetsByInject(inject);
 

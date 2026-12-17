@@ -1,16 +1,15 @@
-export default function buildScenarioTabs(params: {
+function buildAllScenarioTabs(params: {
   isChained: boolean;
   lessonsEnabled: boolean | undefined;
-  isCatalog?: boolean;
+  versionsEnabled: boolean;
   t: (value: string) => string;
 }): [string, string][] {
   const {
     isChained,
     lessonsEnabled,
-    isCatalog = false,
+    versionsEnabled,
     t,
   } = params;
-  const versions: [string, string][] = isCatalog ? [['/versions', t('Versions')]] : [];
 
   if (isChained) {
     return [
@@ -21,8 +20,8 @@ export default function buildScenarioTabs(params: {
       ['/execution', t('Execution')],
       ['/findings', t('Findings')],
       ...(lessonsEnabled ? [['/lessons', t('Lessons learned')] as [string, string]] : []),
+      ['/graph', t('Graph')],
       ['/statistics', t('Statistics')],
-      ...versions,
     ];
   }
 
@@ -33,7 +32,21 @@ export default function buildScenarioTabs(params: {
     ['/execution', t('Execution')],
     ['/findings', t('Findings')],
     ...(lessonsEnabled ? [['/lessons', t('Lessons learned')] as [string, string]] : []),
+    ['/graph', t('Graph')],
     ['/statistics', t('Statistics')],
-    ...versions,
+    ...(versionsEnabled ? [['/versions', t('Versions')] as [string, string]] : []),
   ];
+}
+
+export default function buildScenarioTabs(params: {
+  isChained: boolean;
+  lessonsEnabled: boolean | undefined;
+  versionsEnabled: boolean;
+  // The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
+  canAccessAssets: boolean;
+  t: (value: string) => string;
+}): [string, string][] {
+  const { canAccessAssets, ...rest } = params;
+  const tabs = buildAllScenarioTabs(rest);
+  return canAccessAssets ? tabs : tabs.filter(([path]) => path !== '/graph');
 }

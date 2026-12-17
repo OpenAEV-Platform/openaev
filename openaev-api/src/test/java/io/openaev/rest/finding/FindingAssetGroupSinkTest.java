@@ -8,23 +8,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocationKeys;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Tenant;
+import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -47,14 +49,14 @@ import org.springframework.test.web.servlet.MockMvc;
  * the request's own transaction has closed, which means committing the seed and sweeping it by
  * hand.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=findings,asset_groups,assets")
 @WithMockUser(isAdmin = true)
 @DisplayName("a finding still carries its inject's asset groups when serialized")
 class FindingAssetGroupSinkTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
-  @Autowired private FindingService findingService;
+  @Autowired private FindingOccurrenceService findingOccurrenceService;
   @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private EntityManager entityManager;
 
   @Autowired private javax.sql.DataSource dataSource;
@@ -68,9 +70,9 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
 
   @org.junit.jupiter.api.AfterEach
   void sweep() {
-    jdbc.update("DELETE FROM findings_assets WHERE asset_id = ?", assetId);
     jdbc.update("DELETE FROM asset_groups_assets WHERE asset_id = ?", assetId);
     jdbc.update("DELETE FROM findings WHERE tenant_id = ?", tenantId);
+    jdbc.update("DELETE FROM finding_locations WHERE finding_location_asset_id = ?", assetId);
     jdbc.update("DELETE FROM assets WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM injects_asset_groups WHERE asset_group_id = ?", assetGroupId);
     jdbc.update("DELETE FROM asset_groups WHERE tenant_id = ?", tenantId);
@@ -81,9 +83,6 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
     // tenant itself. Leaving it behind is what accumulates onboarding residue and per-tenant broker
     // queues across a run (#7873).
     tenantHelper.deleteCommittedTenants(tenantId);
-    // switchToTenant set the thread-local; it is not transactional either and would otherwise leak
-    // into whatever test runs next on this thread.
-    TenantContext.clearCurrentTenant();
   }
 
   @BeforeEach
@@ -101,7 +100,9 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
               } catch (Exception e) {
                 throw new IllegalStateException(e);
               }
-              tenantHelper.switchToTenant(tenantId, entityManager);
+              // recordOccurrences reads the occurrences table, which a transaction with no scope
+              // reads as empty
+              tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
 
               Inject inject = InjectFixture.getDefaultInject();
               inject.setTenant(new Tenant(tenantId));
@@ -130,16 +131,19 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
               Finding finding = new Finding();
               finding.setValue("sink-" + UUID.randomUUID());
               finding.setType(ContractOutputType.Text);
-              finding.setField("hostname");
               finding.setName("sink probe");
-              findingId =
-                  findingService
-                      .createFinding(TxCtx.forTenant(tenantId), finding, inject.getId())
-                      .getId();
+              finding.setTenant(new Tenant(tenantId));
+              entityManager.persist(finding);
+              findingOccurrenceService.recordOccurrences(
+                  inject,
+                  FindingOccurrenceService.occurrenceDate(inject),
+                  List.of(finding),
+                  Map.of(finding.getId(), "hostname"));
+              findingId = finding.getId();
               entityManager.flush();
 
-              // A linked asset too: finding_assets is a lazy @ManyToMany on the assets table, the
-              // other association this endpoint serializes after its transaction has closed.
+              // The asset of the location too: a lazy association on the assets table, the other
+              // one this endpoint serializes after its transaction has closed.
               assetId = UUID.randomUUID().toString();
               entityManager
                   .createNativeQuery(
@@ -150,11 +154,21 @@ class FindingAssetGroupSinkTest extends IntegrationTest {
                   .setParameter("id", assetId)
                   .setParameter("tenantId", tenantId)
                   .executeUpdate();
+              String locationId = UUID.randomUUID().toString();
               entityManager
                   .createNativeQuery(
-                      "INSERT INTO findings_assets (finding_id, asset_id) VALUES (:f, :a)")
-                  .setParameter("f", findingId)
+                      "INSERT INTO finding_locations (finding_location_id,"
+                          + " finding_location_asset_id, finding_location_key)"
+                          + " VALUES (:l, :a, :k)")
+                  .setParameter("l", locationId)
                   .setParameter("a", assetId)
+                  .setParameter("k", FindingLocationKeys.keyOf(assetId, null))
+                  .executeUpdate();
+              entityManager
+                  .createNativeQuery(
+                      "UPDATE findings SET finding_location_id = :l WHERE finding_id = :f")
+                  .setParameter("l", locationId)
+                  .setParameter("f", findingId)
                   .executeUpdate();
               // The same asset inside the asset group, which is a second, deeper association on the
               // same activated table: each group serializes its own assets as ids through

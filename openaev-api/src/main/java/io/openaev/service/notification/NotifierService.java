@@ -71,9 +71,7 @@ public class NotifierService {
     requireCustomizableType(notifier.getType());
     validateConfiguration(notifier.getType(), notifier.getConfiguration());
     notifier.setBuiltIn(false);
-    // Attribution is explicit since notifiers went v2-active: the listener that used to stamp the
-    // ambient TenantContext is gone, and an ambiguous or missing scope must be refused, not
-    // guessed.
+    // Attribution is explicit: an ambiguous or missing scope is refused, not guessed.
     notifier.setTenant(new Tenant(writeScopeResolver.tenantForWrite(ctx, null)));
     return notifierRepository.save(notifier);
   }

@@ -2,7 +2,7 @@ import { capitalize } from '@mui/material';
 import { useCallback, useContext, useState } from 'react';
 import { Outlet, useNavigate, useParams } from 'react-router';
 
-import { fetchConnector, isXtmComposerIsReachable } from '../../../../actions/catalog/catalog-actions';
+import { fetchConnector } from '../../../../actions/catalog/catalog-actions';
 import type { CatalogConnectorsHelper } from '../../../../actions/catalog/catalog-helper';
 import { type CollectorHelper } from '../../../../actions/collectors/collector-helper';
 import { fetchConnectorInstance } from '../../../../actions/connector_instances/connector-instance-actions';
@@ -23,6 +23,7 @@ import { MESSAGING$ } from '../../../../utils/Environment';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import { ConnectorContext, type ConnectorOutput } from './ConnectorContext';
+import useXtmComposerReachable from './useXtmComposerReachable';
 
 export type ConnectorContextLayoutType = {
   connector: ConnectorOutput;
@@ -42,31 +43,27 @@ const ConnectorLayout = () => {
   const dispatch = useAppDispatch();
   const [loading, setLoading] = useState<boolean>(true);
   const [relatedIds, setRelatedIds] = useState<ConnectorIds>();
-  const [isXtmComposerUp, setIsXtmComposerUp] = useState<boolean>(false);
+  const isXtmComposerUp = useXtmComposerReachable() === true;
 
-  const getConnectorHelper = () => {
+  const { connector } = useHelper((helper: ExecutorHelper & InjectorHelper & CollectorHelper & SecretsProviderHelper) => {
     switch (connectorType) {
       case 'executor':
-        return useHelper((helper: ExecutorHelper) => ({ connector: helper.getExecutor(connectorId ?? '') }));
+        return { connector: helper.getExecutor(connectorId ?? '') };
       case 'injector':
-        return useHelper((helper: InjectorHelper) => ({ connector: helper.getInjector(connectorId ?? '') }));
+        return { connector: helper.getInjector(connectorId ?? '') };
       case 'collector':
-        return useHelper((helper: CollectorHelper) => ({ connector: helper.getCollector(connectorId ?? '') }));
+        return { connector: helper.getCollector(connectorId ?? '') };
       case 'secrets_provider':
-        return useHelper((helper: SecretsProviderHelper) => ({ connector: helper.getSecretsProvider(connectorId ?? '') }));
+        return { connector: helper.getSecretsProvider(connectorId ?? '') };
       default:
         return {};
     }
-  };
-
-  const { connector } = getConnectorHelper();
+  });
 
   const { connector: catalogConnector } = useHelper((helper: CatalogConnectorsHelper) => ({ connector: helper.getCatalogConnector(relatedIds?.catalog_connector_id ?? '') }));
   const { instance } = useHelper((helper: ConnectorInstanceHelper) => ({ instance: helper.getConnectorInstance(relatedIds?.connector_instance_id ?? '') }));
 
   const loadConnectorData = useCallback(() => {
-    isXtmComposerIsReachable().then(({ data }) => setIsXtmComposerUp(data));
-
     if (!connectorId) {
       setLoading(false);
       setRelatedIds(undefined);

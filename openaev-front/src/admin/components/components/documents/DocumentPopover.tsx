@@ -95,8 +95,10 @@ const DocumentPopover: FunctionComponent<Props> = ({
     // The file itself is not editable: only the document metadata is updated.
     const { document_file: _file, ...inputValues } = data;
     const result = await dispatch(updateDocument(documentId, inputValues));
-    onUpdate?.(result.entities.documents[result.result]);
-    handleCloseEdit();
+    if (result.result) {
+      onUpdate?.(result.entities.documents[result.result]);
+      handleCloseEdit();
+    }
   };
 
   const handleOpenDelete = () => {

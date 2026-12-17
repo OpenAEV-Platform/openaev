@@ -7,12 +7,12 @@ import { getCurrentTenantId } from '../../../utils/url-helper';
 import useFiltersState from './filter/useFiltersState';
 import usePaginationState from './pagination/usePaginationState';
 import { type QueryableHelpers } from './QueryableHelpers';
-import { buildSearchPagination } from './QueryableUtils';
+import { buildSearchPagination, listDefaultsHash } from './QueryableUtils';
 import useSortState from './sort/useSortState';
 import useTextSearchState from './textSearch/useTextSearchState';
 import useUriState, { retrieveFromUri } from './uri/useUriState';
 
-const buildUseQueryable = (
+const useQueryableHelpers = (
   localStorageKey: string | null,
   initSearchPaginationInput: Partial<SearchPaginationInput>,
   searchPaginationInput: SearchPaginationInput,
@@ -97,7 +97,15 @@ const buildUseQueryable = (
   // Uri
   let uriHelpers;
   if (localStorageKey) {
-    uriHelpers = useUriState(localStorageKey, searchPaginationInput, (input: SearchPaginationInput) => setSearchPaginationInput(input));
+    // useQueryableWithLocalStorage always passes a non-empty key and useQueryable always passes null,
+    // so this branch never flips for a mounted caller and the hook order stays stable.
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- TODO: make useUriState callable without a key
+    uriHelpers = useUriState(
+      localStorageKey,
+      searchPaginationInput,
+      (input: SearchPaginationInput) => setSearchPaginationInput(input),
+      initSearchPaginationInput,
+    );
   }
 
   const queryableHelpers: QueryableHelpers = {
@@ -120,7 +128,7 @@ export const useQueryable = (initSearchPaginationInput: Partial<SearchPagination
 
   const [searchPaginationInput, setSearchPaginationInput] = useState<SearchPaginationInput>(finalSearchPaginationInput);
 
-  return buildUseQueryable(null, initSearchPaginationInput, searchPaginationInput, setSearchPaginationInput);
+  return useQueryableHelpers(null, initSearchPaginationInput, searchPaginationInput, setSearchPaginationInput);
 };
 
 // The page index is never persisted: storage keys are shared across entities
@@ -138,8 +146,14 @@ export const useQueryableWithLocalStorage = (localStorageKey: string, initSearch
   const finalSearchPaginationInput: SearchPaginationInput = buildSearchPagination(initSearchPaginationInput);
   const searchPaginationInputFromUri = retrieveFromUri(localStorageKey, searchParams);
 
-  const tenantScopedStorageKey = `${getCurrentTenantId()}:${localStorageKey}`;
-  const [searchPaginationInputFromLocalStorage, setSearchPaginationInputFromLocalStorage] = useLocalStorage<SearchPaginationInput>(
+  // The key carries a hash of the list's defaults: a default changed in a
+  // later version gives a new key, so it reaches every user and the entries
+  // stored under the old key are no longer read (#4181).
+  const tenantScopedStorageKey = `${getCurrentTenantId()}:${localStorageKey}:${listDefaultsHash(finalSearchPaginationInput)}`;
+  const [
+    searchPaginationInputFromLocalStorage,
+    setSearchPaginationInputFromLocalStorage,
+  ] = useLocalStorage<SearchPaginationInput>(
     tenantScopedStorageKey,
     sanitizeForStorage(searchPaginationInputFromUri ?? finalSearchPaginationInput),
   );
@@ -199,7 +213,7 @@ export const useQueryableWithLocalStorage = (localStorageKey: string, initSearch
     }
   }, [searchPaginationInputFromLocalStorage]);
 
-  return buildUseQueryable(
+  return useQueryableHelpers(
     localStorageKey,
     initSearchPaginationInput,
     searchPaginationInput,

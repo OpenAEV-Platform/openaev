@@ -14,6 +14,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import io.openaev.aop.audit_log.AuditLogger;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.OpenAEVSaml2User;
 import io.openaev.config.SessionManager;
 import io.openaev.service.UserMappingService;
@@ -79,7 +80,8 @@ class OpenSamlAuthenticationTest {
             userMappingService,
             sessionManager,
             userEventService,
-            Optional.<AuditLogger>empty());
+            Optional.<AuditLogger>empty(),
+            new OpenAEVConfig());
   }
 
   private static RelyingPartyRegistration registration() {

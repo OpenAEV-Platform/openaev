@@ -65,7 +65,7 @@ public class TaniumGarbageCollectorServiceTest {
     taniumGarbageCollectorService.run();
     // Asserts
     ArgumentCaptor<List<TaniumAction>> actionsCaptor = ArgumentCaptor.forClass(List.class);
-    verify(taniumExecutorContextService).executeActions(actionsCaptor.capture());
+    verify(taniumExecutorContextService).dispatchCleanup(actionsCaptor.capture());
     assertEquals(1, actionsCaptor.getValue().size());
     TaniumAction taniumAction = actionsCaptor.getValue().get(0);
     assertEquals(12345, taniumAction.getScriptId());

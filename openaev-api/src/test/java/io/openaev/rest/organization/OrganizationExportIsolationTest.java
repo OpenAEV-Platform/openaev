@@ -4,6 +4,9 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.inject.InjectApi.INJECT_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
+import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.INJECTS_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -52,7 +55,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,7 +67,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@TestPropertySource(properties = "openaev.tenant.active-tables=organizations,tags")
 @DisplayName("Organization tenant isolation in exports")
 class OrganizationExportIsolationTest extends IntegrationTest {
 
@@ -113,8 +114,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
     Organization foreignOrganization = seedOrganization(foreignTenant, "foreign");
 
     User player = UserFixture.getUser("Player", "Shared", prefix + "@filigran.io");
-    player.setOrganization(foreignOrganization);
-    player = userComposer.forUser(player).persist().get();
+    player = userComposer.forUser(player).withOrganization(foreignOrganization).persist().get();
     tenantRepository.addUserToTenant(player.getId(), ownerTenant.getId());
     tenantRepository.addUserToTenant(player.getId(), foreignTenant.getId());
     // addUserToTenant clears the persistence context (@Modifying(clearAutomatically = true)):
@@ -158,7 +158,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsByteArray();
-    return ZipUtils.getZipEntry(zip, entryName + ".json", ZipUtils::streamToString);
+    return ZipUtils.getZipEntry(zip, entryName, ZipUtils::streamToString);
   }
 
   /**
@@ -229,7 +229,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
               get(tenantUri(tenantA, EXERCISE_URI) + "/" + exercise.getId() + "/export")
                   .queryParam("isWithPlayers", "true")
                   .queryParam("isWithTeams", "true"),
-              exercise.getName());
+              EXERCISE_ENTRY);
 
       // Assert
       assertOnlyOwnOrganization(json, "exercise", fixture);
@@ -241,8 +241,8 @@ class OrganizationExportIsolationTest extends IntegrationTest {
     void given_callerInBothTenants_should_exportOnlySimulationTenantOrganizations()
         throws Exception {
       // Arrange: the unprefixed route resolves a scope covering both tenants, so the scope alone
-      // would let the foreign organization through. The simulation lives in the default tenant
-      // because exercises are still v1-filtered on the ambient (default) tenant on that route.
+      // would let the foreign organization through. The simulation lives in the default tenant,
+      // the one the fixtures stamp on their rows.
       Tenant defaultTenant = tenantRepository.findById(DEFAULT_TENANT_UUID).orElseThrow();
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT_UUID);
       tenantHelper.attachCurrentUserToTenant(tenantB.getId());
@@ -256,7 +256,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
               get(EXERCISE_URI + "/" + exercise.getId() + "/export")
                   .queryParam("isWithPlayers", "true")
                   .queryParam("isWithTeams", "true"),
-              exercise.getName());
+              EXERCISE_ENTRY);
 
       // Assert
       assertOnlyOwnOrganization(json, "exercise", fixture);
@@ -287,7 +287,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
               get(tenantUri(tenantA, SCENARIO_URI) + "/" + scenario.getId() + "/export")
                   .queryParam("isWithPlayers", "true")
                   .queryParam("isWithTeams", "true"),
-              scenario.getName());
+              SCENARIO_ENTRY);
 
       // Assert
       assertOnlyOwnOrganization(json, "scenario", fixture);
@@ -319,7 +319,7 @@ class OrganizationExportIsolationTest extends IntegrationTest {
                       "{\"options\":{\"with_players\":true,\"with_teams\":true,"
                           + "\"with_variable_values\":false}}")
                   .with(csrf()),
-              "injects");
+              INJECTS_ENTRY);
 
       // Assert
       assertOnlyOwnOrganization(json, "inject", fixture);

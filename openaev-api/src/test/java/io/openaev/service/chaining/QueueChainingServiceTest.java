@@ -101,10 +101,10 @@ class QueueChainingServiceTest {
   }
 
   // ========================================================================
-  // readyStep Tests
+  // ready event Tests
   // ========================================================================
   @Nested
-  @DisplayName("readyStep")
+  @DisplayName("ready event")
   class ReadyStepTests {
 
     @Captor private ArgumentCaptor<StepEvent> eventCaptor;
@@ -123,7 +123,8 @@ class QueueChainingServiceTest {
       when(workflowRun.getId()).thenReturn(workflowId);
 
       // Act
-      queueChainingService.readyStep(stepExecution, workflowRun);
+      queueChainingService.publishReadyEvent(
+          queueChainingService.newReadyEvent(stepExecution, workflowRun));
 
       // Assert
       verify(readyQueueService).publish(eventCaptor.capture());
@@ -145,7 +146,8 @@ class QueueChainingServiceTest {
       when(workflowRun.getId()).thenReturn(workflowId);
 
       // Act
-      queueChainingService.readyStep(stepExecution, workflowRun);
+      queueChainingService.publishReadyEvent(
+          queueChainingService.newReadyEvent(stepExecution, workflowRun));
 
       // Assert
       verify(readyQueueService).publish(eventCaptor.capture());
@@ -166,7 +168,8 @@ class QueueChainingServiceTest {
       long beforeTest = Instant.now().toEpochMilli();
 
       // Act
-      queueChainingService.readyStep(stepExecution, workflowRun);
+      queueChainingService.publishReadyEvent(
+          queueChainingService.newReadyEvent(stepExecution, workflowRun));
 
       long afterTest = Instant.now().toEpochMilli();
 
@@ -189,9 +192,10 @@ class QueueChainingServiceTest {
 
       doThrow(new IOException("Queue error")).when(readyQueueService).publish(any());
 
+      StepEvent event = queueChainingService.newReadyEvent(stepExecution, workflowRun);
+
       // Act & Assert
-      assertThrows(
-          IOException.class, () -> queueChainingService.readyStep(stepExecution, workflowRun));
+      assertThrows(IOException.class, () -> queueChainingService.publishReadyEvent(event));
     }
   }
 

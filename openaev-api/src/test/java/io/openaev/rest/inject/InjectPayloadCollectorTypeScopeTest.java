@@ -45,7 +45,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -60,12 +59,10 @@ import org.springframework.test.web.servlet.MockMvc;
  * test-managed transaction around the MockMvc call would keep the scope open through serialization
  * and hide the defect. Seed and clean through auto-committed, tenant-scoped transactions.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=collector_types")
 @WithMockUser(isAdmin = true)
 @DisplayName("Inject responses serialize the payload collector type outside the request scope")
 class InjectPayloadCollectorTypeScopeTest extends IntegrationTest {
 
-  @Autowired private io.openaev.utils.helpers.PayloadVersionTestHelper payloadVersionTestHelper;
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
@@ -158,7 +155,10 @@ class InjectPayloadCollectorTypeScopeTest extends IntegrationTest {
           injectorContractRepository.deleteById(
               new InjectorContractId(injectorContractId, tenantId));
           injectorRepository.deleteById(ConnectorCompositeId.of(injectorId, tenantId));
-          payloadVersionTestHelper.delete(payloadId);
+          payloadRepository.deleteById(payloadId);
+          // The database deletes the identity with its last version: drop the session's copy.
+          entityManager.flush();
+          entityManager.clear();
           collectorTypeRepository.deleteById(collectorTypeId);
         });
   }

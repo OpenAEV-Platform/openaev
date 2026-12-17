@@ -3,10 +3,15 @@ package io.openaev.service.endpoint;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.context.TenantContext;
+import io.openaev.context.TxCtx;
+import io.openaev.database.audit.IndexEvent;
+import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.AssetAgentJob;
 import io.openaev.database.model.Endpoint;
@@ -21,17 +26,22 @@ import io.openaev.service.AgentService;
 import io.openaev.service.AssetService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
+import io.openaev.service.settings.RuntimeSetting;
+import io.openaev.service.settings.RuntimeSettingsService;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.AssetAgentJobFixture;
 import io.openaev.utils.mapper.EndpointMapper;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -39,7 +49,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class EndpointServiceTest {
@@ -56,12 +65,18 @@ class EndpointServiceTest {
   @Mock private EndpointMapper endpointMapper;
   @Mock private AgentServiceAccountPrivilegeService privilegeService;
   @Mock private ApplicationEventPublisher eventPublisher;
+  @Mock private RuntimeSettingsService runtimeSettingsService;
 
   @InjectMocks private EndpointService endpointService;
 
   @BeforeEach
   void setUp() {
-    ReflectionTestUtils.setField(endpointService, "maxSimultaneousJobs", MAX_SIMULTANEOUS_JOBS);
+    org.mockito.Mockito.lenient()
+        .when(runtimeSettingsService.intValue(RuntimeSetting.AGENT_MAX_SIMULTANEOUS_JOBS))
+        .thenReturn(MAX_SIMULTANEOUS_JOBS);
+    org.mockito.Mockito.lenient()
+        .when(runtimeSettingsService.booleanValue(RuntimeSetting.AGENT_AUTO_UPDATE_ENABLED))
+        .thenReturn(true);
   }
 
   @Nested
@@ -98,7 +113,8 @@ class EndpointServiceTest {
 
       Tag tag = new Tag();
       tag.setId("tag-1");
-      when(tagRepository.findAllById(List.of("tag-1"))).thenReturn(List.of(tag));
+      when(tagRepository.findAllByIdInTenant(List.of("tag-1"), Tenant.DEFAULT_TENANT_UUID))
+          .thenReturn(List.of(tag));
       when(endpointRepository.save(any(Endpoint.class)))
           .thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -109,8 +125,127 @@ class EndpointServiceTest {
       assertNotNull(result);
       assertTrue(result.isEoL());
       assertThat(result.getSeenIp()).isEqualTo("10.0.0.1");
-      verify(tagRepository).findAllById(List.of("tag-1"));
+      verify(tagRepository).findAllByIdInTenant(List.of("tag-1"), Tenant.DEFAULT_TENANT_UUID);
       verify(endpointRepository).save(any(Endpoint.class));
+    }
+  }
+
+  @Nested
+  @DisplayName("Creation lock (#10306)")
+  class CreationLock {
+
+    private static final String TENANT_ID = "tenant-under-test";
+
+    private EndpointInput hostInput(String hostname) {
+      EndpointInput input = new EndpointInput();
+      input.setName(hostname);
+      input.setHostname(hostname);
+      input.setIps(new String[] {"203.0.113.7"});
+      return input;
+    }
+
+    @Test
+    @DisplayName("given_existingEndpoint_should_returnItWithoutTakingTheLock")
+    void given_existingEndpoint_should_returnItWithoutTakingTheLock() {
+      // Arrange
+      EndpointInput input = hostInput("hub.example.org");
+      Endpoint existing = new Endpoint();
+      when(endpointRepository.findByHostnameAndAtleastOneIp(
+              "hub.example.org", input.getIps(), TENANT_ID))
+          .thenReturn(List.of(existing));
+
+      // Act
+      Optional<Endpoint> found = endpointService.findExistingEndpointForCreation(input, TENANT_ID);
+
+      // Assert
+      assertThat(found).containsSame(existing);
+      verify(endpointRepository, never()).lockEndpointCreation(anyLong());
+    }
+
+    @Test
+    @DisplayName("given_endpointCreatedConcurrently_should_findItOnceTheLockIsHeld")
+    void given_endpointCreatedConcurrently_should_findItOnceTheLockIsHeld() {
+      // Arrange
+      EndpointInput input = hostInput("hub.example.org");
+      Endpoint concurrent = new Endpoint();
+      when(endpointRepository.findByHostnameAndAtleastOneIp(
+              "hub.example.org", input.getIps(), TENANT_ID))
+          .thenReturn(List.of(), List.of(concurrent));
+
+      // Act
+      Optional<Endpoint> found = endpointService.findExistingEndpointForCreation(input, TENANT_ID);
+
+      // Assert
+      assertThat(found).containsSame(concurrent);
+      InOrder order = inOrder(endpointRepository);
+      order
+          .verify(endpointRepository)
+          .lockEndpointCreation(EndpointService.creationLockKey(TENANT_ID, input));
+      order
+          .verify(endpointRepository)
+          .findByHostnameAndAtleastOneIp("hub.example.org", input.getIps(), TENANT_ID);
+    }
+
+    @Test
+    @DisplayName("given_unknownHost_should_answerEmptyWithTheLockHeld")
+    void given_unknownHost_should_answerEmptyWithTheLockHeld() {
+      // Arrange
+      EndpointInput input = hostInput("new.example.org");
+      when(endpointRepository.findByHostnameAndAtleastOneIp(
+              "new.example.org", input.getIps(), TENANT_ID))
+          .thenReturn(List.of());
+
+      // Act
+      Optional<Endpoint> found = endpointService.findExistingEndpointForCreation(input, TENANT_ID);
+
+      // Assert
+      assertThat(found).isEmpty();
+      verify(endpointRepository)
+          .lockEndpointCreation(EndpointService.creationLockKey(TENANT_ID, input));
+    }
+
+    @Test
+    @DisplayName("given_batchWithARepeatedHost_should_lockEachHostOnceInKeyOrder")
+    void given_batchWithARepeatedHost_should_lockEachHostOnceInKeyOrder() {
+      // Arrange
+      EndpointInput hub = hostInput("hub.example.org");
+      EndpointInput www = hostInput("www.example.org");
+      long hubKey = EndpointService.creationLockKey(TENANT_ID, hub);
+      long wwwKey = EndpointService.creationLockKey(TENANT_ID, www);
+
+      // Act
+      endpointService.lockEndpointCreations(
+          List.of(www, hub, hostInput("HUB.example.org")), TENANT_ID);
+
+      // Assert
+      InOrder order = inOrder(endpointRepository);
+      order.verify(endpointRepository).lockEndpointCreation(Math.min(hubKey, wwwKey));
+      order.verify(endpointRepository).lockEndpointCreation(Math.max(hubKey, wwwKey));
+      verify(endpointRepository, org.mockito.Mockito.times(2)).lockEndpointCreation(anyLong());
+    }
+
+    @Test
+    @DisplayName("given_sameHostInAnotherCase_should_shareTheKey")
+    void given_sameHostInAnotherCase_should_shareTheKey() {
+      assertThat(EndpointService.creationLockKey(TENANT_ID, hostInput("Hub.Example.org ")))
+          .isEqualTo(EndpointService.creationLockKey(TENANT_ID, hostInput("hub.example.org")));
+    }
+
+    @Test
+    @DisplayName("given_anotherTenantOrHost_should_useAnotherKey")
+    void given_anotherTenantOrHost_should_useAnotherKey() {
+      long key = EndpointService.creationLockKey(TENANT_ID, hostInput("hub.example.org"));
+      assertThat(EndpointService.creationLockKey("another-tenant", hostInput("hub.example.org")))
+          .isNotEqualTo(key);
+      assertThat(EndpointService.creationLockKey(TENANT_ID, hostInput("www.example.org")))
+          .isNotEqualTo(key);
+    }
+
+    @Test
+    @DisplayName("given_anyHost_should_carryTheEndpointNamespaceInTheHighBits")
+    void given_anyHost_should_carryTheEndpointNamespaceInTheHighBits() {
+      assertThat(EndpointService.creationLockKey(TENANT_ID, hostInput("hub.example.org")) >>> 32)
+          .isEqualTo(0x4550_0001L);
     }
   }
 
@@ -179,13 +314,13 @@ class EndpointServiceTest {
       Endpoint ep = new Endpoint();
       String[] ips = {"10.0.0.1"};
       when(endpointRepository.findByHostnameAndAtleastOneIp(
-              "host1", ips, TenantContext.getCurrentTenant()))
+              "host1", ips, Tenant.DEFAULT_TENANT_UUID))
           .thenReturn(List.of(ep));
 
       // -------- Act --------
       List<Endpoint> result =
           endpointService.findEndpointByHostnameAndAtLeastOneIp(
-              "host1", ips, TenantContext.getCurrentTenant());
+              "host1", ips, Tenant.DEFAULT_TENANT_UUID);
 
       // -------- Assert --------
       assertEquals(1, result.size());
@@ -390,11 +525,12 @@ class EndpointServiceTest {
     }
 
     @Test
-    void shouldUpdateEndpointFromInput() {
+    void shouldBuildUpdatedEndpointFromInput() {
       // -------- Prepare --------
       Endpoint existing = new Endpoint();
       existing.setId("ep-1");
-      when(endpointRepository.findByIdAndTenantId("ep-1", "tenant1"))
+      existing.setTenant(new Tenant("tenant1"));
+      when(endpointRepository.findByIdAndTenantIdIn("ep-1", Set.of("tenant1")))
           .thenReturn(Optional.of(existing));
 
       EndpointInput input = new EndpointInput();
@@ -405,34 +541,84 @@ class EndpointServiceTest {
       input.setIps(new String[] {"10.0.0.1"});
       input.setEol(false);
       input.setTagIds(List.of());
-      when(tagRepository.findAllById(List.of())).thenReturn(Collections.emptyList());
-      when(endpointRepository.save(any(Endpoint.class)))
-          .thenAnswer(invocation -> invocation.getArgument(0));
+      when(tagRepository.findAllByIdInTenant(List.of(), "tenant1"))
+          .thenReturn(Collections.emptyList());
 
       // -------- Act --------
-      Endpoint result = endpointService.updateEndpoint("ep-1", input, "tenant1");
+      Endpoint result =
+          endpointService.buildUpdatedEndpoint(TxCtx.forTenant("tenant1"), "ep-1", input);
 
       // -------- Assert --------
       assertNotNull(result);
       assertFalse(result.isEoL());
       assertThat(result.getSeenIp()).isEqualTo("10.0.0.1");
-      verify(endpointRepository).save(any(Endpoint.class));
     }
   }
 
   @Nested
+  @DisplayName("Endpoint of the request scope")
+  class EndpointInScope {
+
+    @Test
+    @DisplayName("given a scope of two tenants should look the endpoint up in those tenants")
+    void given_scopeOfTwoTenants_should_lookTheEndpointUpInThoseTenants() {
+      // Arrange
+      Endpoint existing = new Endpoint();
+      existing.setId("ep-1");
+      when(endpointRepository.findByIdAndTenantIdIn("ep-1", Set.of("tenant-a", "tenant-b")))
+          .thenReturn(Optional.of(existing));
+
+      // Act
+      Endpoint result =
+          endpointService.endpointInScope(TxCtx.forTenants(Set.of("tenant-a", "tenant-b")), "ep-1");
+
+      // Assert
+      assertThat(result).isSameAs(existing);
+    }
+
+    @Test
+    @DisplayName("given an endpoint outside the scope should answer not found")
+    void given_endpointOutsideTheScope_should_answerNotFound() {
+      // Arrange
+      when(endpointRepository.findByIdAndTenantIdIn("ep-1", Set.of("tenant-a")))
+          .thenReturn(Optional.empty());
+
+      // Act & Assert
+      assertThrows(
+          ElementNotFoundException.class,
+          () -> endpointService.endpointInScope(TxCtx.forTenant("tenant-a"), "ep-1"));
+    }
+  }
+
+  @Nested
+  @DisplayName("deleteEndpoint")
   class DeleteEndpoint {
 
     @Test
-    void shouldDeleteEndpointById() {
-      // -------- Prepare --------
-      // no special setup needed
+    @DisplayName("given a delete that removed a row, should publish the index delete event")
+    void given_deletedRow_should_publishIndexDeleteEvent() {
+      // Arrange
+      when(endpointRepository.deleteEndpointById("ep-1")).thenReturn(1);
 
-      // -------- Act --------
+      // Act
       endpointService.deleteEndpoint("ep-1");
 
-      // -------- Assert --------
-      verify(endpointRepository).deleteById("ep-1");
+      // Assert
+      ArgumentCaptor<IndexEvent> event = ArgumentCaptor.forClass(IndexEvent.class);
+      verify(eventPublisher).publishEvent(event.capture());
+      assertThat(event.getValue().getType()).isEqualTo(ModelBaseListener.DATA_DELETE);
+      assertThat(event.getValue().getId()).isEqualTo("ep-1");
+    }
+
+    @Test
+    @DisplayName("given a delete that matched no row, should throw not found and publish nothing")
+    void given_noRowMatched_should_throwNotFoundAndPublishNothing() {
+      // Arrange
+      when(endpointRepository.deleteEndpointById("ep-1")).thenReturn(0);
+
+      // Act & Assert
+      assertThrows(ElementNotFoundException.class, () -> endpointService.deleteEndpoint("ep-1"));
+      verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
   }
 
@@ -477,8 +663,39 @@ class EndpointServiceTest {
 
     @Test
     void shouldReturnCustomDir_whenProvided() {
-      String result = endpointService.generateInstallationDir("Windows", "service", "/custom/dir");
-      assertEquals("/custom/dir", result);
+      String result =
+          endpointService.generateInstallationDir("Linux", "service", "/custom/openaev-dir");
+      assertEquals("/custom/openaev-dir", result);
+    }
+
+    @Test
+    void shouldRejectUnsafeDir_whenProvided() {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              endpointService.generateInstallationDir(
+                  "Linux", "service", "/opt/openaev\"; echo unsafe; #"));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> endpointService.generateInstallationDir("Windows", "service", "C:\\OAEV\\"));
+    }
+
+    @Test
+    void shouldFallBackToDefault_whenDirIsNullOrEmpty() {
+      assertEquals(
+          EndpointService.OPENAEV_INSTALL_DIR_UNIX_SERVICE,
+          endpointService.generateInstallationDir("Linux", "service", null));
+      assertEquals(
+          EndpointService.OPENAEV_INSTALL_DIR_UNIX_SERVICE,
+          endpointService.generateInstallationDir("Linux", "service", ""));
+    }
+
+    @Test
+    void shouldNotValidateServerDefaults() {
+      // the Windows session-user default is expanded by PowerShell on purpose, so it contains a $
+      assertEquals(
+          EndpointService.OPENAEV_INSTALL_DIR_WINDOWS_SESSION_USER,
+          endpointService.generateInstallationDir("Windows", "session-user", null));
     }
   }
 
@@ -518,8 +735,20 @@ class EndpointServiceTest {
     @Test
     void shouldReturnCustomName_whenProvided() {
       String result =
-          endpointService.generateServiceNameOrPrefix("Windows", "service", "my-service");
-      assertEquals("my-service", result);
+          endpointService.generateServiceNameOrPrefix("Windows", "service", "openaev-my-service");
+      assertEquals("openaev-my-service", result);
+    }
+
+    @Test
+    void shouldRejectUnsafeName_whenProvided() {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              endpointService.generateServiceNameOrPrefix(
+                  "Linux", "service", "openaev\"; echo unsafe; #"));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> endpointService.generateServiceNameOrPrefix("Linux", "service", "sshd"));
     }
   }
 

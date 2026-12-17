@@ -36,10 +36,9 @@ public class VariableServiceTest extends IntegrationTest {
   void beforeAll() {
     Exercise exercise = new Exercise();
     exercise.setName("Exercise name");
-    exercise.setFrom("test@test.com");
     exercise.setReplyTos(List.of("test@test.com"));
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, so this
-    // class-wide fixture names the default tenant explicitly rather than relying on it.
+    // @BeforeAll runs before the per-test listener sets the test transaction's ambient scope, so
+    // this class-wide fixture names the default tenant explicitly rather than relying on it.
     exercise.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     EXERCISE = this.exerciseRepository.save(exercise);
   }
@@ -77,7 +76,7 @@ public class VariableServiceTest extends IntegrationTest {
     Variable variable = this.variableService.variable(VARIABLE_ID);
     assertNotNull(variable);
 
-    List<Variable> variables = this.variableService.variablesFromExercise(EXERCISE.getId());
+    List<Variable> variables = this.variableService.variablesOfSimulation(EXERCISE);
     assertNotNull(variable);
     assertEquals(VARIABLE_ID, variables.get(0).getId());
   }

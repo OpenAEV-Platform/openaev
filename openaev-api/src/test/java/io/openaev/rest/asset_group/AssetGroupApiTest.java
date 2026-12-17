@@ -16,6 +16,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.AssetGroupRepository;
+import io.openaev.database.repository.EndpointRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.rest.asset_group.form.AssetGroupBulkProcessingInput;
@@ -63,16 +64,13 @@ class AssetGroupApiTest extends IntegrationTest {
         tenantIsolationHelper
             .createTenantWithCurrentUser("ag-api-" + java.util.UUID.randomUUID())
             .getId();
-    // Everything this test creates must land in the SAME tenant it then writes the asset group
-    // into. Without this, a tag saved under the ambient tenant is invisible to a create scoped to
-    // writeTenantId (Tag is still a v1 @Filter entity) and the asset group comes back with no tags.
-    tenantIsolationHelper.switchToTenant(writeTenantId, entityManager);
   }
 
   private static final String ASSET_GROUP_NAME = "assetGroup Test";
 
   @Autowired private MockMvc mvc;
   @Autowired private AssetGroupRepository assetGroupRepository;
+  @Autowired private EndpointRepository endpointRepository;
   @Autowired private TagRepository tagRepository;
   @Autowired private InjectRepository injectRepository;
   @Autowired private ExerciseService exerciseService;
@@ -89,6 +87,29 @@ class AssetGroupApiTest extends IntegrationTest {
    */
   private String writeTenantId;
 
+  /** An asset group of the tenant the test writes to. */
+  private AssetGroup assetGroupOfWriteTenant(String name) {
+    AssetGroup assetGroup = createDefaultAssetGroup(name);
+    assetGroup.setTenant(new Tenant(writeTenantId));
+    return assetGroup;
+  }
+
+  private AssetGroup dynamicAssetGroupOfWriteTenant(String name, Filters.FilterGroup filter) {
+    AssetGroup assetGroup = createAssetGroupWithDynamicFilter(name, filter);
+    assetGroup.setTenant(new Tenant(writeTenantId));
+    return assetGroup;
+  }
+
+  /**
+   * A create resolves the tags of its body in the tenant it writes to, so a tag named in the body
+   * belongs to that tenant; the fixture would otherwise seed it in the default one.
+   */
+  private Tag saveTagOfWriteTenant() {
+    Tag tag = TagFixture.getTagNoId();
+    tag.setTenant(new Tenant(writeTenantId));
+    return tagRepository.save(tag);
+  }
+
   @DisplayName(
       "Given valid AssetGroupInput, should create and get assetGroup without dynamic filter successfully")
   @Test
@@ -96,7 +117,7 @@ class AssetGroupApiTest extends IntegrationTest {
   void given_validAssetGroupInput_should_createAndGetAssetGroupWithoutDynamicFilterSuccessfully()
       throws Exception {
     // -- PREPARE --
-    Tag tag = tagRepository.save(TagFixture.getTagNoId());
+    Tag tag = saveTagOfWriteTenant();
     AssetGroupInput assetGroupInput = createAssetGroupWithTags("Asset group", List.of(tag.getId()));
     Filters.FilterGroup filterGroupExpected = Filters.FilterGroup.defaultFilterGroup();
 
@@ -214,7 +235,7 @@ class AssetGroupApiTest extends IntegrationTest {
   @WithMockUser(isAdmin = true)
   void should_createOneAssetGroupWithJavaAndOneWithSQLAndCompareThem() throws Exception {
     // -- PREPARE --
-    Tag tag = tagRepository.save(TagFixture.getTagNoId());
+    Tag tag = saveTagOfWriteTenant();
     AssetGroupInput assetGroupInput = createAssetGroupWithTags("Asset group", List.of(tag.getId()));
 
     // --EXECUTE--
@@ -233,7 +254,7 @@ class AssetGroupApiTest extends IntegrationTest {
     entityManager
         .createNativeQuery(
             "INSERT INTO asset_groups (asset_group_id, asset_group_name, tenant_id) VALUES ('test_id', 'test_name', '"
-                + Tenant.DEFAULT_TENANT_UUID
+                + writeTenantId
                 + "')")
         .executeUpdate();
     Object resultSql =
@@ -254,7 +275,7 @@ class AssetGroupApiTest extends IntegrationTest {
   @WithMockUser(isAdmin = true)
   void given_validAssetGroupInput_should_updateAssetGroupSuccessfully() throws Exception {
     // --PREPARE--
-    AssetGroup input = createDefaultAssetGroup("Asset group");
+    AssetGroup input = assetGroupOfWriteTenant("Asset group");
     AssetGroup assetGroup = assetGroupRepository.save(input);
     String newName = "Asset group updated";
     input.setName(newName);
@@ -301,7 +322,7 @@ class AssetGroupApiTest extends IntegrationTest {
   @WithMockUser(isAdmin = true)
   void given_existingAssetGroup_should_deleteAssetGroupSuccessfully() throws Exception {
     // --PREPARE--
-    AssetGroup assetGroup = assetGroupRepository.save(createDefaultAssetGroup("Asset group"));
+    AssetGroup assetGroup = assetGroupRepository.save(assetGroupOfWriteTenant("Asset group"));
 
     // --EXECUTE--
     mvc.perform(
@@ -324,9 +345,9 @@ class AssetGroupApiTest extends IntegrationTest {
     @WithMockUser(isAdmin = true)
     void given_explicitAssetGroupIds_should_deleteOnlyThoseAssetGroups() throws Exception {
       // -- PREPARE --
-      AssetGroup toDelete1 = assetGroupRepository.save(createDefaultAssetGroup("Bulk delete 1"));
-      AssetGroup toDelete2 = assetGroupRepository.save(createDefaultAssetGroup("Bulk delete 2"));
-      AssetGroup toKeep = assetGroupRepository.save(createDefaultAssetGroup("Bulk keep"));
+      AssetGroup toDelete1 = assetGroupRepository.save(assetGroupOfWriteTenant("Bulk delete 1"));
+      AssetGroup toDelete2 = assetGroupRepository.save(assetGroupOfWriteTenant("Bulk delete 2"));
+      AssetGroup toKeep = assetGroupRepository.save(assetGroupOfWriteTenant("Bulk keep"));
 
       AssetGroupBulkProcessingInput input = new AssetGroupBulkProcessingInput();
       input.setAssetGroupIdsToProcess(List.of(toDelete1.getId(), toDelete2.getId()));
@@ -361,9 +382,9 @@ class AssetGroupApiTest extends IntegrationTest {
     void given_searchInputWithIgnoredIds_should_deleteMatchingAssetGroupsExceptIgnored()
         throws Exception {
       // -- PREPARE --
-      AssetGroup toDelete = assetGroupRepository.save(createDefaultAssetGroup("Bulkwipe one"));
-      AssetGroup toIgnore = assetGroupRepository.save(createDefaultAssetGroup("Bulkwipe two"));
-      AssetGroup unrelated = assetGroupRepository.save(createDefaultAssetGroup("Unrelated"));
+      AssetGroup toDelete = assetGroupRepository.save(assetGroupOfWriteTenant("Bulkwipe one"));
+      AssetGroup toIgnore = assetGroupRepository.save(assetGroupOfWriteTenant("Bulkwipe two"));
+      AssetGroup unrelated = assetGroupRepository.save(assetGroupOfWriteTenant("Unrelated"));
 
       AssetGroupBulkProcessingInput input = new AssetGroupBulkProcessingInput();
       input.setSearchPaginationInput(PaginationFixture.simpleTextSearch("Bulkwipe"));
@@ -427,18 +448,20 @@ class AssetGroupApiTest extends IntegrationTest {
 
   private Inject prepareOptionsEndpointTestData() {
     // Teams
-    AssetGroup ag1input = createDefaultAssetGroup(ASSET_GROUP_NAME + "1");
+    AssetGroup ag1input = assetGroupOfWriteTenant(ASSET_GROUP_NAME + "1");
     AssetGroup ag1 = this.assetGroupRepository.save(ag1input);
-    AssetGroup ag2input = createDefaultAssetGroup(ASSET_GROUP_NAME + "2");
+    AssetGroup ag2input = assetGroupOfWriteTenant(ASSET_GROUP_NAME + "2");
     AssetGroup ag2 = this.assetGroupRepository.save(ag2input);
-    AssetGroup ag3input = createDefaultAssetGroup(ASSET_GROUP_NAME + "3");
+    AssetGroup ag3input = assetGroupOfWriteTenant(ASSET_GROUP_NAME + "3");
     AssetGroup ag3 = this.assetGroupRepository.save(ag3input);
-    AssetGroup ag4input = createDefaultAssetGroup(ASSET_GROUP_NAME + "4");
+    AssetGroup ag4input = assetGroupOfWriteTenant(ASSET_GROUP_NAME + "4");
     AssetGroup ag4 = this.assetGroupRepository.save(ag4input);
     Exercise exInput = ExerciseFixture.getExercise();
+    exInput.setTenant(new Tenant(writeTenantId));
     Exercise exercise = this.exerciseService.createExercise(exInput);
     // Inject
     Inject inject = getDefaultInject();
+    inject.setTenant(new Tenant(writeTenantId));
     inject.setExercise(exercise);
     inject.setAssetGroups(
         new ArrayList<>() {
@@ -548,6 +571,92 @@ class AssetGroupApiTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("GET /findings/options")
+  class FindingOptions {
+
+    @Test
+    @DisplayName("Proposes every group of the tenant, a dynamic one without finding included")
+    @WithMockUser(isAdmin = true)
+    void given_staticAndDynamicGroups_should_proposeBoth() throws Exception {
+      // Arrange
+      String name = "Finding options " + java.util.UUID.randomUUID();
+      AssetGroup staticGroup = assetGroupRepository.save(assetGroupOfWriteTenant(name + " static"));
+      AssetGroup dynamicGroup = createAssetGroupOnHostname(name + " dynamic", "no-such-host");
+      dynamicGroup.setTenant(new Tenant(writeTenantId));
+      assetGroupRepository.save(dynamicGroup);
+
+      // Act
+      String response =
+          mvc.perform(
+                  get(TENANT_ASSET_GROUP_URI + "/findings/options", writeTenantId)
+                      .queryParam("searchText", name)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThatJson(response)
+          .inPath("$[*].id")
+          .isArray()
+          .containsExactlyInAnyOrder(staticGroup.getId(), dynamicGroup.getId());
+    }
+
+    @Test
+    @DisplayName("In a simulation, proposes only the groups its injects target")
+    @WithMockUser(isAdmin = true)
+    void given_simulationContext_should_proposeOnlyTargetedGroups() throws Exception {
+      // Arrange
+      String name = "Finding options " + java.util.UUID.randomUUID();
+      AssetGroup targeted = assetGroupRepository.save(assetGroupOfWriteTenant(name + " targeted"));
+      assetGroupRepository.save(assetGroupOfWriteTenant(name + " other"));
+      Exercise exerciseInput = ExerciseFixture.getExercise();
+      exerciseInput.setTenant(new Tenant(writeTenantId));
+      Exercise exercise = exerciseService.createExercise(exerciseInput);
+      Inject inject = getDefaultInject();
+      inject.setTenant(new Tenant(writeTenantId));
+      inject.setExercise(exercise);
+      inject.setAssetGroups(new ArrayList<>(List.of(targeted)));
+      injectRepository.save(inject);
+
+      // Act
+      String response = findingOptions(name, exercise.getId());
+
+      // Assert
+      assertThatJson(response).inPath("$[*].id").isArray().containsExactly(targeted.getId());
+    }
+
+    @Test
+    @DisplayName("With a context that targets no group, proposes no group")
+    @WithMockUser(isAdmin = true)
+    void given_contextWithoutTargetedGroup_should_proposeNoGroup() throws Exception {
+      // Arrange
+      String name = "Finding options " + java.util.UUID.randomUUID();
+      assetGroupRepository.save(assetGroupOfWriteTenant(name + " 1"));
+      assetGroupRepository.save(assetGroupOfWriteTenant(name + " 2"));
+
+      // Act
+      String response = findingOptions(name, java.util.UUID.randomUUID().toString());
+
+      // Assert
+      assertThatJson(response).inPath("$[*].id").isArray().isEmpty();
+    }
+
+    private String findingOptions(String searchText, String sourceId) throws Exception {
+      return mvc.perform(
+              get(TENANT_ASSET_GROUP_URI + "/findings/options", writeTenantId)
+                  .queryParam("searchText", searchText)
+                  .queryParam("sourceId", sourceId)
+                  .accept(MediaType.APPLICATION_JSON))
+          .andExpect(status().isOk())
+          .andReturn()
+          .getResponse()
+          .getContentAsString();
+    }
+  }
+
+  @Nested
   @DisplayName("GET /api/asset-groups - assets resolution")
   class GetAssetGroupsAssets {
 
@@ -566,6 +675,7 @@ class AssetGroupApiTest extends IntegrationTest {
                       Endpoint.PLATFORM_ARCH.x86_64,
                       "win-host-01",
                       new String[] {"10.0.0.1"}))
+              .withTenant(new Tenant(writeTenantId))
               .persist()
               .get();
       windowsArm =
@@ -577,6 +687,7 @@ class AssetGroupApiTest extends IntegrationTest {
                       Endpoint.PLATFORM_ARCH.arm64,
                       "win-host-02",
                       new String[] {"10.0.0.2"}))
+              .withTenant(new Tenant(writeTenantId))
               .persist()
               .get();
       linuxX86 =
@@ -588,6 +699,7 @@ class AssetGroupApiTest extends IntegrationTest {
                       Endpoint.PLATFORM_ARCH.x86_64,
                       "linux-host-01",
                       new String[] {"10.0.1.1"}))
+              .withTenant(new Tenant(writeTenantId))
               .persist()
               .get();
     }
@@ -608,7 +720,7 @@ class AssetGroupApiTest extends IntegrationTest {
       EndpointComposer.Composer winComposer = endpointComposer.forEndpoint(windowsX86);
       EndpointComposer.Composer linuxComposer = endpointComposer.forEndpoint(linuxX86);
       assetGroupComposer
-          .forAssetGroup(createDefaultAssetGroup("Static group"))
+          .forAssetGroup(assetGroupOfWriteTenant("Static group"))
           .withAsset(winComposer)
           .withAsset(linuxComposer)
           .persist();
@@ -642,7 +754,7 @@ class AssetGroupApiTest extends IntegrationTest {
     @WithMockUser(isAdmin = true)
     void given_emptyStaticAssetGroup_should_returnEmptyAssets() throws Exception {
       // Arrange
-      assetGroupComposer.forAssetGroup(createDefaultAssetGroup("Empty group")).persist();
+      assetGroupComposer.forAssetGroup(assetGroupOfWriteTenant("Empty group")).persist();
 
       // Act
       String response =
@@ -685,7 +797,7 @@ class AssetGroupApiTest extends IntegrationTest {
                           .build()))
               .build();
 
-      AssetGroup group = createAssetGroupWithDynamicFilter("Dynamic filter group", dynamicFilter);
+      AssetGroup group = dynamicAssetGroupOfWriteTenant("Dynamic filter group", dynamicFilter);
       assetGroupComposer.forAssetGroup(group).persist();
 
       // Act
@@ -724,6 +836,147 @@ class AssetGroupApiTest extends IntegrationTest {
               List.of("win-host"),
               List.of("windowsX86", "windowsArm")),
           Arguments.of("asset_ips", "contains", List.of("10.0.1"), List.of("linuxX86")));
+    }
+
+    private Tag saveTag(String name) {
+      Tag tag = TagFixture.getTagWithText(name);
+      tag.setTenant(new Tenant(writeTenantId));
+      return tagRepository.save(tag);
+    }
+
+    private Filters.Filter ruleOf(String key, Filters.FilterOperator operator, String value) {
+      return Filters.Filter.builder()
+          .key(key)
+          .mode(Filters.FilterMode.or)
+          .operator(operator)
+          .values(List.of(value))
+          .build();
+    }
+
+    private List<String> resolveDynamicAssetIds(
+        String groupName, Filters.FilterMode mode, List<Filters.Filter> rules) throws Exception {
+      Filters.FilterGroup dynamicFilter =
+          Filters.FilterGroup.builder().mode(mode).filters(rules).build();
+      assetGroupComposer
+          .forAssetGroup(dynamicAssetGroupOfWriteTenant(groupName, dynamicFilter))
+          .persist();
+      String response =
+          mvc.perform(get(ASSET_GROUP_URI).accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      return getDynamicAssetIds(response, groupName);
+    }
+
+    private void assertSameIds(List<String> actual, Endpoint... expected) {
+      List<String> expectedIds = Stream.of(expected).map(Endpoint::getId).toList();
+      assertEquals(expectedIds.size(), actual.size(), "members: " + actual);
+      assertTrue(actual.containsAll(expectedIds), "members: " + actual);
+    }
+
+    @Nested
+    @DisplayName("Dynamic rule on tags and the other asset attributes")
+    class DynamicRuleOnTags {
+
+      private Tag workplace;
+      private Tag server;
+
+      @BeforeEach
+      void tagEndpoints() {
+        workplace = saveTag("workplace");
+        server = saveTag("server");
+        windowsX86.getTags().add(workplace);
+        linuxX86.getTags().add(workplace);
+        windowsArm.getTags().add(server);
+        windowsArm.setDescription("Kiosk in the lobby");
+        linuxX86.setMacAddresses(new String[] {"aa:bb:cc:dd:ee:ff"});
+        endpointRepository.saveAll(List.of(windowsX86, windowsArm, linuxX86));
+        entityManager.flush();
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true)
+      @DisplayName("asset_tags = X resolves exactly the endpoints carrying tag X")
+      void given_tagRule_should_resolveOnlyTaggedEndpoints() throws Exception {
+        List<String> members =
+            resolveDynamicAssetIds(
+                "Workplace",
+                Filters.FilterMode.and,
+                List.of(ruleOf("asset_tags", Filters.FilterOperator.eq, workplace.getId())));
+        assertSameIds(members, windowsX86, linuxX86);
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true)
+      @DisplayName("asset_tags != X resolves the endpoints without tag X")
+      void given_negativeTagRule_should_resolveUntaggedEndpoints() throws Exception {
+        List<String> members =
+            resolveDynamicAssetIds(
+                "Not workplace",
+                Filters.FilterMode.and,
+                List.of(ruleOf("asset_tags", Filters.FilterOperator.not_eq, workplace.getId())));
+        assertSameIds(members, windowsArm);
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true)
+      @DisplayName("asset_tags = X AND platform = Windows resolves the intersection")
+      void given_tagRuleAndPlatformRule_should_resolveIntersection() throws Exception {
+        List<String> members =
+            resolveDynamicAssetIds(
+                "Windows workplace",
+                Filters.FilterMode.and,
+                List.of(
+                    ruleOf("asset_tags", Filters.FilterOperator.eq, workplace.getId()),
+                    ruleOf(
+                        "endpoint_platform",
+                        Filters.FilterOperator.eq,
+                        Endpoint.PLATFORM_TYPE.Windows.name())));
+        assertSameIds(members, windowsX86);
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true)
+      @DisplayName("asset_tags = X OR platform = Linux resolves the union")
+      void given_tagRuleOrPlatformRule_should_resolveUnion() throws Exception {
+        List<String> members =
+            resolveDynamicAssetIds(
+                "Servers or Linux",
+                Filters.FilterMode.or,
+                List.of(
+                    ruleOf("asset_tags", Filters.FilterOperator.eq, server.getId()),
+                    ruleOf(
+                        "endpoint_platform",
+                        Filters.FilterOperator.eq,
+                        Endpoint.PLATFORM_TYPE.Linux.name())));
+        assertSameIds(members, windowsArm, linuxX86);
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true)
+      @DisplayName("asset_description contains resolves on the description")
+      void given_descriptionRule_should_resolveMatchingEndpoints() throws Exception {
+        List<String> members =
+            resolveDynamicAssetIds(
+                "Lobby",
+                Filters.FilterMode.and,
+                List.of(ruleOf("asset_description", Filters.FilterOperator.contains, "lobby")));
+        assertSameIds(members, windowsArm);
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true)
+      @DisplayName("asset_mac_addresses contains resolves on the MAC addresses")
+      void given_macAddressRule_should_resolveMatchingEndpoints() throws Exception {
+        List<String> members =
+            resolveDynamicAssetIds(
+                "MAC",
+                Filters.FilterMode.and,
+                List.of(
+                    ruleOf("asset_mac_addresses", Filters.FilterOperator.contains, "aa:bb:cc")));
+        assertSameIds(members, linuxX86);
+      }
     }
   }
 }

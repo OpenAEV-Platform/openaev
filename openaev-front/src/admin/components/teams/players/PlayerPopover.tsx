@@ -85,11 +85,14 @@ const PlayerPopover: FunctionComponent<PlayerPopoverProps> = ({
         result: string;
         entities: { users: Record<string, UserStore> };
       }) => {
-        if (onUpdate) {
-          const updated = result.entities.users[result.result];
-          onUpdate(updated);
+        if (result.result) {
+          if (onUpdate) {
+            const updated = result.entities.users[result.result];
+            onUpdate(updated);
+          }
+          return handleCloseEdit();
         }
-        handleCloseEdit();
+        return result;
       });
   };
 

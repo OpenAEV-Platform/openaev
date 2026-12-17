@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
+import io.openaev.database.formula.AssetGroupScoreFormula;
 import io.openaev.helper.MonoIdSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
@@ -53,6 +54,22 @@ public class BaseInjectExpectation implements Base, Cloneable {
     }
   }
 
+  /**
+   * Creates a detached copy of this expectation for a read-only view.
+   *
+   * <p>Unlike {@link #clone()}, which seeds new rows from a template and therefore drops the id,
+   * the copy keeps the id: the client acts on the real row through it. Its results list is its own,
+   * so the view can be enriched without dirtying the managed entity. Never persist it: saving it
+   * would overwrite the original row and, through orphan removal, delete its results.
+   *
+   * @return a detached copy carrying the id of this expectation
+   */
+  public BaseInjectExpectation copyForDisplay() {
+    BaseInjectExpectation copy = this.clone();
+    copy.setId(this.getId());
+    return copy;
+  }
+
   private void replaceResultsCollection() {
     this.results = new ArrayList<>();
   }
@@ -68,6 +85,7 @@ public class BaseInjectExpectation implements Base, Cloneable {
     MANUAL,
     PREVENTION,
     DETECTION,
+    LOGGING,
     VULNERABILITY;
 
     // Compile-time constants for @DiscriminatorValue (annotations require String constants)
@@ -76,6 +94,7 @@ public class BaseInjectExpectation implements Base, Cloneable {
     public static final String MANUAL_VALUE = "MANUAL";
     public static final String PREVENTION_VALUE = "PREVENTION";
     public static final String DETECTION_VALUE = "DETECTION";
+    public static final String LOGGING_VALUE = "LOGGING";
     public static final String VULNERABILITY_VALUE = "VULNERABILITY";
   }
 
@@ -132,12 +151,15 @@ public class BaseInjectExpectation implements Base, Cloneable {
   @JsonProperty("inject_expectation_description")
   private String description;
 
+  // Batch fetching instead of @Fetch(SUBSELECT): same Hibernate SubselectFetch bug as on
+  // Inject.expectations, this time with BaseInjectExpectation (a SINGLE_TABLE inheritance root)
+  // as the collection owner rather than its element type.
   @OneToMany(
       mappedBy = "injectExpectation",
       cascade = CascadeType.ALL,
       fetch = FetchType.EAGER,
       orphanRemoval = true)
-  @Fetch(FetchMode.SUBSELECT)
+  @BatchSize(size = 1000)
   @JsonProperty("inject_expectation_results")
   private List<InjectExpectationResult> results = new ArrayList<>();
 
@@ -178,9 +200,74 @@ public class BaseInjectExpectation implements Base, Cloneable {
   @JsonProperty("inject_expectation_score")
   private Double score;
 
+  // Asset group rows: rolled up from the tested assets the reader may see (marking filter)
+  @JsonIgnore
+  @Getter(AccessLevel.NONE)
+  @Setter
+  @Formula(AssetGroupScoreFormula.VISIBLE_SCORE)
+  private Double visibleScore;
+
+  /** The score the reader may see. */
+  public Double getVisibleScore() {
+    return score;
+  }
+
+  /** Only filled for an asset group row. */
+  protected Double rolledUpScore() {
+    return visibleScore;
+  }
+
   @JsonProperty("inject_expectation_status")
   public EXPECTATION_STATUS getResponse() {
-    return computeStatus(this.getScore(), this.getExpectedScore());
+    return statusOf(this.getScore());
+  }
+
+  /** The status the reader may see. */
+  @JsonIgnore
+  public EXPECTATION_STATUS getVisibleResponse() {
+    return statusOf(getVisibleScore());
+  }
+
+  private EXPECTATION_STATUS statusOf(Double scoreToRead) {
+    EXPECTATION_STATUS status = computeStatus(scoreToRead, this.getExpectedScore());
+    // Expired without any proof that a test completed on the target: neither vulnerable nor not
+    // vulnerable, and no longer waiting for an answer
+    if (status == EXPECTATION_STATUS.PENDING && isUntested()) {
+      return EXPECTATION_STATUS.UNKNOWN;
+    }
+    return status;
+  }
+
+  /**
+   * Prefix of the result line the expiration manager writes on a vulnerability expectation it
+   * closed without any proof that a test completed on its target (the inject never ran, ended in an
+   * execution error or timed out). Such an expectation is untested: no score, status {@link
+   * EXPECTATION_STATUS#UNKNOWN}, left out of the score aggregates, and re-scored by a later answer.
+   * Kept in sync with the native queries of InjectExpectationRepository.
+   */
+  public static final String UNTESTED_RESULT_PREFIX = "Untested";
+
+  public static final String UNTESTED_NEVER_RAN = UNTESTED_RESULT_PREFIX + ": never ran";
+  public static final String UNTESTED_EXECUTION_ERROR =
+      UNTESTED_RESULT_PREFIX + ": execution error";
+  public static final String UNTESTED_TIMED_OUT = UNTESTED_RESULT_PREFIX + ": timed out";
+  public static final String UNTESTED_NO_TARGET_TESTED =
+      UNTESTED_RESULT_PREFIX + ": no target tested";
+
+  /** {@code true} when the result line is one of the untested lines. */
+  public static boolean isUntestedResult(String result) {
+    return result != null && result.startsWith(UNTESTED_RESULT_PREFIX);
+  }
+
+  /**
+   * {@code true} when the expectation was closed as untested: it has no score and carries an
+   * untested result line. A later answer scores it and clears this state.
+   */
+  @JsonIgnore
+  public boolean isUntested() {
+    return this.score == null
+        && this.results != null
+        && this.results.stream().anyMatch(r -> isUntestedResult(r.getResult()));
   }
 
   @Setter

@@ -154,8 +154,7 @@ public enum Capability {
       pair(ResourceType.THREAT_ARSENAL, Action.CREATE),
       pair(ResourceType.THREAT_ARSENAL, Action.DUPLICATE)),
   DELETE_THREAT_ARSENALS(MANAGE_THREAT_ARSENALS, pair(ResourceType.THREAT_ARSENAL, Action.DELETE)),
-  REVOKE_THREAT_ARSENALS(
-      MANAGE_THREAT_ARSENALS, pair(ResourceType.PAYLOAD_REVOCATION, Action.WRITE)),
+  REVOKE_THREAT_ARSENALS(MANAGE_THREAT_ARSENALS, pair(ResourceType.THREAT_ARSENAL, Action.REVOKE)),
   // "Approve content": trust a payload's content to be used, a content decision kept apart from
   // Launch assessment (an execution decision). Sibling of Manage so approvers need not author.
   APPROVE_THREAT_ARSENALS(
@@ -242,6 +241,11 @@ public enum Capability {
       pair(ResourceType.DOCUMENT, Action.WRITE),
       pair(ResourceType.DOCUMENT, Action.CREATE)),
   DELETE_DOCUMENTS(MANAGE_DOCUMENTS, pair(ResourceType.DOCUMENT, Action.DELETE)),
+  RESOLVE_INJECT_DOCUMENT(
+      null,
+      CapabilityGroup.CONTENT,
+      EnumSet.of(CapabilityScope.TENANT),
+      pair(ResourceType.INJECT_DOCUMENT, Action.RESOLVE)),
 
   // Channels
   ACCESS_CHANNELS(
@@ -477,13 +481,13 @@ public enum Capability {
   DELETE_MARKING_DEFINITION(
       MANAGE_MARKING_DEFINITION, pair(ResourceType.MARKING_DEFINITION, Action.DELETE)),
 
-  // Marking assignment
-  ASSIGN_MARKING(
+  // Marking assignment - one capability for both directions, no separate ACCESS tier.
+  MANAGE_MARKING_ASSIGNMENT(
       null,
       CapabilityGroup.SECURITY,
       EnumSet.of(CapabilityScope.TENANT),
-      pair(ResourceType.MARKING_ASSIGNMENT, Action.WRITE)),
-  DELETE_MARKING_ASSIGNMENT(ASSIGN_MARKING, pair(ResourceType.MARKING_ASSIGNMENT, Action.DELETE)),
+      pair(ResourceType.MARKING_ASSIGNMENT, Action.WRITE),
+      pair(ResourceType.MARKING_ASSIGNMENT, Action.DELETE)),
 
   // Platform Users, Groups & Roles
   ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES(
@@ -525,10 +529,10 @@ public enum Capability {
       EnumSet.of(CapabilityScope.TENANT),
       pair(ResourceType.AGENT_INSTALLER, Action.READ)),
 
-  // Sends content releases to the catalogue: meant for the collector's account alone.
+  // Sends content releases to the catalogue: held by the catalog connectors account.
   SYNC_CATALOG(
       null,
-      CapabilityGroup.THREAT_ARSENALS,
+      CapabilityGroup.SERVICE,
       EnumSet.of(CapabilityScope.TENANT),
       pair(ResourceType.CATALOG_SYNC, Action.CREATE)),
 

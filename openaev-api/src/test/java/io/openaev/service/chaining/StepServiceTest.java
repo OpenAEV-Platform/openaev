@@ -12,13 +12,12 @@ import io.openaev.api.chaining.ActionStep;
 import io.openaev.api.chaining.InjectExecutionStep;
 import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.StepInput;
+import io.openaev.api.chaining.dto.StepOutput;
 import io.openaev.api.chaining.dto.StepsCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Exercise;
-import io.openaev.database.model.Scenario;
 import io.openaev.database.model.StepDelayQueue;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.StepDelayQueueRepository;
@@ -26,12 +25,18 @@ import io.openaev.database.repository.StepRepository;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exception.WorkflowNotEditableException;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.scheduler.jobs.QueueChainingJob;
+import io.openaev.service.PreviewFeatureService;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
+import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.util.*;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -44,6 +49,9 @@ import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
 class StepServiceTest {
@@ -59,8 +67,13 @@ class StepServiceTest {
   @Mock private StepDelayQueueService stepDelayQueueService;
   @Mock private StepDelayQueueRepository stepDelayQueueRepository;
   @Mock private SimulationRateLimitService simulationRateLimitService;
+  @Mock private PreviewFeatureService previewFeatureService;
+  @Mock private MarkingDefinitionService markingDefinitionService;
   @Mock private TenantScopedTransaction tenantScopedTransaction;
+  @Mock private ScopeSnapshotService scopeSnapshotService;
   @Mock private StepEventService stepEventService;
+  @Mock private EntityManager entityManager;
+  @Mock private ApplicationEventPublisher eventPublisher;
 
   @Spy @InjectMocks StepService stepService;
   private QueueChainingJob queueChainingJob;
@@ -86,7 +99,8 @@ class StepServiceTest {
             stepService,
             workflowService,
             tenantScopedTransaction,
-            stepEventService);
+            stepEventService,
+            entityManager);
     lenient()
         .doAnswer(
             invocation -> {
@@ -96,11 +110,6 @@ class StepServiceTest {
         .when(tenantScopedTransaction)
         .execute(any(), any(Runnable.class));
     workflow = mock(Workflow.class);
-  }
-
-  @org.junit.jupiter.api.AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
   }
 
   /* ============================================================
@@ -360,13 +369,12 @@ class StepServiceTest {
         assertThrows(
             ChainingException.class,
             () ->
-                stepService.createReadySteps(
-                    nextStepTemplateToExecute, workflowRun, "{\"a\":1}", 0));
+                stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, "{\"a\":1}"));
 
         verify(stepRepository, never()).save(any());
         verify(conditionService, never()).checkCondition(any(), any(), any());
         verify(conditionService, never()).saveAllConditions(anyList());
-        verify(queueChainingService, never()).readyStep(any(), any());
+        verify(queueChainingService, never()).newReadyEvent(any(), any());
       }
     }
 
@@ -399,7 +407,7 @@ class StepServiceTest {
 
         // Act
         List<Step> result =
-            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input, 0);
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input);
 
         // Assert
         assertTrue(result.isEmpty());
@@ -412,7 +420,7 @@ class StepServiceTest {
         verify(localActionStep, never()).ready(any(), any(), any());
         verify(stepRepository, never()).save(any());
         verify(conditionService, never()).saveAllConditions(anyList());
-        verify(queueChainingService, never()).readyStep(any(), any());
+        verify(queueChainingService, never()).newReadyEvent(any(), any());
       }
     }
 
@@ -457,7 +465,7 @@ class StepServiceTest {
 
         // Act
         List<Step> result =
-            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input, 0);
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input);
 
         // Assert
         assertEquals(1, result.size());
@@ -475,7 +483,7 @@ class StepServiceTest {
         assertEquals(2, conditionsCaptor.getValue().size());
         assertTrue(conditionsCaptor.getValue().containsAll(List.of(c1, c2)));
 
-        verify(queueChainingService, never()).readyStep(any(), any());
+        verify(queueChainingService, never()).newReadyEvent(any(), any());
       }
     }
 
@@ -519,7 +527,7 @@ class StepServiceTest {
 
         // Act
         List<Step> result =
-            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input, 0);
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input);
 
         // Assert
         assertEquals(1, result.size());
@@ -530,7 +538,7 @@ class StepServiceTest {
 
         verify(conditionService).saveAllConditions(anyList());
 
-        verify(queueChainingService, never()).readyStep(any(), any());
+        verify(queueChainingService, never()).newReadyEvent(any(), any());
       }
     }
 
@@ -608,7 +616,7 @@ class StepServiceTest {
 
         // Act
         List<Step> result =
-            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input, 0);
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input);
 
         // Assert: the step must not be silently skipped - the remaining assets still get a READY
         // step each.
@@ -675,7 +683,7 @@ class StepServiceTest {
             .thenReturn(Set.of());
 
         List<Step> firstCycle =
-            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input, 0);
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input);
 
         // The step readies once AND commits a stable, NON-EMPTY hash set (the crux of the fix:
         // before, the null hash meant an empty commit and an endless re-ready storm).
@@ -694,12 +702,177 @@ class StepServiceTest {
             .thenReturn(Set.of(stableHash));
 
         List<Step> secondCycle =
-            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input, 0);
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input);
 
         // The step is NOT re-readied: the recomputed fallback hash is deterministic and matches the
         // committed one, so the batch is filtered out. ready() was invoked exactly once overall.
         assertTrue(secondCycle.isEmpty());
         verify(localActionStep, times(1)).ready(persistedTemplate, input, workflowRun);
+      }
+    }
+
+    @Nested
+    class MarkingOfAnExecutedCombination {
+
+      private static final String HASH = "combo:asset-green";
+
+      /** What the row-locked read of the executed step returns; the executed step when null. */
+      private Step lockedRead;
+
+      /** Whether the last evaluation reported a lowered marking. */
+      private boolean lowered;
+
+      private MarkingDefinition markingDefinition(String id, int order) {
+        MarkingDefinition definition = new MarkingDefinition();
+        definition.setId(id);
+        definition.setType("TLP");
+        definition.setOrder(order);
+        return definition;
+      }
+
+      private Step executedUnderThenFoundAgain(List<String> stored, List<String> found)
+          throws Exception {
+        return executedUnderThenFoundAgain(stored, found, HASH);
+      }
+
+      /**
+       * The step created from a batch under {@code stored}, and the same batch found again under
+       * {@code found}: its hash is committed, so nothing runs again. A {@code null} batch hash is a
+       * step without mapper, deduplicated on the fallback hash of its unmarked input.
+       */
+      private Step executedUnderThenFoundAgain(
+          List<String> stored, List<String> found, String batchHash) throws Exception {
+        Step nextStepTemplateToExecute = mock(Step.class);
+        Step persistedTemplate = mock(Step.class);
+        Workflow workflowRun = mock(Workflow.class);
+        String stepId = UUID.randomUUID().toString();
+        String workflowId = UUID.randomUUID().toString();
+        when(nextStepTemplateToExecute.getId()).thenReturn(stepId);
+        when(persistedTemplate.getId()).thenReturn(stepId);
+        when(persistedTemplate.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
+        when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, stepId))
+            .thenReturn(mock(ActionStep.class));
+        when(stepRepository.findByIdAndStatus(stepId, StepStatus.TEMPLATE))
+            .thenReturn(Optional.of(persistedTemplate));
+        when(workflowRun.getId()).thenReturn(workflowId);
+        when(workflowRun.getTenant()).thenReturn(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+
+        String committedHash =
+            batchHash != null ? batchHash : StepService.fallbackHash(stepId, "{}");
+        ConditionService.ExecutionBatch foundAgain =
+            new ConditionService.ExecutionBatch(
+                ChainingMarkings.addToJson("{}", found), List.of(), batchHash);
+        when(conditionService.checkCondition(persistedTemplate, workflowRun, "{}"))
+            .thenReturn(List.of(foundAgain));
+        // A committed combination is set aside before the expansion; a step without mapper only
+        // gets its hash after it.
+        lenient()
+            .when(
+                injectExecutionStep.expandTargetBatches(
+                    any(), eq(workflowRun), eq(persistedTemplate)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+        when(conditionService.getCommittedHashes(persistedTemplate, workflowRun))
+            .thenReturn(Set.of(committedHash));
+
+        Step executed = new Step();
+        executed.setId(UUID.randomUUID().toString());
+        executed.setData(
+            ChainingMarkings.addToJson(
+                "{\"" + StepService.EXECUTION_HASH_KEY + "\":\"" + committedHash + "\"}", stored));
+        when(stepRepository.findMarkedByStepTemplateIdAndWorkflowIdAndHashes(
+                stepId, workflowId, new String[] {committedHash}))
+            .thenReturn(List.of(executed));
+        // The replacement runs in its own transaction, on the step reloaded there.
+        lenient()
+            .doAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get())
+            .when(tenantScopedTransaction)
+            .executeNew(any(TxCtx.class), any(Supplier.class));
+        lenient()
+            .when(stepRepository.findForUpdateById(executed.getId()))
+            .thenReturn(Optional.of(lockedRead != null ? lockedRead : executed));
+        when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+        when(markingDefinitionService.findAllByIds(any(), eq(Tenant.DEFAULT_TENANT_UUID)))
+            .thenReturn(List.of(markingDefinition("green", 1), markingDefinition("red", 4)));
+
+        StepService.ReadySteps result =
+            stepService.readySteps(nextStepTemplateToExecute, workflowRun, "{}");
+        assertTrue(result.steps().isEmpty());
+        lowered = result.markingLowered();
+        return executed;
+      }
+
+      @Test
+      void given_combinationFoundAgainUnderALowerMarking_should_replaceTheMarkingOfItsStep()
+          throws Exception {
+        // Arrange / Act
+        Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        assertTrue(lowered);
+      }
+
+      @Test
+      void given_combinationAlreadyExecuted_should_neverReachTheTargetExpansion() throws Exception {
+        // Arrange / Act: a target found since must not run it again, as when markings are off
+        executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep, never()).expandTargetBatches(any(), any(), any());
+      }
+
+      @Test
+      void
+          given_stepWithoutMapperFoundAgainUnderALowerMarking_should_replaceItsMarkingWithoutRunning()
+              throws Exception {
+        // Arrange / Act
+        Step executed =
+            executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"), null);
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        assertTrue(lowered);
+      }
+
+      @Test
+      void given_markingReplacementFailing_should_notFailTheEvaluationNorSaveTheStep()
+          throws Exception {
+        // Arrange
+        doThrow(new IllegalStateException("inject deleted"))
+            .when(injectExecutionStep)
+            .replaceMarking(any(), any());
+
+        // Act
+        Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        verify(stepRepository, never()).save(executed);
+        assertFalse(lowered);
+      }
+
+      @Test
+      void given_stepLoweredMeanwhile_should_notReplaceItsMarkingAgain() throws Exception {
+        // Arrange: another evaluation lowered the step to green after it was read red
+        lockedRead = new Step();
+        lockedRead.setData(ChainingMarkings.addToJson("{}", List.of("green")));
+
+        // Act
+        executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
+
+        // Assert
+        verify(injectExecutionStep, never()).replaceMarking(any(), any());
+        assertFalse(lowered);
+      }
+
+      @Test
+      void given_combinationFoundAgainUnderAHigherMarking_should_keepTheMarkingOfItsStep()
+          throws Exception {
+        // Arrange / Act
+        executedUnderThenFoundAgain(List.of("green"), List.of("green", "red"));
+
+        // Assert
+        verify(injectExecutionStep, never()).replaceMarking(any(), any());
       }
     }
 
@@ -752,7 +925,7 @@ class StepServiceTest {
 
         // Act
         List<Step> result =
-            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input, 0);
+            stepService.createReadySteps(nextStepTemplateToExecute, workflowRun, input);
 
         // Assert: a single READY step, for the only hash this call committed.
         assertEquals(List.of(stepReady), result);
@@ -765,41 +938,231 @@ class StepServiceTest {
    * queueReadySteps - Queue pushing and exception handling
    * ============================================================ */
   @Nested
+  @DisplayName("Queue ready steps")
   class QueueReadySteps {
 
+    private final Workflow workflowRun = mock(Workflow.class);
+
+    @BeforeEach
+    void startSynchronization() {
+      TransactionSynchronizationManager.initSynchronization();
+    }
+
+    @AfterEach
+    void clearSynchronization() {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    private void commit() {
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+    }
+
+    private StepEvent readyEventOf(Step stepReady, Workflow workflowRun, String tenantId) {
+      StepEvent event = new StepEvent();
+      event.setStepId(stepReady.getId());
+      event.setTenantId(tenantId);
+      when(queueChainingService.newReadyEvent(stepReady, workflowRun)).thenReturn(event);
+      return event;
+    }
+
+    private Step readyStep() {
+      Step stepReady = new Step();
+      stepReady.setId(UUID.randomUUID().toString());
+      stepReady.setStatus(StepStatus.READY);
+      stepReady.setWorkflow(workflowRun);
+      return stepReady;
+    }
+
+    private void runNewTransactionsInline() {
+      doAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get())
+          .when(tenantScopedTransaction)
+          .executeNew(any(TxCtx.class), any(Supplier.class));
+    }
+
     @Test
-    void given_readySteps_should_queueAll() throws Exception {
+    @DisplayName("given ready steps should publish their events only once committed")
+    void given_readySteps_should_publishOnlyOnceCommitted() throws Exception {
       // Arrange
-      Step stepReady1 = mock(Step.class);
-      Step stepReady2 = mock(Step.class);
-      Workflow workflowRun = mock(Workflow.class);
+      Step stepReady1 = readyStep();
+      Step stepReady2 = readyStep();
+      StepEvent event1 = readyEventOf(stepReady1, workflowRun, UUID.randomUUID().toString());
+      StepEvent event2 = readyEventOf(stepReady2, workflowRun, UUID.randomUUID().toString());
 
       // Act
       stepService.enqueueReadySteps(List.of(stepReady1, stepReady2), workflowRun);
 
-      // Assert
-      verify(queueChainingService).readyStep(stepReady1, workflowRun);
-      verify(queueChainingService).readyStep(stepReady2, workflowRun);
+      // Assert: stamped now, published at commit
+      verify(queueChainingService, never()).publishReadyEvent(any());
+      commit();
+      verify(queueChainingService).publishReadyEvent(event1);
+      verify(queueChainingService).publishReadyEvent(event2);
+      verifyNoInteractions(tenantScopedTransaction);
     }
 
     @Test
-    void given_ioException_should_endStepAndWrapException() throws Exception {
+    @DisplayName("given no transaction should refuse to queue")
+    void given_noTransaction_should_refuseToQueue() throws Exception {
       // Arrange
-      Step stepReady = mock(Step.class);
-      Workflow workflowRun = mock(Workflow.class);
-
-      when(stepReady.getId()).thenReturn(UUID.randomUUID().toString());
-      doThrow(new IOException("boom")).when(queueChainingService).readyStep(stepReady, workflowRun);
+      TransactionSynchronizationManager.clearSynchronization();
+      Step stepReady = readyStep();
+      readyEventOf(stepReady, workflowRun, UUID.randomUUID().toString());
 
       // Act + Assert
-      ChainingException ex =
-          assertThrows(
-              ChainingException.class,
-              () -> stepService.enqueueReadySteps(List.of(stepReady), workflowRun));
+      try {
+        assertThrows(
+            IllegalStateException.class,
+            () -> stepService.enqueueReadySteps(List.of(stepReady), workflowRun));
+        verify(queueChainingService, never()).publishReadyEvent(any());
+      } finally {
+        TransactionSynchronizationManager.initSynchronization();
+      }
+    }
 
-      assertInstanceOf(IOException.class, ex.getCause());
-      verify(stepReady).setStatus(StepStatus.END);
+    @Test
+    @DisplayName("given the queue refusing an event at commit should end its step in its tenant")
+    void given_queueRefusingAtCommit_should_endStepInItsTenant() throws Exception {
+      // Arrange
+      Step stepReady = readyStep();
+      Step otherReady = readyStep();
+      String tenantId = UUID.randomUUID().toString();
+      StepEvent event = readyEventOf(stepReady, workflowRun, tenantId);
+      StepEvent otherEvent = readyEventOf(otherReady, workflowRun, tenantId);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
+      when(stepRepository.findForUpdateById(stepReady.getId())).thenReturn(Optional.of(stepReady));
+      runNewTransactionsInline();
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady, otherReady), workflowRun);
+      commit();
+
+      // Assert: the refused step is ended and its run evaluated, the next one is still published
+      verify(tenantScopedTransaction)
+          .executeNew(eq(TxCtx.forTenant(tenantId)), any(Supplier.class));
+      assertEquals(StepStatus.END, stepReady.getStatus());
       verify(stepRepository).save(stepReady);
+      verify(eventPublisher)
+          .publishEvent(new ReadyStepEndedEvent(workflowRun, tenantId, List.of(stepReady.getId())));
+      verify(queueChainingService).publishReadyEvent(otherEvent);
+      assertEquals(StepStatus.READY, otherReady.getStatus());
+    }
+
+    @Test
+    @DisplayName("given several refused steps of one run should evaluate the run once")
+    void given_severalRefusedStepsOfOneRun_should_evaluateRunOnce() throws Exception {
+      // Arrange
+      Step stepReady1 = readyStep();
+      Step stepReady2 = readyStep();
+      String tenantId = UUID.randomUUID().toString();
+      StepEvent event1 = readyEventOf(stepReady1, workflowRun, tenantId);
+      StepEvent event2 = readyEventOf(stepReady2, workflowRun, tenantId);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event1);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event2);
+      when(stepRepository.findForUpdateById(stepReady1.getId()))
+          .thenReturn(Optional.of(stepReady1));
+      when(stepRepository.findForUpdateById(stepReady2.getId()))
+          .thenReturn(Optional.of(stepReady2));
+      runNewTransactionsInline();
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady1, stepReady2), workflowRun);
+      commit();
+
+      // Assert: both steps ended, one evaluation event for the run
+      assertEquals(StepStatus.END, stepReady1.getStatus());
+      assertEquals(StepStatus.END, stepReady2.getStatus());
+      verify(eventPublisher, times(1))
+          .publishEvent(
+              new ReadyStepEndedEvent(
+                  workflowRun, tenantId, List.of(stepReady1.getId(), stepReady2.getId())));
+      verifyNoMoreInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("given a runtime failure of the queue at commit should end its step")
+    void given_queueRuntimeFailureAtCommit_should_endStep() throws Exception {
+      // Arrange
+      Step stepReady = readyStep();
+      StepEvent event = readyEventOf(stepReady, workflowRun, UUID.randomUUID().toString());
+      doThrow(new IllegalStateException("channel closed"))
+          .when(queueChainingService)
+          .publishReadyEvent(event);
+      when(stepRepository.findForUpdateById(stepReady.getId())).thenReturn(Optional.of(stepReady));
+      runNewTransactionsInline();
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+      commit();
+
+      // Assert
+      assertEquals(StepStatus.END, stepReady.getStatus());
+      verify(stepRepository).save(stepReady);
+    }
+
+    @Test
+    @DisplayName("given a refused step no longer READY should leave it as it is")
+    void given_refusedStepNoLongerReady_should_leaveIt() throws Exception {
+      // Arrange
+      Step stepReady = readyStep();
+      StepEvent event = readyEventOf(stepReady, workflowRun, UUID.randomUUID().toString());
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
+      Step alreadyRunning = readyStep();
+      alreadyRunning.setId(stepReady.getId());
+      alreadyRunning.setStatus(StepStatus.RUN);
+      when(stepRepository.findForUpdateById(stepReady.getId()))
+          .thenReturn(Optional.of(alreadyRunning));
+      runNewTransactionsInline();
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+      commit();
+
+      // Assert
+      assertEquals(StepStatus.RUN, alreadyRunning.getStatus());
+      verify(stepRepository, never()).save(any());
+      verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("given a refused event without tenant should leave its step READY")
+    void given_refusedEventWithoutTenant_should_leaveStepReady() throws Exception {
+      // Arrange
+      Step stepReady = readyStep();
+      StepEvent event = readyEventOf(stepReady, workflowRun, null);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady), workflowRun);
+      commit();
+
+      // Assert
+      verifyNoInteractions(tenantScopedTransaction);
+      assertEquals(StepStatus.READY, stepReady.getStatus());
+      verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("given ending a refused step failing should not throw at commit")
+    void given_endingRefusedStepFailing_should_notThrow() throws Exception {
+      // Arrange
+      Step stepReady = readyStep();
+      Step otherReady = readyStep();
+      String tenantId = UUID.randomUUID().toString();
+      StepEvent event = readyEventOf(stepReady, workflowRun, tenantId);
+      StepEvent otherEvent = readyEventOf(otherReady, workflowRun, tenantId);
+      doThrow(new IOException("broker down")).when(queueChainingService).publishReadyEvent(event);
+      doThrow(new IllegalStateException("database down"))
+          .when(tenantScopedTransaction)
+          .executeNew(any(TxCtx.class), any(Supplier.class));
+
+      // Act
+      stepService.enqueueReadySteps(List.of(stepReady, otherReady), workflowRun);
+
+      // Assert
+      assertDoesNotThrow(this::commit);
+      assertEquals(StepStatus.READY, stepReady.getStatus());
+      verifyNoInteractions(eventPublisher);
+      verify(queueChainingService).publishReadyEvent(otherEvent);
     }
   }
 
@@ -888,6 +1251,76 @@ class StepServiceTest {
       verify(stepRepository).save(stepCaptor.capture());
       assertSame(step, stepCaptor.getValue());
       verifyNoMoreInteractions(stepRepository);
+    }
+  }
+
+  /* ============================================================
+   * Step templates as the current reader sees them
+   * ============================================================ */
+  @Nested
+  class ReaderOutput {
+
+    private Step templateWithAssets(String id, String... assetIds) {
+      Workflow workflow = new Workflow();
+      workflow.setTenant(new Tenant("tenant-1"));
+      Step step = new Step();
+      step.setId(id);
+      step.setWorkflow(workflow);
+      step.setData(
+          "{\"inject_title\":\"nmap\",\"inject_assets\":["
+              + Arrays.stream(assetIds).map(a -> "\"" + a + "\"").collect(Collectors.joining(","))
+              + "]}");
+      return step;
+    }
+
+    @Test
+    void given_templatesWithAssets_should_lookUpTheHiddenIdsOnceAndCutThem() {
+      // Arrange
+      Step first = templateWithAssets("s-1", "green", "red");
+      Step second = templateWithAssets("s-2", "red", "other");
+      when(scopeSnapshotService.hiddenAssetIds(eq("tenant-1"), anyCollection()))
+          .thenReturn(Set.of("red"));
+
+      // Act
+      List<StepOutput> outputs = stepService.toReaderOutputs(List.of(first, second));
+
+      // Assert
+      assertEquals(1, outputs.get(0).getData().get("inject_assets").size());
+      assertEquals("green", outputs.get(0).getData().get("inject_assets").get(0).asText());
+      assertEquals(1, outputs.get(1).getData().get("inject_assets").size());
+      assertEquals("other", outputs.get(1).getData().get("inject_assets").get(0).asText());
+      verify(scopeSnapshotService)
+          .hiddenAssetIds(
+              eq("tenant-1"),
+              argThat(ids -> Set.copyOf(ids).equals(Set.of("green", "red", "other"))));
+    }
+
+    @Test
+    void given_templatesWithoutAssets_should_notLookAnythingUp() {
+      // Arrange
+      Step step = templateWithAssets("s-1");
+
+      // Act
+      List<StepOutput> outputs = stepService.toReaderOutputs(List.of(step));
+
+      // Assert
+      assertEquals("s-1", outputs.get(0).getId());
+      verifyNoInteractions(scopeSnapshotService);
+    }
+
+    @Test
+    void given_oneTemplate_should_mapItLikeTheList() {
+      // Arrange
+      Step step = templateWithAssets("s-1", "green");
+      when(scopeSnapshotService.hiddenAssetIds(eq("tenant-1"), anyCollection()))
+          .thenReturn(Set.of());
+
+      // Act
+      StepOutput output = stepService.toReaderOutput(step);
+
+      // Assert
+      assertEquals("s-1", output.getId());
+      assertEquals(1, output.getData().get("inject_assets").size());
     }
   }
 
@@ -1065,22 +1498,19 @@ class StepServiceTest {
             .thenReturn(stepFound ? List.of(stepDelayQueue) : new ArrayList<>());
 
         if (stepFound) {
-          Exercise simulation = mock(Exercise.class);
-          Tenant tenant = mock(Tenant.class);
-          when(tenant.getId()).thenReturn("tenant-1");
-          when(simulation.getTenant()).thenReturn(tenant);
-          when(workflowRun.getSimulation()).thenReturn(simulation);
+          when(stepDelayQueue.getTenant()).thenReturn(new Tenant("tenant-1"));
           when(stepDelayQueue.getWorkflowRun()).thenReturn(workflowRun);
           when(stepDelayQueue.getStepTemplate()).thenReturn(step);
 
           if (throwException) {
             doThrow(new ChainingException("error"))
                 .when(stepService)
-                .createReadySteps(any(Step.class), any(Workflow.class), any(), anyInt());
+                .createReadySteps(any(Step.class), any(Workflow.class), any());
           } else {
             doReturn(List.of(mock(Step.class)))
                 .when(stepService)
-                .createReadySteps(any(Step.class), any(Workflow.class), any(), anyInt());
+                .createReadySteps(any(Step.class), any(Workflow.class), any());
+            doNothing().when(stepService).enqueueReadySteps(anyList(), any(Workflow.class));
           }
         }
 
@@ -1089,9 +1519,9 @@ class StepServiceTest {
 
         // Assert
         if (stepFound) {
-          verify(stepService).createReadySteps(step, workflowRun, null, 0);
+          verify(stepService).createReadySteps(step, workflowRun, null);
         } else {
-          verify(stepService, never()).createReadySteps(any(), any(), any(), anyInt());
+          verify(stepService, never()).createReadySteps(any(), any(), any());
         }
       }
 
@@ -1281,8 +1711,6 @@ class StepServiceTest {
       Step existing = new Step();
       Workflow existingWorkflow = new Workflow();
       existing.setWorkflow(existingWorkflow);
-      existing.setConditionSteps(
-          new ArrayList<>(List.of(new ConditionStep(), new ConditionStep())));
 
       Step candidate = new Step();
       candidate.setStepAction(StepActionClass.INJECT_EXECUTION);
@@ -1311,7 +1739,6 @@ class StepServiceTest {
       assertSame(saved, updated);
       assertEquals(5, existing.getLimitExecution());
       assertEquals("{\"updated\":true}", existing.getData());
-      assertTrue(existing.getConditionSteps().isEmpty());
       verify(conditionService).deleteAllConditionsByStepId(stepId, List.of("cond-x"));
       verify(conditionService).linkExistingConditionsToStep(existing, List.of("cond-x"));
       verify(stepRepository).save(existing);
@@ -2106,106 +2533,78 @@ class StepServiceTest {
   class DelayedStepTenantScope {
 
     @Test
-    @DisplayName("a tenant-less entry does not inherit the previous entry's scope")
-    void given_aTenantLessEntryAfterAScopedOne_should_notInheritItsScope() throws Exception {
-      // Every entry shares one transaction, so the scope set for entry 1 is still active when
-      // entry 2 is reached. Leaving it there would read tenant A's rows for an entry that belongs
-      // to nobody, which is a cross-tenant read, not the empty read the warning promises.
-      String tenantId = UUID.randomUUID().toString();
-      Exercise simulation = mock(Exercise.class);
-      when(simulation.getTenant()).thenReturn(new Tenant(tenantId));
-      Workflow scopedRun = mock(Workflow.class);
-      when(scopedRun.getSimulation()).thenReturn(simulation);
-      when(scopedRun.getId()).thenReturn(UUID.randomUUID().toString());
-      StepDelayQueue scopedEntry = mock(StepDelayQueue.class);
-      when(scopedEntry.getWorkflowRun()).thenReturn(scopedRun);
-
-      Workflow orphanRun = mock(Workflow.class);
-      when(orphanRun.getSimulation()).thenReturn(null);
-      when(orphanRun.getScenario()).thenReturn(null);
-      when(orphanRun.getId()).thenReturn(UUID.randomUUID().toString());
-      StepDelayQueue orphanEntry = mock(StepDelayQueue.class);
-      when(orphanEntry.getWorkflowRun()).thenReturn(orphanRun);
-
-      when(stepDelayQueueService.popNextToProcess()).thenReturn(List.of(scopedEntry, orphanEntry));
-      when(workflowService.isWorkflowEnded(any())).thenReturn(true);
-
-      queueChainingJob.execute(mock(JobExecutionContext.class));
-
-      verify(tenantScopedTransaction).setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
-      verify(tenantScopedTransaction).setScopeOnCurrentTransaction(TxCtx.missing());
-    }
-
-    @Test
-    @DisplayName("each delayed step is processed under its own simulation's tenant scope")
-    void given_aDelayedStep_should_scopeTheTransactionToItsTenant() throws Exception {
+    @DisplayName("each delayed step is processed under the tenant its own entry names")
+    void given_entriesOfTwoTenants_should_scopeEachToItsOwnTenant() throws Exception {
       // The job runs ONE transaction so a processing failure rolls the DELETE back, and
-      // popNextPerWorkflowRun spans tenants. Without a per-entry scope the whole transaction has
-      // none, and createReadySteps reaches assets - activated - through ScopeService, reads empty,
-      // and the delayed inject fires with no per-asset target. Silently.
-      String tenantId = UUID.randomUUID().toString();
-      Exercise simulation = mock(Exercise.class);
-      when(simulation.getTenant()).thenReturn(new Tenant(tenantId));
-      Workflow run = mock(Workflow.class);
-      when(run.getSimulation()).thenReturn(simulation);
-      when(run.getId()).thenReturn(UUID.randomUUID().toString());
-      StepDelayQueue entry = mock(StepDelayQueue.class);
-      when(entry.getWorkflowRun()).thenReturn(run);
-      when(stepDelayQueueService.popNextToProcess()).thenReturn(List.of(entry));
+      // popNextPerWorkflowRun spans tenants: the scope moves to the tenant of each entry in turn.
+      String firstTenantId = UUID.randomUUID().toString();
+      String secondTenantId = UUID.randomUUID().toString();
+      StepDelayQueue firstEntry = endedEntryOf(firstTenantId);
+      StepDelayQueue secondEntry = endedEntryOf(secondTenantId);
+      when(stepDelayQueueService.popNextToProcess()).thenReturn(List.of(firstEntry, secondEntry));
       when(workflowService.isWorkflowEnded(any())).thenReturn(true);
 
       queueChainingJob.execute(mock(JobExecutionContext.class));
 
-      verify(tenantScopedTransaction).setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
+      InOrder inOrder = inOrder(tenantScopedTransaction);
+      inOrder
+          .verify(tenantScopedTransaction)
+          .setScopeOnCurrentTransaction(TxCtx.forTenant(firstTenantId));
+      inOrder
+          .verify(tenantScopedTransaction)
+          .setScopeOnCurrentTransaction(TxCtx.forTenant(secondTenantId));
+      verify(tenantScopedTransaction, never()).setScopeOnCurrentTransaction(TxCtx.missing());
+    }
+
+    private StepDelayQueue endedEntryOf(String tenantId) {
+      Workflow run = mock(Workflow.class);
+      when(run.getId()).thenReturn(UUID.randomUUID().toString());
+      StepDelayQueue entry = mock(StepDelayQueue.class);
+      when(entry.getTenant()).thenReturn(new Tenant(tenantId));
+      when(entry.getWorkflowRun()).thenReturn(run);
+      return entry;
+    }
+  }
+
+  @Nested
+  @DisplayName("fallbackHash")
+  class FallbackHash {
+
+    @Test
+    @DisplayName("an input that only carries a marking is hashed as no input")
+    void given_markingsOnlyInput_should_hashLikeNoInput() {
+      // Arrange
+      String marked = ChainingMarkings.addToJson(null, List.of("tlp-red"));
+
+      // Act
+      String hash = StepService.fallbackHash("template", marked);
+
+      // Assert
+      assertEquals(StepService.fallbackHash("template", null), hash);
     }
 
     @Test
-    @DisplayName("a scenario-backed run is scoped to its scenario's tenant")
-    void given_aScenarioBackedRun_should_scopeToTheScenarioTenant() throws Exception {
-      // chk_workflow_simulation_or_scenario allows exactly one of the two, so a workflow with no
-      // simulation still has a tenant, through its scenario. Reading only the simulation left every
-      // scenario-backed run unscoped.
-      String tenantId = UUID.randomUUID().toString();
-      Scenario scenario = mock(Scenario.class);
-      when(scenario.getTenant()).thenReturn(new Tenant(tenantId));
-      Workflow run = mock(Workflow.class);
-      when(run.getSimulation()).thenReturn(null);
-      when(run.getScenario()).thenReturn(scenario);
-      when(run.getId()).thenReturn(UUID.randomUUID().toString());
-      StepDelayQueue entry = mock(StepDelayQueue.class);
-      when(entry.getWorkflowRun()).thenReturn(run);
-      when(stepDelayQueueService.popNextToProcess()).thenReturn(List.of(entry));
-      when(workflowService.isWorkflowEnded(any())).thenReturn(true);
+    @DisplayName("an empty object is hashed as no input")
+    void given_emptyObjectInput_should_hashLikeNoInput() {
+      // Act
+      String hash = StepService.fallbackHash("template", "{}");
 
-      queueChainingJob.execute(mock(JobExecutionContext.class));
-
-      verify(tenantScopedTransaction).setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
+      // Assert
+      assertEquals(StepService.fallbackHash("template", null), hash);
     }
 
     @Test
-    @DisplayName("a delayed step whose run has no simulation tenant gets no invented scope")
-    void given_noTenant_should_processWithoutInventingAScope() throws Exception {
-      Workflow run = mock(Workflow.class);
-      when(run.getSimulation()).thenReturn(null);
-      when(run.getScenario()).thenReturn(null);
-      StepDelayQueue entry = mock(StepDelayQueue.class);
-      when(entry.getWorkflowRun()).thenReturn(run);
-      when(stepDelayQueueService.popNextToProcess()).thenReturn(List.of(entry));
-      // Ended, so the loop short-circuits before createReadySteps: this test is about the scope
-      // decision, not about step creation.
-      when(workflowService.isWorkflowEnded(any())).thenReturn(true);
-      when(run.getId()).thenReturn(UUID.randomUUID().toString());
+    @DisplayName("a marked input is hashed as the same input unmarked")
+    void given_markedInput_should_hashLikeTheUnmarkedInput() {
+      // Arrange
+      String input = "{\"Port\":\"445\"}";
+      String marked = ChainingMarkings.addToJson(input, List.of("tlp-red"));
 
-      queueChainingJob.execute(mock(JobExecutionContext.class));
+      // Act
+      String hash = StepService.fallbackHash("template", marked);
 
-      // Processed, not skipped: dropping the step would be the same silent loss the scoping
-      // exists to prevent. What must not happen is a TENANT being invented for it: the scope is
-      // set to missing(), which denies every row, rather than left at whatever the previous entry
-      // put there.
-      verify(tenantScopedTransaction).setScopeOnCurrentTransaction(TxCtx.missing());
-      verify(tenantScopedTransaction, never())
-          .setScopeOnCurrentTransaction(any(TxCtx.Restricted.class));
-      verify(workflowService).isWorkflowEnded(any());
+      // Assert
+      assertEquals(StepService.fallbackHash("template", input), hash);
     }
   }
 }

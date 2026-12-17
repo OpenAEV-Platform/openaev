@@ -1,7 +1,8 @@
 import { Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { HelpOutlineOutlined, KeyboardArrowRight } from '@mui/icons-material';
+import { DevicesOtherOutlined, HelpOutlineOutlined, KeyboardArrowRight } from '@mui/icons-material';
 import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
+import { SelectGroup } from 'mdi-material-ui';
 import { type CSSProperties, type FunctionComponent, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 
@@ -36,6 +37,7 @@ import { buildTenantApiPath } from '../../../utils/url-helper';
 import expectationIconByType, { expectationTypeIcon } from '../common/ExpectationIconByType';
 import ExpectationTypeChip from '../workspaces/custom_dashboards/widgets/viz/list/elements/ExpectationTypeChip';
 import { getNavigationUrl } from '../workspaces/custom_dashboards/widgets/viz/list/elements/ListNavigationHandler';
+import useInjectExpectationTargetLabel from '../workspaces/custom_dashboards/widgets/viz/list/elements/useInjectExpectationTargetLabel';
 
 const filter = (key: string, values: string[], operator: Filter['operator'] = 'eq'): Filter => ({
   id: generateFilterId(),
@@ -50,10 +52,14 @@ const group = (...filters: Filter[]): FilterGroup => ({
   filters,
 });
 
-// The expectation's own target ("source") is the entity whose page hosts the
-// list, so that column is replaced by the security platforms the expectation
-// was evaluated against - the reverse pivot of the security platform overview.
+// On an asset page the expectation's own target ("source") is the entity whose
+// page hosts the list, so that column is replaced by the security platforms the
+// expectation was evaluated against - the reverse pivot of the security
+// platform overview. On an asset group page it is not: each run lists one row
+// per member asset plus the group rollup row, so a Target column says which one
+// a row is about (see showTarget).
 const COLUMNS = ['inject_title', 'base_security_platforms_side', 'inject_expectation_type', 'inject_expectation_status', 'inject_expectation_score', 'base_created_at'];
+const COLUMNS_WITH_TARGET = ['inject_title', 'inject_expectation_source', 'base_security_platforms_side', 'inject_expectation_type', 'inject_expectation_status', 'inject_expectation_score', 'base_created_at'];
 
 const inlineStyles: Record<string, CSSProperties> = {
   inject_title: { width: '26%' },
@@ -62,6 +68,60 @@ const inlineStyles: Record<string, CSSProperties> = {
   inject_expectation_status: { width: '17%' },
   inject_expectation_score: { width: '10%' },
   base_created_at: { width: '18%' },
+};
+
+const inlineStylesWithTarget: Record<string, CSSProperties> = {
+  inject_title: { width: '21%' },
+  inject_expectation_source: { width: '17%' },
+  base_security_platforms_side: { width: '15%' },
+  inject_expectation_type: { width: '11%' },
+  inject_expectation_status: { width: '14%' },
+  inject_expectation_score: { width: '8%' },
+  base_created_at: { width: '14%' },
+};
+
+/** The group rollup row: no asset, only the asset group it summarises. */
+const isAssetGroupRollup = (expectation: EsInjectExpectation) => expectation.base_asset_side == null && expectation.base_asset_group_side != null;
+
+// Which target a row of the asset group list is about: the member asset (name
+// resolved through the shared batched cache), or the group rollup, labelled as
+// the summary of the asset rows of the same run.
+const ExpectationTargetFragment: FunctionComponent<{ expectation: EsInjectExpectation }> = ({ expectation }) => {
+  const { t } = useFormatter();
+  const rollup = isAssetGroupRollup(expectation);
+  const assetName = useInjectExpectationTargetLabel(rollup ? undefined : 'ASSETS', expectation.base_asset_side ?? undefined);
+  if (rollup) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Chip
+            startIcon={<SelectGroup style={{ fontSize: 14 }} />}
+            label={t('Asset group (overall)')}
+            entity="arsenal"
+            style={{ maxWidth: '100%' }}
+          />
+        </TooltipTrigger>
+        <TooltipContent>{t('Asset group (overall)')}</TooltipContent>
+      </Tooltip>
+    );
+  }
+  if (expectation.base_asset_side == null) {
+    return <span>-</span>;
+  }
+  const label = assetName ?? t('endpoint');
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Chip
+          startIcon={<DevicesOtherOutlined style={{ fontSize: 14 }} />}
+          label={label}
+          entity="victimology"
+          style={{ maxWidth: '100%' }}
+        />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
 };
 
 // The ES document only carries security platform ids: resolve the display
@@ -161,18 +221,24 @@ interface Props {
   scopeField: string;
   entityId: string;
   scopeOperator?: Filter['operator'];
+  /** Show which target each row is about (asset or group rollup): the asset group page lists both. */
+  showTarget?: boolean;
 }
 
 // Paginated list of every expectation evaluated against an asset or an asset
 // group - same look & feel as the security platform overview's expectation
-// list, minus the source column (the source is the page's own entity) and
-// without any predefined filter.
+// list, without any predefined filter. On an asset page the source column is
+// dropped (the source is the page's own entity); on an asset group page
+// (showTarget) it says which member asset, or the group rollup, a row is about.
 const ExpectationList: FunctionComponent<Props> = ({
   filterLocalStorageKey,
   scopeField,
   entityId,
   scopeOperator = 'eq',
+  showTarget = false,
 }) => {
+  const columns = showTarget ? COLUMNS_WITH_TARGET : COLUMNS;
+  const rowStyles = showTarget ? inlineStylesWithTarget : inlineStyles;
   const { t, nsdt } = useFormatter();
   const bodyItemsStyles = useBodyItemsStyles();
 
@@ -189,6 +255,14 @@ const ExpectationList: FunctionComponent<Props> = ({
   const platformNames = useSecurityPlatformNames(elements);
 
   const headers: Header[] = useMemo(() => [
+    ...(showTarget
+      ? [{
+          field: 'inject_expectation_source',
+          label: 'Target',
+          isSortable: false,
+          value: (expectation: EsInjectExpectation) => <ExpectationTargetFragment expectation={expectation} />,
+        }]
+      : []),
     {
       field: 'inject_title',
       // The expectation's own "name" is just its type (e.g. "Detection"), so it
@@ -302,7 +376,7 @@ const ExpectationList: FunctionComponent<Props> = ({
       isSortable: true,
       value: (expectation: EsInjectExpectation) => <>{nsdt(expectation.base_created_at)}</>,
     },
-  ], [t, nsdt, platformNames]);
+  ].sort((a, b) => columns.indexOf(a.field) - columns.indexOf(b.field)), [t, nsdt, platformNames, showTarget, columns]);
 
   // The runtime search, filters, sort and page are translated into an ad-hoc
   // dashboard list query scoped to this entity's expectations.
@@ -324,7 +398,7 @@ const ExpectationList: FunctionComponent<Props> = ({
           ...searchFilters,
         ),
       },
-      columns: COLUMNS,
+      columns,
       sorts: (input.sorts ?? []).map((s: SortField) => ({
         fieldName: s.property,
         direction: s.direction,
@@ -373,20 +447,23 @@ const ExpectationList: FunctionComponent<Props> = ({
             primary={(
               <SortHeadersComponentV2
                 headers={headers}
-                inlineStylesHeaders={inlineStyles}
+                inlineStylesHeaders={rowStyles}
                 sortHelpers={queryableHelpers.sortHelpers}
               />
             )}
           />
         </ListItem>
         {loading
-          ? <PaginatedListLoader Icon={HelpOutlineOutlined} headers={headers} headerStyles={inlineStyles} />
+          ? <PaginatedListLoader Icon={HelpOutlineOutlined} headers={headers} headerStyles={rowStyles} />
           : elements.map((element) => {
               const expectation = element as EsInjectExpectation;
               const LeadingIcon = expectationTypeIcon(expectation.inject_expectation_type);
               // Real router link (not a JS navigate) so ctrl/cmd+click opens a new
               // tab; rows without a resolvable target stay non-navigable.
               const url = getNavigationUrl(element);
+              // The group rollup summarises the asset rows of its run: a tinted
+              // background sets it apart so the list does not read as duplicates.
+              const rollup = showTarget && isAssetGroupRollup(expectation);
               return (
                 <ListItem
                   key={expectation.base_id}
@@ -396,6 +473,7 @@ const ExpectationList: FunctionComponent<Props> = ({
                 >
                   <ListItemButton
                     style={{ height: 50 }}
+                    selected={rollup}
                     {...(url
                       ? {
                           component: Link,
@@ -420,7 +498,7 @@ const ExpectationList: FunctionComponent<Props> = ({
                               key={header.field}
                               style={{
                                 ...bodyItemsStyles.bodyItem,
-                                ...inlineStyles[header.field],
+                                ...rowStyles[header.field],
                               }}
                             >
                               {header.value?.(expectation)}

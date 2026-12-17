@@ -1,4 +1,4 @@
-import { Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { Chip } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
 import { type SyntheticEvent, useMemo, useState } from 'react';
 
@@ -17,7 +17,6 @@ import type {
 } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import { isFeatureEnabled } from '../../../../utils/utils';
 import { type ConnectorItem, type ConnectorItemType } from '../catalog_connectors/catalog-facets';
 import ConnectorMarketplace from '../catalog_connectors/ConnectorMarketplace';
 import builtinConnectorDescription from '../common/builtinConnectorDescriptions';
@@ -57,15 +56,12 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
   const theme = useTheme();
   const dispatch = useAppDispatch();
   const { t, nsdt, locale } = useFormatter();
-  const isCredentialAssetEnabled = isFeatureEnabled('CREDENTIAL_ASSET');
 
   useDataLoader(() => {
     dispatch(injectorConfig.apiRequest.fetchAll());
     dispatch(collectorConfig.apiRequest.fetchAll());
     dispatch(executorConfig.apiRequest.fetchAll());
-    if (isCredentialAssetEnabled) {
-      dispatch(secretsProviderConfig.apiRequest.fetchAll());
-    }
+    dispatch(secretsProviderConfig.apiRequest.fetchAll());
   });
 
   const { executors } = useHelper((helper: ExecutorHelper) => ({ executors: helper.getExecutorsIncludingPending() }));
@@ -77,6 +73,12 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     const catalogById = new Map(catalogConnectors.map(connector => [connector.catalog_connector_id, connector]));
     const allItems: ConnectorItem[] = [];
     const meta = new Map<string, DeployedMeta>();
+    const lastSeenLabel = (connector: ConnectorOutput) => {
+      const { lastSeen, builtIn } = computeConnectorLiveliness(connector);
+      // Short enough for the card: the detail page keeps the full "Runs inside the platform".
+      if (builtIn) return t('Always on');
+      return lastSeen ? nsdt(lastSeen) : t('Never updated');
+    };
 
     const append = <T,>(
       rawConnectors: T[],
@@ -124,6 +126,7 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
           logoSrc,
           version: catalogMatch?.catalog_connector_container_version,
           lastVerifiedAt: catalogMatch?.catalog_connector_last_verified_date,
+          lastSeen: lastSeenLabel(connector),
           detailUrl: clickable ? config.routes.detail(connector.id) : undefined,
         });
         meta.set(connector.id, {
@@ -137,9 +140,7 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     append<InjectorOutput>(injectors, injectorConfig, 'INJECTOR');
     append<CollectorOutput & Collector>(collectors, collectorConfig, 'COLLECTOR');
     append<ExecutorOutput>(executors, executorConfig, 'EXECUTOR');
-    if (isCredentialAssetEnabled) {
-      append<SecretsProviderOutput>(secretsProviders, secretsProviderConfig, 'SECRETS_PROVIDER');
-    }
+    append<SecretsProviderOutput>(secretsProviders, secretsProviderConfig, 'SECRETS_PROVIDER');
 
     return {
       items: allItems,
@@ -154,7 +155,6 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     secretsProviders,
     catalogConnectors,
     locale,
-    isCredentialAssetEnabled,
   ]);
 
   // Migrate flow: converts a manually-deployed external connector into a
@@ -174,10 +174,7 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     setOpenMigrateDrawer(true);
   };
 
-  // Uniform status on every card: a glowing health disk (green = started and
-  // heartbeat within the 2-minute threshold, red otherwise), the last-seen
-  // date in standard color, and a compact Started / Stopped chip.
-  const renderFooterAction = (item: ConnectorItem) => {
+  const renderAction = (item: ConnectorItem) => {
     const deployed = metaById.get(item.id);
     if (!deployed) return null;
     const { connector } = deployed;
@@ -188,20 +185,12 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     // no-op click.
     const canMigrate = connector.isExternal && connector.connectorInstance == null
       && isXtmComposerUp && deployed.catalogConnector != null;
-    const { started, lastSeen, healthy, builtIn } = computeConnectorLiveliness(connector);
+    const { started, healthy, builtIn } = computeConnectorLiveliness(connector);
     let statusChip = <Chip label={t('Stopped')} severity="neutral" />;
     if (started) {
       statusChip = builtIn || healthy
         ? <Chip label={t('Running (connector)')} severity="low" />
         : <Chip label={t('Not responding')} severity="high" />;
-    }
-    let lastSeenTooltip: string;
-    if (builtIn) {
-      lastSeenTooltip = t('Runs inside the platform');
-    } else if (lastSeen) {
-      lastSeenTooltip = `${t('Last Seen')}: ${nsdt(lastSeen)}`;
-    } else {
-      lastSeenTooltip = t('Never updated');
     }
     return (
       <div style={{
@@ -212,14 +201,7 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
       }}
       >
         {canMigrate && <MigrateButton onMigrateBtnClick={e => onMigrateBtnClick(e, deployed)} />}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="inline-flex">
-              {statusChip}
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>{lastSeenTooltip}</TooltipContent>
-        </Tooltip>
+        {statusChip}
       </div>
     );
   };
@@ -228,7 +210,7 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     <>
       <ConnectorMarketplace
         items={items}
-        renderFooterAction={renderFooterAction}
+        renderAction={renderAction}
         searchPlaceholder={`${t('Search deployed integrations')}...`}
       />
       <CreateConnectorInstanceDrawer

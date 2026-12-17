@@ -79,43 +79,28 @@ public class ImapService extends ExternalServiceBase {
   /** What the attachment upload needs once the communication is recorded. */
   private record RecordedCommunication(String communicationId, String exerciseId) {}
 
+  /**
+   * Only creates the store: the connection is opened by the scheduled {@link
+   * #connectionListener()}, so an unreachable IMAP server does not delay the API at startup.
+   */
   @PostConstruct
   private void init() {
     this.saveServiceState(IMAP_SETTINGS_KEY, false);
     try {
-      initStore(env);
+      Session session = Session.getDefaultInstance(buildProperties(), null);
+      imapStore = session.getStore(PROVIDER);
+      log.info(enabled ? "IMAP sync started" : "IMAP sync disabled");
     } catch (Exception e) {
       log.error(e.getMessage(), e);
     }
   }
 
-  private void initStore(Environment env) throws Exception {
-    Session session = Session.getDefaultInstance(buildProperties(env), null);
-    imapStore = session.getStore(PROVIDER);
-    String host = env.getProperty("openaev.mail.imap.host");
-    int port = env.getProperty("openaev.mail.imap.port", Integer.class, 995);
-    String username = env.getProperty("openaev.mail.imap.username");
-    String password = env.getProperty("openaev.mail.imap.password");
-    String sentFolder = env.getProperty("openaev.mail.imap.sent");
-    boolean isEnabled = env.getProperty("openaev.mail.imap.enabled", Boolean.class, false);
-    if (isEnabled) {
-      log.info("IMAP sync started");
-      imapStore.connect(host, port, username, password);
-      try {
-        Folder defaultFolder = imapStore.getDefaultFolder();
-        Folder sentBox = defaultFolder.getFolder(sentFolder);
-        if (!sentBox.exists()) {
-          sentBox.create(Folder.READ_WRITE);
-          sentBox.setSubscribed(true);
-        }
-        this.saveServiceState(IMAP_SETTINGS_KEY, true);
-      } catch (Exception e) {
-        log.error(e.getMessage(), e);
-        this.saveServiceState(IMAP_SETTINGS_KEY, false);
-      }
-    } else {
-      log.info("IMAP sync disabled");
-      this.saveServiceState(IMAP_SETTINGS_KEY, false);
+  private void connectStore() throws MessagingException {
+    imapStore.connect(host, port, username, password);
+    Folder sentBox = imapStore.getDefaultFolder().getFolder(sentFolder);
+    if (!sentBox.exists()) {
+      sentBox.create(Folder.READ_WRITE);
+      sentBox.setSubscribed(true);
     }
   }
 
@@ -173,7 +158,7 @@ public class ImapService extends ExternalServiceBase {
     return result;
   }
 
-  private Properties buildProperties(Environment env) {
+  private Properties buildProperties() {
     String sslEnable = env.getProperty("openaev.mail.imap.ssl.enable");
     String sslTrust = env.getProperty("openaev.mail.imap.ssl.trust");
     String sslAuth = env.getProperty("openaev.mail.imap.auth");
@@ -183,6 +168,9 @@ public class ImapService extends ExternalServiceBase {
     props.setProperty("mail.imap.ssl.trust", sslTrust);
     props.setProperty("mail.imap.auth", sslAuth);
     props.setProperty("mail.imap.starttls.enable", sslStartTLS);
+    // Without timeouts, connecting to an unreachable IMAP server waits for the OS TCP timeout
+    props.setProperty("mail.imap.connectiontimeout", "5000");
+    props.setProperty("mail.imap.timeout", "60000");
     return props;
   }
 
@@ -292,8 +280,9 @@ public class ImapService extends ExternalServiceBase {
                     exerciseId != null
                         ? "/" + exerciseId + "/communications/" + recorded.communicationId()
                         : "/communications/" + recorded.communicationId();
+                // Explicit tenant: the object is written under the inject's own tenant path.
                 String uploadName =
-                    fileService.uploadStream(path, fileName, dataSource.getInputStream());
+                    fileService.uploadStream(tenantId, path, fileName, dataSource.getInputStream());
                 uploads.add(uploadName);
               }
               // Add attachment in the communication
@@ -316,14 +305,25 @@ public class ImapService extends ExternalServiceBase {
     }
   }
 
+  /**
+   * The per-inbox read cursor is a platform row of the dual-scope {@code parameters} table ({@code
+   * tenant_id IS NULL}): it tracks how far this IMAP account has read, not any tenant's data. Each
+   * DB-only step runs in its own short, platform-write transaction; the IMAP network calls (message
+   * count, fetch, and {@link #parseMessages}, which opens its own per-tenant transactions) run
+   * outside any transaction, in between.
+   */
   private void synchronizeBox(Folder inbox, Boolean isSent) throws Exception {
     String inboxKey = username + "-imap-" + inbox.getName();
-    Optional<Setting> state = this.getSettingRepository().findByKeyAndTenantIsNull(inboxKey);
-    Setting currentState = state.orElse(null);
-    if (currentState == null) {
-      currentState = this.getSettingRepository().save(new Setting(inboxKey, "0"));
-    }
-    int startMessageNumber = parseInt(currentState.getValue());
+    int startMessageNumber =
+        tenantScopedTransaction.executeAsPlatformWrite(
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+            () -> {
+              Setting current =
+                  settingRepository
+                      .findByKeyAndTenantIsNull(inboxKey)
+                      .orElseGet(() -> settingRepository.save(new Setting(inboxKey, "0")));
+              return parseInt(current.getValue());
+            });
     int messageCount = inbox.getMessageCount();
     if (startMessageNumber < messageCount) {
       log.info(
@@ -334,8 +334,14 @@ public class ImapService extends ExternalServiceBase {
         parseMessages(messages, isSent);
       }
     }
-    currentState.setValue(String.valueOf(messageCount));
-    this.getSettingRepository().save(currentState);
+    int finalMessageCount = messageCount;
+    tenantScopedTransaction.executeAsPlatformWrite(
+        TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+        () -> {
+          Setting current = settingRepository.findByKeyAndTenantIsNull(inboxKey).orElseThrow();
+          current.setValue(String.valueOf(finalMessageCount));
+          settingRepository.save(current);
+        });
   }
 
   private void tryToSynchronizeFolderFromBox(String folderName, Boolean isSent) throws Exception {
@@ -354,7 +360,7 @@ public class ImapService extends ExternalServiceBase {
         tryToSynchronizeFolderFromBox(listeningFolder, false);
       }
     } catch (MessagingException e) {
-      log.warn(String.format("Connection failure: %s", e.getMessage()), e);
+      log.warn("Connection failure: {}", e.getMessage(), e);
       // Retry logic or rethrow the exception
       retrySyncFolders();
     }
@@ -366,7 +372,7 @@ public class ImapService extends ExternalServiceBase {
         syncFolders();
         break;
       } catch (MessagingException e) {
-        log.warn(String.format("Retrying connection... %s", e.getMessage()), e);
+        log.warn("Retrying connection... {}", e.getMessage(), e);
         Thread.sleep(2000);
         if (i == 2 && imapStore != null && imapStore.isConnected()) {
           imapStore.close();
@@ -375,13 +381,13 @@ public class ImapService extends ExternalServiceBase {
     }
   }
 
-  // Sync folders every 10 sec
-  @Scheduled(fixedDelay = 10000, initialDelay = 10000)
+  // Connect right after startup, then sync folders every 10 sec
+  @Scheduled(fixedDelay = 10000, initialDelay = 0)
   public void connectionListener() throws Exception {
-    if (enabled) {
+    if (enabled && imapStore != null) {
       if (!imapStore.isConnected()) {
         try {
-          imapStore.connect(host, port, username, password);
+          connectStore();
           this.saveServiceState(IMAP_SETTINGS_KEY, true);
         } catch (MessagingException e) {
           log.warn(e.getMessage());
@@ -406,5 +412,10 @@ public class ImapService extends ExternalServiceBase {
   @Override
   public SettingRepository getSettingRepository() {
     return settingRepository;
+  }
+
+  @Override
+  public TenantScopedTransaction getTenantScopedTransaction() {
+    return tenantScopedTransaction;
   }
 }

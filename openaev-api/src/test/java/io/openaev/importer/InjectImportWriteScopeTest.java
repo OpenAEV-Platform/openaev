@@ -12,18 +12,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.context.TxCtx;
+import io.openaev.database.model.Document;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.exercise.exports.ExportOptions;
 import io.openaev.rest.inject.service.InjectExportService;
 import io.openaev.service.FileService;
-import io.openaev.service.MinioService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.constants.Constants;
@@ -41,23 +42,28 @@ import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
+import io.openaev.utils.fixtures.files.PlainTextFile;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.hibernate.Session;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -68,28 +74,31 @@ import org.springframework.transaction.annotation.Transactional;
  * The inject and scenario import endpoints resolve one write tenant for the whole bundle. A bundle
  * imported into an existing simulation or scenario is written in the tenant of that parent, which
  * must lie inside the caller's scope. A bundle with no parent (atomic testings, a scenario import)
- * takes the tenant of the request scope, resolved from the caller when no selector is present
- * (issues #6331 / #6332): a single-tenant caller lands in its own tenant, a multi-tenant caller
- * with access to the default tenant falls back to it, and a multi-tenant caller without it is
- * refused with 400.
+ * takes the tenant of the request scope: a single-tenant caller lands in its own tenant, and a
+ * multi-tenant caller that names no tenant is refused with 400 and nothing is written.
  *
- * <p>On the non-prefixed route with {@code X-Tenant-Ids} the simulation parent is a primary-key
- * load and is found whatever the ambient tenant; the scenario parent is looked up in the ambient
- * tenant, the default one on that route, until {@code scenarios} is tenant-active, so that import
- * fails closed and writes nothing.
+ * <p>A simulation or scenario parent is looked up in the request scope: one outside it is not found
+ * (404) and nothing is written. Both are kept when their tenant lies in the scope, so a member
+ * reaches them on both routes: neither entity carries a tenant filter, so the lookup follows the
+ * request scope only.
  *
  * <p>The row tenant is read with raw JDBC on the test connection so the statement inspector never
  * rewrites the ground-truth read. {@code domains} is armed next to {@code documents} because the
  * import resolves the preset domain by name and relies on the scope to get a single row.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents,domains")
 @WithMockUser(isAdmin = true)
 @DisplayName("Inject and scenario imports write in the tenant of the caller or of the parent")
 class InjectImportWriteScopeTest extends IntegrationTest {
 
+  private static final TxCtx DEFAULT_TENANT_SCOPE = TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
+
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String DEFAULT_TENANT = Tenant.DEFAULT_TENANT_UUID;
+  private static final String SIMULATION = "simulation";
+  private static final PlainTextFile PLAIN_TEXT = FileFixture.getPlainTextFileContent();
+  private static final String PLAIN_TEXT_STORAGE_NAME =
+      FileFixture.storageNameOf(PLAIN_TEXT.getFileName());
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -99,8 +108,9 @@ class InjectImportWriteScopeTest extends IntegrationTest {
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private DocumentComposer documentComposer;
+  @Autowired private DocumentRepository documentRepository;
   @Autowired private FileService fileService;
-  @Autowired private MinioService minioService;
+  @Autowired private ScenarioArchiveTestSupport archives;
   @Autowired private ScenarioComposer scenarioComposer;
   @Autowired private InjectComposer injectComposer;
   @Autowired private InjectorContractComposer injectorContractComposer;
@@ -111,11 +121,12 @@ class InjectImportWriteScopeTest extends IntegrationTest {
 
   private String sourceInjectId;
   private String sourceInjectTitle;
-  // Tenant under which the import stored the bundled document's bytes, removed in teardown.
-  private String importedDocumentTenant;
+  // Files the composers and the import store, removed in teardown.
+  private final List<StoredFile> storedFiles = new ArrayList<>();
 
   @BeforeEach
   void resetComposers() {
+    documentComposer.reset();
     exerciseComposer.reset();
     scenarioComposer.reset();
     injectComposer.reset();
@@ -126,18 +137,17 @@ class InjectImportWriteScopeTest extends IntegrationTest {
   }
 
   @AfterEach
-  void clearContext() throws Exception {
-    if (importedDocumentTenant != null) {
-      String target = FileFixture.getPlainTextFileContent().getFileName();
-      fileService.deleteFile(target);
-      try {
-        minioService.deleteFileForTenant(importedDocumentTenant, target);
-      } catch (Exception e) {
-        // best-effort cleanup: a missing object must not fail teardown
-      }
-      importedDocumentTenant = null;
+  void removeStoredFiles() throws Exception {
+    for (StoredFile file : storedFiles) {
+      fileService.deleteFile(file.tenantId(), file.name());
     }
-    TenantContext.clearCurrentTenant();
+    storedFiles.clear();
+  }
+
+  static Stream<Arguments> injectsImportRoutes() {
+    return Stream.of(
+        Arguments.of(SIMULATION, EXERCISE_URI + "/{parentId}/injects/import"),
+        Arguments.of("scenario", SCENARIO_URI + "/{parentId}/injects/import"));
   }
 
   @Nested
@@ -159,18 +169,16 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_multiTenantCallerWithDefault_should_writeInjectInDefaultTenant")
-    void given_multiTenantCallerWithDefault_should_writeInjectInDefaultTenant() throws Exception {
+    @DisplayName("given_multiTenantCallerWithDefault_should_return400AndWriteNothing")
+    void given_multiTenantCallerWithDefault_should_return400AndWriteNothing() throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantHelper.createTenantWithCurrentUser("inj-import-multi-default");
       byte[] zip = injectZip();
 
-      // Act
-      importZip(multipart(ATOMIC_TESTING_URI + "/import"), zip).andExpect(status().isOk());
-
-      // Assert
-      assertThat(importedInjectTenants()).containsExactly(DEFAULT_TENANT);
+      // Act & Assert
+      importZip(multipart(ATOMIC_TESTING_URI + "/import"), zip).andExpect(status().isBadRequest());
+      assertThat(importedInjectTenants()).isEmpty();
     }
 
     @Test
@@ -223,19 +231,17 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_multiTenantCallerWithDefault_should_writeScenarioInDefaultTenant")
-    void given_multiTenantCallerWithDefault_should_writeScenarioInDefaultTenant() throws Exception {
+    @DisplayName("given_multiTenantCallerWithDefault_should_return400AndWriteNothing")
+    void given_multiTenantCallerWithDefault_should_return400AndWriteNothing() throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantHelper.createTenantWithCurrentUser("scn-import-multi-default");
       String name = uniqueName();
       byte[] zip = scenarioZip(name);
 
-      // Act
-      importZip(multipart(SCENARIO_URI + "/import"), zip).andExpect(status().isOk());
-
-      // Assert
-      assertThat(importedScenarioTenants(name)).containsExactly(DEFAULT_TENANT);
+      // Act & Assert
+      importZip(multipart(SCENARIO_URI + "/import"), zip).andExpect(status().isBadRequest());
+      assertThat(importedScenarioTenants(name)).isEmpty();
     }
 
     @Test
@@ -277,14 +283,15 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given_multiTenantCallerAndParentInB_should_writeInjectsInB")
     void given_multiTenantCallerAndParentInB_should_writeInjectsInB() throws Exception {
-      // Arrange: no selector, so the caller's scope holds both tenants; the parent picks B.
+      // Arrange: the header selects B, the tenant of the parent.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-b").getId();
       byte[] zip = injectZip();
       String exerciseId = saveExercise(tenantB);
 
       // Act
-      importZip(multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip)
+      importZip(
+              multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip, tenantB)
           .andExpect(status().isOk());
 
       // Assert
@@ -295,18 +302,19 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @DisplayName("given_multiTenantCallerAndSameBytesInDefaultTenant_should_createDocumentInB")
     void given_multiTenantCallerAndSameBytesInDefaultTenant_should_createDocumentInB()
         throws Exception {
-      // Arrange: no selector, so the caller's read scope holds both tenants while the parent makes
-      // B the write tenant. The source inject's document lives in the default tenant with the same
-      // bytes the bundle carries: a lookup confined to the read scope alone would find and reuse
-      // it, binding B's inject to a document of the default tenant.
+      // Arrange: the header selects B, the tenant of the parent, which is the write tenant. The
+      // source inject's document lives in the default tenant with the same bytes the bundle
+      // carries: a lookup that ignored the tenant of the write would find and reuse it, binding
+      // B's inject to a document of the default tenant.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-doc-b").getId();
       byte[] zip = injectZipWithDocument();
       String exerciseId = saveExercise(tenantB);
-      importedDocumentTenant = tenantB;
+      track(tenantB, PLAIN_TEXT_STORAGE_NAME);
 
       // Act
-      importZip(multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip)
+      importZip(
+              multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip, tenantB)
           .andExpect(status().isOk());
 
       // Assert
@@ -352,17 +360,73 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_parentOutsideCallerScope_should_return400AndWriteNothing")
-    void given_parentOutsideCallerScope_should_return400AndWriteNothing() throws Exception {
+    @DisplayName("given_parentOutsideCallerScope_should_return404AndWriteNothing")
+    void given_parentOutsideCallerScope_should_return404AndWriteNothing() throws Exception {
       // Arrange: the caller is a member of one tenant only and the parent lives in another one.
       tenantHelper.createTenantWithCurrentUser("sim-inj-outside");
       byte[] zip = injectZip();
       String exerciseId = saveExercise(DEFAULT_TENANT);
 
-      // Act & Assert
+      // Act & Assert: the simulation is looked up in the caller's scope, which excludes its tenant
       importZip(multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip)
-          .andExpect(status().isBadRequest());
+          .andExpect(status().isNotFound());
       assertThat(importedInjectTenants()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_parentOutsidePathTenant_should_return404AndWriteNothing")
+    void given_parentOutsidePathTenant_should_return404AndWriteNothing() throws Exception {
+      // Arrange: the caller is a member of both tenants, the path names B, the parent lives in the
+      // default tenant.
+      tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
+      String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-path-outside").getId();
+      byte[] zip = injectZip();
+      String exerciseId = saveExercise(DEFAULT_TENANT);
+
+      // Act & Assert
+      importZip(
+              multipart(
+                  TENANT_EXERCISE_URI + "/{simulationId}/injects/import", tenantB, exerciseId),
+              zip)
+          .andExpect(status().isNotFound());
+      assertThat(importedInjectTenants()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_parentOutsideSelectedTenant_should_return404AndWriteNothing")
+    void given_parentOutsideSelectedTenant_should_return404AndWriteNothing() throws Exception {
+      // Arrange: the caller is a member of both tenants, the header selects B, the parent lives in
+      // the default tenant.
+      tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
+      String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-header-outside").getId();
+      byte[] zip = injectZip();
+      String exerciseId = saveExercise(DEFAULT_TENANT);
+
+      // Act & Assert
+      importZip(
+              multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId), zip, tenantB)
+          .andExpect(status().isNotFound());
+      assertThat(importedInjectTenants()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_parentInSelectedTenant_should_writeInjectsThere")
+    void given_parentInSelectedTenant_should_writeInjectsThere() throws Exception {
+      // Arrange: the caller is a member of both tenants and the header selects the parent's.
+      tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
+      tenantHelper.createTenantWithCurrentUser("sim-inj-header-default");
+      byte[] zip = injectZip();
+      String exerciseId = saveExercise(DEFAULT_TENANT);
+
+      // Act
+      importZip(
+              multipart(EXERCISE_URI + "/{simulationId}/injects/import", exerciseId),
+              zip,
+              DEFAULT_TENANT)
+          .andExpect(status().isOk());
+
+      // Assert
+      assertThat(importedInjectTenants()).containsExactly(DEFAULT_TENANT);
     }
 
     @Test
@@ -388,14 +452,11 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given_headerRouteAndParentInB_should_writeInjectsInB")
     void given_headerRouteAndParentInB_should_writeInjectsInB() throws Exception {
-      // Arrange: the header selects B while the ambient tenant stays on the default one. The
-      // simulation is loaded by primary key, which the ambient tenant does not filter.
+      // Arrange: the header selects B and the simulation lives there.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("sim-inj-header-b").getId();
       byte[] zip = injectZip();
       String exerciseId = saveExercise(tenantB);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT);
 
       // Act
       importZip(
@@ -414,7 +475,8 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     @Test
     @DisplayName("given_multiTenantCallerAndParentInDefault_should_writeInjectsInDefault")
     void given_multiTenantCallerAndParentInDefault_should_writeInjectsInDefault() throws Exception {
-      // Arrange: the scenario is looked up in the ambient tenant, the default one on this route.
+      // Arrange: the scenario is looked up in the caller's scope, which includes the default
+      // tenant.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       tenantHelper.createTenantWithCurrentUser("scn-inj-multi");
       byte[] zip = injectZip();
@@ -429,16 +491,16 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_parentOutsideCallerScope_should_return400AndWriteNothing")
-    void given_parentOutsideCallerScope_should_return400AndWriteNothing() throws Exception {
+    @DisplayName("given_parentOutsideCallerScope_should_return404AndWriteNothing")
+    void given_parentOutsideCallerScope_should_return404AndWriteNothing() throws Exception {
       // Arrange
       tenantHelper.createTenantWithCurrentUser("scn-inj-outside");
       byte[] zip = injectZip();
       String scenarioId = saveScenario(DEFAULT_TENANT);
 
-      // Act & Assert
+      // Act & Assert: the scenario is looked up in the caller's scope, which excludes its tenant
       importZip(multipart(SCENARIO_URI + "/{scenarioId}/injects/import", scenarioId), zip)
-          .andExpect(status().isBadRequest());
+          .andExpect(status().isNotFound());
       assertThat(importedInjectTenants()).isEmpty();
     }
 
@@ -462,28 +524,97 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_headerRouteAndParentInB_should_failClosedAndWriteNothing")
-    void given_headerRouteAndParentInB_should_failClosedAndWriteNothing() throws Exception {
-      // Arrange: the header selects B while the ambient tenant stays on the default one. The
-      // scenario is looked up in the ambient tenant until scenarios is tenant-active, so a B
-      // scenario is not found on this route and nothing is written in any tenant.
+    @DisplayName("given_headerRouteAndParentInB_should_writeInjectsInB")
+    void given_headerRouteAndParentInB_should_writeInjectsInB() throws Exception {
+      // Arrange: the header selects B. The scenario is looked up in the request scope, which the
+      // header pins on B.
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
       String tenantB = tenantHelper.createTenantWithCurrentUser("scn-inj-header-b").getId();
       byte[] zip = injectZip();
       String scenarioId = saveScenario(tenantB);
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(DEFAULT_TENANT);
 
-      // Act & Assert
+      // Act
       importZip(multipart(SCENARIO_URI + "/{scenarioId}/injects/import", scenarioId), zip, tenantB)
-          .andExpect(status().isNotFound());
-      assertThat(importedInjectTenants()).isEmpty();
+          .andExpect(status().isOk());
+
+      // Assert
+      assertThat(importedInjectTenants()).containsExactly(tenantB);
+    }
+  }
+
+  @Nested
+  @DisplayName("Documents attached to the imported injects")
+  class ImportedInjectDocuments {
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("io.openaev.importer.InjectImportWriteScopeTest#injectsImportRoutes")
+    @DisplayName("given_sameBytesStoredInOtherTenantOfCaller_should_attachDocumentOfParentTenant")
+    void given_sameBytesStoredInOtherTenantOfCaller_should_attachDocumentOfParentTenant(
+        String parentKind, String route) throws Exception {
+      // Arrange: the caller is a member of both tenants and the header selects B, the tenant of
+      // the parent. The default tenant holds a document stored under the name of the bundled
+      // bytes, not under the name of the bundled entry.
+      tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
+      String tenantB = tenantHelper.createTenantWithCurrentUser("inj-doc-other-tenant").getId();
+      byte[] zip = injectZipWithDocument();
+      String sameBytesDocumentId =
+          plainTextDocumentNamed(PLAIN_TEXT_STORAGE_NAME).persist().get().getId();
+      String parentId =
+          SIMULATION.equals(parentKind) ? saveExercise(tenantB) : saveScenario(tenantB);
+      track(tenantB, PLAIN_TEXT_STORAGE_NAME);
+
+      // Act
+      ResultActions result = importZip(multipart(route, parentId), zip, tenantB);
+
+      // Assert
+      result.andExpect(status().isOk());
+      Optional<String> createdInB = plainTextDocumentOf(tenantB);
+      assertThat(createdInB).as("a document of B stored under the name of the bytes").isPresent();
+      assertThat(attachedDocuments(tenantB, parentId))
+          .containsExactly(new AttachedDocument(createdInB.get(), true));
+      assertThat(documentTarget(DEFAULT_TENANT, sameBytesDocumentId))
+          .contains(PLAIN_TEXT_STORAGE_NAME);
+    }
+
+    @Test
+    @DisplayName("given_twoEntriesWithSameBytes_should_attachOneDocumentOnce")
+    void given_twoEntriesWithSameBytes_should_attachOneDocumentOnce() throws Exception {
+      // Arrange: the inject carries two documents stored under two names with the same bytes, one
+      // of them not attached.
+      tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
+      String tenantB = tenantHelper.createTenantWithCurrentUser("inj-doc-same-bytes").getId();
+      InjectComposer.Composer inject =
+          composeInject()
+              .withDocument(plainTextDocumentNamed("first-" + UUID.randomUUID() + ".txt"))
+              .withDocument(plainTextDocumentNamed("second-" + UUID.randomUUID() + ".txt"));
+      inject.get().getDocuments().getLast().setAttached(false);
+      byte[] zip = injectZip(inject);
+      String exerciseId = saveExercise(tenantB);
+      track(tenantB, PLAIN_TEXT_STORAGE_NAME);
+
+      // Act
+      ResultActions result =
+          importZip(
+              multipart(
+                  TENANT_EXERCISE_URI + "/{simulationId}/injects/import", tenantB, exerciseId),
+              zip);
+
+      // Assert
+      result.andExpect(status().isOk());
+      Optional<String> createdInB = plainTextDocumentOf(tenantB);
+      assertThat(createdInB).isPresent();
+      assertThat(attachedDocuments(tenantB, exerciseId))
+          .containsExactly(new AttachedDocument(createdInB.get(), true));
     }
   }
 
   // -- Helpers --
 
-  /** One inject with its contract, injector and payload, composed in the ambient tenant. */
+  private record StoredFile(String tenantId, String name) {}
+
+  private record AttachedDocument(String documentId, boolean attached) {}
+
+  /** One inject with its contract, injector and payload, composed in the default tenant. */
   private InjectComposer.Composer composeInject() {
     Inject inject = InjectFixture.getDefaultInject();
     inject.setTitle(uniqueName());
@@ -503,11 +634,14 @@ class InjectImportWriteScopeTest extends IntegrationTest {
   /** Same bundle, the inject carrying a document whose bytes are stored in the default tenant. */
   private byte[] injectZipWithDocument() throws Exception {
     return injectZip(
-        composeInject()
-            .withDocument(
-                documentComposer
-                    .forDocument(DocumentFixture.getDocument(FileFixture.getPlainTextFileContent()))
-                    .withInMemoryFile(FileFixture.getPlainTextFileContent())));
+        composeInject().withDocument(plainTextDocumentNamed(PLAIN_TEXT.getFileName())));
+  }
+
+  /** A document of the default tenant holding the plain text bytes under {@code name}. */
+  private DocumentComposer.Composer plainTextDocumentNamed(String name) {
+    PlainTextFile file = new PlainTextFile(PLAIN_TEXT.getContent(), name);
+    track(DEFAULT_TENANT, name);
+    return documentComposer.forDocument(DocumentFixture.getDocument(file)).withInMemoryFile(file);
   }
 
   private byte[] injectZip(InjectComposer.Composer wrapper) throws Exception {
@@ -533,7 +667,8 @@ class InjectImportWriteScopeTest extends IntegrationTest {
     scenario.setName(name);
     Scenario saved = scenarioComposer.forScenario(scenario).persist().get();
     MockHttpServletResponse response = new MockHttpServletResponse();
-    scenarioService.exportScenario(saved.getId(), false, false, false, false, response);
+    scenarioService.exportScenario(
+        DEFAULT_TENANT_SCOPE, saved.getId(), false, false, false, false, response);
     entityManager.flush();
     entityManager.clear();
     return response.getContentAsByteArray();
@@ -575,6 +710,43 @@ class InjectImportWriteScopeTest extends IntegrationTest {
 
   private static String uniqueName() {
     return "inject-import-scope-" + UUID.randomUUID();
+  }
+
+  private void track(String tenantId, String name) {
+    storedFiles.add(new StoredFile(tenantId, name));
+  }
+
+  /** The documents attached to the injects imported under the parent, read in its tenant. */
+  private List<AttachedDocument> attachedDocuments(String tenantId, String parentId) {
+    return archives.read(
+        tenantId,
+        () ->
+            Stream.concat(
+                    exerciseRepository.findById(parentId).stream()
+                        .flatMap(exercise -> exercise.getInjects().stream()),
+                    scenarioRepository.findById(parentId).stream()
+                        .flatMap(scenario -> scenario.getInjects().stream()))
+                .flatMap(inject -> inject.getDocuments().stream())
+                .map(
+                    link ->
+                        new AttachedDocument(
+                            link.getCompositeId().getDocumentId(), link.isAttached()))
+                .toList());
+  }
+
+  /** The document of the tenant stored under the name of the plain text bytes. */
+  private Optional<String> plainTextDocumentOf(String tenantId) {
+    return archives.read(
+        tenantId,
+        () ->
+            documentRepository
+                .findFirstByTargetAndTenantIdOrderByIdAsc(PLAIN_TEXT_STORAGE_NAME, tenantId)
+                .map(Document::getId));
+  }
+
+  private Optional<String> documentTarget(String tenantId, String documentId) {
+    return archives.read(
+        tenantId, () -> documentRepository.findById(documentId).map(Document::getTarget));
   }
 
   private List<String> importedInjectTenants() {

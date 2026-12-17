@@ -6,7 +6,7 @@ import { Binoculars } from 'mdi-material-ui';
 import { useCallback, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import { searchDistinctFindings } from '../../../../actions/findings/finding-actions';
+import { searchFindings } from '../../../../actions/findings/finding-actions';
 import { type OrganizationHelper, type UserHelper } from '../../../../actions/helper';
 import { fetchOrganizations } from '../../../../actions/Organization';
 import { searchInjectsForPlayer } from '../../../../actions/players/player-actions';
@@ -20,6 +20,8 @@ import { generateFilterId } from '../../../../components/common/queryable/filter
 import { initSorting, type Page } from '../../../../components/common/queryable/Page';
 import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
 import { useQueryableWithLocalStorage } from '../../../../components/common/queryable/useQueryableWithLocalStorage';
+import Tabs from '../../../../components/common/tabs/Tabs';
+import useRoutedTabs from '../../../../components/common/tabs/useRoutedTabs';
 import Empty from '../../../../components/Empty';
 import { useFormatter } from '../../../../components/i18n';
 import ItemTags from '../../../../components/ItemTags';
@@ -35,10 +37,14 @@ import {
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { emptyFilled } from '../../../../utils/String';
 import InjectResultList from '../../atomic_testings/InjectResultList';
 import injectResultDetailPath from '../../atomic_testings/injectResultUtils';
 import FindingList from '../../findings/FindingList';
+import EntityGraph from '../../graph/EntityGraph';
+import ExploreInGraphButton from '../../graph/ExploreInGraphButton';
 import EntityReportsPanel from '../../reporting/EntityReportsPanel';
 import PlayerPopover from '../players/PlayerPopover';
 
@@ -60,6 +66,11 @@ const withFilter = (input: SearchPaginationInput, key: string, values: string[])
   };
 };
 
+// Routed tabs (/admin/persons/:id[/graph]): the Graph tab of #9447 sits beside the overview.
+// The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
+const PERSON_TABS = ['overview', 'graph'];
+const PERSON_TABS_WITHOUT_GRAPH = ['overview'];
+
 // Business-side person (player) overview: identity, organization + teams
 // pivots, the injects the person played (through their teams) and the findings
 // linked to them. Compact and grid-based, mirroring the asset overview.
@@ -69,6 +80,9 @@ const PersonDetail = () => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { userId } = useParams() as { userId: string };
+  const ability = useAbility();
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
+  const { currentTab, handleChangeTab } = useRoutedTabs(canAccessAssets ? PERSON_TABS : PERSON_TABS_WITHOUT_GRAPH, 'overview');
 
   const { usersMap, teamsMap, organizationsMap } = useHelper((helper: UserHelper & TeamsHelper & OrganizationHelper & TagHelper) => ({
     usersMap: helper.getUsersMap(),
@@ -114,7 +128,7 @@ const PersonDetail = () => {
     [userId],
   ));
   const findingsTotal = useSearchTotal(useCallback(
-    (input: SearchPaginationInput) => searchDistinctFindings(withFilter(input, 'finding_users', [userId])),
+    (input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_user', [userId])),
     [userId],
   ));
 
@@ -158,6 +172,7 @@ const PersonDetail = () => {
         )}
         action={(
           <>
+            <ExploreInGraphButton type="PERSON" entityId={userId} />
             {/* Entity-scoped reports - self-hides without the reporting
                 access capability. */}
             <EntityReportsPanel
@@ -181,60 +196,83 @@ const PersonDetail = () => {
         )}
       />
 
-      {/* Identity + teams side by side: both sections are short, so sharing
+      <Tabs
+        entries={[
+          {
+            key: 'overview',
+            label: t('Overview'),
+          },
+          ...(canAccessAssets
+            ? [{
+                key: 'graph',
+                label: t('Graph'),
+              }]
+            : []),
+        ]}
+        currentTab={currentTab}
+        onChange={handleChangeTab}
+      />
+
+      {canAccessAssets && currentTab === 'graph' && <EntityGraph type="PERSON" entityId={userId} variant="embedded" />}
+
+      {currentTab === 'overview' && (
+        <>
+          {/* Identity + teams side by side: both sections are short, so sharing
           one grid row keeps the overview compact (they stack automatically on
           narrow viewports). */}
-      <DetailSections>
-        <InformationGrid title={t('Information')}>
-          <Field label={t('Email address')}>{user.user_email}</Field>
-          <Field label={t('First name')}>{emptyFilled(user.user_firstname)}</Field>
-          <Field label={t('Last name')}>{emptyFilled(user.user_lastname)}</Field>
-          <Field label={t('Organization')}>
-            {user.user_organization
-              ? <Link to={`${ORGANIZATION_BASE_URL}/${user.user_organization}`}>{organizationName || user.user_organization}</Link>
-              : '-'}
-          </Field>
-          <Field label={t('Phone number')}>{emptyFilled(user.user_phone)}</Field>
-          <Field label={t('Country')}>{emptyFilled(user.user_country)}</Field>
-          <Field label={t('Tags')}>
-            <ItemTags variant="list" tags={user.user_tags ?? []} />
-          </Field>
-        </InformationGrid>
-        <Section title={t('Teams')}>
-          {teams.length === 0
-            ? <Empty message={t('This person is not part of any team.')} />
-            : (
-                <List disablePadding>
-                  {teams.map((team: Team) => (
-                    <ListItem key={team.team_id} divider disablePadding>
-                      <ListItemButton component={Link} to={`${TEAM_BASE_URL}/${team.team_id}`}>
-                        <ListItemIcon sx={{ minWidth: 36 }}><GroupsOutlined color="primary" /></ListItemIcon>
-                        <ListItemText primary={team.team_name} secondary={team.team_organization ? organizationsMap[team.team_organization]?.organization_name : undefined} />
-                      </ListItemButton>
-                    </ListItem>
-                  ))}
-                </List>
-              )}
-        </Section>
-      </DetailSections>
+          <DetailSections>
+            <InformationGrid title={t('Information')}>
+              <Field label={t('Email address')}>{user.user_email}</Field>
+              <Field label={t('First name')}>{emptyFilled(user.user_firstname)}</Field>
+              <Field label={t('Last name')}>{emptyFilled(user.user_lastname)}</Field>
+              <Field label={t('Organization')}>
+                {user.user_organization
+                  ? <Link to={`${ORGANIZATION_BASE_URL}/${user.user_organization}`}>{organizationName || user.user_organization}</Link>
+                  : '-'}
+              </Field>
+              <Field label={t('Phone number')}>{emptyFilled(user.user_phone)}</Field>
+              <Field label={t('Country')}>{emptyFilled(user.user_country)}</Field>
+              <Field label={t('Tags')}>
+                <ItemTags variant="list" tags={user.user_tags ?? []} />
+              </Field>
+            </InformationGrid>
+            <Section title={t('Teams')}>
+              {teams.length === 0
+                ? <Empty message={t('This person is not part of any team.')} />
+                : (
+                    <List disablePadding>
+                      {teams.map((team: Team) => (
+                        <ListItem key={team.team_id} divider disablePadding>
+                          <ListItemButton component={Link} to={`${TEAM_BASE_URL}/${team.team_id}`}>
+                            <ListItemIcon sx={{ minWidth: 36 }}><GroupsOutlined color="primary" /></ListItemIcon>
+                            <ListItemText primary={team.team_name} secondary={team.team_organization ? organizationsMap[team.team_organization]?.organization_name : undefined} />
+                          </ListItemButton>
+                        </ListItem>
+                      ))}
+                    </List>
+                  )}
+            </Section>
+          </DetailSections>
 
-      <SectionBlock title={t('Findings')}>
-        <FindingList
-          filterLocalStorageKey="person-findings"
-          searchDistinctFindings={(input: SearchPaginationInput) => searchDistinctFindings(withFilter(input, 'finding_users', [userId]))}
-          contextId={userId}
-        />
-      </SectionBlock>
+          <SectionBlock title={t('Findings')}>
+            <FindingList
+              filterLocalStorageKey="person-findings"
+              searchFindings={(input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_user', [userId]))}
+              contextId={userId}
+            />
+          </SectionBlock>
 
-      <SectionBlock title={t('Injects played')}>
-        <InjectResultList
-          fetchInjects={fetchInjectsPlayed}
-          goTo={injectResultDetailPath}
-          queryableHelpers={injectsHelpers}
-          searchPaginationInput={injectsInput}
-          contextId={userId}
-        />
-      </SectionBlock>
+          <SectionBlock title={t('Injects played')}>
+            <InjectResultList
+              fetchInjects={fetchInjectsPlayed}
+              goTo={injectResultDetailPath}
+              queryableHelpers={injectsHelpers}
+              searchPaginationInput={injectsInput}
+              contextId={userId}
+            />
+          </SectionBlock>
+        </>
+      )}
     </Box>
   );
 };

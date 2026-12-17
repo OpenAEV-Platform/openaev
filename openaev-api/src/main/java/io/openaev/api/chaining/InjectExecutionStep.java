@@ -17,14 +17,14 @@ import com.fasterxml.jackson.databind.node.TextNode;
 import com.google.gson.*;
 import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.StepsCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.execution.ExecutionContext;
 import io.openaev.execution.ExecutionContextService;
-import io.openaev.execution.ExecutionExecutorException;
+import io.openaev.execution.UnexecutableInjectException;
 import io.openaev.executors.Executor;
+import io.openaev.helper.CompositeIdResolvableI;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
@@ -34,12 +34,14 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.rest.inject.service.StructuredOutputUtils;
 import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.tag.TagService;
 import io.openaev.service.*;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
 import io.openaev.service.chaining.*;
 import io.openaev.service.payload_approval.PayloadApprovalGate;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.ConditionUtils;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
@@ -50,6 +52,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -79,6 +82,12 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 @Slf4j
 public class InjectExecutionStep implements ActionStep {
 
+  private static final ObjectMapper STEP_DATA_MAPPER =
+      new ObjectMapper()
+          .findAndRegisterModules()
+          .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+  private static final String STEP_INJECTOR_CONTRACT = "inject_injector_contract";
+
   private final InjectorContractService injectorContractService;
   private final PayloadApprovalGate payloadApprovalGate;
   private final UserService userService;
@@ -91,7 +100,9 @@ public class InjectExecutionStep implements ActionStep {
   private final AssetGroupService assetGroupService;
   private final ConditionService conditionService;
   private final WorkflowStateService workflowStateService;
+  private final PreviewFeatureService previewFeatureService;
   private final ScopeService scopeService;
+  private final ScopeSnapshotService scopeSnapshotService;
   private final StepTargetingService stepTargetingService;
   private final AttackPathExecutionIngestionService attackPathIngestion;
   private final AttackPathFindingIngestionService attackPathFindingIngestion;
@@ -100,6 +111,7 @@ public class InjectExecutionStep implements ActionStep {
   private final ExerciseTeamUserService exerciseTeamUserService;
   private final ExecutionContextService executionContextService;
   private final InjectStatusService injectStatusService;
+  private final TenantUserService tenantUserService;
 
   private final InjectorContractRepository injectorContractRepository;
 
@@ -174,9 +186,10 @@ public class InjectExecutionStep implements ActionStep {
     readyStep.setStepAction(StepActionClass.INJECT_EXECUTION);
     readyStep.setLimitExecution(stepTemplate.getLimitExecution());
 
-    // Bake the per-target information (produced by expandTargetBatches) into the step data so
-    // that run() can execute a single pre-configured inject without re-resolving scope.
-    readyStep.setData(bakeTargetIntoStepData(stepTemplate.getData(), input));
+    // Bake the per-target information (produced by expandTargetBatches) and the marking the step
+    // inherited into the step data, so that run() can execute a single pre-configured inject
+    // without re-resolving scope, and the attack path can stamp the marking on its rows.
+    readyStep.setData(bakeChainingContextIntoStepData(stepTemplate.getData(), input));
 
     return Optional.of(readyStep);
   }
@@ -201,8 +214,9 @@ public class InjectExecutionStep implements ActionStep {
    * Executor}, and updates the step data with inject ID.
    *
    * @param readyStep the step currently in READY status
-   * @return the updated step with execution info, or an empty Optional if no agent could run the
-   *     inject: the inject is set to ERROR and the caller ends the step without retry
+   * @return the updated step with execution info, or an empty Optional if the inject cannot be
+   *     executed (see {@link UnexecutableInjectException}): the inject is set to ERROR and the
+   *     caller ends the step without retry
    * @throws ChainingException on any other failure: the transaction is rolled back and the event is
    *     retried
    */
@@ -214,20 +228,19 @@ public class InjectExecutionStep implements ActionStep {
     // CREATE & SAVE INJECT
     inject = injectService.createInject(inject);
     String injectId = inject.getId();
-    InjectorContract injectorContract =
-        inject
-            .getInjectorContract()
-            .orElseThrow(
-                () ->
-                    new ChainingException(
-                        "Injector contract missing on inject during run, step ID: "
-                            + readyStep.getId()));
-    prepareGetStatusPayloadFromInject(injectorContract);
+    readyStep.setData(setInjectId(injectId, readyStep.getData()));
+    Optional<InjectorContract> injectorContract = inject.getInjectorContract();
+    if (injectorContract.isEmpty()) {
+      return failUnexecutableInject(
+          inject,
+          new UnexecutableInjectException(
+              "Injector contract missing on inject during run, step ID: " + readyStep.getId()));
+    }
+    prepareGetStatusPayloadFromInject(injectorContract.get());
 
     recordAttackPathExecution(readyStep, inject);
 
     try {
-      readyStep.setData(setInjectId(injectId, readyStep.getData()));
       // Resolve the audience recipients (email/SMS players) from the inject's targeted teams and
       // the workflow scope's players. The standard queue path does this via InjectHelper; the
       // chaining path must do it here or the executor sees zero users and fails with "Email needs
@@ -253,19 +266,8 @@ public class InjectExecutionStep implements ActionStep {
       executor.directExecute(executableInject);
 
       return Optional.of(readyStep);
-    } catch (ExecutionExecutorException e) {
-      // No agent could run the inject (all inactive, agentless, or every executor call failed).
-      // That outcome is final, not transient: record it on the inject and end the step. Rolling
-      // back instead drops the inject with its traces and makes StepEventService re-publish the
-      // same event, which is what leaves RabbitMQ deliveries unacknowledged. The exception is
-      // thrown by the non-transactional ExecutionExecutorService, so the transaction is still
-      // sound, unless an inner transactional call failed earlier: keep the rollback then.
-      if (TransactionAspectSupport.currentTransactionStatus().isRollbackOnly()) {
-        throw new ChainingException(
-            "Inject execution failed. Inject ID: " + injectId + " (transaction rolled back)", e);
-      }
-      injectStatusService.failInjectStatus(inject, e.getMessage());
-      return Optional.empty();
+    } catch (UnexecutableInjectException e) {
+      return failUnexecutableInject(inject, e);
     } catch (Exception e) {
       throw new ChainingException(
           "Inject execution failed. Inject ID: " + injectId + " (transaction rolled back)", e);
@@ -273,26 +275,46 @@ public class InjectExecutionStep implements ActionStep {
   }
 
   /**
+   * Records a final execution failure on the inject so the caller ends the step. Rolling back
+   * instead drops the inject with its traces and makes StepEventService re-publish the same event,
+   * only to fail the same way on every retry. The exception is thrown outside any transactional
+   * proxy, so the transaction is still sound, unless an inner transactional call failed earlier:
+   * keep the rollback then.
+   */
+  private Optional<Step> failUnexecutableInject(Inject inject, UnexecutableInjectException e)
+      throws ChainingException {
+    if (TransactionAspectSupport.currentTransactionStatus().isRollbackOnly()) {
+      throw new ChainingException(
+          "Inject execution failed. Inject ID: " + inject.getId() + " (transaction rolled back)",
+          e);
+    }
+    injectStatusService.failInjectStatus(inject, e.getMessage());
+    return Optional.empty();
+  }
+
+  /**
    * Resolves the recipient execution contexts for an audience-centric (email/SMS) chaining inject
    * from its targeted teams and the workflow scope's individual players.
    *
    * <p>A scope team chosen in the chaining Configure-action drawer - or pulled in by the scope
-   * audience fallback of {@link #getInjectFromDataStep(Step)} - is only in the workflow allowlist,
-   * not attached to the simulation audience with enabled players, so its members must first be
-   * enabled on the simulation (mirrors the autonomous path). All-teams injects already target the
-   * simulation audience, so only explicitly-targeted teams need enabling. Recipients are then built
+   * audience fallback or the all-teams mode of {@link #getInjectFromDataStep(Step)} - is only in
+   * the workflow allowlist, not attached to the simulation audience with enabled players, so its
+   * members must first be enabled on the simulation (mirrors the autonomous path). An inject still
+   * in all-teams mode (step without workflow) targets the simulation audience, whose members are
+   * already enabled, so only explicitly-targeted teams need enabling. Recipients are then built
    * from the targeted teams' members (deduplicated by user); resolving from the member set avoids
    * relying on a possibly-stale {@code exercise_teams_users} collection inside this transaction,
    * and scope teams have no per-player disable concept, so every member is a valid recipient -
    * unless the player is denylisted in the workflow scope, which excludes them whatever team they
-   * belong to.
+   * belong to, or is not a member of the inject's tenant (as in {@code InjectHelper}).
    *
    * <p>Individual players placed in the workflow scope are added as direct recipients (with the
    * "Direct execution" team label, like ad-hoc inject testing) when the step has no explicit
    * audience configured in the drawer and no MAPPER condition feeding its audience (upstream
    * findings mapped into the raw "recipients" field): the drawer stays authoritative when the
    * operator picked an audience there, and a mapper-fed audience must not be widened with the
-   * scope's players.
+   * scope's players. All-teams mode always adds them: in a chained workflow it targets the whole
+   * scope audience, teams and individual players.
    *
    * <p>Asset/IP-centric injects (nmap, payloads) have no teams and never consume scope players, so
    * this returns an empty list and their execution is unchanged. Findings mapped as raw recipients
@@ -312,8 +334,10 @@ public class InjectExecutionStep implements ActionStep {
     List<User> scopePlayers =
         workflow != null
                 && !stepTargetingService.isAssetCentric(readyStep)
-                && !stepTargetingService.hasExplicitAudience(readyStep)
-                && !stepTargetingService.hasTargetFeedingMapperConditions(readyStep, false)
+                && (stepTargetingService.targetsAllTeams(readyStep)
+                    || (!stepTargetingService.hasExplicitAudience(readyStep)
+                        && !stepTargetingService.hasTargetFeedingMapperConditions(
+                            readyStep, false)))
             ? scopeService.getValidPlayers(workflow.getId())
             : List.<User>of();
 
@@ -334,10 +358,13 @@ public class InjectExecutionStep implements ActionStep {
           exercise.getId(), teams.stream().map(Team::getId).toList(), deniedPlayerIds);
     }
 
+    // Only members of the inject's tenant are reached, whatever the teams or the scope hold.
+    Set<String> tenantMemberIds = getTenantMemberIds(inject, teams, scopePlayers);
+
     Map<String, ExecutionContext> byUser = new LinkedHashMap<>();
     for (Team team : teams) {
       for (User user : team.getUsers()) {
-        if (deniedPlayerIds.contains(user.getId())) {
+        if (deniedPlayerIds.contains(user.getId()) || !tenantMemberIds.contains(user.getId())) {
           continue;
         }
         byUser.computeIfAbsent(
@@ -346,6 +373,9 @@ public class InjectExecutionStep implements ActionStep {
       }
     }
     for (User player : scopePlayers) {
+      if (!tenantMemberIds.contains(player.getId())) {
+        continue;
+      }
       byUser.computeIfAbsent(
           player.getId(),
           id -> executionContextService.executionContext(player, inject, "Direct execution"));
@@ -353,11 +383,23 @@ public class InjectExecutionStep implements ActionStep {
     return new ArrayList<>(byUser.values());
   }
 
+  private Set<String> getTenantMemberIds(Inject inject, List<Team> teams, List<User> scopePlayers) {
+    List<String> candidateIds =
+        Stream.concat(
+                teams.stream().flatMap(team -> team.getUsers().stream()), scopePlayers.stream())
+            .map(User::getId)
+            .distinct()
+            .toList();
+    return tenantUserService.findMembers(inject.getTenant().getId(), candidateIds).stream()
+        .map(User::getId)
+        .collect(Collectors.toSet());
+  }
+
   /**
    * Records the run's attack-path rows, non-fatal. The whole ingestion (resolution + write) runs
    * inside {@code onRun}, which opens its own tenant-scoped REQUIRES_NEW transaction, so a failure
    * here is caught and logged and can never roll the inject execution back. Recover around this
-   * boundary, never inside {@code onRun} (activate-tenant-table skill).
+   * boundary, never inside {@code onRun} (tenant isolation guide).
    */
   private void recordAttackPathExecution(Step readyStep, Inject inject) {
     try {
@@ -572,8 +614,67 @@ public class InjectExecutionStep implements ActionStep {
 
     Workflow workflowRun = stepRun.getWorkflow();
     Map<String, ChainingMappedType> outputTypeMappings = buildTypeMappingsFromInject(inject);
-    // Sync global state with execution output values mapped to chaining primitive/complex types.
-    workflowStateService.syncState(outputData, outputTypeMappings, workflowRun);
+    // Sync global state with execution output values mapped to chaining primitive/complex types,
+    // under the marking this step inherited (not tracked at all when the MARKING feature is off).
+    workflowStateService.syncState(
+        outputData,
+        outputTypeMappings,
+        workflowRun,
+        previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+            ? ChainingMarkings.fromJson(stepRun.getData())
+            : null);
+  }
+
+  /**
+   * Gives a step already created the less restrictive marking of a new input provenance, without
+   * running it again: the step data, its attack-path rows and the values it already produced take
+   * it, so a later output, finding or chained step inherits it too.
+   *
+   * @param step the step whose combination was found again
+   * @param markingIds the new marking, strictly less restrictive than the step's
+   */
+  public void replaceMarking(Step step, List<String> markingIds) {
+    // Not caught: a failure must leave the step data unchanged, so the replacement is retried.
+    step.setData(ChainingMarkings.replaceInJson(step.getData(), markingIds));
+    lowerMarkingOfOutputs(step, markingIds);
+    // Last: the graph version row it bumps stays locked until the commit, and every attack-path
+    // write of the simulation waits for it.
+    attackPathFindingIngestion.replaceStepMarking(
+        step.getId(), step.getWorkflow().getTenant().getId(), markingIds);
+  }
+
+  /** The values the step already produced take the marking; nothing is inserted. */
+  private void lowerMarkingOfOutputs(Step step, List<String> markingIds) {
+    String injectId = StepService.getField(step.getData(), "inject_id");
+    if (step.getOutput() == null || injectId == null || injectId.isBlank()) {
+      return; // nothing produced yet: the outputs to come are synced under the new marking
+    }
+    JsonElement outputs = JsonParser.parseString(step.getOutput()).getAsJsonObject().get("outputs");
+    if (outputs == null || !outputs.isJsonArray()) {
+      return;
+    }
+    List<Map<String, JsonElement>> output = new ArrayList<>();
+    outputs
+        .getAsJsonArray()
+        .forEach(
+            element ->
+                output.add(
+                    element.getAsJsonObject().entrySet().stream()
+                        .collect(
+                            Collectors.toMap(
+                                Map.Entry::getKey,
+                                Map.Entry::getValue,
+                                (first, second) -> second,
+                                LinkedHashMap::new))));
+    JsonObject outputData = extractDataFromParsed(output);
+    if (outputData.isEmpty()) {
+      return;
+    }
+    workflowStateService.lowerMarkingOfState(
+        outputData,
+        buildTypeMappingsFromInject(injectService.inject(injectId)),
+        step.getWorkflow(),
+        markingIds);
   }
 
   /** Extracts structured "parsed" output entries into normalized arrays by key. */
@@ -653,7 +754,8 @@ public class InjectExecutionStep implements ActionStep {
       return;
     }
 
-    List<BaseInjectExpectation> expectations = injectExpectationService.findAllByInjectId(injectId);
+    List<BaseInjectExpectation> expectations =
+        injectExpectationService.findAllByInjectId(injectId, inject.getTenant().getId());
 
     boolean hasExecutionTraces = !injectStatus.getTraces().isEmpty();
     boolean allExpectationsResolved =
@@ -700,6 +802,15 @@ public class InjectExecutionStep implements ActionStep {
           "Data step of new step (TEMPLATE) do not contain injector contract");
     }
 
+    if ((simulation == null && scenario == null) || (simulation != null && scenario != null)) {
+      throw new IllegalArgumentException("Exactly one of exercise or scenario should be present");
+    }
+
+    // Resolved in the parent's own tenant, not the request's ambient scope: a built-in contract id
+    // repeats across tenants (#8485), and a caller authoring this step can belong to several.
+    String parentTenantId =
+        simulation != null ? simulation.getTenant().getId() : scenario.getTenant().getId();
+
     // #7418: verify the referenced injector contract still exists in this tenant BEFORE baking it
     // into the step snapshot, under a pessimistic share lock so authoring serializes with the
     // contract-delete transaction (there is no FK from step_data to the contract for a database
@@ -708,21 +819,22 @@ public class InjectExecutionStep implements ActionStep {
     // execution can never drift. A missing contract is an invalid client-provided reference, so it
     // is rejected as a 400 (BadRequestException), matching the threat-arsenal 400-not-404
     // precedent.
-    assertInjectorContractExists(data.getInjectorContract());
-
-    if ((simulation == null && scenario == null) || (simulation != null && scenario != null)) {
-      throw new IllegalArgumentException("Exactly one of exercise or scenario should be present");
-    }
+    assertInjectorContractExists(data.getInjectorContract(), parentTenantId);
 
     InjectorContract injectorContract =
-        this.injectorContractService.injectorContract(data.getInjectorContract());
+        this.injectorContractService.injectorContractInTenant(
+            data.getInjectorContract(), parentTenantId);
     // Every step template (written by a user or by the AI orchestrator) is authored here: only an
     // action whose payload is approved, or payload-less, can be used, like in the pickers.
     payloadApprovalGate.requireApproved(
         "Adding this action to a step", injectorContract.getPayload(), ResourceType.STEP, null);
 
     Injector injector = injectUtils.resolveInjector(data.getInjectorId(), injectorContract);
-    Inject inject = data.toInject(injectorContract, injector);
+    Inject inject =
+        data.toInject(
+            simulation != null ? simulation.getTenant() : scenario.getTenant(),
+            injectorContract,
+            injector);
     inject.setUser(this.userService.currentUser());
 
     inject.setTeams(teamService.getTeamsByIds(data.getTeams()));
@@ -732,7 +844,11 @@ public class InjectExecutionStep implements ActionStep {
 
     List<InjectDocument> injectDocuments =
         data.getDocuments().stream()
-            .map(i -> i.toDocument(documentService.document(i.getDocumentId()), inject))
+            .map(
+                i ->
+                    i.toDocument(
+                        documentService.documentInTenant(i.getDocumentId(), parentTenantId),
+                        inject))
             .toList();
     inject.setDocuments(injectDocuments);
     Set<Tag> tags = new HashSet<>();
@@ -740,7 +856,7 @@ public class InjectExecutionStep implements ActionStep {
     // EXERCISE
     if (simulation != null) {
       tags = simulation.getTags();
-      inject.setExercise(simulation);
+      InjectUtils.attachToExercise(inject, simulation);
       // Linked documents directly to the simulation
       inject
           .getDocuments()
@@ -779,14 +895,21 @@ public class InjectExecutionStep implements ActionStep {
     if (inject.getContent() == null || inject.getContent().isEmpty()) {
       inject.setContent(resolveBaseInjectContent(inject, injectorContract));
     }
-    ObjectMapper om =
-        new ObjectMapper()
-            .findAndRegisterModules()
-            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     try {
-      return om.writeValueAsString(inject);
+      return STEP_DATA_MAPPER.writeValueAsString(inject);
     } catch (JsonProcessingException e) {
       throw new ChainingException("New step (TEMPLATE): Error processing Inject to JSON", e);
+    }
+  }
+
+  /** The step data with this injector contract in place of the one it was built with. */
+  public String withInjectorContract(String data, InjectorContract contract) {
+    try {
+      ObjectNode inject = (ObjectNode) STEP_DATA_MAPPER.readTree(data);
+      inject.set(STEP_INJECTOR_CONTRACT, STEP_DATA_MAPPER.valueToTree(contract));
+      return STEP_DATA_MAPPER.writeValueAsString(inject);
+    } catch (JsonProcessingException e) {
+      throw new IllegalArgumentException("Unreadable step data", e);
     }
   }
 
@@ -799,13 +922,15 @@ public class InjectExecutionStep implements ActionStep {
    * only serializes when the row exists, which is exactly the window that mattered.
    *
    * @param injectorContractId the injector contract id referenced by the step data
-   * @throws BadRequestException if no such contract exists in the current tenant (400, not 404: an
-   *     invalid client-provided reference, per the threat-arsenal precedent)
+   * @param tenantId the step's parent (simulation or scenario) tenant, not the ambient scope: a
+   *     built-in contract id repeats across tenants (#8485)
+   * @throws BadRequestException if no such contract exists in that tenant (400, not 404: an invalid
+   *     client-provided reference, per the threat-arsenal precedent)
    */
-  private void assertInjectorContractExists(String injectorContractId) {
+  private void assertInjectorContractExists(String injectorContractId, String tenantId) {
     boolean exists =
         injectorContractRepository
-            .lockContractIdForAuthoring(injectorContractId, TenantContext.getCurrentTenant())
+            .lockContractIdForAuthoring(injectorContractId, tenantId)
             .isPresent();
     if (!exists) {
       throw new BadRequestException(
@@ -914,8 +1039,25 @@ public class InjectExecutionStep implements ActionStep {
             : scopeService.getValidManualTargetsFromScopeAndGlobalState(workflowId);
 
     if (validAssets.isEmpty() && validManualTargets.isEmpty()) {
-      return batches;
+      // No scope target: the inject runs on the assets and groups configured on the step, so the
+      // step holds their marking, as it would hold the one of a scope target.
+      return previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+          ? withConfiguredTargetMarkings(batches, workflowRun, stepTemplate)
+          : batches;
     }
+
+    // A step targeting a restricted asset, or an IP a restricted step discovered, holds that
+    // marking too: the target is data the step only reaches through it. Computed only when the
+    // MARKING feature is on, and only the IPs of the global pool cost a read.
+    boolean markingsOn = previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
+    // The marking of an asset is the one frozen at launch: a change during the run never applies.
+    Map<String, List<String>> launchMarkings =
+        markingsOn ? scopeService.getLaunchMarkingsByAssetId(workflowId) : Map.of();
+    WorkflowStateEntries discoveredIps =
+        markingsOn && !validManualTargets.isEmpty()
+            ? workflowStateService.loadGlobalEntries(
+                workflowRun, List.of(PrimitiveType.IPv4.name(), PrimitiveType.IPv6.name()), false)
+            : WorkflowStateEntries.empty();
 
     // For each condition batch, produce one new batch per target (asset or IP).
     // Each batch becomes one READY step -> one inject -> one execution unit.
@@ -932,9 +1074,10 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "ASSET");
         target.addProperty("assetId", asset.getId());
+        List<String> assetMarkings = markingsOn ? markingsOf(asset, launchMarkings) : List.of();
         expanded.add(
             new ConditionService.ExecutionBatch(
-                addTargetToInput(batch.inputString(), target),
+                addTargetToInput(batch.inputString(), target, assetMarkings),
                 batch.usedMappers(),
                 perTargetHash(batch.hash(), asset.getId())));
       }
@@ -949,14 +1092,43 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "MANUAL");
         target.addProperty("manual", manualTarget);
+        List<String> ipMarkings =
+            ChainingMarkings.union(
+                List.of(
+                    discoveredIps.markingOf(PrimitiveType.IPv4.name(), manualTarget),
+                    discoveredIps.markingOf(PrimitiveType.IPv6.name(), manualTarget)));
         expanded.add(
             new ConditionService.ExecutionBatch(
-                addTargetToInput(batch.inputString(), target),
+                addTargetToInput(batch.inputString(), target, ipMarkings),
                 batch.usedMappers(),
                 perTargetHash(batch.hash(), manualTarget)));
       }
     }
     return expanded;
+  }
+
+  /**
+   * The batches, each holding the marking of the assets and asset groups configured on the step
+   * template, read at the system clearance; unchanged when none is marked.
+   */
+  private List<ConditionService.ExecutionBatch> withConfiguredTargetMarkings(
+      List<ConditionService.ExecutionBatch> batches, Workflow workflowRun, Step stepTemplate) {
+    Set<String> markingIds =
+        scopeSnapshotService.markingIdsOf(
+            workflowRun.getTenant().getId(),
+            StepMapper.assetIdsOf(stepTemplate),
+            StepMapper.assetGroupIdsOf(stepTemplate));
+    if (markingIds.isEmpty()) {
+      return batches;
+    }
+    return batches.stream()
+        .map(
+            batch ->
+                new ConditionService.ExecutionBatch(
+                    ChainingMarkings.addToJson(batch.inputString(), markingIds),
+                    batch.usedMappers(),
+                    batch.hash()))
+        .toList();
   }
 
   /**
@@ -974,30 +1146,58 @@ public class InjectExecutionStep implements ActionStep {
     return (comboHash != null ? comboHash : "") + ":" + targetId;
   }
 
-  /** Embeds a {@code "_target"} entry into the batch input JSON. */
-  private String addTargetToInput(String inputJson, JsonObject target) {
+  /**
+   * The marking of a target asset: the one frozen in the launch photo, else its live one (a photo
+   * taken before photos carried markings, or an asset that entered the scope after the launch).
+   */
+  private static List<String> markingsOf(Asset asset, Map<String, List<String>> launchMarkings) {
+    List<String> frozen = launchMarkings.get(asset.getId());
+    if (frozen != null) {
+      return frozen;
+    }
+    return asset.getMarkingIds() == null ? List.of() : Arrays.asList(asset.getMarkingIds());
+  }
+
+  /**
+   * Embeds a {@code "_target"} entry into the batch input JSON, with the marking the target adds to
+   * the one the input already carries.
+   */
+  private String addTargetToInput(
+      String inputJson, JsonObject target, Collection<String> targetMarkings) {
     JsonObject input =
         (inputJson == null || inputJson.isBlank())
             ? new JsonObject()
             : JsonParser.parseString(inputJson).getAsJsonObject();
     input.add("_target", target);
-    return input.toString();
+    return ChainingMarkings.addToJson(input.toString(), targetMarkings);
   }
 
-  private String bakeTargetIntoStepData(String templateData, String input) {
+  private String bakeChainingContextIntoStepData(String templateData, String input) {
     if (input == null || input.isBlank()) {
       return templateData;
     }
     try {
       JsonObject parsedInput = JsonParser.parseString(input).getAsJsonObject();
       JsonElement targetElement = parsedInput.get("_target");
-      if (targetElement == null || targetElement.isJsonNull()) {
+      JsonElement markingsElement = parsedInput.get(ChainingMarkings.KEY);
+      boolean hasTarget = targetElement != null && !targetElement.isJsonNull();
+      boolean hasMarkings = markingsElement != null && !markingsElement.isJsonNull();
+      if (!hasTarget && !hasMarkings) {
         return templateData;
       }
       JsonObject dataObj = JsonParser.parseString(templateData).getAsJsonObject();
-      dataObj.add("_chaining_target", targetElement);
+      if (hasTarget) {
+        dataObj.add("_chaining_target", targetElement);
+      }
+      if (hasMarkings) {
+        dataObj.add(ChainingMarkings.KEY, markingsElement);
+      }
       return dataObj.toString();
     } catch (Exception e) {
+      // A marking dropped here would leave the step's rows readable by everyone: do not run on.
+      if (input.contains(ChainingMarkings.KEY)) {
+        throw new IllegalStateException("Failed to bake the marking into step data", e);
+      }
       log.warn("Failed to bake target into step data, falling back to template data", e);
       return templateData;
     }
@@ -1113,7 +1313,11 @@ public class InjectExecutionStep implements ActionStep {
     ObjectNode injectContent =
         inject.getContent() != null ? inject.getContent() : JsonNodeFactory.instance.objectNode();
     return executableInjectService.resolveArgumentsForDisplay(
-        resolvedCommand, args, injectorContractContentFields, injectContent);
+        resolvedCommand,
+        args,
+        injectorContractContentFields,
+        injectContent,
+        inject.getTenant().getId());
   }
 
   /**
@@ -1134,30 +1338,15 @@ public class InjectExecutionStep implements ActionStep {
   /**
    * Extracts an {@link Inject} object from the JSON data stored in a {@link Step}.
    *
-   * <p>This method performs the following steps:
-   *
-   * <ol>
-   *   <li>Deserializes the step's JSON data into an {@link Inject} object using {@link
-   *       ObjectMapper}.
-   *   <li>Parses the JSON to locate the associated {@link InjectorContract} and its {@link
-   *       Injector}.
-   *   <li>If the {@link Injector} is missing in the contract, it attempts to fetch it from the
-   *       database using the {@link EntityManager}.
-   *   <li>Logs warnings or info messages when required entities are not found.
-   * </ol>
-   *
-   * <p>Notes:
-   *
-   * <ul>
-   *   <li>If the step JSON does not contain a valid injector contract or injector, the method
-   *       returns {@code null}.
-   *   <li>If any {@link JsonProcessingException} or {@link IllegalArgumentException} occurs during
-   *       parsing, the exception is logged and {@code null} is returned.
-   * </ul>
+   * <p>The inject belongs to the tenant of its step: the references of the step data are resolved
+   * in that tenant and the inject is stamped with it. The injector contract and the injector are
+   * then looked up in the database, and the step inputs and expectations are applied to the
+   * content.
    *
    * @param step the {@link Step} containing the JSON data for the inject
-   * @return the deserialized {@link Inject} object with its injector set if found; {@code null} if
-   *     the injector contract is missing or if an exception occurs during deserialization
+   * @return the deserialized {@link Inject} with its injector contract and injector set
+   * @throws ChainingException when the step names no tenant, when its data is not a valid inject,
+   *     when it names no injector contract, or when no injector is found for it
    */
   private Inject getInjectFromDataStep(Step step) throws ChainingException {
     ObjectMapper om =
@@ -1166,9 +1355,19 @@ public class InjectExecutionStep implements ActionStep {
             .setInjectableValues(new InjectableValues.Std().addValue(EntityManager.class, em))
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
+    // The inject belongs to the tenant of its step, and the step data does not carry it.
+    if (step.getTenant() == null) {
+      throw new ChainingException("Step (READY) ID: " + step.getId() + " names no tenant");
+    }
+    String tenantId = step.getTenant().getId();
+
     try {
       // GET INJECT FROM JSON
-      Inject inject = om.readValue(step.getData(), Inject.class);
+      Inject inject =
+          om.readerFor(Inject.class)
+              .withAttribute(CompositeIdResolvableI.TENANT_ATTRIBUTE, tenantId)
+              .readValue(step.getData());
+      inject.setTenant(new Tenant(tenantId));
 
       // Ensure dependsDuration has a default value - it is a legacy scheduling field
       // that may not be present in the serialized step data but has a @NotNull constraint.
@@ -1238,8 +1437,6 @@ public class InjectExecutionStep implements ActionStep {
                       new ChainingException(
                           "Injector contract not found for step (READY) ID: " + step.getId()));
 
-      injectorContract.setCompositeId(
-          new InjectorContractId(injectorContract.getId(), TenantContext.getCurrentTenant()));
       inject.setInjectorContract(injectorContract);
 
       // GET INJECTOR
@@ -1310,8 +1507,16 @@ public class InjectExecutionStep implements ActionStep {
             inject.setAssets(scopedAssets);
           }
         }
+      } else if (step.getWorkflow() != null && inject.isAllTeams()) {
+        // All-teams mode: in a chained workflow it targets the whole scope audience (the drawer
+        // only offers the scope teams). The scope teams are not part of the simulation audience
+        // (exercise.getTeams()), so target them explicitly: resolveAudienceRecipients then enables
+        // their members and the tabletop expectations are built for them, as for teams picked
+        // one by one; it also adds the scope's individual players. With no team or player in the
+        // scope it targets nobody: the MISSING_AUDIENCE_TARGETS healthcheck flags that case.
+        inject.setTeams(new ArrayList<>(scopeService.getValidTeams(step.getWorkflow().getId())));
+        inject.setAllTeams(false);
       } else if (step.getWorkflow() != null
-          && !inject.isAllTeams()
           && (inject.getTeams() == null || inject.getTeams().isEmpty())
           && !stepTargetingService.hasTargetFeedingMapperConditions(step, false)) {
         // Audience fallback (tabletop compatibility): no audience was picked in the
@@ -1572,7 +1777,7 @@ public class InjectExecutionStep implements ActionStep {
   private List<BaseInjectExpectation> formatExpectationToOutput(
       Inject inject, List<Map<String, JsonElement>> output) {
     List<BaseInjectExpectation> expectations =
-        injectExpectationService.findAllByInjectId(inject.getId());
+        injectExpectationService.findAllByInjectId(inject.getId(), inject.getTenant().getId());
     for (BaseInjectExpectation expectation : expectations) {
       for (InjectExpectationResult result : expectation.getResults()) {
         if (isTechnicalExpectation(expectation)
@@ -1588,15 +1793,13 @@ public class InjectExecutionStep implements ActionStep {
   }
 
   private static boolean isTechnicalExpectation(BaseInjectExpectation expectation) {
-    return expectation instanceof PreventionInjectExpectation
-        || expectation instanceof DetectionInjectExpectation
-        || expectation instanceof VulnerabilityInjectExpectation;
+    return expectation instanceof TechnicalInjectExpectation;
   }
 
   /**
    * Enriches an output map entry with endpoint context (agent_id, asset_id, asset_group_id, plus
    * normalised target_type / target_id) when the expectation is a {@link
-   * TechnicalInjectExpectation} (i.e. PREVENTION or DETECTION).
+   * TechnicalInjectExpectation} (PREVENTION, DETECTION, LOGGING or VULNERABILITY).
    *
    * <p>Granularity priority:
    *

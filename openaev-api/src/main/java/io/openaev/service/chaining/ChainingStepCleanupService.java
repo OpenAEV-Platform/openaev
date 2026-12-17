@@ -54,7 +54,7 @@ public class ChainingStepCleanupService {
    * key and the default contracts are provisioned id-for-id into every tenant, so the same contract
    * id exists in several tenants at once. Sweeping by contract id alone would delete OTHER tenants'
    * authored logic-map nodes; the caller must pass the tenant the contract was deleted in (the
-   * entity's own tenant, or {@code TenantContext} for by-id deletes), mirroring {@code
+   * entity's own tenant, or the caller's tenant for by-id deletes), mirroring {@code
    * InjectIndexCleanupService#injectIdsByContractIds(Collection, String)}.
    *
    * <p>Each step is torn down the same way a manual logic-map delete is ({@link

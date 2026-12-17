@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.rest.asset_group.form.AssetGroupBulkProcessingInput;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.servlet.ServletException;
@@ -29,7 +28,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.UnexpectedRollbackException;
@@ -42,7 +40,6 @@ import org.springframework.transaction.UnexpectedRollbackException;
  * <p>The failure cases inject a database error on the rule delete with a trigger, the only way to
  * make the real statement fail on the real stack.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=workflows,workflow_scope_rules")
 @DisplayName("Deleting an asset group cascades to the template scope rules that name it")
 class ScopeRuleCascadeOnAssetDeleteScopeTest extends IntegrationTest {
 
@@ -111,10 +108,6 @@ class ScopeRuleCascadeOnAssetDeleteScopeTest extends IntegrationTest {
     void given_headerRoute_should_deleteGroupAndRule() throws Exception {
       // -- Arrange --
       givenRuleNamingNewAssetGroup("TEMPLATE");
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.hasCurrentTenant())
-          .as("the header route must run with no ambient tenant, as it does in production")
-          .isFalse();
 
       // -- Act --
       int httpStatus =
@@ -220,8 +213,8 @@ class ScopeRuleCascadeOnAssetDeleteScopeTest extends IntegrationTest {
             .getContentAsString();
     assetGroupId = JsonPath.read(created, "$.asset_group_id");
     jdbc.update(
-        "INSERT INTO exercises (exercise_id, exercise_name, exercise_mail_from, tenant_id)"
-            + " VALUES (?, 'scoped simulation', 'sim@openaev.io', ?)",
+        "INSERT INTO exercises (exercise_id, exercise_name, tenant_id)"
+            + " VALUES (?, 'scoped simulation', ?)",
         exerciseId,
         DEFAULT_TENANT_UUID);
     jdbc.update(

@@ -15,8 +15,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Collector;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Vulnerability;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.VulnerabilityRepository;
@@ -178,8 +178,7 @@ class CveApiTest extends IntegrationTest {
 
       // Verify that the collector state was updated with bulk insert metadata
       Optional<Collector> savedCollector =
-          collectorRepository.findByIdAndTenantId(
-              collector.getId(), TenantContext.getCurrentTenant());
+          collectorRepository.findByIdAndTenantId(collector.getId(), Tenant.DEFAULT_TENANT_UUID);
       if (savedCollector.isEmpty()) {
         fail("Collector not found after bulk insert");
       }

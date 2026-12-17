@@ -12,10 +12,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AttackPatternRepository;
 import io.openaev.database.repository.EndpointRepository;
 import io.openaev.engine.EngineContext;
@@ -39,10 +39,11 @@ import java.io.IOException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,7 +55,6 @@ import org.springframework.transaction.annotation.Transactional;
 // reach, not only findings: @TestPropertySource REPLACES the property, so naming findings alone
 // would deactivate tables that ARE active in production and test less than production while
 // looking stricter.
-@TestPropertySource(properties = "openaev.tenant.active-tables=findings,assets,asset_groups")
 @DisplayName("Dashboard API tests")
 class DashboardApiTest extends IntegrationTest {
 
@@ -73,6 +73,8 @@ class DashboardApiTest extends IntegrationTest {
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private InjectExpectationComposer injectExpectationComposer;
   @Autowired private FindingComposer findingComposer;
+  @Autowired private FindingLocationComposer findingLocationComposer;
+  @Autowired private AssetGroupComposer assetGroupComposer;
   @Autowired private CustomDashboardParameterComposer customDashboardParameterComposer;
   @Autowired private AttackPatternRepository attackPatternRepository;
   @Autowired private EndpointRepository endpointRepository;
@@ -89,7 +91,7 @@ class DashboardApiTest extends IntegrationTest {
    * those requests need.
    */
   private void scopeToAmbientTenant() {
-    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(TenantContext.getCurrentTenant()));
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   /**
@@ -129,7 +131,7 @@ class DashboardApiTest extends IntegrationTest {
     // TenantIsolationTestHelper#attachCurrentUserToTenant), so the engine read's TxCtx would
     // resolve to missing() and every widget query below would see nothing. Every fixture in this
     // class is stamped with the ambient default tenant, so grant real membership there.
-    tenantIsolationHelper.attachCurrentUserToTenant(TenantContext.getCurrentTenant());
+    tenantIsolationHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @Nested
@@ -240,8 +242,7 @@ class DashboardApiTest extends IntegrationTest {
           endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
       epWrapper2.get().setHostname("ep2");
 
-      // single simulation with two findings
-      // each referencing the same two endpoints
+      // single simulation with one finding on each of two endpoints
       ExerciseComposer.Composer exerciseWrapper1 =
           exerciseComposer
               .forExercise(ExerciseFixture.createDefaultExercise())
@@ -251,12 +252,10 @@ class DashboardApiTest extends IntegrationTest {
                       .withFinding(
                           findingComposer
                               .forFinding(FindingFixture.createDefaultCveFindingWithRandomTitle())
-                              .withEndpoint(epWrapper1)
-                              .withEndpoint(epWrapper2))
+                              .withEndpoint(epWrapper1))
                       .withFinding(
                           findingComposer
                               .forFinding(FindingFixture.createDefaultCveFindingWithRandomTitle())
-                              .withEndpoint(epWrapper1)
                               .withEndpoint(epWrapper2)))
               .persist();
 
@@ -310,24 +309,29 @@ class DashboardApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
       indexEveryTenant();
-      // elastic needs to process the data; it does so async, so the method above
-      // completes before the data is available in the system
-      Thread.sleep(1000);
 
       EntitiesPaginationInput input = new EntitiesPaginationInput();
       Map<String, String> params = new HashMap<>();
       params.put(paramWrapper.get().getId(), exerciseWrapper1.get().getId());
       input.setParameters(params);
+      // Indexing is asynchronous and signals no end: poll the endpoint until both findings of the
+      // simulation are searchable, or the read can run on an index still empty (total 0).
       String response =
-          mvc.perform(
-                  post(DASHBOARD_URI + "/entities/" + widget.getId())
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(asJsonString(input))
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
+          Awaitility.await()
+              .pollInSameThread()
+              .atMost(30, TimeUnit.SECONDS)
+              .until(
+                  () ->
+                      mvc.perform(
+                              post(DASHBOARD_URI + "/entities/" + widget.getId())
+                                  .contentType(MediaType.APPLICATION_JSON)
+                                  .content(asJsonString(input))
+                                  .with(csrf()))
+                          .andExpect(status().isOk())
+                          .andReturn()
+                          .getResponse()
+                          .getContentAsString(),
+                  body -> body.contains("\"total\":2"));
 
       assertThatJson(response)
           .node("es_datas[0].vulnerable_endpoint_id")
@@ -1059,6 +1063,117 @@ class DashboardApiTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("Finding histogram on a SQL-only key answers 400 naming the indexed field")
+    void given_findingHistogramOnSqlOnlyKey_should_answerBadRequest() throws Exception {
+      // Arrange: finding_asset filters the SQL findings list but is not in the search index
+      Widget widget =
+          persistWidget(
+              WidgetFixture.createStructuralWidgetWithTimeRange(
+                  LAST_QUARTER, "base_created_at", "finding_asset", "finding"));
+      String timeRangeParameterId =
+          widget.getCustomDashboard().getParameters().stream()
+              .filter(param -> param.getType() == timeRange)
+              .findFirst()
+              .orElseThrow()
+              .getId();
+
+      // Act
+      String response =
+          mvc.perform(
+                  post(DASHBOARD_URI + "/series/" + widget.getId())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(
+                          asJsonString(Map.of(timeRangeParameterId, String.valueOf(LAST_QUARTER))))
+                      .with(csrf()))
+              .andExpect(status().isBadRequest())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThat(response)
+          .contains("finding_asset")
+          .contains("Use 'base_endpoint_side' instead")
+          .contains("base_asset_groups_side");
+    }
+
+    @Test
+    @DisplayName("Finding histogram by asset group counts each finding in its assets' groups")
+    void given_findingHistogramByAssetGroup_should_countPerGroup() throws Exception {
+      // Arrange: endpoint A is in group A, endpoint B in group B. The first inject targets both
+      // groups but its two findings are on endpoint A only; the second inject's finding is on
+      // endpoint B. A finding counts in the groups of its assets, never in the inject's targets.
+      EndpointComposer.Composer endpointA =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+      EndpointComposer.Composer endpointB =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+      AssetGroupComposer.Composer groupA =
+          assetGroupComposer
+              .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("Group A"))
+              .withAsset(endpointA);
+      AssetGroupComposer.Composer groupB =
+          assetGroupComposer
+              .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("Group B"))
+              .withAsset(endpointB);
+      FindingLocationComposer.Composer locationEndpointA =
+          findingLocationComposer
+              .forFindingLocation(FindingLocationFixture.createDefaultLocation())
+              .withEndpoint(endpointA);
+      FindingLocationComposer.Composer locationEndpointB =
+          findingLocationComposer
+              .forFindingLocation(FindingLocationFixture.createDefaultLocation())
+              .withEndpoint(endpointB);
+      exerciseComposer
+          .forExercise(ExerciseFixture.createDefaultExercise())
+          .withInject(
+              injectComposer
+                  .forInject(InjectFixture.getDefaultInject())
+                  .withAssetGroup(groupA)
+                  .withAssetGroup(groupB)
+                  .withFinding(
+                      findingComposer
+                          .forFinding(FindingFixture.createDefaultTextFindingWithRandomValue())
+                          .withLocation(locationEndpointA))
+                  .withFinding(
+                      findingComposer
+                          .forFinding(FindingFixture.createDefaultTextFindingWithRandomValue())
+                          .withLocation(locationEndpointA)))
+          .withInject(
+              injectComposer
+                  .forInject(InjectFixture.getDefaultInject())
+                  .withAssetGroup(groupB)
+                  .withFinding(
+                      findingComposer
+                          .forFinding(FindingFixture.createDefaultTextFindingWithRandomValue())
+                          .withLocation(locationEndpointB)))
+          .persist();
+      Widget widget =
+          persistWidget(
+              WidgetFixture.createStructuralWidgetWithTimeRange(
+                  LAST_QUARTER, "base_created_at", "base_asset_groups_side", "finding"));
+      flushAndIndex();
+
+      // Act
+      String response = performWithLastQuarter("/series/", widget);
+
+      // Assert
+      assertThatJson(response).node("[0].data").isArray().size().isEqualTo(2);
+      assertThatJson(response)
+          .node("[0].data")
+          .isArray()
+          .anySatisfy(
+              bucket -> {
+                assertThatJson(bucket).node("key").isEqualTo(groupA.get().getId());
+                assertThatJson(bucket).node("value").isEqualTo(2);
+              })
+          .anySatisfy(
+              bucket -> {
+                assertThatJson(bucket).node("key").isEqualTo(groupB.get().getId());
+                assertThatJson(bucket).node("value").isEqualTo(1);
+              });
+    }
+
+    @Test
     @DisplayName("Asset histogram by finding resolves its bucket label to the masked value")
     void given_assetHistogramByFindings_should_resolveMaskedLabel() throws Exception {
       // Arrange
@@ -1240,7 +1355,7 @@ class DashboardApiTest extends IntegrationTest {
     @Test
     @DisplayName("Given security coverage widget should return list of inject expectations")
     void given_securityCoverageWidget_should_returnListOfInjectExpectations() throws Exception {
-      String tenantId = TenantContext.getCurrentTenant();
+      String tenantId = Tenant.DEFAULT_TENANT_UUID;
       AttackPattern attackPattern1 =
           attackPatternRepository.save(AttackPatternFixture.createDefaultAttackPattern(tenantId));
       AttackPattern attackPattern2 =
@@ -1624,6 +1739,89 @@ class DashboardApiTest extends IntegrationTest {
               });
 
       assertThatJson(response).node("es_entities.es_datas").isArray().hasSize(2);
+    }
+  }
+
+  @Nested
+  @DisplayName("When a widget filter names an unknown base_entity")
+  class WhenBaseEntityIsUnknown {
+
+    private String adHocFlatCount(String baseEntity) {
+      return "{\"widget_config\":{\"widget_configuration_type\":\"flat\",\"series\":[{\"name\":\"S\","
+          + "\"filter\":{\"mode\":\"and\",\"filters\":[{\"id\":\"f\",\"key\":\"base_entity\","
+          + "\"operator\":\"eq\",\"values\":[\""
+          + baseEntity
+          + "\"],\"mode\":\"or\"}]}}]}}";
+    }
+
+    @Test
+    @DisplayName("Given the retired endpoint model, the ad-hoc count answers 400 naming asset")
+    void given_retiredBaseEntity_should_answerBadRequestNamingTheSuccessor() throws Exception {
+      String response =
+          mvc.perform(
+                  post(DASHBOARD_URI + "/adhoc/count")
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(adHocFlatCount("endpoint"))
+                      .with(csrf()))
+              .andExpect(status().isBadRequest())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      assertThat(response).contains("endpoint").contains("replaced by 'asset'");
+    }
+
+    @Test
+    @DisplayName("Given asset with no time range or date attribute, the ad-hoc count counts assets")
+    void given_assetWithDefaults_should_countAssets() throws Exception {
+      endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist();
+      entityManager.flush();
+      entityManager.clear();
+      indexEveryTenant();
+      Thread.sleep(1000);
+
+      String response =
+          mvc.perform(
+                  post(DASHBOARD_URI + "/adhoc/count")
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(adHocFlatCount("asset"))
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      assertThatJson(response).node("interval_count").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("The valid base_entity values are listed")
+    void given_baseEntitiesEndpoint_should_listTheEngineModels() throws Exception {
+      String response =
+          mvc.perform(get(DASHBOARD_URI + "/base-entities"))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      assertThatJson(response).isArray().contains("asset", "finding").doesNotContain("endpoint");
+    }
+
+    @Test
+    @DisplayName("The valid group-by fields are listed per base_entity")
+    void given_groupByFieldsEndpoint_should_listTheIndexedFields() throws Exception {
+      String response =
+          mvc.perform(get(DASHBOARD_URI + "/group-by-fields"))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      assertThatJson(response)
+          .node("finding")
+          .isArray()
+          .contains("base_endpoint_side", "base_asset_groups_side", "finding_type")
+          .doesNotContain("finding_asset", "finding_asset_groups");
     }
   }
 }

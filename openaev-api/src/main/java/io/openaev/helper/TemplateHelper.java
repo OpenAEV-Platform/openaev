@@ -8,6 +8,8 @@ import io.openaev.execution.ExecutionContext;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.ui.freemarker.FreeMarkerTemplateUtils;
 
 /**
@@ -22,6 +24,9 @@ import org.springframework.ui.freemarker.FreeMarkerTemplateUtils;
 public final class TemplateHelper {
 
   private TemplateHelper() {}
+
+  private static final Pattern VARIABLE = Pattern.compile("\\$\\{[^}]*}");
+  private static final Pattern HTML_TAG = Pattern.compile("<[^>]*>");
 
   /** Cached FreeMarker configuration - thread-safe and designed for reuse. */
   private static final Configuration FREEMARKER_CONFIG;
@@ -65,7 +70,18 @@ public final class TemplateHelper {
   public static String buildContentWithDataMap(String content, Map<String, Object> dataMap)
       throws IOException, TemplateException {
     if (content == null) return "";
-    Template template = new Template("template", new StringReader(content), FREEMARKER_CONFIG);
+    Template template =
+        new Template(
+            "template", new StringReader(stripTagsInVariables(content)), FREEMARKER_CONFIG);
     return FreeMarkerTemplateUtils.processTemplateIntoString(template, dataMap);
+  }
+
+  // The mail editor turns a pasted ${user.email} into a link (.email is a real domain ending)
+  private static String stripTagsInVariables(String content) {
+    return VARIABLE
+        .matcher(content)
+        .replaceAll(
+            variable ->
+                Matcher.quoteReplacement(HTML_TAG.matcher(variable.group()).replaceAll("")));
   }
 }

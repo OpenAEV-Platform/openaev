@@ -12,9 +12,9 @@ import {
   SECURITY_PLATFORM_BASE_URL,
   SIMULATION_BASE_URL,
   TEAM_BASE_URL,
+  THREAT_ARSENAL_BASE_URL,
 } from '../../../../constants/BaseUrls';
 import { type NotificationOutput } from '../../../../utils/api-types';
-import { ACTION_PARAM, THREAT_ARSENAL_PATH } from '../../threat_arsenal/threatArsenalDeepLink';
 
 /** A single matched event inside a notification content group. */
 export interface NotificationEvent {
@@ -60,6 +60,7 @@ export const OPERATION_COLORS: Record<string, string> = {
   PAYLOAD_PENDING_APPROVAL: orange[500],
   REVOKED: red[500],
   SYNC_BLOCKED: red[500],
+  CRITICAL_ASSET_REACHED: red[500],
   REVOCATION_LIFTED: green[500],
   NEW_PAYLOAD_VERSION: orange[500],
   BASE_UPDATE_AVAILABLE: orange[500],
@@ -90,7 +91,8 @@ export const OPERATION_LABELS: Record<string, string> = {
   BASE_UPDATE_AVAILABLE: 'Filigran update available',
   INSTALLED_AUTOMATICALLY: 'Installed automatically',
   RELEASE_RECEIVED: 'Release received',
-  SYNC_BLOCKED: 'Catalog sync blocked',
+  SYNC_BLOCKED: 'Sync blocked',
+  CRITICAL_ASSET_REACHED: 'Critical asset reached',
   APPROVAL_PENDING: 'Pending approval',
   APPROVED: 'Approved',
   REJECTED: 'Rejected',
@@ -115,6 +117,7 @@ export const operationIcon = (operation: string): ReactNode => {
     case 'PAYLOAD_PENDING_APPROVAL':
     case 'REVOKED':
     case 'SYNC_BLOCKED':
+    case 'CRITICAL_ASSET_REACHED':
     case 'APPROVAL_PENDING':
       return <BellAlertOutline style={{ color }} />;
     case 'APPROVED':
@@ -143,17 +146,18 @@ const RESOURCE_TYPE_URLS: Record<string, (id: string) => string> = {
   TEAM: id => `${TEAM_BASE_URL}/${id}`,
   PLAYER: id => `${PERSON_BASE_URL}/${id}`,
   SECURITY_PLATFORM: id => `${SECURITY_PLATFORM_BASE_URL}/${id}`,
-  PAYLOAD: () => '/admin/threat-arsenal',
-  CATALOG: () => '/admin/threat-arsenal/available',
-  CATALOG_SYNC: () => '/admin/threat-arsenal/available',
-  // Approval alerts sent before they went through triggers (resource THREAT_ARSENAL), pending ones
-  // included, open the action's drawer on the Active list; trigger alerts on a payload go through PAYLOAD.
-  THREAT_ARSENAL: id => `${THREAT_ARSENAL_PATH}?${ACTION_PARAM}=${encodeURIComponent(id)}`,
+  PAYLOAD: id => `${THREAT_ARSENAL_BASE_URL}?payload=${encodeURIComponent(id)}`,
+  CATALOG_SYNC: () => `${THREAT_ARSENAL_BASE_URL}/available`,
+  // Approval alerts sent before they went through triggers (resource THREAT_ARSENAL) open the action's drawer.
+  THREAT_ARSENAL: id => `${THREAT_ARSENAL_BASE_URL}?action=${encodeURIComponent(id)}`,
 };
 
-/** Router state the page needs to open the entity: the Threat Arsenal opens a payload's action. */
-export const eventLinkState = (event?: NotificationEvent) => (
-  event?.resource_type === 'PAYLOAD' && event.resource_id ? { openPayloadId: event.resource_id } : undefined
+// Messages start with their resource type ("[payload] ..."), which the operation already tells.
+export const displayMessage = (message?: string) => (message ?? '-').replace(/^\[[^\]]+\]\s*/, '');
+
+// A digest, or a sync alert whose refused items follow on the next lines.
+export const opensDetails = (notification: NotificationOutput) => (
+  notification.notification_type === 'DIGEST' || getFirstOperation(notification) === 'SYNC_BLOCKED'
 );
 
 /**

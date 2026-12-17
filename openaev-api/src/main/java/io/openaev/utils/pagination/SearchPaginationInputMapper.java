@@ -45,7 +45,21 @@ public final class SearchPaginationInputMapper {
     return translated;
   }
 
-  private static Filters.FilterGroup translateFilterGroup(
+  /** The same search without the filters on a key, as a facet counts its own values. */
+  public static SearchPaginationInput withoutFilter(
+      @NotNull final SearchPaginationInput input, @NotNull final String key) {
+    SearchPaginationInput copy = translateFields(input, Map.of());
+    if (copy.getFilterGroup() != null) {
+      copy.getFilterGroup()
+          .setFilters(
+              copy.getFilterGroup().getFilters().stream()
+                  .filter(filter -> !key.equals(filter.getKey()))
+                  .toList());
+    }
+    return copy;
+  }
+
+  public static Filters.FilterGroup translateFilterGroup(
       Filters.FilterGroup filterGroup, Map<String, String> fieldMapping) {
     if (filterGroup == null) {
       return null;

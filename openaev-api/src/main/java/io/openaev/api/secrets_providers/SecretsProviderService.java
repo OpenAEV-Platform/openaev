@@ -64,8 +64,9 @@ public class SecretsProviderService
    * @return List of secrets provider output
    */
   public Iterable<SecretsProviderOutput> secretsProviderOutput(TxCtx ctx, boolean isIncludeNext) {
-    List<SecretsProvider> connectors = getConnectorsForTenants(tenantIdsFromHTTPCtx(ctx));
-    return buildConnectorsOutput(connectors, isIncludeNext);
+    Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
+    List<SecretsProvider> connectors = getConnectorsForTenants(tenantIds);
+    return buildConnectorsOutput(tenantIds, connectors, isIncludeNext);
   }
 
   /**

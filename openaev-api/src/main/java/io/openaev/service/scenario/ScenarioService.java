@@ -1,17 +1,18 @@
 package io.openaev.service.scenario;
 
-import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.database.criteria.GenericCriteria.countQuery;
-import static io.openaev.database.specification.ScenarioSpecification.findGrantedFor;
 import static io.openaev.database.specification.TeamSpecification.fromIds;
 import static io.openaev.database.specification.TeamSpecification.fromScenario;
-import static io.openaev.helper.MailHelper.resolveFromName;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.rest.scenario.utils.ScenarioUtils.handleCustomFilter;
 import static io.openaev.service.ImportService.EXPORT_ENTRY_ATTACHMENT;
 import static io.openaev.service.ImportService.EXPORT_ENTRY_SCENARIO;
-import static io.openaev.utils.FilterUtilsJpa.computeFilterGroupJpa;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.buildAttachmentHeader;
+import static io.openaev.utils.ExportFileNameUtils.buildDocumentEntryNames;
+import static io.openaev.utils.ExportFileNameUtils.buildZipFileName;
+import static io.openaev.utils.ExportFileNameUtils.rewriteDocumentTargets;
 import static io.openaev.utils.StringUtils.duplicateString;
 import static io.openaev.utils.constants.Constants.ARTICLES;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
@@ -27,16 +28,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.api.scenario.ScenarioAuthorCountOutput;
-import io.openaev.config.OpenAEVConfig;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
+import io.openaev.database.model.scenario.ScenarioIdentity;
+import io.openaev.database.raw.RawCatalogInstalledScenario;
 import io.openaev.database.raw.RawExerciseSimple;
 import io.openaev.database.raw.RawPaginationScenario;
 import io.openaev.database.raw.RawScenario;
 import io.openaev.database.raw.RawScenarioSimpleIndexing;
+import io.openaev.database.raw.RawScenarioWorkflowFields;
 import io.openaev.database.repository.*;
 import io.openaev.database.specification.ScenarioSpecification;
 import io.openaev.database.specification.SpecificationUtils;
@@ -48,6 +51,7 @@ import io.openaev.export.WorkflowExportInitializer;
 import io.openaev.healthcheck.dto.HealthCheck;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
 import io.openaev.helper.ObjectMapperHelper;
+import io.openaev.injectors.email.service.PlatformMailSender;
 import io.openaev.rest.custom_dashboard.CustomDashboardService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
@@ -69,8 +73,10 @@ import io.openaev.rest.scenario.response.ScenarioOutput;
 import io.openaev.rest.scenario.response.ScenarioTeamUserOutput;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.*;
+import io.openaev.service.AuthorService;
 import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.chaining.ScopeService;
+import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.organization.OrganizationService;
 import io.openaev.service.settings.TenantSettingsService;
@@ -79,6 +85,8 @@ import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.TeamOutputVisibilityUtils;
+import io.openaev.utils.TxCtxScopeUtils;
+import io.openaev.utils.author.AuthorJoins;
 import io.openaev.utils.mapper.ExerciseMapper;
 import io.openaev.utils.mapper.ScenarioMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -95,6 +103,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -106,7 +116,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.function.TriFunction;
 import org.hibernate.Hibernate;
 import org.hibernate.query.criteria.HibernateCriteriaBuilder;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -124,13 +133,7 @@ import org.springframework.validation.annotation.Validated;
 public class ScenarioService {
   private static final ObjectMapper objectMapper = new ObjectMapper();
 
-  @Value("${openaev.mail.imap.enabled}")
-  private boolean imapEnabled;
-
-  @Value("${openaev.mail.imap.username}")
-  private String imapUsername;
-
-  @Resource private OpenAEVConfig openAEVConfig;
+  @Resource private PlatformMailSender platformMailSender;
   @Resource private OrganizationService organizationService;
 
   @PersistenceContext private EntityManager entityManager;
@@ -156,6 +159,7 @@ public class ScenarioService {
   private final TagRuleService tagRuleService;
   private final InjectService injectService;
   private final UserService userService;
+  private final AuthorService authorService;
   private final TenantSettingsService tenantSettingsService;
   private final CustomDashboardService customDashboardService;
 
@@ -167,6 +171,7 @@ public class ScenarioService {
 
   private final ScenarioMapper scenarioMapper;
   private final WorkflowService workflowService;
+  private final WorkflowOwnerScope workflowOwnerScope;
   private final WorkflowExportInitializer workflowExportInitializer;
   private final BulkDeleteExecutor bulkDeleteExecutor;
 
@@ -178,114 +183,26 @@ public class ScenarioService {
           io.openaev.service.autonomous.AutonomousRunService>
       autonomousRunServiceProvider;
 
+  // Lazy for the same cycle: PermissionService reaches AutonomousRunService.
+  private final org.springframework.beans.factory.ObjectProvider<PermissionService>
+      permissionServiceProvider;
+
+  // -- CREATE --
+
+  /** Authored by whoever creates it, a person or a service account; no author at startup. */
   @Transactional
   public Scenario createScenario(@NotNull final Scenario scenario) {
+    authorService.authorByCurrentUser(scenario);
     return computeAndCreateScenario(scenario);
   }
 
-  /** Installed catalogue scenarios: scenario ID per version, per catalogue ID (F5, F11). */
-  @Transactional(readOnly = true)
-  public Map<String, Map<String, String>> findInstalledCatalogVersions() {
-    Map<String, Map<String, String>> versions = new HashMap<>();
-    scenarioRepository
-        .findInstalledCatalogVersions()
-        .forEach(
-            row ->
-                versions
-                    .computeIfAbsent((String) row[0], k -> new HashMap<>())
-                    .put((String) row[1], (String) row[2]));
-    return versions;
-  }
-
-  /** Creation from the UI: unlike imports and system flows, the scenario gets an author (F33). */
+  /**
+   * Authored by {@code author}, resolved by the caller rather than read from the security context.
+   */
   @Transactional
-  public Scenario createManualScenario(@NotNull final Scenario scenario) {
-    attributeAuthor(scenario, null);
+  public Scenario createScenario(@NotNull final Scenario scenario, @NotNull final User author) {
+    authorService.authorBy(scenario, author);
     return computeAndCreateScenario(scenario);
-  }
-
-  /** Scenario authors with their scenario count under the given filters (author facet). */
-  @Transactional(readOnly = true)
-  public List<ScenarioAuthorCountOutput> getAuthorCounts(final SearchPaginationInput input) {
-    UnaryOperator<Specification<Scenario>> customFilters = handleCustomFilter(input);
-    Specification<Scenario> filterSpecification = computeFilterGroupJpa(input.getFilterGroup());
-    Specification<Scenario> searchSpecification = computeSearchJpa(input.getTextSearch());
-    Specification<Scenario> specification =
-        customFilters.apply(filterSpecification.and(searchSpecification));
-    User currentUser = userService.currentUser();
-    if (!currentUser.isAdminOrBypass()
-        && !currentUser.getCapabilities().contains(Capability.ACCESS_ASSESSMENT)) {
-      specification = findGrantedFor(currentUser.getId()).and(specification);
-    }
-
-    CriteriaBuilder cb = entityManager.getCriteriaBuilder();
-    CriteriaQuery<ScenarioAuthorCountOutput> query =
-        cb.createQuery(ScenarioAuthorCountOutput.class);
-    Root<Scenario> root = query.from(Scenario.class);
-    Join<Scenario, User> userJoin = root.join("authorUser", JoinType.LEFT);
-    Join<Scenario, Organization> organizationJoin = root.join("authorOrganization", JoinType.LEFT);
-    Expression<String> authorId =
-        cb.<String>coalesce().value(userJoin.get("id")).value(organizationJoin.get("id"));
-    Expression<String> authorName =
-        cb.<String>coalesce()
-            .value(userDisplayName(cb, userJoin))
-            .value(organizationJoin.get("name"));
-    Expression<String> authorType =
-        cb.<String>selectCase()
-            .when(cb.isNotNull(userJoin.get("id")), cb.literal(ScenarioAuthor.USER))
-            .otherwise(cb.literal(ScenarioAuthor.ORGANIZATION));
-
-    Predicate filters = specification.toPredicate(root, query, cb);
-    Predicate hasAuthor = cb.isNotNull(authorId);
-    query.where(filters != null ? cb.and(filters, hasAuthor) : hasAuthor);
-    query.multiselect(authorId, authorName, authorType, cb.countDistinct(root));
-    query.groupBy(authorId, authorName, authorType);
-    return entityManager.createQuery(query).getResultList();
-  }
-
-  // Full name when both parts are set, else the email, like the payload author.
-  private static Expression<String> userDisplayName(CriteriaBuilder cb, From<?, ?> userJoin) {
-    Expression<String> firstname = userJoin.get("firstname");
-    Expression<String> lastname = userJoin.get("lastname");
-    return cb.<String>selectCase()
-        .when(
-            cb.and(
-                cb.isNotNull(firstname),
-                cb.notEqual(cb.trim(firstname), ""),
-                cb.isNotNull(lastname),
-                cb.notEqual(cb.trim(lastname), "")),
-            cb.concat(cb.concat(firstname, " "), lastname))
-        .otherwise(userJoin.<String>get("email"));
-  }
-
-  private ScenarioAuthor author(RawScenario rawScenario) {
-    if (rawScenario.getScenario_author_user() != null) {
-      User user = userService.user(rawScenario.getScenario_author_user());
-      String name =
-          hasText(user.getFirstname()) && hasText(user.getLastname())
-              ? user.getFirstname() + " " + user.getLastname()
-              : user.getEmail();
-      return new ScenarioAuthor(user.getId(), name, ScenarioAuthor.USER);
-    }
-    if (rawScenario.getScenario_author_organization() != null) {
-      Organization organization =
-          organizationService.findById(rawScenario.getScenario_author_organization());
-      return new ScenarioAuthor(
-          organization.getId(), organization.getName(), ScenarioAuthor.ORGANIZATION);
-    }
-    return null;
-  }
-
-  // The acting user becomes the author; without one (system flow) a copy keeps its origin's.
-  private void attributeAuthor(@NotNull final Scenario scenario, final Scenario origin) {
-    User user = userService.currentUserOrNull();
-    if (user != null) {
-      scenario.setAuthorUser(user);
-      scenario.setAuthorOrganization(null);
-    } else if (origin != null) {
-      scenario.setAuthorUser(origin.getAuthorUser());
-      scenario.setAuthorOrganization(origin.getAuthorOrganization());
-    }
   }
 
   @Transactional
@@ -293,6 +210,7 @@ public class ScenarioService {
       throws ChainingException {
 
     computeEmails(scenario);
+    authorService.authorByCurrentUser(scenario);
     this.actionMetricCollector.addScenarioCreatedCount();
     Scenario savedScenario = this.scenarioRepository.save(scenario);
     workflowService.creationWorkflow(savedScenario);
@@ -308,10 +226,14 @@ public class ScenarioService {
       @NotNull final InjectorContractSearchPaginationInput injectorContractSearchPaginationInput,
       @NotBlank final String locale) {
     Scenario preparedScenario = prepareScenarioFromScenarioInput(tenantId, scenarioInput);
-    attributeAuthor(preparedScenario, null);
+    authorService.authorByCurrentUser(preparedScenario);
     Scenario scenario = computeAndCreateScenario(preparedScenario);
     this.injectService.createInjectsFromInjectorContractInput(
-        null, new ArrayList<>(List.of(scenario)), injectorContractSearchPaginationInput, locale);
+        ctx,
+        null,
+        new ArrayList<>(List.of(scenario)),
+        injectorContractSearchPaginationInput,
+        locale);
     KillChainPhaseInitializer.initializeFromInjects(scenario.getInjects());
     return ScenarioSimple.fromScenario(scenario);
   }
@@ -323,76 +245,93 @@ public class ScenarioService {
         injectorContractSearchPaginationInput);
   }
 
+  /**
+   * The scenarios resolve in {@code tenantId}, the tenant the injects are written to: a scenario of
+   * another tenant is treated like an unknown id, even when the request scope holds both tenants.
+   */
   @Transactional
   public List<ScenarioSimple> updateScenariosWithInjectorContracts(
       final TxCtx ctx,
+      @NotBlank final String tenantId,
       @NotNull final List<String> scenarioIds,
       @NotNull final InjectorContractSearchPaginationInput injectorContractSearchPaginationInput,
       @NotBlank final String locale) {
-    List<Scenario> scenarios = this.scenarioRepository.findAllById(scenarioIds);
+    List<Scenario> scenarios = this.scenarioRepository.findAllByIdInTenant(scenarioIds, tenantId);
     this.injectService.createInjectsFromInjectorContractInput(
-        null, scenarios, injectorContractSearchPaginationInput, locale);
+        ctx, null, scenarios, injectorContractSearchPaginationInput, locale);
     scenarios.forEach(
         scenario -> KillChainPhaseInitializer.initializeFromInjects(scenario.getInjects()));
     return scenarios.stream().map(ScenarioSimple::fromScenario).toList();
   }
 
-  /**
-   * Fills in the platform email defaults for the fields the caller left empty.
-   *
-   * <p>Each field is defaulted independently: the creation input carries no {@code from}, so gating
-   * the whole block on it used to overwrite the sender display name and the reply-to addresses the
-   * user had just typed in the creation form.
-   */
+  /** Fills in the platform email defaults for the fields the caller left empty. */
   public void computeEmails(@NotNull Scenario scenario) {
-    // getFromName() derives the display name from `from` when unset, so it must be evaluated
-    // before `from` is defaulted, otherwise the derived value hides the missing display name.
-    boolean hasFromName = hasText(scenario.getFromName());
-    if (!hasText(scenario.getFrom())) {
-      scenario.setFrom(
-          this.imapEnabled ? this.imapUsername : this.openAEVConfig.getDefaultMailer());
-    }
-    if (!hasFromName) {
-      scenario.setFromName(
-          this.imapEnabled
-              ? resolveFromName(null, this.imapUsername)
-              : this.openAEVConfig.getDefaultMailerName());
+    if (!hasText(scenario.getFromName())) {
+      scenario.setFromName(platformMailSender.getName());
     }
     if (scenario.getReplyTos() == null || scenario.getReplyTos().isEmpty()) {
-      String defaultReplyTo =
-          this.imapEnabled ? this.imapUsername : this.openAEVConfig.getDefaultReplyTo();
+      String defaultReplyTo = platformMailSender.getReplyTo();
       scenario.setReplyTos(
           hasText(defaultReplyTo) ? new ArrayList<>(List.of(defaultReplyTo)) : new ArrayList<>());
     }
   }
 
-  public List<ScenarioSimple> scenarios() {
-    List<RawScenarioSimpleIndexing> scenarios;
+  // -- LIST --
+
+  /**
+   * The scenarios the caller reads: every scenario of a tenant where it holds the access right, and
+   * the scenarios it holds a grant on.
+   */
+  public List<ScenarioSimple> scenarios(@NotNull final TxCtx ctx) {
     User currentUser = userService.currentUser();
-    if (currentUser.isAdminOrBypass()
-        || currentUser.getCapabilities().contains(Capability.ACCESS_ASSESSMENT)) {
-      scenarios = fromIterable(this.scenarioRepository.rawAll());
-    } else {
-      scenarios = this.scenarioRepository.rawAllGranted(currentUser().getId());
-    }
-    return scenarios.stream().map(ScenarioSimple::fromRawScenario).toList();
+    return readableInEachTenant(
+            ctx,
+            currentUser,
+            () -> fromIterable(this.scenarioRepository.rawAll()),
+            () -> this.scenarioRepository.rawAllGranted(currentUser.getId()))
+        .stream()
+        .map(ScenarioSimple::fromRawScenario)
+        .toList();
   }
 
-  public List<ScenarioSimple> scenarios(final List<String> scenarioIds) {
-    List<RawScenarioSimpleIndexing> scenarios;
+  /** The scenarios of {@code scenarioIds} the caller reads, as {@link #scenarios(TxCtx)}. */
+  public List<ScenarioSimple> scenarios(@NotNull final TxCtx ctx, final List<String> scenarioIds) {
     User currentUser = userService.currentUser();
-    if (currentUser.isAdminOrBypass()
-        || currentUser.getCapabilities().contains(Capability.ACCESS_ASSESSMENT)) {
-      scenarios = fromIterable(this.scenarioRepository.rawByScenarioIds(scenarioIds));
-    } else {
-      scenarios =
-          this.scenarioRepository.rawGrantedByScenarioIds(currentUser().getId(), scenarioIds);
-    }
-    return scenarios.stream().map(ScenarioSimple::fromRawScenario).toList();
+    return readableInEachTenant(
+            ctx,
+            currentUser,
+            () -> fromIterable(this.scenarioRepository.rawByScenarioIds(scenarioIds)),
+            () -> this.scenarioRepository.rawGrantedByScenarioIds(currentUser.getId(), scenarioIds))
+        .stream()
+        .map(ScenarioSimple::fromRawScenario)
+        .toList();
   }
+
+  private List<RawScenarioSimpleIndexing> readableInEachTenant(
+      TxCtx ctx,
+      User currentUser,
+      Supplier<List<RawScenarioSimpleIndexing>> all,
+      Supplier<List<RawScenarioSimpleIndexing>> granted) {
+    return permissionServiceProvider
+        .getObject()
+        .listInEachTenant(
+            ctx,
+            currentUser,
+            ScenarioService::canAccessEveryScenario,
+            all,
+            granted,
+            RawScenarioSimpleIndexing::getTenant_id,
+            RawScenarioSimpleIndexing::getScenario_id);
+  }
+
+  private static boolean canAccessEveryScenario(User user) {
+    return user.isAdminOrBypass() || user.getCapabilities().contains(Capability.ACCESS_ASSESSMENT);
+  }
+
+  // -- SEARCH --
 
   public Page<RawPaginationScenario> scenarios(
-      @NotNull final SearchPaginationInput searchPaginationInput) {
+      @NotNull final TxCtx ctx, @NotNull final SearchPaginationInput searchPaginationInput) {
     Map<String, Join<Base, Base>> joinMap = new HashMap<>();
 
     // Compute custom filter
@@ -402,7 +341,7 @@ public class ScenarioService {
     // Compute find all method
     TriFunction<
             Specification<Scenario>, Specification<Scenario>, Pageable, Page<RawPaginationScenario>>
-        findAll = getFindAllFunction(deepFilterSpecification, joinMap);
+        findAll = getFindAllFunction(ctx, deepFilterSpecification, joinMap);
 
     // Compute pagination from find all
     return buildPaginationCriteriaBuilder(findAll, searchPaginationInput, Scenario.class, joinMap);
@@ -411,27 +350,34 @@ public class ScenarioService {
   private TriFunction<
           Specification<Scenario>, Specification<Scenario>, Pageable, Page<RawPaginationScenario>>
       getFindAllFunction(
+          TxCtx ctx,
           UnaryOperator<Specification<Scenario>> deepFilterSpecification,
           Map<String, Join<Base, Base>> joinMap) {
+    Specification<Scenario> readable = readable(ctx);
+    return (specification, specificationCount, pageable) ->
+        this.findAllWithCriteriaBuilder(
+            readable.and(deepFilterSpecification.apply(specification)),
+            readable.and(deepFilterSpecification.apply(specificationCount)),
+            pageable,
+            joinMap);
+  }
+
+  private Specification<Scenario> readable(TxCtx ctx) {
     User currentUser = userService.currentUser();
-    if (currentUser.isAdminOrBypass()
-        || currentUser.getCapabilities().contains(Capability.ACCESS_ASSESSMENT)) {
-      return (specification, specificationCount, pageable) ->
-          this.findAllWithCriteriaBuilder(
-              deepFilterSpecification.apply(specification),
-              deepFilterSpecification.apply(specificationCount),
-              pageable,
-              joinMap);
-    } else {
-      return (specification, specificationCount, pageable) ->
-          this.findAllWithCriteriaBuilder(
-              findGrantedFor(currentUser().getId())
-                  .and(deepFilterSpecification.apply(specification)),
-              findGrantedFor(currentUser().getId())
-                  .and(deepFilterSpecification.apply(specificationCount)),
-              pageable,
-              joinMap);
-    }
+    return permissionServiceProvider
+        .getObject()
+        .filterInEachTenant(
+            ctx,
+            currentUser,
+            ScenarioService::canAccessEveryScenario,
+            accessRight ->
+                SpecificationUtils.hasGrantAccess(
+                    currentUser.getId(), false, accessRight, Grant.GRANT_TYPE.OBSERVER));
+  }
+
+  /** Authors of the scenarios the user can read, for the author filter. */
+  public List<FilterUtilsJpa.Option> authorOptions(@NotNull final TxCtx ctx) {
+    return authorService.options(Scenario.class, readable(ctx));
   }
 
   private Page<RawPaginationScenario> findAllWithCriteriaBuilder(
@@ -479,25 +425,7 @@ public class ScenarioService {
             .when(cb.isNotNull(workflowSubquery), workflowPlatformsSubquery)
             .otherwise(timeBasedPlatformExpression);
 
-    // Author: the user's full name, else their email, else the publishing organization
-    Join<Base, Base> authorUserJoin = scenarioRoot.join("authorUser", JoinType.LEFT);
-    Join<Base, Base> authorOrganizationJoin =
-        scenarioRoot.join("authorOrganization", JoinType.LEFT);
-    Expression<String> authorId =
-        cb.<String>coalesce()
-            .value(authorUserJoin.get("id"))
-            .value(authorOrganizationJoin.get("id"));
-    Expression<String> authorName =
-        cb.<String>coalesce()
-            .value(userDisplayName(cb, authorUserJoin))
-            .value(authorOrganizationJoin.get("name"));
-    Expression<String> authorType =
-        cb.<String>selectCase()
-            .when(cb.isNotNull(authorUserJoin.get("id")), cb.literal(ScenarioAuthor.USER))
-            .when(
-                cb.isNotNull(authorOrganizationJoin.get("id")),
-                cb.literal(ScenarioAuthor.ORGANIZATION))
-            .otherwise(cb.nullLiteral(String.class));
+    AuthorJoins author = AuthorJoins.of(scenarioRoot);
 
     // SELECT
     cq.multiselect(
@@ -510,22 +438,15 @@ public class ScenarioService {
             scenarioRoot.get("updatedAt").alias("scenario_updated_at"),
             tagIdsExpression.alias("scenario_tags"),
             platformExpression.alias("scenario_platforms"),
+            buildDomainsSubquery(cq, cb, scenarioRoot).alias("scenario_domains"),
             workflowSubquery.alias("scenario_workflow_id"),
-            authorId.alias("scenario_author"),
-            authorName.alias("scenario_author_name"),
-            authorType.alias("scenario_author_type"),
-            scenarioRoot.get("catalogId").alias("scenario_catalog_id"),
-            scenarioRoot.get("version").alias("scenario_version"))
+            // One author per scenario: the aggregate only lets the grouped query read it.
+            cb.greatest(author.name(cb)).alias("scenario_author_name"),
+            scenarioRoot.get("catalogVersion").alias("scenario_version"),
+            buildLastRunSubquery(cq, cb, scenarioRoot).alias("scenario_last_run_at"))
         .distinct(true);
-    // Group By (and the author columns selected: organizations has a composite key)
-    cq.groupBy(
-        scenarioRoot.get("id"),
-        authorUserJoin.get("id"),
-        authorUserJoin.get("firstname"),
-        authorUserJoin.get("lastname"),
-        authorUserJoin.get("email"),
-        authorOrganizationJoin.get("id"),
-        authorOrganizationJoin.get("name"));
+    // Group By
+    cq.groupBy(scenarioRoot.get("id"));
 
     // -- Text Search and Filters --
     if (specification != null) {
@@ -550,29 +471,23 @@ public class ScenarioService {
     List<RawPaginationScenario> scenarios =
         query.getResultList().stream()
             .map(
-                tuple -> {
-                  RawPaginationScenario scenario =
-                      new RawPaginationScenario(
-                          tuple.get("scenario_id", String.class),
-                          tuple.get("scenario_name", String.class),
-                          tuple.get("scenario_description", String.class),
-                          tuple.get("scenario_severity", Scenario.SEVERITY.class),
-                          tuple.get("scenario_category", String.class),
-                          tuple.get("scenario_recurrence", String.class),
-                          tuple.get("scenario_updated_at", Instant.class),
-                          tuple.get("scenario_tags", String[].class),
-                          tuple.get("scenario_platforms", String[].class),
-                          tuple.get("scenario_workflow_id", String.class),
-                          tuple.get("scenario_author", String.class),
-                          tuple.get("scenario_author_name", String.class),
-                          tuple.get("scenario_author_type", String.class));
-                  scenario.setScenario_catalog_id(tuple.get("scenario_catalog_id", String.class));
-                  scenario.setScenario_version(tuple.get("scenario_version", String.class));
-                  return scenario;
-                })
+                tuple ->
+                    new RawPaginationScenario(
+                        tuple.get("scenario_id", String.class),
+                        tuple.get("scenario_name", String.class),
+                        tuple.get("scenario_description", String.class),
+                        tuple.get("scenario_severity", Scenario.SEVERITY.class),
+                        tuple.get("scenario_category", String.class),
+                        tuple.get("scenario_recurrence", String.class),
+                        tuple.get("scenario_updated_at", Instant.class),
+                        tuple.get("scenario_tags", String[].class),
+                        tuple.get("scenario_platforms", String[].class),
+                        tuple.get("scenario_domains", String[].class),
+                        tuple.get("scenario_workflow_id", String.class),
+                        tuple.get("scenario_author_name", String.class),
+                        tuple.get("scenario_version", String.class),
+                        tuple.get("scenario_last_run_at", Instant.class)))
             .toList();
-    setLastRuns(scenarios);
-    setDomains(scenarios);
 
     // -- Count Query --
     Long total = countQuery(cb, this.entityManager, Scenario.class, specificationCount);
@@ -580,50 +495,23 @@ public class ScenarioService {
     return new PageImpl<>(scenarios, pageable, total);
   }
 
-  /** Start of the latest simulation of each scenario, shown on the cards. */
-  private void setLastRuns(List<RawPaginationScenario> scenarios) {
-    if (scenarios.isEmpty()) {
-      return;
-    }
-    @SuppressWarnings("unchecked")
-    List<Object[]> rows =
-        this.entityManager
-            .createNativeQuery(
-                "SELECT se.scenario_id, MAX(e.exercise_start_date) FROM scenarios_exercises se"
-                    + " JOIN exercises e ON e.exercise_id = se.exercise_id"
-                    + " WHERE se.scenario_id IN (:ids) AND e.exercise_start_date IS NOT NULL"
-                    + " GROUP BY se.scenario_id")
-            .setParameter(
-                "ids", scenarios.stream().map(RawPaginationScenario::getScenario_id).toList())
-            .getResultList();
-    Map<String, Instant> lastRuns = new HashMap<>();
-    rows.forEach(row -> lastRuns.put((String) row[0], toInstant(row[1])));
-    scenarios.forEach(s -> s.setScenario_last_run_at(lastRuns.get(s.getScenario_id())));
+  private Subquery<String[]> buildDomainsSubquery(
+      CriteriaQuery<Tuple> cq, CriteriaBuilder cb, Root<Scenario> scenarioRoot) {
+    Subquery<String[]> domainsSubquery = cq.subquery(String[].class);
+    Root<Inject> injectRoot = domainsSubquery.from(Inject.class);
+    Join<?, Domain> domainsJoin = injectRoot.join("injectorContract").join("domains");
+    return domainsSubquery
+        .select(((HibernateCriteriaBuilder) cb).arrayAgg(null, domainsJoin.<String>get("id")))
+        .where(cb.equal(injectRoot.get("scenario").get("id"), scenarioRoot.get("id")));
   }
 
-  /** Security domains of each scenario: those of the actions its injects use. */
-  private void setDomains(List<RawPaginationScenario> scenarios) {
-    if (scenarios.isEmpty()) {
-      return;
-    }
-    Map<String, Set<String>> domains =
-        injectService.domainIdsByScenario(
-            scenarios.stream().map(RawPaginationScenario::getScenario_id).toList());
-    scenarios.forEach(
-        s -> s.setScenario_domains(domains.getOrDefault(s.getScenario_id(), Set.of())));
-  }
-
-  private static Instant toInstant(Object value) {
-    if (value instanceof Instant instant) {
-      return instant;
-    }
-    if (value instanceof java.sql.Timestamp timestamp) {
-      return timestamp.toInstant();
-    }
-    if (value instanceof java.time.OffsetDateTime offset) {
-      return offset.toInstant();
-    }
-    return null;
+  private Subquery<Instant> buildLastRunSubquery(
+      CriteriaQuery<Tuple> cq, CriteriaBuilder cb, Root<Scenario> scenarioRoot) {
+    Subquery<Instant> lastRunSubquery = cq.subquery(Instant.class);
+    Root<Exercise> exerciseRoot = lastRunSubquery.from(Exercise.class);
+    return lastRunSubquery
+        .select(cb.greatest(exerciseRoot.<Instant>get("start")))
+        .where(cb.equal(exerciseRoot.get("scenario").get("id"), scenarioRoot.get("id")));
   }
 
   private Subquery<String[]> buildWorkflowPlatformsSubquery(
@@ -683,12 +571,16 @@ public class ScenarioService {
     return cb.function("string_to_array", String[].class, csvPlatforms, cb.literal(","));
   }
 
+  // -- LAUNCH --
+
   public void throwIfScenarioNotLaunchable(Scenario scenario) {
     if (enterpriseEditionService.isLicenseActive(licenseCacheManager.getEnterpriseEditionInfo())) {
       return;
     }
     scenario.getInjects().forEach(injectService::throwIfInjectNotLaunchable);
   }
+
+  // -- RECURRENCE --
 
   /** Scenario is recurring AND end date is after now */
   public List<Scenario> recurringScenarios(@NotNull final Instant instant) {
@@ -706,33 +598,69 @@ public class ScenarioService {
                     .or(ScenarioSpecification.recurrenceStopDateBefore(instant))));
   }
 
-  /** Installed versions of a catalogue scenario. */
+  // -- READ --
+
+  /**
+   * Looks a scenario up by id inside the request's tenant scope: the path tenant on the tenant
+   * route, the {@code X-Tenant-Ids} selector or the caller's memberships on the non-prefixed route.
+   */
+  public Optional<Scenario> findInScope(
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    return this.scenarioRepository.findByIdAndTenantIdIn(
+        scenarioId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
+  }
+
+  /**
+   * Loads a scenario by primary key and keeps it only when its tenant lies in the request's tenant
+   * scope. For the callers that already loaded by primary key, so that scoping them refuses only
+   * what lies outside the scope. Transactional with the {@link TxCtx}, so the lookup carries the
+   * request scope even from a caller that opens no transaction of its own: without a transaction
+   * the statement inspector has no scope to read and the load fails closed.
+   */
   @Transactional(readOnly = true)
-  public List<Scenario> findAllByCatalogId(@NotBlank final String catalogId) {
-    return scenarioRepository.findAllByCatalogId(catalogId);
-  }
-
-  /** Scenarios with this name that no catalogue version claims, oldest first. */
-  public List<Scenario> findLocalCopies(String name) {
-    return scenarioRepository.findAllByNameAndCatalogIdIsNullOrderByCreatedAtAsc(name);
-  }
-
-  /** The one instance of a catalogue scenario in this tenant, installed or not. */
-  public Optional<Scenario> findCatalogInstance(String repository, String catalogId) {
-    return scenarioRepository.findByCatalogRepositoryAndCatalogId(repository, catalogId);
-  }
-
-  public Scenario scenario(@NotBlank final String scenarioId) {
+  public Optional<Scenario> findByIdInScope(
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.scenarioRepository
-        .findByIdAndTenantId(scenarioId, TenantContext.getCurrentTenant())
+        .findById(scenarioId)
+        .filter(scenario -> scope.contains(scenario.getTenant().getId()));
+  }
+
+  /** Loads a scenario inside the request's tenant scope. Throws if not found there. */
+  public Scenario scenario(@NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    return findInScope(ctx, scenarioId)
         .orElseThrow(() -> new ElementNotFoundException("Scenario not found"));
   }
 
-  public ScenarioOutput getScenarioById(@NotBlank final String scenarioId) {
-    RawScenario rawScenario = this.scenarioRepository.getScenarioByIdAndTenantId(scenarioId);
-    if (rawScenario == null) {
-      throw new ElementNotFoundException("Scenario not found");
-    }
+  /**
+   * Returns the tenant of a scenario, provided it is one of the given tenants. The scenario is
+   * resolved by its id alone, so a request whose scope spans several tenants finds it in any of
+   * them. A scenario outside those tenants is reported as not found, exactly like one that does not
+   * exist.
+   *
+   * @param scenarioId the scenario to locate
+   * @param tenantIds the tenants the caller may work in
+   * @return the scenario's tenant id
+   */
+  public String scenarioTenantWithin(
+      @NotBlank final String scenarioId, @NotNull final Set<String> tenantIds) {
+    return this.scenarioRepository
+        .findById(scenarioId)
+        .map(scenario -> scenario.getTenant().getId())
+        .filter(tenantIds::contains)
+        .orElseThrow(() -> new ElementNotFoundException("Scenario not found"));
+  }
+
+  /**
+   * Reads a scenario found inside the request's tenant scope: the access check runs first, then the
+   * native read of the detail aggregate runs in that same scope. The workflow id and the platforms
+   * the detail names are read separately, in the scenario's own tenant (WorkflowOwnerScope), since
+   * a workflow can never move tenant.
+   */
+  public ScenarioOutput getScenarioById(
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    RawScenario rawScenario = rawScenario(scenarioId);
     Set<KillChainPhaseOutput> killChainPhases = new HashSet<>();
     if (rawScenario.getScenario_kill_chain_phases() != null) {
       try {
@@ -752,10 +680,13 @@ public class ScenarioService {
         log.error("Error reading scenarioTeamUsers from scenario id {}", scenarioId, e);
       }
     }
-    ScenarioOutput output =
-        scenarioMapper.toScenarioOutput(
-            rawScenario, killChainPhases, scenarioTeamUsers, author(rawScenario));
-    return output;
+    RawScenarioWorkflowFields workflowFields = workflowFields(scenario, scenarioId);
+    return scenarioMapper.toScenarioOutput(
+        rawScenario,
+        killChainPhases,
+        scenarioTeamUsers,
+        workflowId(workflowFields),
+        platforms(rawScenario, workflowFields));
   }
 
   /**
@@ -768,15 +699,44 @@ public class ScenarioService {
    * @return the available teams for lessons
    */
   @Transactional(readOnly = true)
-  public List<TeamOutput> getScenarioTeams(@NotBlank final String scenarioId) {
-    RawScenario rawScenario = this.scenarioRepository.getScenarioByIdAndTenantId(scenarioId);
-    if (rawScenario == null) {
-      throw new ElementNotFoundException("Scenario not found");
-    }
-    String workflowId = rawScenario.getScenario_workflow_id();
+  public List<TeamOutput> getScenarioTeams(
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    String workflowId = workflowId(workflowFields(scenario, scenarioId));
     return hasText(workflowId)
         ? getWorkflowScenarioTeams(scenarioId, workflowId)
         : getTimeBasedScenarioTeams(scenarioId);
+  }
+
+  // The detail aggregate (kill chain phases, teams, tags and the rest) is read under the request's
+  // own scope, like any other tenant-active data the request's scope resolves: only the workflow
+  // fields below are read in the owner's tenant.
+  private RawScenario rawScenario(final String scenarioId) {
+    RawScenario rawScenario = scenarioRepository.getScenarioByIdAndTenantId(scenarioId);
+    if (rawScenario == null) {
+      throw new ElementNotFoundException("Scenario not found");
+    }
+    return rawScenario;
+  }
+
+  // A workflow inherits its owner's tenant and can never move, so its id and the platforms its
+  // template steps target are read in the scenario's own tenant, whatever the caller's scope.
+  private RawScenarioWorkflowFields workflowFields(Scenario scenario, final String scenarioId) {
+    return workflowOwnerScope.call(
+        scenario, () -> scenarioRepository.getScenarioWorkflowFields(scenarioId));
+  }
+
+  private static String workflowId(RawScenarioWorkflowFields workflowFields) {
+    return workflowFields != null ? workflowFields.getWorkflow_id() : null;
+  }
+
+  // The time-based platforms fall back to the ones derived from the scenario's own injects,
+  // read under the request's scope, when the scenario carries no workflow template step platforms.
+  private static Set<String> platforms(
+      RawScenario rawScenario, RawScenarioWorkflowFields workflowFields) {
+    Set<String> workflowPlatforms =
+        workflowFields != null ? workflowFields.getWorkflow_platforms() : null;
+    return workflowPlatforms != null ? workflowPlatforms : rawScenario.getScenario_platforms();
   }
 
   private List<TeamOutput> getWorkflowScenarioTeams(
@@ -792,9 +752,13 @@ public class ScenarioService {
     return this.teamService.find(fromScenario(scenarioId));
   }
 
-  public Scenario scenarioFromSimulationId(@NotBlank final String simulationId) {
+  /** The scenario of a simulation, provided it lies inside the request's tenant scope. */
+  public Scenario scenarioFromSimulationId(
+      @NotNull final TxCtx ctx, @NotBlank final String simulationId) {
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
     return this.scenarioRepository
         .findByExercises_Id(simulationId)
+        .filter(scenario -> scope.contains(scenario.getTenant().getId()))
         .orElseThrow(
             () ->
                 new ElementNotFoundException("Scenario not found for simulation: " + simulationId));
@@ -812,6 +776,8 @@ public class ScenarioService {
         .map(exerciseMapper::getExerciseSimple)
         .orElseThrow(() -> new ElementNotFoundException("Latest exercise not found"));
   }
+
+  // -- UPDATE --
 
   @Transactional
   public Scenario updateScenario(@NotNull final Scenario scenario) {
@@ -859,17 +825,31 @@ public class ScenarioService {
     this.scenarioRepository.saveAll(scenarios);
   }
 
-  /** Validates that the scenario exists for the current tenant. Throws if not found. */
-  public void existsByIdAndTenantId(@NotBlank final String scenarioId) {
-    if (!this.scenarioRepository.existsByIdAndTenantId(
-        scenarioId, TenantContext.getCurrentTenant())) {
+  // -- DELETE --
+
+  /**
+   * Validates that the scenario exists inside the request's tenant scope, without loading it. An
+   * empty scope refuses without a query. Throws if not found there.
+   */
+  public void existsInScope(@NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    Set<String> scope = TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
+    if (scope.isEmpty() || !this.scenarioRepository.existsByIdAndTenantIdIn(scenarioId, scope)) {
       throw new ElementNotFoundException("Scenario not found");
     }
   }
 
+  /** Deletes a scenario found inside the request's tenant scope. */
   @Transactional(rollbackFor = Exception.class)
-  public void deleteScenario(@NotBlank final String scenarioId) {
-    existsByIdAndTenantId(scenarioId);
+  public void deleteScenario(@NotNull final TxCtx ctx, @NotBlank final String scenarioId) {
+    deleteScenarioInScope(ctx, scenarioId);
+  }
+
+  // Non-transactional body shared by both @Transactional entry points (no self-invocation).
+  private void deleteScenarioInScope(final TxCtx ctx, final String scenarioId) {
+    String scenarioTenantId = scenario(ctx, scenarioId).getTenant().getId();
+    // The objectives, lessons and expectations the delete cascades to have no tenant column: under
+    // a scope of several tenants their events take the tenant of the scenario.
+    BaseEvent.attributeRequestEventsTo(scenarioTenantId, Base.class);
     this.scenarioRepository.deleteById(scenarioId);
   }
 
@@ -922,15 +902,26 @@ public class ScenarioService {
                 specification =
                     specification.and((root, query, cb) -> cb.not(root.get("id").in(idsToIgnore)));
               }
-              // Restrict to scenarios the user is granted to plan on (no-op for admins and users
-              // with the delete capability)
+              // Restrict to scenarios the user is granted to plan on (no-op in a tenant where the
+              // user is an admin or holds the delete capability)
               specification =
                   specification.and(
-                      SpecificationUtils.hasGrantAccess(
-                          currentUser.getId(),
-                          currentUser.isAdminOrBypass(),
-                          currentUser.getCapabilities().contains(Capability.DELETE_ASSESSMENT),
-                          Grant.GRANT_TYPE.PLANNER));
+                      permissionServiceProvider
+                          .getObject()
+                          .filterInEachTenant(
+                              ctx,
+                              currentUser,
+                              caller ->
+                                  caller.isAdminOrBypass()
+                                      || caller
+                                          .getCapabilities()
+                                          .contains(Capability.DELETE_ASSESSMENT),
+                              deleteRight ->
+                                  SpecificationUtils.hasGrantAccess(
+                                      currentUser.getId(),
+                                      false,
+                                      deleteRight,
+                                      Grant.GRANT_TYPE.PLANNER)));
               return this.scenarioRepository.findAll(specification).stream()
                   .map(Scenario::getId)
                   .toList();
@@ -941,22 +932,55 @@ public class ScenarioService {
             "scenarios",
             scenarioIdsToDelete,
             chunk -> {
+              // The ids come from a search resolved in another transaction, so each is checked
+              // against the request scope inside this one before it is deleted.
+              chunk.forEach(id -> existsInScope(ctx, id));
               // Tear the autonomous run (simulation + timeline + XTM orchestration) down first,
               // inside the same chunk transaction, so an autonomous scenario is never left with an
               // orphaned autonomous_runs row after a bulk delete. No-op for manual scenarios.
               io.openaev.service.autonomous.AutonomousRunService autonomousRunService =
                   this.autonomousRunServiceProvider.getObject();
-              chunk.forEach(autonomousRunService::deleteForScenarioForce);
+              chunk.forEach(id -> autonomousRunService.deleteForScenarioForce(ctx, id));
               this.scenarioRepository.deleteAll(this.scenarioRepository.findAllById(chunk));
             });
     log.info("Bulk deleted {} scenarios by user {}", deletedIds.size(), currentUser.getId());
     return deletedIds;
   }
 
+  // -- CATALOGUE --
+
+  public boolean isCatalogInstalled(ScenarioIdentity identity) {
+    return scenarioRepository.existsByCatalogIdentityId(identity.getId());
+  }
+
+  /**
+   * The scenarios of the tenant installed from these catalogue items, with the version each runs.
+   */
+  @Transactional(readOnly = true)
+  public List<RawCatalogInstalledScenario> installedFromCatalog(
+      String tenantId, Collection<String> externalIds) {
+    return scenarioRepository.findInstalledFromCatalogByTenantIdAndExternalIdIn(
+        tenantId, externalIds);
+  }
+
+  @Transactional(readOnly = true)
+  public List<RawCatalogInstalledScenario> installedFromCatalog(
+      String tenantId, String repository) {
+    return scenarioRepository.findInstalledFromCatalogByTenantIdAndRepository(tenantId, repository);
+  }
+
+  /** Of these scenarios, the ones installed from the catalogue. */
+  @Transactional(readOnly = true)
+  public List<RawCatalogInstalledScenario> installedFromCatalogAmong(
+      String tenantId, Collection<String> scenarioIds) {
+    return scenarioRepository.findInstalledFromCatalogByTenantIdAndIdIn(tenantId, scenarioIds);
+  }
+
   // -- EXPORT --
 
   @Transactional
   public void exportScenario(
+      @NotNull final TxCtx ctx,
       @NotBlank final String scenarioId,
       final boolean isWithTeams,
       final boolean isWithPlayers,
@@ -964,9 +988,32 @@ public class ScenarioService {
       final boolean isWithScopeDefinition,
       HttpServletResponse response)
       throws IOException {
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    writeScenarioExport(
+        scenario,
+        isWithTeams,
+        isWithPlayers,
+        isWithVariableValues,
+        isWithScopeDefinition,
+        response);
+  }
+
+  private void writeScenarioExport(
+      final Scenario scenario,
+      final boolean isWithTeams,
+      final boolean isWithPlayers,
+      final boolean isWithVariableValues,
+      final boolean isWithScopeDefinition,
+      HttpServletResponse response)
+      throws IOException {
+    String scenarioId = scenario.getId();
     ObjectMapper objectMapper = ObjectMapperHelper.openAEVJsonMapper();
-    Scenario scenario = this.scenario(scenarioId);
-    boolean isChaining = workflowService.isScenarioChaining(scenarioId);
+    // The scenario's workflow is read in the scenario's own tenant whatever the caller's scope, as
+    // a workflow inherits its owner's tenant and can never move. Every other table this export
+    // reads (documents, tags, challenges, channels, variables) stays under the scope the request
+    // resolved, so the owner scope holds only over the chaining reads of this method.
+    boolean isChaining =
+        workflowOwnerScope.call(scenario, () -> workflowService.isScenarioChaining(scenarioId));
     List<Inject> exportedInjects =
         isChaining ? new ArrayList<>() : new ArrayList<>(scenario.getInjects());
 
@@ -991,7 +1038,7 @@ public class ScenarioService {
       objectMapper.addMixIn(LessonsQuestion.class, Mixins.LessonsQuestion.class);
     }
     // Add Variables
-    List<Variable> variables = this.variableService.variablesFromScenario(scenarioId);
+    List<Variable> variables = this.variableService.variablesOfScenario(scenario);
     scenarioFileExport.setVariables(variables);
     if (isWithVariableValues) {
       objectMapper.addMixIn(Variable.class, VariableWithValueMixin.class);
@@ -1059,6 +1106,7 @@ public class ScenarioService {
           scenario.getTeams().stream()
               .flatMap(team -> team.getUsers().stream())
               .distinct()
+              .map(user -> UserMapper.toResponseView(user, scenario.getTenant().getId()))
               .toList();
       scenarioFileExport.setUsers(players);
       objectMapper.addMixIn(User.class, Mixins.User.class);
@@ -1121,14 +1169,24 @@ public class ScenarioService {
             .map(Document::getId)
             .toList());
 
-    // Add Workflow (chaining) if present — scope definition is optional
+    // Add Workflow (chaining) if present — scope definition is optional. The whole workflow graph
+    // is loaded inside the owner's tenant, so the serialization below finds it already initialized.
     Optional<Workflow> workflowOpt =
-        workflowService.findWorkflowTemplateByScenarioIdForExport(scenarioId);
+        workflowOwnerScope.call(
+            scenario,
+            () -> {
+              Optional<Workflow> workflow =
+                  workflowService.findWorkflowTemplateByScenarioIdForExport(scenarioId);
+              workflow.ifPresent(
+                  found -> workflowExportInitializer.initialize(found, isWithScopeDefinition));
+              return workflow;
+            });
     workflowOpt.ifPresent(
         workflow -> {
-          workflowExportInitializer.initialize(workflow, isWithScopeDefinition);
           if (isChaining) {
-            scenarioTags.addAll(workflowExportInitializer.collectWorkflowTags(workflow));
+            scenarioTags.addAll(
+                workflowExportInitializer.collectWorkflowTags(
+                    workflow, scenario.getTenant().getId()));
           }
           scenarioFileExport.setWorkflow(workflow);
         });
@@ -1184,45 +1242,50 @@ public class ScenarioService {
               + ")";
     }
 
-    String zipName = (scenario.getName() + "_" + now().toString()) + "_" + infos + ".zip";
-    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + zipName);
+    List<Document> documents =
+        documentIds.stream()
+            .distinct()
+            .map(docId -> this.documentRepository.findById(docId).orElseThrow())
+            .toList();
+    Map<String, String> entryNames =
+        buildDocumentEntryNames(documents.stream().map(Document::getTarget).toList());
+
+    String zipName = buildZipFileName(scenario.getName(), infos);
+    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, buildAttachmentHeader(zipName));
     response.addHeader(HttpHeaders.CONTENT_TYPE, "application/zip");
     response.setStatus(HttpServletResponse.SC_OK);
     ZipOutputStream zipExport = new ZipOutputStream(response.getOutputStream());
-    ZipEntry zipEntry = new ZipEntry(scenario.getName() + ".json");
+    ZipEntry zipEntry = new ZipEntry(SCENARIO_ENTRY);
     zipEntry.setComment(EXPORT_ENTRY_SCENARIO);
     zipExport.putNextEntry(zipEntry);
     ObjectNode exportNode = objectMapper.valueToTree(scenarioFileExport);
     FileExportBase.dropForeignOrganizationReferences(exportNode, "scenario");
     workflowExportInitializer.enrichWorkflowDataForExport(
-        exportNode, "scenario_workflow", objectMapper);
+        exportNode, "scenario_workflow", objectMapper, scenario.getTenant().getId());
+    rewriteDocumentTargets(exportNode, "scenario_documents", entryNames);
     zipExport.write(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(exportNode));
     zipExport.closeEntry();
     // Add the documents
-    documentIds.stream()
-        .distinct()
-        .forEach(
-            docId -> {
-              Document doc = this.documentRepository.findById(docId).orElseThrow();
-              // Include a document's bytes only when it belongs to the scenario's tenant: a
-              // document
-              // bound from another tenant is skipped, as if the object were missing.
-              Optional<InputStream> docStream =
-                  this.fileService.getFile(
-                      doc, scenario.getTenant() == null ? null : scenario.getTenant().getId());
-              if (docStream.isPresent()) {
-                try {
-                  ZipEntry zipDoc = new ZipEntry(doc.getTarget());
-                  zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
-                  byte[] data = docStream.get().readAllBytes();
-                  zipExport.putNextEntry(zipDoc);
-                  zipExport.write(data);
-                  zipExport.closeEntry();
-                } catch (IOException e) {
-                  log.error(e.getMessage(), e);
-                }
-              }
-            });
+    documents.forEach(
+        doc -> {
+          // Include a document's bytes only when it belongs to the scenario's tenant: a document
+          // bound from another tenant is skipped, as if the object were missing.
+          Optional<InputStream> docStream =
+              this.fileService.getFile(
+                  doc, scenario.getTenant() == null ? null : scenario.getTenant().getId());
+          if (docStream.isPresent()) {
+            try {
+              ZipEntry zipDoc = new ZipEntry(entryNames.get(doc.getTarget()));
+              zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
+              byte[] data = docStream.get().readAllBytes();
+              zipExport.putNextEntry(zipDoc);
+              zipExport.write(data);
+              zipExport.closeEntry();
+            } catch (IOException e) {
+              log.error(e.getMessage(), e);
+            }
+          }
+        });
     zipExport.finish();
     zipExport.close();
   }
@@ -1231,7 +1294,11 @@ public class ScenarioService {
 
   @Transactional(rollbackFor = Exception.class)
   public Iterable<TeamOutput> removeTeams(
-      @NotBlank final String scenarioId, @NotNull final List<String> teamIds) {
+      @NotNull final TxCtx ctx,
+      @NotBlank final String scenarioId,
+      @NotNull final List<String> teamIds) {
+    // The deletes below key on the scenario id alone
+    existsInScope(ctx, scenarioId);
     // Remove teams from scenario
     this.scenarioRepository.removeTeams(scenarioId, teamIds);
     // Remove only associations for this scenario
@@ -1249,8 +1316,10 @@ public class ScenarioService {
 
   @Transactional(rollbackFor = Exception.class)
   public List<TeamOutput> replaceTeams(
-      @NotBlank final String scenarioId, @NotNull final List<String> teamIds) {
-    Scenario scenario = this.scenario(scenarioId);
+      @NotNull final TxCtx ctx,
+      @NotBlank final String scenarioId,
+      @NotNull final List<String> teamIds) {
+    Scenario scenario = this.scenario(ctx, scenarioId);
     Set<String> previousTeamIds =
         scenario.getTeams().stream().map(Team::getId).collect(Collectors.toSet());
     Set<String> targetTeamIds = new LinkedHashSet<>(teamIds);
@@ -1269,20 +1338,24 @@ public class ScenarioService {
     this.injectRepository.touchUpdatedAtByScenarioId(scenarioId);
 
     // Replace teams from a scenario
-    List<Team> teams = fromIterable(this.teamRepository.findAllById(targetTeamIds));
+    List<Team> teams =
+        fromIterable(
+            this.teamRepository.findAllByIdInTenant(targetTeamIds, scenario.getTenant().getId()));
     scenario.setTeams(teams);
     this.scenarioRepository.save(scenario);
 
     List<String> teamIdsAdded =
         targetTeamIds.stream().filter(id -> !previousTeamIds.contains(id)).toList();
 
-    List<Team> teamsAdded = fromIterable(this.teamRepository.findAllById(teamIdsAdded));
+    List<Team> teamsAdded =
+        fromIterable(
+            this.teamRepository.findAllByIdInTenant(teamIdsAdded, scenario.getTenant().getId()));
 
     // Enable user
     teamsAdded.forEach(
         team -> {
           List<String> playerIds = team.getUsers().stream().map(User::getId).toList();
-          this.enablePlayers(scenarioId, team, playerIds);
+          this.enablePlayers(scenario, team, playerIds);
         });
 
     // You must return all the modified teams to ensure the frontend store updates correctly
@@ -1293,20 +1366,24 @@ public class ScenarioService {
     return teamService.find(fromIds(modifiedTeamIds));
   }
 
+  // -- PLAYERS --
+
   public Scenario addScenarioPlayer(
       @NotNull final TxCtx ctx,
       @NotBlank final String scenarioId,
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
     Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(playerIds);
+    // Players of a team are members of the team's tenant: other ids are ignored.
+    List<User> teamUsers =
+        userRepository.findAllByIdInAndTenantId(playerIds, team.getTenant().getId());
     // Reserved service/connector accounts are system users, never players: silently drop them so
     // team membership stays consistent with the player lists that hide them.
     List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);
     team.getUsers().addAll(playersToAdd);
     Team savedTeam = teamRepository.save(team);
     return this.enablePlayers(
-        scenarioId, savedTeam, playersToAdd.stream().map(User::getId).toList());
+        ctx, scenarioId, savedTeam, playersToAdd.stream().map(User::getId).toList());
   }
 
   public Scenario enableAddScenarioTeamPlayer(
@@ -1315,32 +1392,51 @@ public class ScenarioService {
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
     Team team = teamService.teamInScope(ctx, teamId);
-    return this.enablePlayers(scenarioId, team, playerIds);
+    return this.enablePlayers(ctx, scenarioId, team, playerIds);
   }
 
   public Scenario enablePlayers(
+      @NotNull final TxCtx ctx,
       @NotBlank final String scenarioId,
       @NotBlank final Team team,
       @NotNull final List<String> playerIds) {
-    Scenario scenario = this.scenario(scenarioId);
+    return enablePlayers(this.scenario(ctx, scenarioId), team, playerIds);
+  }
+
+  private Scenario enablePlayers(
+      @NotNull final Scenario scenario,
+      @NotNull final Team team,
+      @NotNull final List<String> playerIds) {
+    if (playerIds.isEmpty()) {
+      return scenario;
+    }
+    // Only members of the team's tenant can be enabled as players of that team.
+    Map<String, User> teamTenantMembers =
+        this.userRepository.findAllByIdInAndTenantId(playerIds, team.getTenant().getId()).stream()
+            .collect(Collectors.toMap(User::getId, Function.identity(), (first, second) -> first));
     playerIds.forEach(
         playerId -> {
+          User player = teamTenantMembers.get(playerId);
+          if (player == null) {
+            return;
+          }
           boolean alreadyLinked =
               this.scenarioTeamUserRepository.existsByScenarioIdAndTeamIdAndUserId(
-                  scenarioId, team.getId(), playerId);
+                  scenario.getId(), team.getId(), playerId);
           if (alreadyLinked) {
             return;
           }
           ScenarioTeamUser scenarioTeamUser = new ScenarioTeamUser();
           scenarioTeamUser.setScenario(scenario);
           scenarioTeamUser.setTeam(team);
-          scenarioTeamUser.setUser(this.userRepository.findById(playerId).orElseThrow());
+          scenarioTeamUser.setUser(player);
           this.scenarioTeamUserRepository.save(scenarioTeamUser);
         });
     return scenario;
   }
 
   public Scenario disablePlayers(
+      @NotNull final TxCtx ctx,
       @NotBlank final String scenarioId,
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
@@ -1352,14 +1448,16 @@ public class ScenarioService {
           scenarioTeamUserId.setUserId(playerId);
           this.scenarioTeamUserRepository.deleteById(scenarioTeamUserId);
         });
-    return this.scenario(scenarioId);
+    return this.scenario(ctx, scenarioId);
   }
+
+  // -- DUPLICATE --
 
   /**
    * Duplicates a scenario in full: its authored content, plus the logic map when it is chained.
    *
    * <p>This is the entry point for the duplicate endpoint. The metadata-only {@link
-   * #getDuplicateScenario(String)} stays separate because {@code
+   * #getDuplicateScenario(TxCtx, String)} stays separate because {@code
    * AutonomousRunService.convertToManual} calls it and then copies the workflow itself - folding
    * the chaining copy into it would give that duplicate two TEMPLATE workflows.
    *
@@ -1367,8 +1465,9 @@ public class ScenarioService {
    * @return the persisted duplicate
    */
   @Transactional(rollbackFor = Exception.class)
-  public Scenario duplicateScenario(@NotBlank String scenarioId) throws ChainingException {
-    Scenario duplicate = copyScenarioContent(scenarioId);
+  public Scenario duplicateScenario(@NotNull TxCtx ctx, @NotBlank String scenarioId)
+      throws ChainingException {
+    Scenario duplicate = copyScenarioContent(ctx, scenarioId);
     duplicateChainingWorkflowIfAny(scenarioId, duplicate);
     return duplicate;
   }
@@ -1388,54 +1487,61 @@ public class ScenarioService {
   private void duplicateChainingWorkflowIfAny(
       @NotBlank final String scenarioId, @NotNull final Scenario duplicate)
       throws ChainingException {
-    if (!workflowService.isScenarioChaining(scenarioId)) {
-      return;
-    }
-    if (enterpriseEditionService.isEnterpriseLicenseInactive(
-        licenseCacheManager.getEnterpriseEditionInfo())) {
-      throw new EnterpriseEditionException("Enterprise Edition license required");
-    }
-    workflowService.duplicateScenarioWorkflow(scenarioId, duplicate);
+    // The duplicate carries its source's tenant, so the source workflow is read and its copy
+    // written in that one tenant.
+    workflowOwnerScope.run(
+        duplicate,
+        () -> {
+          if (!workflowService.isScenarioChaining(scenarioId)) {
+            return;
+          }
+          if (enterpriseEditionService.isEnterpriseLicenseInactive(
+              licenseCacheManager.getEnterpriseEditionInfo())) {
+            throw new EnterpriseEditionException("Enterprise Edition license required");
+          }
+          workflowService.duplicateScenarioWorkflow(scenarioId, duplicate);
+        });
   }
 
   /**
    * Duplicates a scenario's authored content only, without its chaining logic map. {@code
    * AutonomousRunService.convertToManual} relies on this: it copies the workflow itself afterwards.
-   * Use {@link #duplicateScenario(String)} for the full duplicate.
+   * Use {@link #duplicateScenario(TxCtx, String)} for the full duplicate.
    *
    * @param scenarioId the source scenario
    * @return the persisted duplicate
    */
   @Transactional
-  public Scenario getDuplicateScenario(@NotBlank String scenarioId) {
-    return copyScenarioContent(scenarioId);
+  public Scenario getDuplicateScenario(@NotNull TxCtx ctx, @NotBlank String scenarioId) {
+    return copyScenarioContent(ctx, scenarioId);
   }
 
   /**
-   * The metadata copy itself. Free of {@code @Transactional} so both public entry points can call
-   * it without tripping the Spring self-invocation trap; they are the ones carrying the
-   * transaction. Package-private so it can be stubbed when unit-testing the orchestration.
+   * The metadata copy itself, of a scenario found inside the request's tenant scope. Free of
+   * {@code @Transactional} so both public entry points can call it without tripping the Spring
+   * self-invocation trap; they are the ones carrying the transaction. Package-private so it can be
+   * stubbed when unit-testing the orchestration.
    */
-  Scenario copyScenarioContent(@NotBlank String scenarioId) {
-    if (StringUtils.isNotBlank(scenarioId)) {
-      Scenario scenarioOrigin =
-          scenarioRepository
-              .findByIdAndTenantId(scenarioId, TenantContext.getCurrentTenant())
-              .orElseThrow();
-      Scenario scenario = copyScenario(scenarioOrigin);
-      Scenario scenarioDuplicate = scenarioRepository.save(scenario);
-      getListOfDuplicatedInjects(scenarioDuplicate, scenarioOrigin);
-      getListOfScenarioTeams(scenarioDuplicate, scenarioOrigin);
-      getListOfArticles(scenarioDuplicate, scenarioOrigin);
-      getListOfVariables(scenarioDuplicate, scenarioOrigin);
-      if (scenarioOrigin.isLessonsEnabled()) {
-        getObjectives(scenarioDuplicate, scenarioOrigin);
-        getLessonsCategories(scenarioDuplicate, scenarioOrigin);
-      }
-      this.actionMetricCollector.addScenarioCreatedCount();
-      return scenarioRepository.save(scenario);
+  Scenario copyScenarioContent(@NotNull TxCtx ctx, @NotBlank String scenarioId) {
+    if (StringUtils.isBlank(scenarioId)) {
+      throw new ElementNotFoundException();
     }
-    throw new ElementNotFoundException();
+    return copyScenarioContent(scenario(ctx, scenarioId));
+  }
+
+  private Scenario copyScenarioContent(@NotNull Scenario scenarioOrigin) {
+    Scenario scenario = copyScenario(scenarioOrigin);
+    Scenario scenarioDuplicate = scenarioRepository.save(scenario);
+    getListOfDuplicatedInjects(scenarioDuplicate, scenarioOrigin);
+    getListOfScenarioTeams(scenarioDuplicate, scenarioOrigin);
+    getListOfArticles(scenarioDuplicate, scenarioOrigin);
+    getListOfVariables(scenarioDuplicate, scenarioOrigin);
+    if (scenarioOrigin.isLessonsEnabled()) {
+      getObjectives(scenarioDuplicate, scenarioOrigin);
+      getLessonsCategories(scenarioDuplicate, scenarioOrigin);
+    }
+    this.actionMetricCollector.addScenarioCreatedCount();
+    return scenarioRepository.save(scenario);
   }
 
   public boolean checkIfTagRulesApplies(
@@ -1484,6 +1590,7 @@ public class ScenarioService {
   private Scenario copyScenario(Scenario scenario) {
     Scenario scenarioDuplicate = new Scenario();
     scenarioDuplicate.setTenant(scenario.getTenant());
+    authorService.authorByCurrentUser(scenarioDuplicate);
     scenarioDuplicate.setName(duplicateString(scenario.getName()));
     scenarioDuplicate.setCategory(scenario.getCategory());
     scenarioDuplicate.setDescription(scenario.getDescription());
@@ -1492,7 +1599,6 @@ public class ScenarioService {
     scenarioDuplicate.setHeader(scenario.getHeader());
     scenarioDuplicate.setMainFocus(scenario.getMainFocus());
     scenarioDuplicate.setDefaultKillChain(scenario.getDefaultKillChain());
-    scenarioDuplicate.setFrom(scenario.getFrom());
     scenarioDuplicate.setFromName(scenario.getFromName());
     scenarioDuplicate.setExternalUrl(scenario.getExternalUrl());
     scenarioDuplicate.setLessonsEnabled(scenario.isLessonsEnabled());
@@ -1505,7 +1611,6 @@ public class ScenarioService {
     scenarioDuplicate.setDocuments(new ArrayList<>(scenario.getDocuments()));
     scenarioDuplicate.setGrants(new ArrayList<>(scenario.getGrants()));
     scenarioDuplicate.setDependencies(cleanScenarioDependencies(scenario.getDependencies()));
-    attributeAuthor(scenarioDuplicate, scenario);
     return scenarioDuplicate;
   }
 
@@ -1569,7 +1674,7 @@ public class ScenarioService {
   }
 
   private void getListOfVariables(Scenario scenario, Scenario scenarioOrigin) {
-    List<Variable> variables = variableService.variablesFromScenario(scenarioOrigin.getId());
+    List<Variable> variables = variableService.variablesOfScenario(scenarioOrigin);
     List<Variable> variableList =
         variables.stream()
             .map(
@@ -1646,6 +1751,8 @@ public class ScenarioService {
     scenario.setObjectives(duplicatedObjectives);
   }
 
+  // -- HEALTH CHECKS --
+
   /**
    * Verify all healthcheck for a given scenario id
    *
@@ -1653,25 +1760,21 @@ public class ScenarioService {
    * @return founded healthcheck list
    */
   @Transactional(readOnly = true)
-  public List<HealthCheck> runChecks(String scenarioId) {
+  public List<HealthCheck> runChecks(TxCtx ctx, String scenarioId) {
     if (scenarioId == null) {
       return null;
     }
 
     List<HealthCheck> healthChecks = new ArrayList<>();
 
-    Scenario scenario = this.scenario(scenarioId);
-    // First, in one query: it also warms the cache the per-inject checks read.
-    List<HealthCheck> revocationChecks = injectService.runRevocationChecks(scenario.getInjects());
+    Scenario scenario = this.scenario(ctx, scenarioId);
 
     // get the healthcheck for each injects, remove duplicate from injects HealthCheck results and
     // add them to the result
     List<HealthCheck> injectsHealthChecks =
         healthCheckUtils.removeDuplicates(
-            scenario.getInjects().stream()
-                .filter(Inject::isEnabled)
-                .flatMap(inject -> injectService.runChecks(inject).stream())
-                .toList());
+            injectService.runChecksOfInjects(
+                scenario.getInjects().stream().filter(Inject::isEnabled).toList()));
 
     // Since Injects healthchecks now have the "Missing Content" (and maybe others) checks details,
     // we dont want them into the Scenario checks.
@@ -1713,8 +1816,18 @@ public class ScenarioService {
             HealthCheck.Detail.EMPTY,
             HealthCheck.Status.ERROR,
             injectsHealthChecks));
-    healthChecks.addAll(revocationChecks);
-    healthChecks.addAll(injectService.runApprovalChecks(scenario.getInjects()));
+    healthChecks.addAll(
+        healthCheckUtils.runInjectsChecksFor(
+            HealthCheck.Type.PAYLOAD,
+            HealthCheck.Detail.REVOKED,
+            HealthCheck.Status.ERROR,
+            injectsHealthChecks));
+    healthChecks.addAll(
+        healthCheckUtils.runInjectsChecksFor(
+            HealthCheck.Type.PAYLOAD_APPROVAL,
+            HealthCheck.Detail.NOT_APPROVED,
+            HealthCheck.Status.ERROR,
+            injectsHealthChecks));
     healthChecks.addAll(healthCheckUtils.runMissingContentChecks(scenario));
     healthChecks.addAll(healthCheckUtils.runTeamsChecks(scenario));
 
@@ -1731,6 +1844,8 @@ public class ScenarioService {
     return healthChecks;
   }
 
+  // -- CREATE STEPS --
+
   private Scenario computeAndCreateScenario(Scenario scenario) {
     computeEmails(scenario);
     this.actionMetricCollector.addScenarioCreatedCount();
@@ -1741,6 +1856,7 @@ public class ScenarioService {
       @NotBlank final String tenantId, @NotNull final ScenarioInput input) {
     Scenario scenario = new Scenario();
     scenario.setUpdateAttributes(input);
+    scenario.setTenant(new Tenant(tenantId));
     scenario.setTags(iterableToSet(this.tagRepository.findAllById(input.getTagIds())));
     if (hasText(input.getCustomDashboard())) {
       scenario.setCustomDashboard(
@@ -1755,5 +1871,13 @@ public class ScenarioService {
               .orElse(null));
     }
     return scenario;
+  }
+
+  /**
+   * The scenarios whose external reference is one of the given STIX ids, newest first, for the XTM
+   * counterpart lookup. Scenarios are grant-managed: the caller filters them by grant.
+   */
+  public List<Scenario> findAllByExternalReferenceIn(Collection<String> externalReferences) {
+    return scenarioRepository.findAllByExternalReferenceInOrderByUpdatedAtDesc(externalReferences);
   }
 }

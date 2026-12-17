@@ -79,6 +79,48 @@ export const simpleLabelTooltip = (theme: Theme): ApexTooltip['custom'] => ({ se
 `);
 };
 
+/**
+ * ApexCharts writes the tooltip title, the tooltip series label and the legend
+ * items as HTML. Category and series names come from user data, so the
+ * formatters below return them as plain text (escaped once).
+ */
+const asHtmlText = (value: unknown): string => sanitizeHtml(Array.isArray(value) ? value.join(' ') : value);
+
+interface TooltipLabelContext {
+  w?: {
+    globals: {
+      isBarHorizontal?: boolean;
+      xLabelFormatter?: (value: number | string, opts?: unknown) => string | string[];
+      yLabelFormatters?: Array<(value: number | string, opts?: unknown) => string | string[]>;
+    };
+  };
+}
+
+// The tooltip title is the text of the axis label ApexCharts would show (its own label formatters know how a numeric
+// position maps back to a category), written once as text.
+const textTooltipTitle = {
+  formatter: (value: number | string, opts?: TooltipLabelContext) => {
+    const globals = opts?.w?.globals;
+    const axisLabelFormatter = globals?.isBarHorizontal ? globals.yLabelFormatters?.[0] : globals?.xLabelFormatter;
+    return asHtmlText(axisLabelFormatter ? axisLabelFormatter(value, opts) : value);
+  },
+};
+
+const textTooltipSeriesLabel = { title: { formatter: (seriesName: string) => (seriesName ? `${asHtmlText(seriesName)}: ` : '') } };
+
+const textLegendLabel = (legendName: string) => asHtmlText(legendName);
+
+/** Tooltip and legend formatters for charts built outside of the option builders below. */
+export const textLabelOptions = () => ({
+  tooltip: {
+    x: textTooltipTitle,
+    y: textTooltipSeriesLabel,
+  },
+  legend: { formatter: textLegendLabel },
+});
+
+const textLabels = textLabelOptions();
+
 export const resultColors = (temp: Temp) => [
   C.deepPurple[temp],
   C.indigo[temp],
@@ -102,6 +144,7 @@ const toolbarOptions = {
 interface LineChartOption {
   theme: Theme;
   isTimeSeries: boolean;
+  // A caller's xFormatter and yFormatter return plain text: the builders escape it where the library writes it as HTML.
   xFormatter?: (value: string) => string | string[];
   yFormatter?: (val: number) => (string | string[]);
   tickAmount?: number | 'dataPoints';
@@ -157,6 +200,7 @@ export const lineChartOptions = ({
       vertical: spacing,
       horizontal: spacingDot5,
     },
+    ...textLabels.legend,
   },
   stroke: { curve: 'smooth' },
   markers: {
@@ -168,7 +212,10 @@ export const lineChartOptions = ({
       sizeOffset: 3,
     },
   },
-  tooltip: { theme: theme.palette.mode },
+  tooltip: {
+    theme: theme.palette.mode,
+    ...textLabels.tooltip,
+  },
   noData: { text: emptyChartText || 'No data to display' },
   xaxis: {
     type: isTimeSeries ? 'datetime' : 'category',
@@ -234,8 +281,14 @@ export const areaChartOptions = (
       },
     }),
   },
-  legend: { show: false },
-  tooltip: { theme: theme.palette.mode },
+  legend: {
+    show: false,
+    ...textLabels.legend,
+  },
+  tooltip: {
+    theme: theme.palette.mode,
+    ...textLabels.tooltip,
+  },
   fill: {
     type: 'gradient',
     gradient: {
@@ -327,6 +380,7 @@ interface VerticalBarsChartOptions {
   isFakeData?: boolean;
   max?: ApexYAxis['max'];
   emptyChartText?: string;
+  // The library writes the result of customTooltip as HTML: it must build escaped markup.
   customTooltip?: CustomTooltipFunction;
   onBarClick?: onBarClickFunction;
   chartColors?: string[];
@@ -398,11 +452,13 @@ export const verticalBarsChartOptions = ({
     },
     onItemClick: { toggleDataSeries: !isFakeData },
     onItemHover: { highlightDataSeries: !isFakeData },
+    ...textLabels.legend,
   },
   tooltip: {
     theme: theme.palette.mode,
     enabled: !isFakeData,
     custom: customTooltip,
+    ...textLabels.tooltip,
   },
   noData: { text: emptyChartText || 'No data to display' },
   xaxis: {
@@ -620,10 +676,12 @@ export const horizontalBarsChartOptions = ({
     },
     onItemClick: { toggleDataSeries: !isFakeData },
     onItemHover: { highlightDataSeries: !isFakeData },
+    ...textLabels.legend,
   },
   tooltip: {
     enabled: !isFakeData,
     theme: theme.palette.mode,
+    ...textLabels.tooltip,
   },
   noData: { text: emptyChartText || 'No data to display' },
   xaxis: {
@@ -692,8 +750,14 @@ export const radarChartOptions = (theme: Theme, labels: string[], chartColors = 
   theme: { mode: theme.palette.mode },
   labels,
   states: { hover: { filter: { type: 'lighten' } } },
-  legend: { show: false },
-  tooltip: { theme: theme.palette.mode },
+  legend: {
+    show: false,
+    ...textLabels.legend,
+  },
+  tooltip: {
+    theme: theme.palette.mode,
+    ...textLabels.tooltip,
+  },
   fill: {
     opacity: 0.2,
     colors: [theme.palette.primary.main],
@@ -787,13 +851,13 @@ export const polarAreaChartOptions = (
       },
       position: legendPosition,
       fontFamily: '"IBM Plex Sans", sans-serif',
-      formatter: (legendName: string) => sanitizeHtml(legendName),
+      formatter: textLegendLabel,
     },
     tooltip: {
       enabled: !isFakeData,
       theme: theme.palette.mode,
       custom: simpleLabelTooltip(theme),
-      y: { title: { formatter: (seriesName: string) => sanitizeHtml(seriesName) } },
+      y: textTooltipSeriesLabel,
     },
     fill: { opacity: isFakeData ? 0.2 : 0.5 },
     stroke: { show: !isFakeData },
@@ -926,7 +990,7 @@ export const donutChartOptions = ({
       enabled: !isFakeData && displayTooltip,
       theme: theme.palette.mode,
       custom: simpleLabelTooltip(theme),
-      y: { title: { formatter: (seriesName: string) => sanitizeHtml(seriesName) } },
+      y: textTooltipSeriesLabel,
     },
     noData: { text: emptyChartText || 'No data to display' },
     legend: {
@@ -939,7 +1003,7 @@ export const donutChartOptions = ({
       fontFamily: '"IBM Plex Sans", sans-serif',
       onItemClick: { toggleDataSeries: !isFakeData },
       onItemHover: { highlightDataSeries: !isFakeData },
-      formatter: (legendName: string) => sanitizeHtml(legendName),
+      formatter: textLegendLabel,
     },
     dataLabels: {
       enabled: !isFakeData && displayLabels,

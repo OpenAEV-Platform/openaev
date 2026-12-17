@@ -2,9 +2,16 @@ package io.openaev.utils.fixtures;
 
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.Tenant;
 import java.util.UUID;
 
 public class FindingFixture {
+
+  private static Finding newFinding() {
+    Finding finding = new Finding();
+    finding.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+    return finding;
+  }
 
   public static final String TEXT_FIELD = "text_field";
   public static final String IPV6_FIELD = "ipv6_field";
@@ -14,13 +21,22 @@ public class FindingFixture {
   public static final String CREDENTIALS_USERNAME = "admin";
   public static final String CREDENTIALS_PASSWORD = "motdepasse";
 
+  /** The contract output field an occurrence of a fixture finding of this type is recorded with. */
+  public static String defaultFieldOf(ContractOutputType type) {
+    return switch (type) {
+      case IPv6 -> IPV6_FIELD;
+      case Credentials -> CREDENTIALS_FIELD;
+      case PasswordPolicy -> PASSWORD_POLICY_FIELD;
+      case KerberoastableAccount, AsreproastableAccount -> ACCOUNT_FIELD;
+      default -> TEXT_FIELD;
+    };
+  }
+
   public static Finding createDefaultTextFinding() {
-    Finding finding = new Finding();
+    Finding finding = newFinding();
     finding.setType(ContractOutputType.Text);
     finding.setName("Text");
-    finding.setField(TEXT_FIELD);
     finding.setValue("text_value");
-    finding.setLabels(new String[] {"reconnaissance phase"});
     return finding;
   }
 
@@ -34,20 +50,17 @@ public class FindingFixture {
     String cveName =
         "CVE-%d-%d"
             .formatted(Math.round(Math.random() * 1000), Math.round(Math.random() * 1000000));
-    Finding finding = new Finding();
+    Finding finding = newFinding();
     finding.setType(ContractOutputType.CVE);
     finding.setName("vulnerability");
-    finding.setField(TEXT_FIELD);
     finding.setValue(cveName);
-    finding.setLabels(new String[] {"reconnaissance phase"});
     return finding;
   }
 
   public static Finding createDefaultIPV6Finding() {
-    Finding finding = new Finding();
+    Finding finding = newFinding();
     finding.setType(ContractOutputType.IPv6);
     finding.setName("Ipv6");
-    finding.setField(IPV6_FIELD);
     finding.setValue("2001:0000:130F:0000:0000:09C0:876A:130B");
     return finding;
   }
@@ -59,10 +72,9 @@ public class FindingFixture {
   }
 
   public static Finding createDefaultFindingCredentials() {
-    Finding finding = new Finding();
+    Finding finding = newFinding();
     finding.setType(ContractOutputType.Credentials);
     finding.setName("Credentials");
-    finding.setField(CREDENTIALS_FIELD);
     finding.setValue("admin:admin");
     return finding;
   }
@@ -79,28 +91,25 @@ public class FindingFixture {
   }
 
   public static Finding createDefaultPasswordPolicyFinding() {
-    Finding finding = new Finding();
+    Finding finding = newFinding();
     finding.setType(ContractOutputType.PasswordPolicy);
     finding.setName("Password policy");
-    finding.setField(PASSWORD_POLICY_FIELD);
     finding.setValue("Minimum password length: 8");
     return finding;
   }
 
   public static Finding createDefaultKerberoastableAccountFinding() {
-    Finding finding = new Finding();
+    Finding finding = newFinding();
     finding.setType(ContractOutputType.KerberoastableAccount);
     finding.setName("Kerberoastable account");
-    finding.setField(ACCOUNT_FIELD);
     finding.setValue("svc_sqlserver");
     return finding;
   }
 
   public static Finding createDefaultAsreproastableAccountFinding() {
-    Finding finding = new Finding();
+    Finding finding = newFinding();
     finding.setType(ContractOutputType.AsreproastableAccount);
     finding.setName("AS-REP roastable account");
-    finding.setField(ACCOUNT_FIELD);
     finding.setValue("jdoe_nopreauth");
     return finding;
   }

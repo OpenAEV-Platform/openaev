@@ -6,8 +6,6 @@ import { type SyntheticEvent, useEffect, useState } from 'react';
 import { type FieldValues, FormProvider, type Resolver, type SubmitHandler, useForm, useWatch } from 'react-hook-form';
 import { z, type ZodTypeAny } from 'zod';
 
-import { isThreatArsenalNameAvailable } from '../../../actions/threat_arsenals/threatArsenal-actions';
-import LockedFields from '../../../components/common/LockedFields';
 import Tabs, { type TabsEntry } from '../../../components/common/tabs/Tabs';
 import useTabs from '../../../components/common/tabs/useTabs';
 import { useFormatter } from '../../../components/i18n';
@@ -16,16 +14,19 @@ import { type ThreatArsenalActionCreateCustomInput } from '../../../utils/api-ty
 import useEnterpriseEdition from '../../../utils/hooks/useEnterpriseEdition';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import EEChip from '../common/entreprise_edition/EEChip';
+import { defaultPayloadExpectations } from '../common/injects/expectations/Expectation';
 import { CONTRACT_OUTPUT_ELEMENT_TYPE_KEYS } from '../findings/ContractOutputElementType';
 import { hasSpecificDirtyFieldAI, trackedFields } from '../payloads/utils/payloadFormToPayloadInput';
-import { type ThreatArsenalActionFormValues } from './actionFormValues';
+import FiligranValuesContext from './customization/FiligranValuesContext';
+import LockedFields from './customization/LockedFields';
 import CommandsFormTab from './form/CommandsFormTab';
 import GeneralFormTab from './form/GeneralFormTab';
 import OutputFormTab from './form/OutputFormTab';
 import RemediationFormTabs from './form/RemediationFormTabs';
+import { type ActionFormValues } from './utils/actionFormValues';
 import { useSnapshotRemediation } from './utils/useSnapshotRemediation';
-import VariantBaseContext from './variants/VariantBaseContext';
 
 /**
  * Payload drafts: the editor works on a draft. "Save draft" keeps the form as it is, unchecked (a
@@ -49,9 +50,9 @@ interface Props {
   onSubmit: SubmitHandler<ThreatArsenalActionCreateCustomInput>;
   handleClose: () => void;
   editing: boolean;
-  initialValues?: ThreatArsenalActionFormValues;
-  // Customizing a catalogue payload: only the fields a variant may change stay editable.
-  baseValues?: ThreatArsenalActionFormValues;
+  initialValues?: ActionFormValues;
+  // A customized copy: only what it may change stays editable.
+  filigranValues?: ActionFormValues;
   draft?: ThreatArsenalDraftMode;
 }
 
@@ -59,7 +60,7 @@ const ThreatArsenalActionForm = ({
   onSubmit,
   handleClose,
   editing,
-  baseValues,
+  filigranValues,
   draft,
   initialValues = {
     action_id: '',
@@ -67,7 +68,6 @@ const ThreatArsenalActionForm = ({
     action_type: '',
     action_name: '',
     action_platforms: [],
-    action_expectations: ['PREVENTION', 'DETECTION'],
     action_expected_security_platforms: {},
     action_description: '',
     command_executor: '',
@@ -95,6 +95,7 @@ const ThreatArsenalActionForm = ({
     setEEFeatureDetectedInfo,
   } = useEnterpriseEdition();
   const { snapshot } = useSnapshotRemediation();
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   type ThreatArsenalActionCreateInput = z.infer<typeof schema>;
 
   const regexGroupObject = z.object({
@@ -148,7 +149,7 @@ const ThreatArsenalActionForm = ({
     action_tags: z.string().array().optional(),
     // action_domains: z.array(domainZodObject).refine(arr => arr.length > 0, t('Should not be empty')).describe('General-tab'),
     action_domains: z.string().array().refine(arr => arr.length > 0, t('Should not be empty')).describe('General-tab'),
-    action_expectations: z.enum(['PREVENTION', 'DETECTION', 'VULNERABILITY', 'MANUAL', 'TEXT', 'CHALLENGE', 'DOCUMENT', 'ARTICLE']).array(),
+    action_expectations: z.enum(['PREVENTION', 'DETECTION', 'LOGGING', 'VULNERABILITY', 'MANUAL', 'TEXT', 'CHALLENGE', 'DOCUMENT', 'ARTICLE']).array(),
     // Bound per-expectation by ExpectationSecurityPlatformsField, whose Controllers
     // may leave freshly mounted entries as `undefined` before the user touches them.
     // Normalise (drop undefined/empty scopes) so an untouched form still validates.
@@ -215,7 +216,11 @@ const ThreatArsenalActionForm = ({
   const methods = useForm<ThreatArsenalActionCreateCustomInput>({
     mode: 'onTouched',
     resolver: zodResolver(schema) as Resolver<ThreatArsenalActionCreateCustomInput>,
-    defaultValues: initialValues,
+    // A new payload gets its default expectations here, where the preview feature can be read.
+    defaultValues: {
+      ...initialValues,
+      action_expectations: initialValues.action_expectations ?? defaultPayloadExpectations(isLoggingEnabled),
+    },
   });
   const {
     handleSubmit,
@@ -266,11 +271,11 @@ const ThreatArsenalActionForm = ({
       </Box>
     ),
   }];
-  const customizing = baseValues !== undefined;
-  // A new action is its first version: published at once with "Approve content", sent otherwise.
+  const { currentTab, handleChangeTab } = useTabs(tabEntries[0].key);
+
+  // A new action is its first version: published at once with "Approve content", sent for approval otherwise.
   const canApprove = useAbility().can(ACTIONS.APPROVE, SUBJECTS.THREAT_ARSENALS);
   let submitLabel = editing ? t('Update') : t(canApprove ? 'Publish version' : 'Send for approval');
-  if (customizing) submitLabel = t('Save');
   if (draft) submitLabel = draft.publishLabel;
   const [savingDraft, setSavingDraft] = useState(false);
   useEffect(() => {
@@ -291,7 +296,6 @@ const ThreatArsenalActionForm = ({
       setSavingDraft(false);
     }
   };
-  const { currentTab, handleChangeTab } = useTabs(customizing ? 'Commands' : tabEntries[0].key);
 
   const focusFirstErrorTab = () => {
     const fields = Object.keys(
@@ -314,14 +318,6 @@ const ThreatArsenalActionForm = ({
     const isValid = await methods.trigger();
     if (!isValid) {
       focusFirstErrorTab();
-      return;
-    }
-    const nameAvailable = customizing || await isThreatArsenalNameAvailable(methods.getValues('action_name'), initialValues.action_id)
-      .then(response => response.data as boolean)
-      .catch(() => true);
-    if (!nameAvailable) {
-      methods.setError('action_name', { message: t('A payload with this name already exists') });
-      handleChangeTab('General');
       return;
     }
     await handleSubmit(onSubmit as SubmitHandler<FieldValues>)(e);
@@ -360,7 +356,7 @@ const ThreatArsenalActionForm = ({
 
   return (
     <>
-      <VariantBaseContext.Provider value={baseValues ?? null}>
+      <FiligranValuesContext.Provider value={filigranValues ?? null}>
         <FormProvider {...methods}>
           <form
             style={{
@@ -387,15 +383,15 @@ const ThreatArsenalActionForm = ({
             )}
 
             {currentTab === 'Output' && (
-              <LockedFields locked={customizing}><OutputFormTab /></LockedFields>
+              <LockedFields><OutputFormTab /></LockedFields>
             )}
 
             {currentTab === 'Remediation' && (
-              <LockedFields locked={customizing}><RemediationFormTabs actionId={initialValues?.action_id} /></LockedFields>
+              <LockedFields><RemediationFormTabs actionId={initialValues?.action_id} /></LockedFields>
             )}
 
             {/* In-flow action buttons right after the form content, like every
-              other drawer form in the app (no bottom-pinned footer). */}
+                other drawer form in the app (no bottom-pinned footer). */}
             <div style={{
               display: 'flex',
               justifyContent: 'flex-end',
@@ -429,7 +425,7 @@ const ThreatArsenalActionForm = ({
             </div>
           </form>
         </FormProvider>
-      </VariantBaseContext.Provider>
+      </FiligranValuesContext.Provider>
     </>
   );
 };

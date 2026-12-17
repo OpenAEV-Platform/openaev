@@ -1,0 +1,15 @@
+# Gated tables with no test class marked @CoversTenantIsolation, read by TenantIsolationCoverageArchTest.
+#
+# The gate requires every gated tenant table (every tenant table but the self-isolated ones) to be covered
+# by a class that is runnable, runs on the real stack, seeds two tenants and asserts a cross-tenant refusal
+# on the table itself: a read, write or delete of the other tenant's row is refused, not reached through a
+# parent row. A table that no class meets that bar yet is named here.
+#
+# A line whose table becomes covered, or stops being gated, fails the gate and is removed in the same
+# change, and the line count is frozen by TenantIsolationCoverageArchTest.BASELINE_SIZE. A line is added
+# only when a review finds that the class marked for a table does not assert the refusal on the table
+# itself, and that class loses its marker in the same change. A new tenant table brings its isolation test
+# with it.
+#
+# Format: <table> | <what the existing tests lack> | <why the table is on the list>
+organizations | no class marked @CoversTenantIsolation asserts a cross-tenant refusal on organizations | the isolation work on this table is tracked in #7906, which is the change to mark its isolation test

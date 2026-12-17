@@ -74,7 +74,7 @@ const TriggerSubscribeButton: FunctionComponent<Props> = ({
         notification_trigger_name: `${t('Instance trigger:')} ${resourceName}`,
         notification_trigger_type: 'LIVE',
         notification_trigger_resource_type: resourceType,
-        notification_trigger_event_types: eventTypesOf(resourceType) as NotificationTriggerInput['notification_trigger_event_types'],
+        notification_trigger_event_types: eventTypesOf(resourceType),
         notification_trigger_instance_id: resourceId,
         notification_trigger_notifiers: uiNotifier ? [uiNotifier.notifier_id] : [],
       }).then((created: { data: NotificationTriggerOutput }) => {

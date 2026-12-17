@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ExerciseTeamUserRepository;
 import io.openaev.database.repository.InjectRepository;
@@ -37,7 +36,6 @@ import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
-import jakarta.servlet.ServletException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -55,16 +53,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(PER_CLASS)
 @Transactional
-// Arms teams for this class so the main team API is exercised on v2 isolation, which the test
-// classpath otherwise switches off entirely (it declares no active-tables line). Only teams is
-// armed: the control for any measurement on this class is the same list minus teams.
-@TestPropertySource(properties = "openaev.tenant.active-tables=teams")
 class TeamApiTest extends IntegrationTest {
 
   private static final String SEARCH_INPUT = "search input";
@@ -108,17 +101,14 @@ class TeamApiTest extends IntegrationTest {
   }
 
   @DisplayName(
-      "Given no ambient tenant on the non-prefixed route, should create the team under the default tenant")
+      "Given a single-tenant caller on the non-prefixed route, should create the team under the default tenant")
   @Test
   @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-  void given_noAmbientTenantOnNonPrefixedRoute_should_createTeamUnderDefaultTenant()
+  void given_singleTenantCallerOnNonPrefixedRoute_should_createTeamUnderDefaultTenant()
       throws Exception {
     // --PREPARE--
-    // TenantInterceptor never sets an ambient tenant for this route: reproduce that thread state
-    // instead of relying on the test fixture's DefaultTenantExtension. The write tenant now comes
-    // from the request scope, which for this single-tenant caller is the default tenant, so the
-    // outcome is the same and no longer depends on the listener's fallback.
-    TenantContext.clearCurrentTenant();
+    // The write tenant comes from the request scope, which for this single-tenant caller is the
+    // default tenant.
     TeamCreateInput teamInput = createTeam();
 
     // --EXECUTE--
@@ -274,6 +264,8 @@ class TeamApiTest extends IntegrationTest {
     Team team = createTeamWithName("team-audience-sync");
     team.setUsers(new ArrayList<>(List.of(keptUser, removedUser)));
     team = this.teamRepository.save(team);
+    // Players of a team are members of the team's tenant.
+    this.tenantIsolationHelper.attachUserToTenant(keptUser.getId(), team.getTenant().getId());
     this.tenantIsolationHelper.grantCapabilitiesInTenant(
         team.getTenant().getId(),
         Set.of(Capability.MANAGE_TEAMS_AND_PLAYERS, Capability.ACCESS_TEAMS_AND_PLAYERS));
@@ -340,6 +332,83 @@ class TeamApiTest extends IntegrationTest {
             scenario.getId(), team.getId(), removedUser.getId()));
   }
 
+  @DisplayName(
+      "Given a submitted player who is a member of another tenant only, should keep them out of the"
+          + " team and of its simulation and scenario audiences")
+  @Test
+  @WithMockUser(
+      withCapabilities = {Capability.MANAGE_TEAMS_AND_PLAYERS, Capability.ACCESS_TEAMS_AND_PLAYERS})
+  void given_submittedPlayerOfAnotherTenantOnly_should_excludeThemFromTeamAndAudiences()
+      throws Exception {
+    // -- PREPARE --
+    User member = this.userRepository.save(UserFixture.getUserWithDefaultEmail());
+    User outsider = this.userRepository.save(UserFixture.getUserWithDefaultEmail());
+    Team team = createTeamWithName("team-players-outsider");
+    team.setUsers(new ArrayList<>(List.of(member, outsider)));
+    team = this.teamRepository.save(team);
+    String teamTenantId = team.getTenant().getId();
+    String otherTenantId = this.tenantIsolationHelper.createTenant("team-players-other").getId();
+    this.tenantIsolationHelper.attachUserToTenant(member.getId(), teamTenantId);
+    this.tenantIsolationHelper.attachUserToTenant(outsider.getId(), otherTenantId);
+    this.tenantIsolationHelper.grantCapabilitiesInTenant(
+        teamTenantId,
+        Set.of(Capability.MANAGE_TEAMS_AND_PLAYERS, Capability.ACCESS_TEAMS_AND_PLAYERS));
+
+    Exercise exercise =
+        this.exerciseService.createExercise(ExerciseFixture.getExercise(List.of(team)));
+    Scenario scenario =
+        this.scenarioRepository.save(ScenarioFixture.getScenario(List.of(team), null));
+    for (User user : List.of(member, outsider)) {
+      ExerciseTeamUser exerciseTeamUser =
+          ExerciseTeamUserFixture.createExerciseTeamUser(exercise, team, user);
+      exerciseTeamUser.getCompositeId().setExerciseId(exercise.getId());
+      exerciseTeamUser.getCompositeId().setTeamId(team.getId());
+      exerciseTeamUser.getCompositeId().setUserId(user.getId());
+      this.exerciseTeamUserRepository.save(exerciseTeamUser);
+      ScenarioTeamUser scenarioTeamUser = new ScenarioTeamUser();
+      scenarioTeamUser.setScenario(scenario);
+      scenarioTeamUser.setTeam(team);
+      scenarioTeamUser.setUser(user);
+      scenarioTeamUser.getCompositeId().setScenarioId(scenario.getId());
+      scenarioTeamUser.getCompositeId().setTeamId(team.getId());
+      scenarioTeamUser.getCompositeId().setUserId(user.getId());
+      this.scenarioTeamUserRepository.save(scenarioTeamUser);
+    }
+
+    UpdateUsersTeamInput input = new UpdateUsersTeamInput();
+    input.setUserIds(List.of(member.getId(), outsider.getId()));
+
+    // -- EXECUTE --
+    mvc.perform(
+            put("/api/tenants/" + teamTenantId + "/teams/" + team.getId() + "/players")
+                .content(asJsonString(input))
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .with(csrf()))
+        .andExpect(status().is2xxSuccessful());
+
+    // -- ASSERT --
+    entityManager.flush();
+    List<?> teamUserIds =
+        entityManager
+            .createNativeQuery("SELECT user_id FROM users_teams WHERE team_id = :teamId")
+            .setParameter("teamId", team.getId())
+            .getResultList();
+    assertEquals(List.of(member.getId()), teamUserIds);
+    assertTrue(
+        this.exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
+            exercise.getId(), team.getId(), member.getId()));
+    assertFalse(
+        this.exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
+            exercise.getId(), team.getId(), outsider.getId()));
+    assertTrue(
+        this.scenarioTeamUserRepository.existsByScenarioIdAndTeamIdAndUserId(
+            scenario.getId(), team.getId(), member.getId()));
+    assertFalse(
+        this.scenarioTeamUserRepository.existsByScenarioIdAndTeamIdAndUserId(
+            scenario.getId(), team.getId(), outsider.getId()));
+  }
+
   @DisplayName("Given valid team ID and input, should upsert team successfully")
   @Test
   @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
@@ -396,38 +465,76 @@ class TeamApiTest extends IntegrationTest {
     assertEquals(TEAM_NAME, JsonPath.read(response, "$.team_name"));
   }
 
-  @DisplayName("Given contextual team input with multiple exercise, should throw an exception")
+  @DisplayName(
+      "Given contextual team input naming several simulations, should answer 400 on the plain route")
   @Test
   @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-  void given_contextualTeamWithMultipleExercise_should_throwAnException() {
+  void given_contextualTeamWithMultipleExercise_should_answer400OnPlainRoute() throws Exception {
     // -- PREPARE --
+    TeamCreateInput teamInput = contextualTeamNamingTwoSimulations();
+
+    // --EXECUTE--
+    String response =
+        mvc.perform(
+                post(TEAM_URI + "/upsert")
+                    .content(asJsonString(teamInput))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().isBadRequest())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    // --ASSERT--
+    assertEquals(
+        "Contextual team can only be associated to one exercise",
+        JsonPath.read(response, "$.message"));
+    assertTrue(
+        teamRepository
+            .findByNameAndTenantIdIn(CONTEXTUAL_TEAM_NAME, Set.of(Tenant.DEFAULT_TENANT_UUID))
+            .isEmpty());
+  }
+
+  @DisplayName(
+      "Given contextual team input naming several simulations, should answer 400 on the tenant route")
+  @Test
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  void given_contextualTeamWithMultipleExercise_should_answer400OnTenantRoute() throws Exception {
+    // -- PREPARE --
+    TeamCreateInput teamInput = contextualTeamNamingTwoSimulations();
+
+    // --EXECUTE--
+    String response =
+        mvc.perform(
+                post("/api/tenants/" + Tenant.DEFAULT_TENANT_UUID + "/teams/upsert")
+                    .content(asJsonString(teamInput))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().isBadRequest())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    // --ASSERT--
+    assertEquals(
+        "Contextual team can only be associated to one exercise",
+        JsonPath.read(response, "$.message"));
+    assertTrue(
+        teamRepository
+            .findByNameAndTenantIdIn(CONTEXTUAL_TEAM_NAME, Set.of(Tenant.DEFAULT_TENANT_UUID))
+            .isEmpty());
+  }
+
+  private TeamCreateInput contextualTeamNamingTwoSimulations() {
     Exercise exercise1 = ExerciseFixture.getExercise();
     exercise1.setName("exercise 1");
     exercise1 = this.exerciseService.createExercise(exercise1);
     Exercise exercise2 = ExerciseFixture.getExercise();
     exercise2.setName("exercise 2");
     exercise2 = this.exerciseService.createExercise(exercise2);
-
-    TeamCreateInput teamInput =
-        createContextualExerciseTeam(List.of(exercise1.getId(), exercise2.getId()));
-
-    // --EXECUTE--
-    Exception exception =
-        assertThrows(
-            ServletException.class,
-            () ->
-                mvc.perform(
-                    post(TEAM_URI + "/upsert")
-                        .content(asJsonString(teamInput))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .accept(MediaType.APPLICATION_JSON)
-                        .with(csrf())));
-
-    String expectedMessage = "Contextual team can only be associated to one exercise";
-    String actualMessage = exception.getMessage();
-
-    // --ASSERT--
-    assertTrue(actualMessage.contains(expectedMessage));
+    return createContextualExerciseTeam(List.of(exercise1.getId(), exercise2.getId()));
   }
 
   @DisplayName("Given a team linked to injects, should delete the team and keep the injects")
@@ -964,9 +1071,10 @@ class TeamApiTest extends IntegrationTest {
       // is written with a native insert rather than through inject.setTeams(teamRepository
       // .findById(...)): on an active teams table that read runs on the bare test thread, which
       // has no scope, so the row the test just seeded is invisible to it.
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       Inject inject =
-          getInjectForEmailContract(injectorContractFixture.getWellKnownSingleEmailContract());
+          getInjectForEmailContract(
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantX.getId()));
+      inject.setTenant(new Tenant(tenantX.getId()));
       injectRepository.save(inject);
       linkTeamToInject(teamId, inject.getId());
 
@@ -1016,9 +1124,10 @@ class TeamApiTest extends IntegrationTest {
       // is written with a native insert rather than through inject.setTeams(teamRepository
       // .findById(...)): on an active teams table that read runs on the bare test thread, which
       // has no scope, so the row the test just seeded is invisible to it.
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       Inject inject =
-          getInjectForEmailContract(injectorContractFixture.getWellKnownSingleEmailContract());
+          getInjectForEmailContract(
+              injectorContractFixture.getWellKnownSingleEmailContract(tenantX.getId()));
+      inject.setTenant(new Tenant(tenantX.getId()));
       injectRepository.save(inject);
       linkTeamToInject(teamId, inject.getId());
 
@@ -1045,9 +1154,8 @@ class TeamApiTest extends IntegrationTest {
         "Given the non-prefixed route selecting a tenant by header, should create the team in that"
             + " tenant")
     @Test
-    // Admin so the capability check, which still resolves the caller's role in the AMBIENT tenant,
-    // cannot be what this test measures; member of the default tenant too so the header selector
-    // narrows a genuinely multi-tenant caller.
+    // Admin so the capability check cannot be what this test measures; member of the default
+    // tenant too so the header selector narrows a genuinely multi-tenant caller.
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_headerRouteSelectingTenantX_should_createTeamInTenantX() throws Exception {
       // --PREPARE--
@@ -1055,9 +1163,7 @@ class TeamApiTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCapabilities(
               "Tenant X",
               Set.of(Capability.MANAGE_TEAMS_AND_PLAYERS, Capability.ACCESS_TEAMS_AND_PLAYERS));
-      // The fixture leaves the default tenant on the thread while the header pins tenant X: that
-      // divergence is the whole point, the listener's fallback and the request scope disagree.
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
+      // The header pins tenant X while the listener's fallback is the default tenant.
       TeamCreateInput teamInput = createTeam();
       teamInput.setName("HeaderRouteTeam");
 
@@ -1107,9 +1213,7 @@ class TeamApiTest extends IntegrationTest {
           .executeUpdate();
       entityManager.flush();
       entityManager.clear();
-      // The fixture leaves the default tenant on the thread, which is exactly the mismatch under
-      // test: the ambient tenant owns the row while the request scope pins another tenant.
-      assertEquals(Tenant.DEFAULT_TENANT_UUID, TenantContext.getCurrentTenant());
+      // The default tenant owns the row while the request scope pins another tenant.
 
       // --EXECUTE--
       int responseStatus =
@@ -1126,8 +1230,8 @@ class TeamApiTest extends IntegrationTest {
       assertEquals(
           HttpStatus.NOT_FOUND.value(),
           responseStatus,
-          "the by-id read must be keyed on the request scope, not on the ambient tenant the"
-              + " non-prefixed route never sets in production");
+          "the by-id read must be keyed on the request scope, not on the default tenant the"
+              + " fixtures stamp on the row");
     }
 
     private String persistedTenantId(String teamId) {

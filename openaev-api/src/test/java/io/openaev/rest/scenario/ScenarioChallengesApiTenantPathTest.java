@@ -1,5 +1,6 @@
 package io.openaev.rest.scenario;
 
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -7,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -43,9 +45,12 @@ class ScenarioChallengesApiTenantPathTest extends IntegrationTest {
 
   @BeforeEach
   void seedTenantAndScenario() throws Exception {
-    tenantId = tenantHelper.createTenantWithCurrentUser("scenario-challenges-tenant").getId();
-    when(scenarioRepository.findByIdAndTenantId(anyString(), anyString()))
-        .thenReturn(Optional.of(new Scenario()));
+    Tenant tenant = tenantHelper.createTenantWithCurrentUser("scenario-challenges-tenant");
+    tenantId = tenant.getId();
+    Scenario scenario = new Scenario();
+    scenario.setTenant(tenant);
+    when(scenarioRepository.findByIdAndTenantIdIn(anyString(), anyCollection()))
+        .thenReturn(Optional.of(scenario));
   }
 
   @Test

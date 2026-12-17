@@ -1,6 +1,7 @@
 package io.openaev.scheduler;
 
 import static io.openaev.scheduler.jobs.AgentInactivityMonitorJob.AGENT_INACTIVITY_MONITOR_TRIGGER;
+import static io.openaev.scheduler.jobs.AssetFreshnessJob.ASSET_FRESHNESS_TRIGGER;
 import static io.openaev.scheduler.jobs.CredentialConnectivityCheckJob.CREDENTIAL_CONNECTIVITY_CHECK_TRIGGER;
 import static io.openaev.scheduler.jobs.EngineDeletionReplayJob.ENGINE_DELETION_REPLAY_TRIGGER;
 import static io.openaev.scheduler.jobs.ExecutionTraceRetentionJob.EXECUTION_TRACE_RETENTION_TRIGGER;
@@ -14,6 +15,7 @@ import static org.quartz.CronScheduleBuilder.cronSchedule;
 import static org.quartz.SimpleScheduleBuilder.*;
 import static org.quartz.TriggerBuilder.newTrigger;
 
+import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import org.quartz.SimpleScheduleBuilder;
 import org.quartz.Trigger;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,18 +32,39 @@ public class PlatformTriggers {
 
   private PlatformJobDefinitions platformJobs;
 
+  private ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
+
   @Value("${openaev.cron.config.steps.delay.queue.polling.interval:10000}")
   private int stepDelayQueue;
 
   @Value("${openaev.cron.config.agent.inactivity.monitor.interval:5}")
   private int agentInactivityMonitorIntervalMinutes;
 
-  @Value("${openaev.credentials.status-validation.cron:0 */6 * * * ?}")
+  @Value("${openaev.cron.config.asset.freshness.interval:60}")
+  private int assetFreshnessIntervalMinutes;
+
+  @Value("${openaev.credentials.status-validation.cron:0 0 */6 * * ?}")
   private String credentialsConnectivityCheckCron;
 
   @Autowired
   public void setPlatformJobs(PlatformJobDefinitions platformJobs) {
     this.platformJobs = platformJobs;
+  }
+
+  @Autowired
+  public void setExpectationsExpirationManagerConfig(
+      ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig) {
+    this.expectationsExpirationManagerConfig = expectationsExpirationManagerConfig;
+  }
+
+  @Bean
+  @Profile("!test")
+  public Trigger expectationsExpirationTrigger() {
+    return newTrigger()
+        .forJob(platformJobs.getExpectationsExpiration())
+        .withIdentity("ExpectationsExpirationTrigger")
+        .withSchedule(repeatSecondlyForever(expectationsExpirationManagerConfig.getInterval()))
+        .build();
   }
 
   @Bean
@@ -136,6 +159,17 @@ public class PlatformTriggers {
             simpleSchedule()
                 .withIntervalInMinutes(agentInactivityMonitorIntervalMinutes)
                 .repeatForever())
+        .build();
+  }
+
+  @Bean
+  @Profile("!test")
+  public Trigger assetFreshnessTrigger() {
+    return newTrigger()
+        .forJob(this.platformJobs.assetFreshnessJobDetail())
+        .withIdentity(ASSET_FRESHNESS_TRIGGER)
+        .withSchedule(
+            simpleSchedule().withIntervalInMinutes(assetFreshnessIntervalMinutes).repeatForever())
         .build();
   }
 

@@ -1,7 +1,7 @@
 import { fromJS, List, Map, OrderedMap } from 'immutable';
-import * as R from 'ramda';
 
 import * as Constants from '../constants/ActionTypes';
+import { omit } from '../utils/object';
 
 export const entitiesInitializer = Map({
   entities: Map({
@@ -142,6 +142,7 @@ const mergeDeepOverwriteLists = (a: any, b: any, deep = 0) => {
  * These are preserved when switching tenant so the user session is not lost.
  */
 const PLATFORM_ENTITIES = [
+  'publicPlatformParameters',
   'platformParameters',
   'users',
   'tokens',
@@ -165,7 +166,7 @@ const referential = (state: any = Map({}), action: any = {}) => {
           firstValue['setting_value'],
         );
       } else {
-        const merged = mergeDeepOverwriteLists(state, fromJS(R.dissoc('result', action.payload)));
+        const merged = mergeDeepOverwriteLists(state, fromJS(omit(action.payload, ['result'])));
         return applyLruEviction(merged, action);
       }
     }

@@ -1,6 +1,7 @@
 package io.openaev.rest.scenario.response;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.openaev.api.users.dto.UserSimple;
 import io.openaev.rest.kill_chain_phase.response.KillChainPhaseOutput;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -55,19 +56,9 @@ public class ScenarioOutput {
   @Schema(description = "Type affinity of the scenario")
   private String typeAffinity;
 
-  @Schema(description = "Id of the scenario author (user or organization)")
-  @JsonProperty("scenario_author")
-  private String author;
-
-  @Schema(
-      description =
-          "Name of the scenario author: the user who made it or the publishing organization")
-  @JsonProperty("scenario_author_name")
-  private String authorName;
-
-  @Schema(description = "Type of the scenario author: user or organization")
-  @JsonProperty("scenario_author_type")
-  private String authorType;
+  @JsonProperty("scenario_version")
+  @Schema(description = "Catalogue version installed, empty for a scenario of the tenant")
+  private String catalogVersion;
 
   @JsonProperty("scenario_external_url")
   @Schema(description = "External URL of the scenario")
@@ -92,11 +83,6 @@ public class ScenarioOutput {
   @JsonProperty("scenario_message_footer")
   @Schema(description = "Footer of the scenario")
   private String footer;
-
-  @JsonProperty("scenario_mail_from")
-  @NotBlank
-  @Schema(description = "From value of the scenario")
-  private String from;
 
   @JsonProperty("scenario_mail_from_name")
   @Schema(description = "Sender display name of the scenario")
@@ -164,15 +150,13 @@ public class ScenarioOutput {
   @Schema(description = "Workflow ID associated with the scenario")
   private String workflowId;
 
-  @JsonProperty("scenario_catalog_id")
-  @Schema(description = "Catalogue scenario this one was installed from")
-  private String catalogId;
-
-  @JsonProperty("scenario_version")
-  @Schema(description = "Installed catalogue version")
-  private String version;
-
   @JsonProperty("scenario_autonomous")
   @Schema(description = "Whether the scenario is an autonomous (AI-driven) attack-path scenario")
   private boolean autonomous;
+
+  // Not "scenario_scheduled_by": the Scenario entity sends the bare user id under that key, and
+  // both shapes merge into the same frontend store entry.
+  @JsonProperty("scenario_scheduled_by_user")
+  @Schema(description = "User who last configured the scenario's recurrence")
+  private UserSimple scheduledBy;
 }

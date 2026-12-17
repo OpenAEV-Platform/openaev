@@ -1,0 +1,30 @@
+name: "[Core] Validate feature deploy env"
+
+# Tests of .github/scripts/feature-deploy-env.js, which validates the env block a PR description
+# gives its feature branch deployment before the values reach the staging platform.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/scripts/feature-deploy-env*.js'
+  push:
+    branches: [main]
+    paths:
+      - '.github/scripts/feature-deploy-env*.js'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: "Test the env block rules"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Run the tests
+        run: node --test .github/scripts/feature-deploy-env.test.js

@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Injector;
@@ -45,8 +44,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -57,21 +54,14 @@ import org.springframework.test.web.servlet.ResultActions;
  * responses, so saving it unchanged replaced the tags with nothing. Each test reads a platform,
  * sends the response back as it came, and checks the links in the database.
  *
- * <p>The tests run with the production list of isolated tables. The class is deliberately NOT
- * {@code @Transactional}: a rolled-back test transaction never commits, so the tenant-local scope
- * would stay alive through serialization and mask the failure. Seeding and cleanup run in committed
- * transactions scoped to the test tenant, and the database checks read the link columns directly,
- * outside any scope.
+ * <p>The class is deliberately NOT {@code @Transactional}: a rolled-back test transaction never
+ * commits, so the tenant-local scope would stay alive through serialization and mask the failure.
+ * Seeding and cleanup run in committed transactions scoped to the test tenant, and the database
+ * checks read the link columns directly, outside any scope.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Security platform endpoints keep their links across a read and an unchanged save")
 class SecurityPlatformLinksRoundTripTenantScopeTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;

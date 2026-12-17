@@ -1,6 +1,5 @@
 package io.openaev.database.helper;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.InjectorContract;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -39,23 +38,40 @@ public class InjectorContractRepositoryHelper {
    * @param platformArchitecturePairs a list of platform-architecture pairs to filter the contracts,
    *     formatted as "Platform:Architecture" (e.g., "Linux:x86_64", "macOS:arm64")
    * @param limit the maximum number of results to return
+   * @param tenantId the tenant to search in, resolved by the caller from a known parent (the
+   *     scenario the generated injects will belong to), not from the request's ambient scope: the
+   *     caller can be a member of several tenants, and a candidate contract picked outside the
+   *     scenario's own tenant would violate the inject-contract composite foreign key once the
+   *     inject is attributed to the scenario's tenant
    * @return a list of matching {@link InjectorContract} objects, randomly ordered
    */
   public List<InjectorContract> searchInjectorContractsByAttackPatternAndEnvironment(
-      String attackPatternExternalId, List<String> platformArchitecturePairs, Integer limit) {
+      String attackPatternExternalId,
+      List<String> platformArchitecturePairs,
+      Integer limit,
+      String tenantId) {
     StringBuilder sql =
         new StringBuilder(
             "SELECT ic.* FROM injectors_contracts ic "
                 + "JOIN payloads p ON ic.injector_contract_payload = p.payload_id "
-                + "JOIN payload_identities pi ON pi.identity_id = p.identity_id "
+                + "JOIN payload_identities pi ON pi.payload_identity_id = p.payload_identity "
                 + "JOIN injectors_contracts_attack_patterns injectorAttack ON ic.injector_contract_id = injectorAttack.injector_contract_id "
+                + "AND injectorAttack.tenant_id = ic.tenant_id "
                 + "JOIN attack_patterns a ON injectorAttack.attack_pattern_id = a.attack_pattern_id "
                 + "WHERE ic.tenant_id = :tenantId "
-                // Automatic selection only picks approved payload versions: the latest approved
-                // one, filtered before the random pick so a non-approved action never takes the
-                // place of an approved one
-                + "AND p.payload_id = pi.latest_approved_payload_id AND NOT pi.uninstalled "
+                // Automatic selection only picks the latest approved, non-revoked version of an
+                // installed payload, filtered before the random pick so a non-approved action never
+                // takes the place of an approved one (same rule as
+                // InjectorContractRepository#findInjectorContractsByVulnerabilityIdIn)
                 + "AND p.payload_approval_status = 'APPROVED' "
+                + "AND (pi.payload_identity_repository IS NULL "
+                + "OR pi.payload_identity_latest_version IS NOT NULL) "
+                + "AND NOT EXISTS (SELECT 1 FROM payload_revocations r WHERE r.payload_id = p.payload_id) "
+                + "AND NOT EXISTS (SELECT 1 FROM payloads newer "
+                + "WHERE newer.payload_identity = p.payload_identity AND newer.tenant_id = p.tenant_id "
+                + "AND newer.payload_approval_status = 'APPROVED' "
+                + "AND newer.payload_created_at > p.payload_created_at "
+                + "AND NOT EXISTS (SELECT 1 FROM payload_revocations nr WHERE nr.payload_id = newer.payload_id)) "
                 + "AND a.attack_pattern_external_id LIKE :attackPatternExternalId");
 
     // Build parameterized query to prevent SQL injection
@@ -82,7 +98,7 @@ public class InjectorContractRepositoryHelper {
     sql.append(" ORDER BY RANDOM() LIMIT :limit");
 
     Query query = this.entityManager.createNativeQuery(sql.toString(), InjectorContract.class);
-    query.setParameter("tenantId", TenantContext.getCurrentTenant());
+    query.setParameter("tenantId", tenantId);
     query.setParameter("attackPatternExternalId", attackPatternExternalId + "%");
     query.setParameter("limit", limit);
 

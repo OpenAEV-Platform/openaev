@@ -1,5 +1,3 @@
-import * as R from 'ramda';
-
 import { DEFAULT_LANG, supportedLanguages } from '../constants/Lang';
 
 // These window.navigator contain language information
@@ -17,13 +15,12 @@ const browserLanguagePropertyKeys = [
   'systemLanguage',
 ];
 
-const detectedLocale = R.pipe(
-  R.pick(browserLanguagePropertyKeys), // Get only language properties
-  R.values(), // Get values of the properties
-  R.flatten(), // flatten all arrays
-  R.reject(R.isNil), // Remove undefined values
-  R.map((x: string) => x.substring(0, 2)),
-  R.find((x: string) => R.includes(x, supportedLanguages)), // Returns first language matched in languages
-);
+const navigatorProperties = window.navigator as unknown as Record<string, unknown>;
+const detectedLocale = browserLanguagePropertyKeys
+  .map(key => navigatorProperties[key])
+  .flat(Infinity) // `languages` is a list
+  .filter((value): value is string => value != null)
+  .map(language => language.substring(0, 2))
+  .find(language => supportedLanguages.includes(language)); // first language matched
 
-export default detectedLocale(window.navigator) || DEFAULT_LANG; // If no locale is detected, fallback to 'en'
+export default detectedLocale || DEFAULT_LANG; // If no locale is detected, fallback to 'en'

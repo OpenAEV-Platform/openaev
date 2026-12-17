@@ -8,8 +8,8 @@ import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.UrlAccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
@@ -18,9 +18,11 @@ import io.openaev.rest.channel.form.*;
 import io.openaev.rest.channel.response.ChannelReader;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChannelService;
+import io.openaev.service.PlayerAccessService;
 import io.openaev.service.scenario.ScenarioService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -47,12 +49,14 @@ public class ChannelApi extends RestBehavior {
   public static final String TENANT_PLAYER_CHANNEL_URI = TENANT_PREFIX + "/player/channels";
 
   private final ExerciseRepository exerciseRepository;
+  private final ExerciseService exerciseService;
   private final ScenarioService scenarioService;
   private final ArticleRepository articleRepository;
   private final ChannelRepository channelRepository;
   private final DocumentRepository documentRepository;
   private final UserRepository userRepository;
   private final ChannelService channelService;
+  private final PlayerAccessService playerAccessService;
   private final DocumentService documentService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
@@ -100,13 +104,20 @@ public class ChannelApi extends RestBehavior {
       TxCtx ctx, @PathVariable String channelId, @Valid @RequestBody ChannelUpdateLogoInput input) {
     Channel channel =
         channelRepository.findById(channelId).orElseThrow(ElementNotFoundException::new);
+    String channelTenantId = channel.getTenant().getId();
     if (input.getLogoDark() != null) {
-      channel.setLogoDark(documentRepository.findById(input.getLogoDark()).orElse(null));
+      channel.setLogoDark(
+          documentRepository
+              .findByIdAndTenantId(input.getLogoDark(), channelTenantId)
+              .orElse(null));
     } else {
       channel.setLogoDark(null);
     }
     if (input.getLogoLight() != null) {
-      channel.setLogoLight(documentRepository.findById(input.getLogoLight()).orElse(null));
+      channel.setLogoLight(
+          documentRepository
+              .findByIdAndTenantId(input.getLogoLight(), channelTenantId)
+              .orElse(null));
     } else {
       channel.setLogoLight(null);
     }
@@ -148,8 +159,7 @@ public class ChannelApi extends RestBehavior {
     Channel channel =
         channelRepository.findById(channelId).orElseThrow(ElementNotFoundException::new);
 
-    Optional<Exercise> exerciseOpt =
-        this.exerciseRepository.findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant());
+    Optional<Exercise> exerciseOpt = exerciseService.findInScope(ctx, exerciseId);
     if (exerciseOpt.isPresent()) {
       Exercise exercise = exerciseOpt.get();
       channelReader = new ChannelReader(channel, exercise);
@@ -159,7 +169,7 @@ public class ChannelApi extends RestBehavior {
               exercise.getInjects(), publishedArticles, this.mapper);
       channelReader.setChannelArticles(articles);
     } else {
-      Scenario scenario = this.scenarioService.scenario(exerciseId);
+      Scenario scenario = this.scenarioService.scenario(ctx, exerciseId);
       channelReader = new ChannelReader(channel, scenario);
       List<Article> publishedArticles = scenario.getArticlesForChannel(channel);
       List<Article> articles =
@@ -167,10 +177,8 @@ public class ChannelApi extends RestBehavior {
               scenario.getInjects(), publishedArticles, this.mapper);
       channelReader.setChannelArticles(articles);
     }
-    // The reader serializes raw entities after this transaction commits: load their document
-    // links here, under the request's tenant scope, or they come back empty once documents is
-    // tenant-active.
-    return channelService.withDocumentLinksInitialized(channelReader);
+    // Raw entities are serialized after the commit: see ChannelService.withLinksInitialized.
+    return channelService.withLinksInitialized(channelReader);
   }
 
   @GetMapping({
@@ -187,10 +195,8 @@ public class ChannelApi extends RestBehavior {
       @RequestParam Optional<String> userId)
       throws AuthenticationError {
     final User user = impersonateUser(userRepository, userId);
-    // TenantContext resolved here (API layer) and passed explicitly to the service, per review
-    // feedback on keeping tenant resolution out of the Service layer.
-    return channelService.validateArticles(
-        exerciseId, channelId, user, TenantContext.getCurrentTenant());
+    playerAccessService.requireSimulationOrScenario(ctx, exerciseId, user);
+    return channelService.validateArticles(ctx, exerciseId, channelId, user);
   }
 
   // -- EXERCISES --
@@ -205,16 +211,17 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Article createArticleForExercise(
-      TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody ArticleCreateInput input) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @Valid @RequestBody ArticleCreateInput input) {
     Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
+        exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
+    String ownerTenantId = exercise.getTenant().getId();
     Article article = new Article();
     article.setUpdateAttributes(input);
     article.setChannel(
         channelRepository
-            .findById(input.getChannelId())
+            .findByIdAndTenantId(input.getChannelId(), ownerTenantId)
             .orElseThrow(ElementNotFoundException::new));
     article.setExercise(exercise);
     Article savedArticle = articleRepository.save(article);
@@ -222,7 +229,8 @@ public class ChannelApi extends RestBehavior {
     List<Document> finalArticleDocuments = new ArrayList<>();
     articleDocuments.forEach(
         articleDocument -> {
-          Optional<Document> doc = documentRepository.findById(articleDocument);
+          Optional<Document> doc =
+              documentRepository.findByIdInTenant(articleDocument, ownerTenantId);
           if (doc.isPresent()) {
             Document document = doc.get();
             finalArticleDocuments.add(document);
@@ -247,21 +255,22 @@ public class ChannelApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public Article updateArticleForExercise(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String articleId,
       @Valid @RequestBody ArticleUpdateInput input) {
     Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
+        exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
+    String ownerTenantId = exercise.getTenant().getId();
     Article article =
-        articleRepository.findById(articleId).orElseThrow(ElementNotFoundException::new);
+        articleRepository
+            .findByIdAndExerciseId(articleId, exerciseId)
+            .orElseThrow(ElementNotFoundException::new);
     List<String> newDocumentsIds = input.getDocuments();
     List<String> currentDocumentIds = article.getDocuments().stream().map(Document::getId).toList();
     article.setChannel(
         channelRepository
-            .findById(input.getChannelId())
+            .findByIdAndTenantId(input.getChannelId(), ownerTenantId)
             .orElseThrow(ElementNotFoundException::new));
     article.setUpdateAttributes(input);
     // Original List
@@ -276,7 +285,7 @@ public class ChannelApi extends RestBehavior {
         .filter(doc -> !currentDocumentIds.contains(doc))
         .forEach(
             in -> {
-              Optional<Document> doc = documentRepository.findById(in);
+              Optional<Document> doc = documentRepository.findByIdInTenant(in, ownerTenantId);
               if (doc.isPresent()) {
                 Document document = doc.get();
                 articleDocuments.add(document);
@@ -302,8 +311,14 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public void deleteArticleForExercise(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String articleId) {
-    articleRepository.deleteById(articleId);
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String articleId) {
+    exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
+    articleRepository.delete(
+        articleRepository
+            .findByIdAndExerciseId(articleId, exerciseId)
+            .orElseThrow(ElementNotFoundException::new));
   }
 
   // -- SCENARIOS --
@@ -318,15 +333,16 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public Article createArticleForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @Valid @RequestBody ArticleCreateInput input) {
-    Scenario scenario = this.scenarioService.scenario(scenarioId);
+    Scenario scenario = this.scenarioService.scenario(ctx, scenarioId);
+    String ownerTenantId = scenario.getTenant().getId();
     Article article = new Article();
     article.setUpdateAttributes(input);
     article.setChannel(
         this.channelRepository
-            .findById(input.getChannelId())
+            .findByIdAndTenantId(input.getChannelId(), ownerTenantId)
             .orElseThrow(ElementNotFoundException::new));
     article.setScenario(scenario);
     Article savedArticle = this.articleRepository.save(article);
@@ -334,7 +350,8 @@ public class ChannelApi extends RestBehavior {
     List<Document> finalArticleDocuments = new ArrayList<>();
     articleDocuments.forEach(
         articleDocument -> {
-          Optional<Document> doc = this.documentRepository.findById(articleDocument);
+          Optional<Document> doc =
+              documentRepository.findByIdInTenant(articleDocument, ownerTenantId);
           if (doc.isPresent()) {
             Document document = doc.get();
             finalArticleDocuments.add(document);
@@ -359,18 +376,21 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public Article updateArticleForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @PathVariable @NotBlank final String articleId,
       @Valid @RequestBody ArticleUpdateInput input) {
-    Scenario scenario = this.scenarioService.scenario(scenarioId);
+    Scenario scenario = this.scenarioService.scenario(ctx, scenarioId);
+    String ownerTenantId = scenario.getTenant().getId();
     Article article =
-        articleRepository.findById(articleId).orElseThrow(ElementNotFoundException::new);
+        articleRepository
+            .findByIdAndScenarioId(articleId, scenarioId)
+            .orElseThrow(ElementNotFoundException::new);
     List<String> newDocumentsIds = input.getDocuments();
     List<String> currentDocumentIds = article.getDocuments().stream().map(Document::getId).toList();
     article.setChannel(
         channelRepository
-            .findById(input.getChannelId())
+            .findByIdAndTenantId(input.getChannelId(), ownerTenantId)
             .orElseThrow(ElementNotFoundException::new));
     article.setUpdateAttributes(input);
     // Original List
@@ -385,7 +405,7 @@ public class ChannelApi extends RestBehavior {
         .filter(doc -> !currentDocumentIds.contains(doc))
         .forEach(
             in -> {
-              Optional<Document> doc = documentRepository.findById(in);
+              Optional<Document> doc = documentRepository.findByIdInTenant(in, ownerTenantId);
               if (doc.isPresent()) {
                 Document document = doc.get();
                 articleDocuments.add(document);
@@ -411,10 +431,14 @@ public class ChannelApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public void deleteArticleForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @PathVariable @NotBlank final String articleId) {
-    articleRepository.deleteById(articleId);
+    scenarioService.scenario(ctx, scenarioId);
+    articleRepository.delete(
+        articleRepository
+            .findByIdAndScenarioId(articleId, scenarioId)
+            .orElseThrow(ElementNotFoundException::new));
   }
 
   @GetMapping({

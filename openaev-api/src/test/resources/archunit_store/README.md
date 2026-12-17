@@ -41,5 +41,5 @@ The baseline is therefore also the conversion work list: every migration of a cl
 4. Never edit these files by hand. A diff in this directory is an architecture event that the
    review must look at: shrinking is progress to verify, anything else is a red flag.
 
-Background: `docs/docs/development/tenant-isolation.md` and
+Background: `docs/tenant-isolation.md` and
 `adr/ADR-002-multi-tenant-data-isolation-strategy.md`.

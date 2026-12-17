@@ -7,379 +7,336 @@ import {
   DialogContent,
   DialogFooter,
   DialogTitle,
+  Spinner,
   Text,
-  Textarea,
 } from '@filigran/design-system';
-import { type FunctionComponent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { ArrowForwardOutlined, CheckCircleOutlined, ExpandMoreOutlined } from '@mui/icons-material';
+// fds:keep-mui the library has no Accordion yet
+import { Accordion, AccordionDetails, AccordionSummary } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
+import { type FunctionComponent, type ReactNode, useState } from 'react';
+import { Link } from 'react-router';
 
-import {
-  applyScenarioUpdate,
-  fetchCatalogScenarioVersions,
-  previewScenarioUpdate,
-  type ScenarioMergeChange,
-  type ScenarioMergeChoice,
-  type ScenarioUpdatePreview,
-} from '../../../../../actions/catalog/scenario-catalog-actions';
-import { ChangesTable } from '../../../../../components/common/content_versions/ContentVersionsTable';
-import ConflictChoice from '../../../../../components/common/update/ConflictChoice';
-import TextDiff from '../../../../../components/common/update/TextDiff';
+import ChangesTable from '../../../../../components/common/update/ChangesTable';
 import { useFormatter } from '../../../../../components/i18n';
+import { type ScenarioChangeOutput, type ScenarioPayloadVersionOutput } from '../../../../../utils/api-types';
 import { MESSAGING$ } from '../../../../../utils/Environment';
-import { compareVersions } from '../../../../../utils/versions';
+import useCountLabel from '../../../../../utils/hooks/useCountLabel';
+import { changeLabel, changesTableRow, elementLabel, valueText } from './scenarioChanges';
+import ScenarioConflicts from './ScenarioConflicts';
+import { type ScenarioUpdateTarget } from './scenarioUpdateTargets';
+import useScenarioUpdate from './useScenarioUpdate';
 
 interface Props {
-  scenarioId: string;
-  version?: string;
-  revisionId?: string;
-  revisionNumber?: number;
+  target: ScenarioUpdateTarget;
   onClose: () => void;
   onApplied: () => void;
 }
 
-const BLOCK_LABELS: Record<string, string> = {
-  'scenario:scenario': 'Name, description, severity and category',
-  'scenario:materials': 'Articles, lessons and objectives',
-  'contract': 'Payload version',
-  'content': 'Content',
-  'timing': 'Timing and dependencies',
-  'text': 'Title and description',
-};
+const payloadNames = (payloads: ScenarioPayloadVersionOutput[]) => payloads
+  .map(payload => `${payload.payload_name ?? ''} v${payload.payload_version}`.trim())
+  .join(', ');
 
-// What happens to an inject when the update or rollback is applied.
-const ELEMENT_LABELS: Record<string, string> = {
-  ADDED: 'Will be added',
-  REMOVED: 'Will be deleted',
-  REMOVED_CONFLICT: 'Removed, changed locally',
-  STAYS_DELETED: 'Stays deleted',
-  KEPT_USER: 'Your inject, kept',
-};
+interface SectionProps {
+  title: string;
+  count?: number;
+  summary?: string;
+  defaultExpanded: boolean;
+  children: ReactNode;
+}
 
-const summary = (value: unknown): string => {
-  if (value === null || value === undefined) {
-    return '-';
-  }
-  if (typeof value === 'string') {
-    const payload = /^payload:[^|]*\|([^|]*)\|(.*)$/.exec(value);
-    return payload ? `${payload[1]} v${payload[2]}` : value;
-  }
-  if (typeof value === 'object' && value !== null && 'title' in value) {
-    return String((value as { title: unknown }).title ?? '-');
-  }
-  const text = JSON.stringify(value);
-  return text.length > 140 ? `${text.slice(0, 140)}…` : text;
-};
+const Section: FunctionComponent<SectionProps> = ({ title, count, summary, defaultExpanded, children }) => (
+  <Accordion
+    defaultExpanded={defaultExpanded}
+    disableGutters
+    elevation={0}
+    square
+    sx={{
+      'background': 'transparent',
+      'borderTop': '1px solid var(--border-elevation-subtle-soft)',
+      '&::before': { display: 'none' },
+    }}
+  >
+    <AccordionSummary
+      expandIcon={<ExpandMoreOutlined fontSize="small" />}
+      sx={{
+        'px': 0,
+        'minHeight': 0,
+        '& .MuiAccordionSummary-content': {
+          my: 1.5,
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 1,
+          flexWrap: 'wrap',
+          minWidth: 0,
+        },
+      }}
+    >
+      <Text variant="title-xs">{count === undefined ? title : `${title} (${count})`}</Text>
+      {summary && <Text variant="content-caption" className="text-default-secondary">{summary}</Text>}
+    </AccordionSummary>
+    <AccordionDetails sx={{
+      px: 0,
+      pt: 0,
+      pb: 2,
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 1.5,
+    }}
+    >
+      {children}
+    </AccordionDetails>
+  </Accordion>
+);
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const fieldText = (value: unknown) => {
-  if (value === null || value === undefined) return '';
-  return typeof value === 'string' ? value : JSON.stringify(value);
-};
-
-// A field name as people read it: main_focus becomes "Main focus".
-const fieldLabel = (key: string) => {
-  const words = key.replace(/^(scenario|inject)_/, '').replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
-// A typed value starts from the client's own: plain text for a string, JSON otherwise.
-const draftOf = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2));
-
-// F20 in step 1: what an update or a rollback changes, and a side for each conflict.
-const ScenarioUpdateDialog: FunctionComponent<Props> = ({ scenarioId, version, revisionId, revisionNumber, onClose, onApplied }) => {
+const ScenarioUpdateDialog: FunctionComponent<Props> = ({ target, onClose, onApplied }) => {
   const { t } = useFormatter();
-  const [preview, setPreview] = useState<ScenarioUpdatePreview | null>(null);
-  const [choices, setChoices] = useState<Record<string, ScenarioMergeChoice>>({});
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [applying, setApplying] = useState(false);
-  // Release notes of the versions this update brings, newest first.
-  const [notes, setNotes] = useState<{
-    version: string;
-    changelog: string;
-  }[]>([]);
-  const target = version
-    ? { version }
-    : { revision_id: revisionId };
-  const theirs = version ? t('Filigran version v{version}', { version }) : t('Revision #{number}', { number: revisionNumber ?? '' });
-
-  useEffect(() => {
-    previewScenarioUpdate(scenarioId, target).then(({ data }) => setPreview(data));
-  }, [scenarioId, version, revisionId]);
-
-  useEffect(() => {
-    if (!version || !preview) return;
-    fetchCatalogScenarioVersions(scenarioId).then(({ data }) => setNotes(data.versions
-      .filter(release => release.changelog
-        && compareVersions(release.version, preview.current_version) > 0
-        && compareVersions(release.version, version) <= 0)
-      .sort((a, b) => compareVersions(b.version, a.version))
-      .map(release => ({
-        version: release.version,
-        changelog: release.changelog ?? '',
-      }))));
-  }, [scenarioId, version, preview]);
-
-  const titleOf = (element: string, title?: string) => {
-    if (element === 'scenario') {
-      return t('Scenario');
-    }
-    if (element === 'variables') {
-      return t('Variables');
-    }
-    const name = title ?? element.split(':').slice(1).join(':');
-    return element.startsWith('inject') ? t('Inject “{title}”', { title: name }) : name;
-  };
-  const blockOf = (change: ScenarioMergeChange) => {
-    if (change.key) {
-      return change.block === 'variables' ? t('Variable {key}', { key: change.key }) : t('Argument {key}', { key: change.key });
-    }
-    return t(BLOCK_LABELS[`${change.element}:${change.block}`] ?? BLOCK_LABELS[change.block] ?? change.block);
-  };
-  // Field, before, after; a block of fields reads one changed field per row.
-  const rowsOf = (change: ScenarioMergeChange, before: unknown, after: unknown) => {
-    if (isRecord(before) && isRecord(after)) {
-      return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-        .filter(key => fieldText(before[key]) !== fieldText(after[key]))
-        .map(key => ({
-          field: `${titleOf(change.element, change.title)} · ${t(fieldLabel(key))}`,
-          before: fieldText(before[key]),
-          after: fieldText(after[key]),
-        }));
-    }
-    return [{
-      field: `${titleOf(change.element, change.title)} · ${blockOf(change)}`,
-      before: summary(before),
-      after: summary(after),
-    }];
-  };
-
-  const conflicts = useMemo(() => {
-    if (!preview) {
-      return [];
-    }
-    const removed = preview.elements
-      .filter(element => element.change === 'REMOVED_CONFLICT')
-      .map(element => ({
-        id: element.id,
-        title: element.title ?? element.id,
-        block: t('Removed by this version, changed locally'),
-        mine: t('Keep it as my own inject'),
-        applied: t('Delete it'),
-        editable: false,
-        local: undefined as unknown,
-      }));
-    return [
-      ...preview.changes
-        .filter(change => change.status === 'CONFLICT')
-        .map(change => ({
-          id: change.id,
-          title: titleOf(change.element, change.title),
-          block: blockOf(change),
-          mine: summary(change.local),
-          applied: summary(change.applied),
-          editable: change.editable,
-          local: change.local,
-        })),
-      ...removed,
-    ];
-  }, [preview]);
-  const ready = conflicts.every(conflict => choices[conflict.id]);
-  const chooseAll = (choice: ScenarioMergeChoice) => setChoices(Object.fromEntries(conflicts.map(conflict => [conflict.id, choice])));
-
-  const apply = () => {
-    if (!preview) {
-      return;
-    }
-    const edits: Record<string, unknown> = {};
-    try {
-      conflicts.filter(conflict => choices[conflict.id] === 'EDIT').forEach((conflict) => {
-        const draft = drafts[conflict.id] ?? draftOf(conflict.local);
-        edits[conflict.id] = typeof conflict.local === 'string' ? draft : JSON.parse(draft);
-      });
-    } catch {
-      MESSAGING$.notifyError(t('A value is not valid JSON'));
-      return;
-    }
-    setApplying(true);
-    applyScenarioUpdate(scenarioId, {
-      ...target,
-      choices,
-      edits,
-      local_hash: preview.local_hash,
-    })
-      .then(() => {
-        MESSAGING$.notifySuccess(version ? t('Scenario updated to v{version}', { version }) : t('Scenario rolled back'));
-        onApplied();
-      })
-      .finally(() => setApplying(false));
-  };
-
-  const taken = preview?.changes.filter(change => change.status === 'TAKE_APPLIED') ?? [];
-  const kept = preview?.changes.filter(change => change.status === 'KEEP_MINE') ?? [];
-  const section = {
-    display: 'flex',
-    flexDirection: 'column' as const,
-    gap: 8,
-  };
+  const counted = useCountLabel();
+  const theme = useTheme();
   const row = {
     display: 'flex',
-    alignItems: 'center',
-    gap: 8,
     flexWrap: 'wrap' as const,
+    alignItems: 'baseline',
+    gap: theme.spacing(1),
+  };
+  const applied = () => {
+    MESSAGING$.notifySuccess(
+      <span style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: theme.spacing(1),
+      }}
+      >
+        {target.appliedMessage}
+        <Link
+          to={`/admin/scenarios/${encodeURIComponent(target.scenarioId)}/versions`}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: theme.spacing(0.5),
+          }}
+        >
+          {t('Roll back')}
+          <ArrowForwardOutlined fontSize="inherit" />
+        </Link>
+      </span>,
+    );
+    onApplied();
+  };
+  const update = useScenarioUpdate(target, applied);
+  const { preview, refusal, conflicts, taken, kept, added, removed, applyError } = update;
+  const notes = preview?.scenario_update_changelogs ?? [];
+  // A kept edit shows its value, not a diff: a red / green diff reads like a change.
+  const [shownKept, setShownKept] = useState<string | null>(null);
+
+  const failure = refusal ?? applyError;
+  if (failure !== null) {
+    let title = refusal !== null ? String(t('The preview didn\'t load. Nothing was changed.')) : target.failedTitle;
+    let description = String(t('Try again, or contact your administrator if it keeps failing.'));
+    let next: ReactNode = refusal !== null
+      ? <Button onClick={update.retryPreview}>{t('Try again')}</Button>
+      : <Button onClick={update.apply} loading={update.applying}>{t('Try again')}</Button>;
+    // A 400 gives its reason and no retry: the same request would be refused again.
+    if (failure.status === 400) {
+      description = failure.message || String(t('This change cannot be made. Contact your administrator if you need it.'));
+      next = null;
+    } else if (failure.status === 409) {
+      title = String(t('The scenario changed since this preview. Nothing was changed.'));
+      description = String(t('See the latest preview before applying.'));
+      next = <Button onClick={update.showLatestPreview}>{t('Show the latest preview')}</Button>;
+    }
+    return (
+      <Dialog open onOpenChange={open => !open && onClose()}>
+        <DialogContent size="sm">
+          <DialogTitle>{target.title}</DialogTitle>
+          <DialogBody>
+            {/* The dialog is a layer-2 surface: its Alerts paint layer 1. */}
+            <Alert severity="warning" title={title} description={description} elevation={1} />
+          </DialogBody>
+          <DialogFooter>
+            <Button priority="secondary" onClick={onClose}>{t('Close')}</Button>
+            {next}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  const injectLine = (change: ScenarioChangeOutput, label: string, reason: string) => (
+    <div key={change.scenario_change_id} style={row}>
+      <Chip label={label} severity={change.scenario_change_status === 'ADDED' ? 'low' : 'medium'} />
+      <Text variant="content-base">{elementLabel(change, t)}</Text>
+      <Text variant="content-caption" className="text-default-secondary">{reason}</Text>
+    </div>
+  );
+
+  const keptRow = (id: string, label: string, value?: string) => (
+    <div key={id}>
+      <div style={row}>
+        <Chip label={t('Kept')} />
+        <Text variant="content-base" style={{ flex: 1 }}>{label}</Text>
+        {value !== undefined && (
+          <Button priority="tertiary" size="sm" onClick={() => setShownKept(shownKept === id ? null : id)}>
+            {shownKept === id ? t('Hide') : t('View')}
+          </Button>
+        )}
+      </div>
+      {shownKept === id && (
+        <div style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: theme.spacing(0.5),
+          paddingTop: theme.spacing(1),
+        }}
+        >
+          <Text variant="content-caption" className="text-default-secondary">{target.keptCaption}</Text>
+          <Text
+            variant="content-code"
+            as="div"
+            style={{
+              margin: 0,
+              padding: theme.spacing(1, 1.5),
+              border: '1px solid var(--border-elevation-subtle-soft)',
+              borderRadius: 'var(--radius-sm)',
+              whiteSpace: 'pre-wrap',
+              overflowWrap: 'break-word',
+            }}
+          >
+            {value || t('(empty)')}
+          </Text>
+        </div>
+      )}
+    </div>
+  );
+
+  const body = () => {
+    if (preview === null) {
+      return <Spinner />;
+    }
+    const changing = taken.length + added.length + removed.length;
+    const lostDependencies = preview.scenario_update_lost_dependencies;
+    const todo = conflicts.length + (added.length > 0 ? 1 : 0) + (lostDependencies.length > 0 ? 1 : 0);
+    const beforeLabel = kept.length > 0
+      ? t('Now · v{version} with your edits', { version: target.installedVersion })
+      : t('Now · v{version}', { version: target.installedVersion });
+    const staysSummary = kept.length > 0
+      ? `${counted(kept.length, '1 edit of yours', '{count} edits of yours')}, ${t('targets, teams, schedule and tags')}`
+      : t('Targets, teams, schedule and tags');
+    return (
+      <div style={{
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+      >
+        <Text variant="content-base" style={{ paddingBottom: theme.spacing(1.5) }}>
+          {`${target.intro} ${t('You can roll back later from Versions.')}`}
+        </Text>
+        <Section title={t('What changes')} count={changing} defaultExpanded>
+          <Text variant="content-compact" className="text-default-secondary">
+            {target.installedVersion === target.version
+              ? t('Version: v{version}, unchanged', { version: target.version })
+              : t('Version: v{from} → v{to}', {
+                  from: target.installedVersion,
+                  to: target.version,
+                })}
+          </Text>
+          {preview.scenario_update_revoked_payloads.length > 0 && (
+            <Alert
+              severity={target.revokedSeverity}
+              title={t('Runs a revoked payload version: its injects will fail')}
+              description={payloadNames(preview.scenario_update_revoked_payloads)}
+              elevation={1}
+            />
+          )}
+          {preview.scenario_update_payloads_to_install.length > 0 && (
+            <Alert
+              severity="info"
+              title={t('Payload versions installed with it')}
+              description={payloadNames(preview.scenario_update_payloads_to_install)}
+              elevation={1}
+            />
+          )}
+          {notes.map(note => (
+            <div
+              key={note.scenario_changelog_version}
+              style={{
+                display: 'grid',
+                gridTemplateColumns: `${theme.spacing(8)} minmax(0, 1fr)`,
+                gap: theme.spacing(1.5),
+              }}
+            >
+              <Text variant="content-caption" className="text-default-secondary">{`v${note.scenario_changelog_version}`}</Text>
+              <Text variant="content-base">{note.scenario_changelog}</Text>
+            </div>
+          ))}
+          {added.map(change => injectLine(change, t('Will be added'), target.addedReason))}
+          {removed.map(change => injectLine(change, t('Will be deleted'), target.removedReason))}
+          {taken.length > 0 && (
+            <ChangesTable
+              rows={taken.map(change => changesTableRow(change, change.scenario_change_local, change.scenario_change_applied, t))}
+              beforeLabel={beforeLabel}
+              afterLabel={target.afterLabel}
+            />
+          )}
+          {changing === 0 && <Text variant="content-base">{t('Nothing in the content changes.')}</Text>}
+        </Section>
+        <Section title={t('What stays')} count={kept.length + 1} summary={staysSummary} defaultExpanded={false}>
+          {kept.map(change => keptRow(change.scenario_change_id, changeLabel(change, t), valueText(change, change.scenario_change_local)))}
+          {keptRow('targets', t('Targets, teams, schedule and tags'))}
+        </Section>
+        {todo === 0
+          ? (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: theme.spacing(1),
+                paddingTop: theme.spacing(1.5),
+                borderTop: '1px solid var(--border-elevation-subtle-soft)',
+              }}
+              >
+                <CheckCircleOutlined fontSize="small" color="success" />
+                <Text variant="content-base">{t('Nothing to decide before applying.')}</Text>
+              </div>
+            )
+          : (
+              <Section title={t('What you need to do')} count={todo} defaultExpanded>
+                {conflicts.length > 0 && (
+                  <ScenarioConflicts
+                    target={target}
+                    conflicts={conflicts}
+                    choices={update.choices}
+                    edits={update.edits}
+                    choose={update.choose}
+                    chooseAll={update.chooseAll}
+                    startEdit={update.startEdit}
+                    edit={update.edit}
+                  />
+                )}
+                {added.length > 0 && (
+                  <Text variant="content-base">{counted(added.length, 'After: add targets to 1 new inject.', 'After: add targets to {count} new injects.')}</Text>
+                )}
+                {lostDependencies.length > 0 && (
+                  <Alert
+                    severity="warning"
+                    title={t('Some injects lose a dependency: check them after applying.')}
+                    description={lostDependencies.join(', ')}
+                    elevation={1}
+                  />
+                )}
+              </Section>
+            )}
+      </div>
+    );
   };
 
   return (
     <Dialog open onOpenChange={open => !open && onClose()}>
       <DialogContent size="lg">
-        <DialogTitle>
-          {version
-            ? t('Update to Filigran v{version}', { version })
-            : t('Roll back to revision #{number}', { number: revisionNumber ?? '' })}
-        </DialogTitle>
-        <DialogBody>
-          {!preview ? <Text variant="content-base">{t('Loading')}</Text> : (
-            <div style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 20,
-            }}
-            >
-              <Alert severity="info" title={t('Your targets, teams, schedule and tags stay as they are.')} />
-              {preview.revoked_payloads.length > 0 && (
-                <Alert
-                  severity={version ? 'error' : 'warning'}
-                  title={`${version ? t('Runs a revoked payload') : t('Runs a revoked payload: launches will be refused')}: ${preview.revoked_payloads.join(', ')}`}
-                />
-              )}
-              {preview.payloads_to_install.length > 0 && (
-                <Alert severity="info" title={`${t('Payload versions installed with it')}: ${preview.payloads_to_install.join(', ')}`} />
-              )}
-              {conflicts.length > 0 && (
-                <Text variant="content-base">
-                  {version
-                    ? t('Filigran changed what you customized. Keep one version for each conflict; the rest is combined.')
-                    : t('You changed what the revision restores. Keep one version for each conflict; the rest is restored.')}
-                </Text>
-              )}
-              {conflicts.length > 0 && (
-                <div style={section}>
-                  <div style={{
-                    ...row,
-                    justifyContent: 'space-between',
-                  }}
-                  >
-                    <Text variant="title-xs">{t('Conflicts ({count})', { count: conflicts.length })}</Text>
-                    <div style={row}>
-                      <Button size="sm" priority="secondary" onClick={() => chooseAll('KEEP_MINE')}>{t('Keep all mine')}</Button>
-                      <Button size="sm" priority="secondary" onClick={() => chooseAll('TAKE_APPLIED')}>{t('Take all')}</Button>
-                    </div>
-                  </div>
-                  {conflicts.map((conflict) => {
-                    const choice = choices[conflict.id];
-                    const choose = (value: ScenarioMergeChoice) => setChoices(previous => ({
-                      ...previous,
-                      [conflict.id]: value,
-                    }));
-                    let selected: 'theirs' | 'mine' | undefined;
-                    if (choice === 'TAKE_APPLIED') selected = 'theirs';
-                    if (choice === 'KEEP_MINE') selected = 'mine';
-                    return (
-                      <ConflictChoice
-                        key={conflict.id}
-                        title={`${conflict.title} · ${conflict.block}`}
-                        theirsLabel={theirs}
-                        mineLabel={t('Yours')}
-                        theirs={<TextDiff text={conflict.applied} other={conflict.mine} />}
-                        mine={<TextDiff text={conflict.mine} other={conflict.applied} />}
-                        selected={selected}
-                        onSelect={side => choose(side === 'theirs' ? 'TAKE_APPLIED' : 'KEEP_MINE')}
-                        footer={conflict.editable && (
-                          <div style={section}>
-                            <div>
-                              <Button size="sm" priority={choice === 'EDIT' ? 'primary' : 'tertiary'} onClick={() => choose('EDIT')}>
-                                {t('Edit')}
-                              </Button>
-                            </div>
-                            {choice === 'EDIT' && (
-                              <Textarea
-                                label={t('Value')}
-                                value={drafts[conflict.id] ?? draftOf(conflict.local)}
-                                onChange={event => setDrafts(previous => ({
-                                  ...previous,
-                                  [conflict.id]: event.target.value,
-                                }))}
-                                rows={4}
-                              />
-                            )}
-                          </div>
-                        )}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-              {(notes.length > 0 || taken.length > 0 || preview.elements.length > 0) && (
-                <div style={section}>
-                  <Text variant="title-xs">
-                    {version ? t('What\'s new in Filigran v{version}', { version }) : t('Restored from the revision')}
-                  </Text>
-                  {notes.map(note => (
-                    <div
-                      key={note.version}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '64px minmax(0, 1fr)',
-                        gap: 12,
-                      }}
-                    >
-                      <Text variant="content-caption">{`v${note.version}`}</Text>
-                      <Text variant="content-base">{note.changelog}</Text>
-                    </div>
-                  ))}
-                  {preview.elements.filter(element => element.change !== 'REMOVED_CONFLICT').map((element) => {
-                    let reason: ReactNode = null;
-                    if (element.change === 'ADDED') {
-                      reason = version ? t('New in v{version}', { version }) : t('In revision #{number}', { number: revisionNumber ?? '' });
-                    } else if (element.change === 'REMOVED') {
-                      reason = version ? t('Removed in v{version}', { version }) : t('Not in revision #{number}', { number: revisionNumber ?? '' });
-                    }
-                    let severity: 'low' | 'medium' | undefined;
-                    if (element.change === 'ADDED') severity = 'low';
-                    if (element.change === 'REMOVED') severity = 'medium';
-                    return (
-                      <div key={element.id} style={row}>
-                        <Chip label={t(ELEMENT_LABELS[element.change])} severity={severity} />
-                        <Text variant="content-base">{t('Inject “{title}”', { title: element.title ?? element.id })}</Text>
-                        {reason && <Text variant="content-caption">{reason}</Text>}
-                        {element.change === 'ADDED' && <Text variant="content-caption">{`· ${t('Needs targets')}`}</Text>}
-                      </div>
-                    );
-                  })}
-                  {taken.length > 0 && (
-                    <ChangesTable changes={taken.flatMap(change => rowsOf(change, change.local ?? change.base, change.applied))} />
-                  )}
-                </div>
-              )}
-              {kept.length > 0 && (
-                <div style={section}>
-                  <Text variant="title-xs">{t('Your changes, kept')}</Text>
-                  <ChangesTable changes={kept.flatMap(change => rowsOf(change, change.base, change.local))} />
-                </div>
-              )}
-              {preview.warnings.length > 0 && (
-                <Alert severity="warning" title={t('{count} points to check after applying', { count: preview.warnings.length })} />
-              )}
-              {conflicts.length === 0 && taken.length === 0 && preview.elements.length === 0 && (
-                <Text variant="content-base">{t('Nothing changes in the content.')}</Text>
-              )}
-            </div>
-          )}
-        </DialogBody>
+        <DialogTitle>{target.title}</DialogTitle>
+        <DialogBody>{body()}</DialogBody>
         <DialogFooter>
           <Button priority="secondary" onClick={onClose}>{t('Cancel')}</Button>
-          <Button onClick={apply} disabled={!preview || !ready || applying}>
-            {version ? t('Update') : t('Roll back')}
-          </Button>
+          <Button onClick={update.apply} loading={update.applying} disabled={!update.ready}>{target.applyLabel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
@@ -17,7 +16,7 @@ import org.springframework.stereotype.Component;
 public class TeamComposer extends ComposerBase<Team> {
   @Autowired private TeamRepository teamRepository;
 
-  public class Composer extends InnerComposerBase<Team> {
+  public class Composer extends TenantInnerComposerBase<Team> {
     private final Team team;
     private final List<UserComposer.Composer> userComposers = new ArrayList<>();
     private final List<TagComposer.Composer> tagComposers = new ArrayList<>();
@@ -25,6 +24,11 @@ public class TeamComposer extends ComposerBase<Team> {
 
     public Composer(Team team) {
       this.team = team;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withUser(UserComposer.Composer userComposer) {
@@ -56,14 +60,11 @@ public class TeamComposer extends ComposerBase<Team> {
 
     @Override
     public Composer persist() {
+      Tenant tenant = resolveTenant();
+      organisationComposer.ifPresent(composer -> composer.inheritTenant(tenant));
       organisationComposer.ifPresent(OrganizationComposer.Composer::persist);
       userComposers.forEach(UserComposer.Composer::persist);
       tagComposers.forEach(TagComposer.Composer::persist);
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
-      if (team.getTenant() == null) {
-        team.setTenant(new Tenant(TenantContext.getCurrentTenant()));
-      }
       teamRepository.save(team);
       return this;
     }

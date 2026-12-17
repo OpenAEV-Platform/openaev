@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.ExerciseRepository;
@@ -100,9 +99,9 @@ class InjectImportTest extends IntegrationTest {
     }
 
     builtinConnectorRegistration.register(
-        channelInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        channelInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        challengeInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        challengeInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     teamComposer.reset();
     userComposer.reset();
@@ -124,7 +123,8 @@ class InjectImportTest extends IntegrationTest {
     staticArticleWrappers.clear();
 
     for (String filename : FileFixture.WELL_KNOWN_FILES.keySet()) {
-      fileService.deleteFile(filename);
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, filename);
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, FileFixture.storageNameOf(filename));
     }
 
     clearEntityManager();
@@ -771,8 +771,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -844,7 +846,8 @@ class InjectImportTest extends IntegrationTest {
               "Could not find expected document %s".formatted(expected.getTarget()));
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
@@ -1147,8 +1150,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -1218,7 +1223,8 @@ class InjectImportTest extends IntegrationTest {
           Assertions.assertTrue(recreated.isPresent(), "Could not find expected document");
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
@@ -1412,8 +1418,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               getImportedInjectsFromDb().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -1478,7 +1486,8 @@ class InjectImportTest extends IntegrationTest {
               "Could not find expected document %s".formatted(expected.getTarget()));
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
@@ -1489,7 +1498,11 @@ class InjectImportTest extends IntegrationTest {
 
   @Nested
   @WithMockUser(
-      withCapabilities = {Capability.ACCESS_ASSESSMENT, Capability.MANAGE_ASSESSMENT},
+      withCapabilities = {
+        Capability.ACCESS_ASSESSMENT,
+        Capability.MANAGE_ASSESSMENT,
+        Capability.MANAGE_TEAMS_AND_PLAYERS
+      },
       autoJoinDefaultTenant = true)
   @DisplayName("When imported objects already exist on the destination")
   public class WhenImportedObjectsAlreadyExistOnDestination {
@@ -1721,8 +1734,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -2014,8 +2029,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               dest.getInjects().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(
@@ -2271,8 +2288,10 @@ class InjectImportTest extends IntegrationTest {
           orgs.addAll(
               getImportedInjectsFromDb().stream()
                   .flatMap(inject -> inject.getTeams().stream())
-                  .flatMap(team -> team.getUsers().stream())
-                  .map(User::getOrganization)
+                  .flatMap(
+                      team ->
+                          team.getUsers().stream()
+                              .map(user -> user.organizationOfTenant(team.getTenant().getId())))
                   .filter(Objects::nonNull)
                   .toList());
           orgs.addAll(

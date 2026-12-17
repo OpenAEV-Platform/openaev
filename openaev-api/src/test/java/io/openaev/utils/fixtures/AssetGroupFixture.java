@@ -1,8 +1,8 @@
 package io.openaev.utils.fixtures;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
+import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.asset_group.form.AssetGroupInput;
@@ -15,12 +15,9 @@ public class AssetGroupFixture {
     AssetGroup assetGroup = new AssetGroup();
     assetGroup.setName(name);
     assetGroup.setDescription("An asset group");
-    // asset_groups is tenant-active and its TenantBaseListener was removed at go-live: stamp the
-    // tenant explicitly here, matching what the listener used to do, instead of leaving every call
-    // site to remember it. TenantContext.getCurrentTenant() never throws (it defaults to
-    // Tenant.DEFAULT_TENANT_UUID), so this is safe even outside a request context. Same shape as
-    // SecurityCoverageFixture, the other activated entity that carries no listener.
-    assetGroup.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    // asset_groups is tenant-active: the row is stamped with the default tenant, and a test that
+    // needs another tenant sets it on the result.
+    assetGroup.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return assetGroup;
   }
 
@@ -57,5 +54,37 @@ public class AssetGroupFixture {
     AssetGroup assetGroup = createDefaultAssetGroup(name);
     assetGroup.setDynamicFilter(dynamicFilter);
     return assetGroup;
+  }
+
+  /** A dynamic group whose members are the endpoints with this hostname. */
+  public static AssetGroup createAssetGroupOnHostname(
+      @NotNull final String name, @NotNull final String hostname) {
+    return createAssetGroupWithDynamicFilter(
+        name,
+        Filters.FilterGroup.builder()
+            .filters(
+                List.of(
+                    Filters.Filter.builder()
+                        .key("asset_hostname")
+                        .operator(Filters.FilterOperator.eq)
+                        .values(List.of(hostname))
+                        .build()))
+            .build());
+  }
+
+  /** A dynamic group whose members are the endpoints of this platform. */
+  public static AssetGroup createAssetGroupOnPlatform(
+      @NotNull final String name, @NotNull final Endpoint.PLATFORM_TYPE platform) {
+    return createAssetGroupWithDynamicFilter(
+        name,
+        Filters.FilterGroup.builder()
+            .filters(
+                List.of(
+                    Filters.Filter.builder()
+                        .key("endpoint_platform")
+                        .operator(Filters.FilterOperator.eq)
+                        .values(List.of(platform.name()))
+                        .build()))
+            .build());
   }
 }

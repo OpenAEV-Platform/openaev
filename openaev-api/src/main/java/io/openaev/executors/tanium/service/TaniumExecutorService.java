@@ -3,10 +3,10 @@ package io.openaev.executors.tanium.service;
 import static io.openaev.utils.time.TimeUtils.toInstant;
 
 import com.google.common.annotations.VisibleForTesting;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.executors.ExecutorService;
 import io.openaev.executors.model.AgentRegisterInput;
 import io.openaev.executors.tanium.client.TaniumExecutorClient;
 import io.openaev.executors.tanium.config.TaniumExecutorConfig;
@@ -31,6 +31,7 @@ public class TaniumExecutorService implements Runnable {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final TenantScopedTransaction tenantTx;
+  private final ExecutorService executorService;
   private Executor executor;
 
   public static Endpoint.PLATFORM_TYPE toPlatform(@NotBlank final String platform) {
@@ -57,7 +58,8 @@ public class TaniumExecutorService implements Runnable {
       EndpointService endpointService,
       AgentService agentService,
       AssetGroupService assetGroupService,
-      TenantScopedTransaction tenantTx) {
+      TenantScopedTransaction tenantTx,
+      ExecutorService executorService) {
     this.executor = executor;
     this.client = client;
     this.config = config;
@@ -65,26 +67,17 @@ public class TaniumExecutorService implements Runnable {
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.tenantTx = tenantTx;
+    this.executorService = executorService;
   }
 
   @Override
   public void run() {
-    try {
-      tenantTx.execute(
-          TxCtx.forTenant(executor.getTenantId()),
-          () -> {
-            // Bridge for v1 tables (Tag, Asset, Agent, AssetGroup) still relying on
-            // TenantContext via HibernateFilterTransactionAspect: this Runnable executes on the
-            // shared scheduler thread pool outside any HTTP request, so TenantContext is never
-            // set here otherwise and falls back to the default tenant, silently scoping the v1
-            // Hibernate filter to the wrong tenant.
-            TenantContext.setCurrentTenant(executor.getTenantId());
-            doRun();
-            return null;
-          });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    tenantTx.execute(
+        TxCtx.forTenant(executor.getTenantId()),
+        () -> {
+          doRun();
+          return null;
+        });
   }
 
   private void doRun() {
@@ -127,6 +120,8 @@ public class TaniumExecutorService implements Runnable {
               assetGroup, executor.getTenantId());
         }
       }
+      // Only a successful pass is a heartbeat: a failing one leaves it stale on purpose.
+      executorService.heartbeat(executor);
     } catch (Exception e) {
       log.error("Error during Tanium executor endpoints gathering", e);
     }

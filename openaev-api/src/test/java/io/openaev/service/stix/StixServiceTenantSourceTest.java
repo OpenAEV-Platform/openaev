@@ -10,11 +10,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Scenario;
+import io.openaev.database.model.User;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.fixtures.UserFixture;
+import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.io.FileInputStream;
 import java.nio.charset.StandardCharsets;
@@ -22,13 +25,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.apache.commons.io.IOUtils;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,7 +43,6 @@ import org.springframework.transaction.annotation.Transactional;
  * next caller, not only for the one endpoint that happens to check today.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=security_coverages")
 @WithMockUser(isAdmin = true)
 @DisplayName("STIX bundle processing takes its tenant from the transaction scope")
 class StixServiceTenantSourceTest extends IntegrationTest {
@@ -50,6 +51,7 @@ class StixServiceTenantSourceTest extends IntegrationTest {
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private UserComposer userComposer;
 
   // Network boundary only: the real bean binds connectors at context startup, so a tenant seeded
   // with a random id can never have one. Not part of what is asserted here.
@@ -60,9 +62,9 @@ class StixServiceTenantSourceTest extends IntegrationTest {
 
   @BeforeEach
   void seedTenants() throws Exception {
+    userComposer.reset();
     tenantA = tenantHelper.createTenantWithCurrentUser("stix-tenant-source-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("stix-tenant-source-b").getId();
-    TenantContext.setCurrentTenant(tenantA);
 
     ConnectorBase connectorBase = mock(ConnectorBase.class);
     when(connectorBase.getUrl()).thenReturn("http://localhost/opencti");
@@ -70,29 +72,17 @@ class StixServiceTenantSourceTest extends IntegrationTest {
         .thenReturn(Optional.of(connectorBase));
   }
 
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
-  }
-
   @Test
   @DisplayName("a bundle processed under tenant A's scope writes the coverage row in tenant A")
   void given_scopeOnTenantA_should_writeCoverageRowInTenantA() throws Exception {
     String externalId = "security-coverage--" + UUID.randomUUID();
-    // Deliberately point the ambient thread-local at B while the transaction is scoped to A. In
-    // production the two always agree, so a test where they do cannot tell which one the row's
-    // tenant was read from. Splitting them makes the scope the only possible source of a pass.
-    TenantContext.setCurrentTenant(tenantB);
-
-    stixService.processBundle(TxCtx.forTenant(tenantA), bundleWithExternalId(externalId));
+    stixService.processBundle(
+        TxCtx.forTenant(tenantA), bundleWithExternalId(externalId), testUserHolder.get());
 
     assertThat(tenantsOwning(externalId))
-        .as(
-            "the coverage must belong to the tenant the transaction was scoped to, not the ambient one")
+        .as("the coverage must belong to the tenant the transaction was scoped to")
         .containsExactly(tenantA);
-    // The scenario is a still-v1 row, stamped by TenantBaseListener from TenantContext. Without the
-    // bridge it took the ambient tenant and the bundle split across two tenants: a v2 coverage in A
-    // owning a v1 scenario in B.
+    // The scenario derived from the coverage takes the coverage's tenant.
     assertThat(tenantsOwningScenarioOf(externalId))
         .as("everything derived from the coverage must land in the same tenant as the coverage")
         .containsExactly(tenantA);
@@ -104,7 +94,9 @@ class StixServiceTenantSourceTest extends IntegrationTest {
     String externalId = "security-coverage--" + UUID.randomUUID();
 
     assertThatThrownBy(
-            () -> stixService.processBundle(TxCtx.missing(), bundleWithExternalId(externalId)))
+            () ->
+                stixService.processBundle(
+                    TxCtx.missing(), bundleWithExternalId(externalId), testUserHolder.get()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("security coverage")
         .hasMessageContaining("single-tenant scope");
@@ -118,10 +110,32 @@ class StixServiceTenantSourceTest extends IntegrationTest {
     assertThatThrownBy(
             () ->
                 stixService.processBundle(
-                    TxCtx.forTenants(List.of(tenantA, tenantB)), bundleWithExternalId(externalId)))
+                    TxCtx.forTenants(List.of(tenantA, tenantB)),
+                    bundleWithExternalId(externalId),
+                    testUserHolder.get()))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("security coverage")
         .hasMessageContaining("single-tenant scope");
+  }
+
+  @Test
+  @DisplayName(
+      "a scheduled bundle processed with no authenticated user records the given user as author and"
+          + " scheduler")
+  void given_noAuthenticatedUser_should_recordGivenUserAsAuthorAndScheduler() throws Exception {
+    // Arrange
+    User caller = userComposer.forUser(UserFixture.getUser()).persist().get();
+    String bundle = bundleWithExternalId("security-coverage--" + UUID.randomUUID());
+    // A background worker has no security context: the user can only come from the argument.
+    SecurityContextHolder.clearContext();
+
+    // Act
+    Scenario scenario = stixService.processBundle(TxCtx.forTenant(tenantA), bundle, caller);
+
+    // Assert
+    assertThat(scenario.getRecurrence()).as("the bundle schedules the scenario").isNotBlank();
+    assertThat(scenario.getAuthorUser()).extracting(User::getId).isEqualTo(caller.getId());
+    assertThat(scenario.getScheduledBy()).extracting(User::getId).isEqualTo(caller.getId());
   }
 
   /** Raw SQL: the inspector must not hide a row written for the wrong tenant. */

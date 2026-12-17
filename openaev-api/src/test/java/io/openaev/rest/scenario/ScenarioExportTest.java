@@ -2,6 +2,7 @@ package io.openaev.rest.scenario;
 
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.TENANT_THREAT_ARSENAL_URL;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,6 +39,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+// Once the chaining tables are tenant-active, the export reads the scenario's workflow in the
+// caller's tenant membership scope, so each test acts as a member of the tenant its scenario lives
+// in: the default tenant, granted on the method, or the tenant a prefixed call already joins.
 @TestInstance(PER_CLASS)
 @Transactional
 public class ScenarioExportTest extends IntegrationTest {
@@ -66,8 +70,8 @@ public class ScenarioExportTest extends IntegrationTest {
     documentComposer.reset();
   }
 
-  private String getJsonExportFromZip(byte[] zipBytes, String entryName) throws IOException {
-    return ZipUtils.getZipEntry(zipBytes, "%s.json".formatted(entryName), ZipUtils::streamToString);
+  private String getJsonExportFromZip(byte[] zipBytes) throws IOException {
+    return ZipUtils.getZipEntry(zipBytes, SCENARIO_ENTRY, ZipUtils::streamToString);
   }
 
   @Nested
@@ -75,7 +79,7 @@ public class ScenarioExportTest extends IntegrationTest {
   class ScenarioDocumentExport {
 
     @Test
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("given_injectWithDirectDocument_should_includeDocumentInScenarioDocuments")
     public void given_injectWithDirectDocument_should_includeDocumentInScenarioDocuments()
         throws Exception {
@@ -106,7 +110,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
 
       // Assert — inject-attached document must appear in scenario_documents regardless of order
       String docId = docComposer.get().getId();
@@ -120,7 +124,7 @@ public class ScenarioExportTest extends IntegrationTest {
     }
 
     @Test
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("given_lessonsEnabledScenario_should_exportLessonsFlags")
     void given_lessonsEnabledScenario_should_exportLessonsFlags() throws Exception {
       ScenarioComposer.Composer scenarioComposerRef =
@@ -141,7 +145,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
       JsonNode scenarioInfo = mapper.readTree(actualJson).get("scenario_information");
       assertTrue(scenarioInfo.get("scenario_lessons_enabled").asBoolean());
       assertTrue(scenarioInfo.get("scenario_lessons_anonymized").asBoolean());
@@ -152,7 +156,7 @@ public class ScenarioExportTest extends IntegrationTest {
     }
 
     @Test
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("given_lessonsDisabledScenario_should_not_exportLessonsContent")
     void given_lessonsDisabledScenario_should_not_exportLessonsContent() throws Exception {
       Scenario scenario =
@@ -172,8 +176,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      JsonNode exportedScenario =
-          mapper.readTree(getJsonExportFromZip(response, scenario.getName()));
+      JsonNode exportedScenario = mapper.readTree(getJsonExportFromZip(response));
       assertFalse(
           exportedScenario.get("scenario_information").get("scenario_lessons_enabled").asBoolean());
       assertFalse(exportedScenario.has("scenario_objectives"));
@@ -241,7 +244,7 @@ public class ScenarioExportTest extends IntegrationTest {
     }
 
     @Test
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("When payloads have tags, scenario export has these tags")
     public void WhenPayloadsHaveTags_ScenarioExportHasTheseTags() throws Exception {
 
@@ -281,7 +284,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
 
       objectMapper.addMixIn(Base.class, Mixins.Base.class);
       objectMapper.addMixIn(Tag.class, Mixins.Tag.class);
@@ -296,7 +299,7 @@ public class ScenarioExportTest extends IntegrationTest {
     }
 
     @Test
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
         "given_nonChainingScenario_when_exporting_should_includeInjectorContractAndContractOutputElementTags")
     void
@@ -315,8 +318,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      Set<String> tagNames =
-          extractScenarioTagNames(getJsonExportFromZip(response, scenario.getName()));
+      Set<String> tagNames = extractScenarioTagNames(getJsonExportFromZip(response));
       assertTrue(
           tagNames.stream().anyMatch(name -> name.startsWith("injector-contract-tag-")),
           "scenario_tags must include injector_contract_tags");
@@ -326,7 +328,7 @@ public class ScenarioExportTest extends IntegrationTest {
     }
 
     @Test
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
         "given_chainingScenario_when_exporting_should_includeInjectorContractAndContractOutputElementTags")
     void
@@ -345,7 +347,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .getResponse()
               .getContentAsByteArray();
 
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
       Set<String> tagNames = extractScenarioTagNames(actualJson);
       assertTrue(
           tagNames.stream().anyMatch(name -> name.startsWith("injector-contract-tag-")),
@@ -362,7 +364,10 @@ public class ScenarioExportTest extends IntegrationTest {
   class ScenarioChainingExport {
 
     @Test
-    @WithMockUser(isAdmin = true)
+    // On this non-prefixed route the workflow is read in the caller's membership scope, which is
+    // empty for an admin with no membership; this test is about the export, so its caller joins the
+    // default tenant, where the scenario lives.
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("given_chainingScenario_should_not_export_scenarioInjects")
     void given_chainingScenario_should_not_export_scenarioInjects() throws Exception {
       // Arrange
@@ -385,7 +390,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .andReturn()
               .getResponse()
               .getContentAsByteArray();
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
 
       // Assert
       assertThatJson(actualJson).node("scenario_injects").isArray().isEqualTo("[]");
@@ -453,7 +458,7 @@ public class ScenarioExportTest extends IntegrationTest {
               .andReturn()
               .getResponse()
               .getContentAsByteArray();
-      String actualJson = getJsonExportFromZip(response, scenario.getName());
+      String actualJson = getJsonExportFromZip(response);
 
       // Assert
       assertThatJson(actualJson)

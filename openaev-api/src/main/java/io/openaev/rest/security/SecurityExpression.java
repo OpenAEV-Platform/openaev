@@ -3,7 +3,6 @@ package io.openaev.rest.security;
 import static io.openaev.database.model.User.ROLE_ADMIN;
 
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.ExerciseRepository;
@@ -77,10 +76,7 @@ public class SecurityExpression extends SecurityExpressionRoot
     if (isUserHasBypass()) {
       return true;
     }
-    Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(simulationId, TenantContext.getCurrentTenant())
-            .orElseThrow();
+    Exercise exercise = simulationInScope(simulationId);
     List<User> planners = exercise.getPlanners();
     Optional<User> planner =
         planners.stream().filter(user -> user.getId().equals(getUser().getId())).findAny();
@@ -102,10 +98,7 @@ public class SecurityExpression extends SecurityExpressionRoot
     if (isUserHasBypass()) {
       return true;
     }
-    Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(simulationId, TenantContext.getCurrentTenant())
-            .orElseThrow();
+    Exercise exercise = simulationInScope(simulationId);
     List<User> observers = exercise.getObservers();
     Optional<User> observer =
         observers.stream().filter(user -> user.getId().equals(getUser().getId())).findAny();
@@ -116,14 +109,21 @@ public class SecurityExpression extends SecurityExpressionRoot
     if (isUserHasBypass()) {
       return true;
     }
-    Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-            .orElseThrow();
+    Exercise exercise = simulationInScope(exerciseId);
     List<User> players = exercise.getUsers();
     Optional<User> player =
         players.stream().filter(user -> user.getId().equals(getUser().getId())).findAny();
     return player.isPresent();
+  }
+
+  /**
+   * The simulation, read in the tenant scope of the current transaction: a simulation of a tenant
+   * outside it is not found, and neither is any simulation outside a transaction.
+   *
+   * @throws java.util.NoSuchElementException when the simulation is not in that scope
+   */
+  private Exercise simulationInScope(String simulationId) {
+    return exerciseRepository.findById(simulationId).orElseThrow();
   }
 
   // endregion

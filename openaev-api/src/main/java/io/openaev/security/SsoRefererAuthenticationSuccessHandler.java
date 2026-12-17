@@ -4,6 +4,7 @@ import static org.springframework.http.HttpHeaders.REFERER;
 
 import io.openaev.aop.audit_log.AuditEventScope;
 import io.openaev.aop.audit_log.AuditLogger;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.OpenAEVPrincipal;
 import io.openaev.config.SessionManager;
 import io.openaev.database.model.EventStatus;
@@ -26,11 +27,13 @@ public class SsoRefererAuthenticationSuccessHandler extends SimpleUrlAuthenticat
   private final RequestCache requestCache = new HttpSessionRequestCache();
   private final Optional<AuditLogger> auditLogger;
   private final SessionManager sessionManager;
+  private final OpenAEVConfig openAEVConfig;
 
   public SsoRefererAuthenticationSuccessHandler(
-      AuditLogger auditLogger, SessionManager sessionManager) {
+      AuditLogger auditLogger, SessionManager sessionManager, OpenAEVConfig openAEVConfig) {
     this.auditLogger = Optional.ofNullable(auditLogger);
     this.sessionManager = sessionManager;
+    this.openAEVConfig = openAEVConfig;
   }
 
   @Override
@@ -61,7 +64,8 @@ public class SsoRefererAuthenticationSuccessHandler extends SimpleUrlAuthenticat
 
     if (savedRequest != null) {
       List<String> refererValues = savedRequest.getHeaderValues(REFERER);
-      if (refererValues.size() == 1) {
+      if (refererValues.size() == 1
+          && SsoReturnUrlPolicy.isAllowed(refererValues.get(0), request, this.openAEVConfig)) {
         this.getRedirectStrategy().sendRedirect(request, response, refererValues.get(0));
         return;
       }

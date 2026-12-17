@@ -36,6 +36,7 @@ import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.rest.exercise.form.ExerciseTeamPlayersEnableInput;
 import io.openaev.rest.exercise.form.ScenarioTeamPlayersEnableInput;
 import io.openaev.rest.scenario.form.ScenarioUpdateTeamsInput;
+import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.TeamFixture;
 import io.openaev.utils.fixtures.UserFixture;
@@ -66,10 +67,11 @@ class ScenarioTeamApiTest extends IntegrationTest {
   @Autowired private TeamRepository teamRepository;
   @Autowired private UserRepository userRepository;
   @Autowired private WorkflowRepository workflowRepository;
+  @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
 
   @DisplayName("Given a valid scenario and team input, should add team to scenario successfully")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void given_validScenarioAndTeamInput_should_replaceTeamToScenarioSuccessfully() throws Exception {
     // -- PREPARE --
     Scenario scenario = getScenario();
@@ -126,7 +128,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
 
   @DisplayName("Given a valid scenario with teams, should retrieve teams successfully")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void given_validScenarioWithTeams_should_retrieveTeamsSuccessfully() throws Exception {
     // -- PREPARE --
     Team teamCreated = createTeam(TEAM_NAME);
@@ -143,7 +145,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
   @DisplayName(
       "Given a chained scenario with scoped teams, should retrieve scoped teams successfully")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void given_chainedScenarioWithScopedTeams_should_retrieveScopedTeamsSuccessfully()
       throws Exception {
     // -- PREPARE --
@@ -169,6 +171,8 @@ class ScenarioTeamApiTest extends IntegrationTest {
 
     User user = UserFixture.getUser();
     User userCreated = this.userRepository.save(user);
+    // Players of a team are members of the team's tenant.
+    tenantIsolationHelper.attachUserToTenant(userCreated.getId(), teamCreated.getTenant().getId());
 
     ScenarioTeamPlayersEnableInput input = new ScenarioTeamPlayersEnableInput();
     input.setPlayersIds(List.of(userCreated.getId()));
@@ -248,7 +252,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
 
   @DisplayName("Given a valid scenario with a team, should remove team from scenario successfully")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void given_validScenarioWithTeam_should_removeTeamFromScenarioSuccessfully() throws Exception {
     // -- PREPARE --
     Team teamCreated = createTeam(TEAM_NAME);
@@ -328,6 +332,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
   @WithMockUser(isAdmin = true)
   class SearchScenarioTeams {
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Returns global and scenario teams when searching teams")
     void givenContextualOnlyFalse_whenSearchingTeams_shouldReturnGlobalAndScenarioTeams()
         throws Exception {
@@ -364,6 +369,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Returns only scenario teams")
     void givenContextualOnlyTrue_whenSearchingTeams_shouldReturnOnlyScenarioTeams()
         throws Exception {
@@ -418,6 +424,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
     @Test
     @DisplayName(
         "Deselecting a team should remove its scenario-team-user links only for that scenario")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void deselectedTeamShouldRemoveLinksOnlyForCurrentScenario() throws Exception {
       // -- PREPARE --
       User userTom = userRepository.save(UserFixture.getUser("Tom", "RT1", "tom-rt1sc@fake.email"));
@@ -490,6 +497,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
 
     @Test
     @DisplayName("Calling replaceTeams twice with same payload must not cause duplicate key error")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void callingReplaceTeamsTwiceShouldNotCauseDuplicateKey() throws Exception {
       // -- PREPARE --
       User userTom = userRepository.save(UserFixture.getUser("Tom", "RT2", "tom-rt2sc@fake.email"));
@@ -497,7 +505,9 @@ class ScenarioTeamApiTest extends IntegrationTest {
       Team team = TeamFixture.getEmptyTeam();
       team.setName("Team-SC-RT2");
       team.setUsers(List.of(userTom));
-      teamRepository.save(team);
+      team = teamRepository.save(team);
+      // Players of a team are members of the team's tenant.
+      tenantIsolationHelper.attachUserToTenant(userTom.getId(), team.getTenant().getId());
 
       Scenario scenario = getScenario();
       scenario.setTeams(List.of());
@@ -536,6 +546,7 @@ class ScenarioTeamApiTest extends IntegrationTest {
 
     @Test
     @DisplayName("Replacing teams should update the scenario team list in database")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void replacingTeamsShouldPersistNewTeamListInDatabase() throws Exception {
       // -- PREPARE --
       Team teamToRemove = TeamFixture.getEmptyTeam();

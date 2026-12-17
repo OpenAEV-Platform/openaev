@@ -44,6 +44,7 @@ import io.openaev.model.inject.form.Expectation;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.domain.DomainService;
 import io.openaev.rest.exception.BadRequestException;
+import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectIndexCleanupService;
 import io.openaev.service.chaining.ChainingStepCleanupService;
 import io.openaev.service.organization.OrganizationService;
@@ -88,6 +89,7 @@ class PhishingLandingPageServiceTest {
   void synchronise_should_beNoopWhenInjectorMissing() {
     // -- ARRANGE --
     PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setTenant(new Tenant("tenant-1"));
     landingPage.setId("lp-1");
     landingPage.setName("Login page");
     when(injectorRepository.findByPhishingContractTypeByTenantId(eq(PhishingContract.TYPE), any()))
@@ -107,6 +109,7 @@ class PhishingLandingPageServiceTest {
   void synchronise_should_setPhishingAttackPatterns() throws Exception {
     // -- ARRANGE --
     PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setTenant(new Tenant("tenant-1"));
     landingPage.setId("lp-1");
     landingPage.setName("Login page");
 
@@ -168,6 +171,7 @@ class PhishingLandingPageServiceTest {
     // contract must declare that output - otherwise getProviding() (and the Threat Arsenal drawer)
     // report the action as producing nothing.
     PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setTenant(new Tenant("tenant-1"));
     landingPage.setId("lp-1");
     landingPage.setName("Login page");
     landingPage.setCaptureSubmittedData(true);
@@ -194,6 +198,7 @@ class PhishingLandingPageServiceTest {
   void synchronise_should_declareNoOutputWhenNotCapturing() throws Exception {
     // -- ARRANGE --
     PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setTenant(new Tenant("tenant-1"));
     landingPage.setId("lp-1");
     landingPage.setName("Awareness only");
     landingPage.setCaptureSubmittedData(false);
@@ -217,6 +222,7 @@ class PhishingLandingPageServiceTest {
   void synchronise_should_declareOrderedResistedOutcomeSteps() throws Exception {
     // -- ARRANGE --
     PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setTenant(new Tenant("tenant-1"));
     landingPage.setId("lp-1");
     landingPage.setName("Login page");
     arrangeSynchroniseStubs();
@@ -303,6 +309,7 @@ class PhishingLandingPageServiceTest {
   void delete_should_removeLandingPageAndContract() {
     // -- ARRANGE --
     PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setTenant(new Tenant("tenant-1"));
     landingPage.setId("lp-1");
     landingPage.setName("Login page");
     when(landingPageRepository.findById("lp-1")).thenReturn(Optional.of(landingPage));
@@ -328,6 +335,7 @@ class PhishingLandingPageServiceTest {
     // collect the doomed inject ids BEFORE the delete and notify the engine AFTER, mirroring
     // InjectorContractService.deleteInjectorContract.
     PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setTenant(new Tenant("tenant-1"));
     landingPage.setId("lp-1");
     landingPage.setName("Login page");
     when(landingPageRepository.findById("lp-1")).thenReturn(Optional.of(landingPage));
@@ -352,6 +360,7 @@ class PhishingLandingPageServiceTest {
   void delete_should_skipDeindexWhenNoContract() {
     // -- ARRANGE --
     PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setTenant(new Tenant("tenant-1"));
     landingPage.setId("lp-1");
     landingPage.setName("Login page");
     when(landingPageRepository.findById("lp-1")).thenReturn(Optional.of(landingPage));
@@ -378,7 +387,7 @@ class PhishingLandingPageServiceTest {
     Document darkLogo = new Document();
     darkLogo.setId("doc-dark");
     when(landingPageRepository.findById("lp-1")).thenReturn(Optional.of(landingPage));
-    when(documentService.document("doc-dark")).thenReturn(darkLogo);
+    when(documentService.documentInTenant("doc-dark", "tenant-1")).thenReturn(darkLogo);
     when(landingPageRepository.save(any(PhishingLandingPage.class))).thenReturn(landingPage);
     when(injectorRepository.findByPhishingContractTypeByTenantId(eq(PhishingContract.TYPE), any()))
         .thenReturn(List.of());
@@ -390,7 +399,25 @@ class PhishingLandingPageServiceTest {
     // -- ASSERT --
     assertSame(darkLogo, updated.getLogoDark());
     assertNull(updated.getLogoLight());
-    verify(documentService).document("doc-dark");
+    verify(documentService).documentInTenant("doc-dark", "tenant-1");
+  }
+
+  @Test
+  @DisplayName("updateLogos refuses a logo document of another tenant")
+  void updateLogos_should_refuseForeignTenantDocument() {
+    // -- ARRANGE --
+    PhishingLandingPage landingPage = new PhishingLandingPage();
+    landingPage.setId("lp-1");
+    landingPage.setName("Login page");
+    landingPage.setTenant(new Tenant("tenant-1"));
+    when(landingPageRepository.findById("lp-1")).thenReturn(Optional.of(landingPage));
+    when(documentService.documentInTenant("doc-foreign", "tenant-1"))
+        .thenThrow(new ElementNotFoundException("Document not found"));
+
+    // -- ACT & ASSERT --
+    assertThrows(
+        ElementNotFoundException.class,
+        () -> phishingLandingPageService.updateLogos(TxCtx.missing(), "lp-1", "doc-foreign", null));
   }
 
   @Test
@@ -459,9 +486,11 @@ class PhishingLandingPageServiceTest {
     PhishingLandingPage first = new PhishingLandingPage();
     first.setId("lp-1");
     first.setName("First");
+    first.setTenant(new Tenant("tenant-1"));
     PhishingLandingPage second = new PhishingLandingPage();
     second.setId("lp-2");
     second.setName("Second");
+    second.setTenant(new Tenant("tenant-1"));
     when(landingPageRepository.findAll(any(Specification.class)))
         .thenReturn(List.of(first, second));
     when(landingPageRepository.findById("lp-1")).thenReturn(Optional.of(first));

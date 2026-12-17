@@ -4,7 +4,7 @@ import { Drawer as DrawerMUI, type PaperProps, Typography } from '@mui/material'
 import { cloneElement, type CSSProperties, type FunctionComponent, type ReactElement, type ReactNode } from 'react';
 import { makeStyles } from 'tss-react/mui';
 
-import { computeBannerSettings } from '../../public/components/systembanners/utils';
+import useBannerSettings from '../../public/components/systembanners/useBannerSettings';
 import { CVSS_SEVERITY, getSeverityAndColor } from '../../utils/Colors';
 import { fdsLayerClass, layerInputVars, SURFACE_LAYER } from '../../utils/fdsLayer';
 import useAuth from '../../utils/hooks/useAuth';
@@ -101,7 +101,7 @@ const Drawer: FunctionComponent<DrawerProps> = ({
 }) => {
   const { t } = useFormatter();
   const { settings } = useAuth();
-  const { bannerHeightNumber } = computeBannerSettings(settings);
+  const { bannerHeightNumber } = useBannerSettings(settings);
 
   const { classes } = useStyles();
   let component;
@@ -129,6 +129,13 @@ const Drawer: FunctionComponent<DrawerProps> = ({
         '& .MuiDrawer-paper': {
           ...layerInputVars,
           top: bannerHeightNumber,
+          // MUI gives the paper `height: 100%`: shifted down by `top`, its bottom (and the
+          // form footer buttons) would end up below the viewport. Pin it to the bottom edge
+          // and let the height follow, so the paper spans exactly the space left under the banner.
+          bottom: 0,
+          height: 'auto',
+          // Not redundant: the paper classes set `minHeight: 100vh`, which wins over the
+          // stretch given by `top` + `bottom` and would push the bottom off screen again.
           minHeight: `calc(100vh - ${bannerHeightNumber}px)`,
         },
       }}

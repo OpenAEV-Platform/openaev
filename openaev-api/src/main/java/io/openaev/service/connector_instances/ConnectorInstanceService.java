@@ -7,7 +7,6 @@ import static io.openaev.service.catalog_connectors.CatalogConnectorIngestionSer
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.AuditLoggedService;
@@ -20,6 +19,7 @@ import io.openaev.rest.connector_instance.dto.ConnectorInstanceOutput;
 import io.openaev.rest.connector_instance.dto.CreateConnectorInstanceInput;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.service.EndpointService;
+import io.openaev.service.InjectorService;
 import io.openaev.service.account.CatalogConnectorPrivilegeService;
 import io.openaev.service.connectors.ConnectorOrchestrationService;
 import io.openaev.service.connectors.HeartbeatWindow;
@@ -54,6 +54,7 @@ public class ConnectorInstanceService implements AuditLoggedService {
   private final EncryptionFactory encryptionFactory;
   private final ManagerFactory managerFactory;
   private final EndpointService endpointService;
+  private final InjectorService injectorService;
   private final TenantScopedTransaction tenantTx;
 
   public ConnectorInstanceService(
@@ -67,6 +68,8 @@ public class ConnectorInstanceService implements AuditLoggedService {
       ExecutorRepository executorRepository,
       InjectorRepository injectorRepository,
       EndpointService endpointService,
+      // Lazy: InjectorService also depends on this service
+      @Lazy InjectorService injectorService,
       TenantScopedTransaction tenantTx,
       // Use lazy injection to break a circular dependency
       @Lazy ManagerFactory managerFactory) {
@@ -80,6 +83,7 @@ public class ConnectorInstanceService implements AuditLoggedService {
     this.executorRepository = executorRepository;
     this.injectorRepository = injectorRepository;
     this.endpointService = endpointService;
+    this.injectorService = injectorService;
     this.tenantTx = tenantTx;
     this.managerFactory = managerFactory;
   }
@@ -139,23 +143,6 @@ public class ConnectorInstanceService implements AuditLoggedService {
   }
 
   /**
-   * Retrieves all connector instances in memory for a specific connector type, using the current
-   * tenant from the request context.
-   *
-   * <p>TODO: migrate all callers to {@link
-   * #getConnectorInstancesInMemoryByConnectorType(ConnectorType, String)} once tenant propagation
-   * is fully in place.
-   *
-   * @param connectorType the type of connector to filter by
-   * @return the list of connector instances in memory for the current tenant
-   */
-  public List<ConnectorInstanceInMemory> getConnectorInstancesInMemoryByConnectorType(
-      ConnectorType connectorType) {
-    return getConnectorInstancesInMemoryByConnectorType(
-        connectorType, TenantContext.getCurrentTenant());
-  }
-
-  /**
    * Checks whether a started connector instance exists for the given injector.
    *
    * <p>Only applies to connectors persisted in the database. If no record is found, meaning the
@@ -190,11 +177,9 @@ public class ConnectorInstanceService implements AuditLoggedService {
    * Resolves the persisted {@link ConnectorInstancePersisted} that owns the given connector
    * (collector / injector / executor), scoped to the connector's tenant.
    *
-   * <p>{@code connector_instances}/{@code connector_instance_configurations} are now on v2
-   * isolation (activated #6408). The lookup below still carries {@code tenantId} explicitly, not as
-   * a leftover v1 workaround: it is a native query (bypasses the Hibernate {@code @Filter} either
-   * way), and the same connector ID can exist in several tenants (collectors use a composite PK),
-   * so the caller-resolved tenant must be carried explicitly to select the one matching row.
+   * <p>The lookup below carries {@code tenantId} explicitly: the same connector ID can exist in
+   * several tenants (collectors use a composite PK), so the caller-resolved tenant selects the one
+   * matching row.
    *
    * @param connectorType the connector type whose ID key is matched in the instance configuration
    * @param connectorId the connector entity ID
@@ -211,24 +196,6 @@ public class ConnectorInstanceService implements AuditLoggedService {
       return Optional.empty();
     }
     return this.connectorInstanceRepository.findById(persistedId.getConnectorInstanceId());
-  }
-
-  /**
-   * Resolves the {@link ConnectorInstancePersisted} that owns the given executor entity, scoped to
-   * the executor's tenant.
-   *
-   * @param executorId the executor entity ID
-   * @param tenantId the tenant owning the executor
-   * @return the owning connector instance
-   * @throws EntityNotFoundException if no connector instance is found for the executor ID
-   */
-  @Transactional(readOnly = true)
-  public ConnectorInstancePersisted findByExecutorId(String executorId, String tenantId) {
-    return findPersistedByConnectorId(ConnectorType.EXECUTOR, executorId, tenantId)
-        .orElseThrow(
-            () ->
-                new EntityNotFoundException(
-                    "No connector instance found for executor ID: " + executorId));
   }
 
   /**
@@ -273,7 +240,7 @@ public class ConnectorInstanceService implements AuditLoggedService {
    * scoped to a specific tenant and the instance must be found regardless of the current tenant
    * context. Widens the caller's already-open transaction to every tenant via {@code
    * TenantScopedTransaction#setScopeOnCurrentTransaction}, which the v2 statement inspector reads
-   * for {@code connector_instances}. Nothing this lookup loads carries the v1 {@code @Filter}.
+   * for {@code connector_instances}.
    *
    * @param id the connector instance ID to search for
    * @return the connector instance matching the ID
@@ -456,7 +423,7 @@ public class ConnectorInstanceService implements AuditLoggedService {
           endpointService.removeSourceTagsForExecutor(connectorId, tenantId);
           executorRepository.deleteByExecutorId(connectorId);
         }
-        case INJECTOR -> injectorRepository.deleteByInjectorId(connectorId);
+        case INJECTOR -> injectorService.deleteInjectorAndQueue(connectorId);
         case COLLECTOR -> collectorRepository.deleteByCollectorId(connectorId);
       }
     }
@@ -660,8 +627,8 @@ public class ConnectorInstanceService implements AuditLoggedService {
   }
 
   private ConnectorInstanceConfiguration createTokenConfiguration(
-      ConnectorInstancePersisted instance, String tenantId) {
-    String token = catalogConnectorPrivilegeService.getOrCreateToken(tenantId);
+      TxCtx ctx, ConnectorInstancePersisted instance, String tenantId) {
+    String token = catalogConnectorPrivilegeService.getOrCreateToken(ctx, tenantId);
     return createConfiguration(
         OPENAEV_KEY_TOKEN, objectMapper.getNodeFactory().textNode(token), false, instance);
   }
@@ -684,28 +651,27 @@ public class ConnectorInstanceService implements AuditLoggedService {
   /**
    * Creates a connector instance from a catalog connector.
    *
+   * @param ctx the scope of the request; it must contain {@code tenantId}
    * @param catalogConnectorWithConfigMap the catalog connector with its configurations map
    * @param input the input data for creating the connector instance
    * @return the created connector instance
    */
   public ConnectorInstancePersisted createConnectorInstance(
+      TxCtx ctx,
       ConnectorOrchestrationService.CatalogConnectorWithConfigMap catalogConnectorWithConfigMap,
       CreateConnectorInstanceInput input,
       String tenantId) {
     ConnectorInstancePersisted newInstance =
         buildNewConnectorInstanceFromCatalog(catalogConnectorWithConfigMap.catalogConnector());
-    // Explicit write attribution: today TenantBaseListener's @PrePersist stamps tenant_id from
-    // TenantContext as a fallback, but that listener is removed once connector_instances goes
-    // fully v2 (it is a v1 pattern with no place in the v2 model). Stamp it here so creation stays
-    // correct after that removal; tenantId was already resolved and validated by the caller via
-    // TenantWriteScopeResolver#tenantForWrite.
+    // Explicit write attribution: the caller resolved and validated tenantId through
+    // TenantWriteScopeResolver#tenantForWrite, and no listener stamps it.
     newInstance.setTenant(new Tenant(tenantId));
     List<ConnectorInstanceConfiguration> configurations =
         getConnectorInstanceConfigurationsFromInput(
             catalogConnectorWithConfigMap.configurationsMap(), newInstance, input);
 
     // Add OpenAEV token
-    configurations.add(createTokenConfiguration(newInstance, tenantId));
+    configurations.add(createTokenConfiguration(ctx, newInstance, tenantId));
     configurations.add(createTenantIdConfiguration(newInstance, tenantId));
     // Add container ID if not already present (in case of a migration)
     if (input.getConfigurations().stream()
@@ -821,6 +787,10 @@ public class ConnectorInstanceService implements AuditLoggedService {
     instance.setInRebootLoop(input.isInRebootLoop());
     instance.setStartedAt(input.getStartedAt());
     instance.setRestartCount(input.getRestartCount());
+    // An older composer omits the digest: keep the last one reported rather than erase it.
+    if (input.getImageDigest() != null && !input.getImageDigest().isBlank()) {
+      instance.setImageDigest(input.getImageDigest());
+    }
 
     Map<String, Object> after = new HashMap<>();
     after.put("inRebootLoop", instance.isInRebootLoop());

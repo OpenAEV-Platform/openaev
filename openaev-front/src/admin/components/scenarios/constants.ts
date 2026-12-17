@@ -1,3 +1,7 @@
+import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED, type ScenarioTypeValue } from './scenario/ScenarioType';
+
+export const SCENARIO_TYPES: ScenarioTypeValue[] = [SCENARIO_TYPE_TIME_BASED, SCENARIO_TYPE_CHAINED];
+
 export const scenarioCategories = new Map([
   ['global-crisis', 'Global Crisis'],
   ['attack-scenario', 'Attack Scenario'],
@@ -9,7 +13,5 @@ export const scenarioCategories = new Map([
   ['url-filtering', 'URL Filtering'],
 ]);
 
-export const SCENARIO_TYPE_LABELS: Record<string, string> = {
-  'time-based': 'Time-based',
-  'chained': 'Chained',
-};
+// The English name of a category, the category itself when it has none.
+export const scenarioCategoryLabel = (category: string) => scenarioCategories.get(category) ?? category;

@@ -10,7 +10,7 @@ import { type SessionOutput } from '../../../../utils/api-types';
 interface Props {
   sessions: SessionOutput[];
   canManage?: boolean;
-  onKill?: (sessionId: string) => void;
+  onKill?: (sessionReference: string) => void;
 }
 
 // Two data columns (last activity / created) plus a fixed action column, so
@@ -46,7 +46,7 @@ const SessionsTable: FunctionComponent<Props> = ({ sessions, canManage = false, 
       </Box>
       {sessions.map(session => (
         <Box
-          key={session.session_id}
+          key={session.session_reference}
           sx={{
             display: 'grid',
             gridTemplateColumns: GRID_COLUMNS,
@@ -63,14 +63,14 @@ const SessionsTable: FunctionComponent<Props> = ({ sessions, canManage = false, 
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {session.session_created_at ? fldt(session.session_created_at) : '-'}
           </Typography>
-          {canManage && onKill && session.session_id
+          {canManage && onKill && session.session_reference
             ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <IconButton
                       icon={<DeleteOutlined fontSize="small" />}
                       aria-label={t('Kill session')}
-                      onClick={() => onKill(session.session_id!)}
+                      onClick={() => onKill(session.session_reference!)}
                       variant="destructive"
                       priority="tertiary"
                       size="sm"

@@ -1,207 +1,290 @@
+import { Button } from '@filigran/design-system';
 import { RouteOutlined } from '@mui/icons-material';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import {
-  fetchCatalogScenarioFacets,
-  SCENARIO_AUTHOR_FILTER,
-  SCENARIO_INSTALLATION_FILTER,
-  SCENARIO_INSTALLED,
-  SCENARIO_NOT_INSTALLED,
-  SCENARIO_PLATFORM_FILTER,
-  SCENARIO_TYPE_FILTER,
-  scenarioCatalogFilterSchemas,
-  searchCatalogScenarios,
-} from '../../../../actions/catalog/scenario-catalog-actions';
+import { fetchCatalogScenarioFacetCounts, installAllCatalogScenarios, searchCatalogScenarios } from '../../../../actions/catalog/scenario-catalog-actions';
+import { fetchScenarioVersions } from '../../../../actions/scenarios/scenario-update-actions';
 import EmptyPlaceholder from '../../../../components/common/EmptyPlaceholder';
-import MarketplaceBrowser from '../../../../components/common/marketplace/MarketplaceBrowser';
-import MarketplaceFacetSidebar, { type MarketplaceFacet } from '../../../../components/common/marketplace/MarketplaceFacetSidebar';
-import MarketplaceGrid from '../../../../components/common/marketplace/MarketplaceGrid';
-import MarketplaceHero from '../../../../components/common/marketplace/MarketplaceHero';
-import MarketplaceLoadMore from '../../../../components/common/marketplace/MarketplaceLoadMore';
-import MarketplaceSortSelect from '../../../../components/common/marketplace/MarketplaceSortSelect';
-import MarketplaceViewToggle from '../../../../components/common/marketplace/MarketplaceViewToggle';
-import useMarketplaceCatalog from '../../../../components/common/marketplace/useMarketplaceCatalog';
-import useMarketplaceView from '../../../../components/common/marketplace/useMarketplaceView';
-import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
+import MarketplaceCardMeta from '../../../../components/common/marketplace/card/MarketplaceCardMeta';
+import {
+  CATALOG_ITEM_DEFAULT_SORT,
+  CATALOG_ITEM_DESCRIPTION,
+  CATALOG_ITEM_NAME,
+  CATALOG_ITEM_PLATFORM_FACET,
+  CATALOG_ITEM_PLATFORMS,
+  CATALOG_ITEM_PUBLISHED,
+} from '../../../../components/common/marketplace/filter/catalogItemSearch';
+import MarketplaceFacetSidebar, { type MarketplaceFacet } from '../../../../components/common/marketplace/filter/MarketplaceFacetSidebar';
+import useMarketplaceSearch from '../../../../components/common/marketplace/filter/useMarketplaceSearch';
+import useNotifyInstalled from '../../../../components/common/marketplace/install/useNotifyInstalled';
+import MarketplaceBrowser from '../../../../components/common/marketplace/page/MarketplaceBrowser';
+import MarketplaceCatalogTabs from '../../../../components/common/marketplace/page/MarketplaceCatalogTabs';
+import MarketplaceList, { type MarketplaceColumn } from '../../../../components/common/marketplace/results/MarketplaceList';
+import MarketplaceLoadMore from '../../../../components/common/marketplace/results/MarketplaceLoadMore';
+import MarketplaceSections from '../../../../components/common/marketplace/results/MarketplaceSections';
+import MarketplaceCatalogToolbar from '../../../../components/common/marketplace/toolbar/MarketplaceCatalogToolbar';
+import useMarketplaceView from '../../../../components/common/marketplace/toolbar/useMarketplaceView';
 import { useFormatter } from '../../../../components/i18n';
-import PlatformIcon from '../../../../components/PlatformIcon';
-import { type CatalogItemOutput } from '../../../../utils/api-types';
+import { SCENARIO_BASE_URL } from '../../../../constants/BaseUrls';
+import { type CatalogScenarioOutput } from '../../../../utils/api-types';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { SCENARIO_TYPE_LABELS } from '../constants';
-import useScenarioLaunch from '../useScenarioLaunch';
+import useScenarioCatalogStates from '../card/useScenarioCatalogStates';
+import { scenarioCategoryLabel } from '../constants';
+import useScenarioLaunch from '../launch/useScenarioLaunch';
+import ScenariosHero from '../page/ScenariosHero';
+import { ScenarioTypeIcon } from '../scenario/ScenarioType';
+import ScenarioUpdateDialog from '../scenario/versions/ScenarioUpdateDialog';
+import { type ScenarioUpdateTarget, updateTarget } from '../scenario/versions/scenarioUpdateTargets';
+import CatalogScenarioAction from './CatalogScenarioAction';
+import { CATALOG_SCENARIO_INSTALLATION, installationLabel, INSTALLED, NOT_INSTALLED, SCENARIOS_CATALOG_KEY, scenarioUrl, UPDATE_AVAILABLE } from './catalogScenarioInstallation';
 import CatalogScenarioInstallDrawer from './CatalogScenarioInstallDrawer';
+import { CATALOG_SCENARIO_TYPES, catalogScenarioType, scenarioTypeOf } from './catalogScenarioType';
 import ScenarioCatalogCard from './ScenarioCatalogCard';
 import ScenarioCatalogDrawer from './ScenarioCatalogDrawer';
 
-const SORT_OPTIONS = [
+const TYPE = 'catalog_item_scenario_type';
+const CATEGORY = 'catalog_item_category';
+const AUTHOR = 'catalog_item_author';
+
+const FACETS: MarketplaceFacet[] = [
   {
-    field: 'catalog_item_name',
-    label: 'Name',
+    key: CATALOG_SCENARIO_INSTALLATION,
+    label: 'Installation',
+    values: [INSTALLED, NOT_INSTALLED, UPDATE_AVAILABLE],
+    valueLabel: installationLabel,
   },
   {
-    field: 'catalog_item_published_at',
-    label: 'Published',
+    key: TYPE,
+    label: 'Type',
+    values: CATALOG_SCENARIO_TYPES,
+    valueLabel: scenarioTypeOf,
+    icon: type => <ScenarioTypeIcon type={scenarioTypeOf(type)} />,
+  },
+  CATALOG_ITEM_PLATFORM_FACET,
+  {
+    key: CATEGORY,
+    label: 'Category',
+    valueLabel: scenarioCategoryLabel,
+  },
+  {
+    key: AUTHOR,
+    label: 'Author',
   },
 ];
 
-interface Props { tabs?: ReactNode }
-
-const ScenariosAvailable = ({ tabs }: Props) => {
-  const { t } = useFormatter();
+// The catalogue scenarios, installed or not.
+const ScenariosAvailable = () => {
+  const { t, nsd } = useFormatter();
+  const notifyInstalled = useNotifyInstalled();
   const navigate = useNavigate();
-  const [installing, setInstalling] = useState<CatalogItemOutput | null>(null);
-  const [opened, setOpened] = useState<CatalogItemOutput | null>(null);
   const ability = useAbility();
   const canInstall = ability.can(ACTIONS.MANAGE, SUBJECTS.ASSESSMENT);
   const canLaunch = ability.can(ACTIONS.LAUNCH, SUBJECTS.ASSESSMENT);
-  const { launch, targetsDrawer } = useScenarioLaunch();
-  const [launchAfterInstall, setLaunchAfterInstall] = useState(false);
-  const install = (item: CatalogItemOutput, thenLaunch: boolean) => {
-    setLaunchAfterInstall(thenLaunch);
-    setInstalling(item);
-  };
-  const { viewMode, handleViewModeChange } = useMarketplaceView('scenarios-catalog-view');
-  const {
-    items,
-    setItems,
-    loading,
-    fetchItems,
-    queryableHelpers,
-    searchPaginationInput,
-    facetCounts,
-  } = useMarketplaceCatalog<CatalogItemOutput>({
-    storageKey: 'scenarios-catalog',
-    defaultSorts: [{
-      property: 'catalog_item_published_at',
-      direction: 'DESC',
-    }],
+  const { launch, launchDrawer } = useScenarioLaunch();
+  const view = useMarketplaceView('scenarios-catalog:view-mode');
+  const [opened, setOpened] = useState<CatalogScenarioOutput | null>(null);
+  const [installing, setInstalling] = useState<{
+    scenario: CatalogScenarioOutput;
+    thenLaunch: boolean;
+  } | null>(null);
+  const catalog = useMarketplaceSearch<CatalogScenarioOutput>({
+    storageKey: SCENARIOS_CATALOG_KEY,
+    defaultSort: CATALOG_ITEM_DEFAULT_SORT,
     search: searchCatalogScenarios,
-    fetchFacets: fetchCatalogScenarioFacets,
+    fetchFacetCounts: fetchCatalogScenarioFacetCounts,
   });
+  const { queryableHelpers, searchPaginationInput } = catalog;
+  const catalogStates = useScenarioCatalogStates(catalog.items.flatMap(item => item.catalog_scenario_installed_scenario_id ?? []));
+  const [updating, setUpdating] = useState<ScenarioUpdateTarget | null>(null);
+  const updateOf = (scenario: CatalogScenarioOutput) => {
+    const installedId = scenario.catalog_scenario_installed_scenario_id;
+    if (!canInstall || !installedId || !catalogStates[installedId]?.scenario_catalog_state_newer_version) return undefined;
+    // The dialog names the version installed now: read from the scenario's versions.
+    return () => fetchScenarioVersions(installedId)
+      .then((versions) => {
+        const installed = versions.scenario_versions.find(version => version.scenario_version_current)?.scenario_version ?? '';
+        setOpened(null);
+        setUpdating(updateTarget(installedId, scenario.catalog_scenario_version, installed, t));
+      })
+      .catch(() => undefined);
+  };
+  const updated = () => {
+    const scenarioId = updating?.scenarioId;
+    setUpdating(null);
+    catalog.reload();
+    if (scenarioId) navigate(scenarioUrl(scenarioId));
+  };
 
-  const facets: MarketplaceFacet[] = [
+  const install = (scenario: CatalogScenarioOutput, thenLaunch = false) => {
+    setOpened(null);
+    setInstalling({
+      scenario,
+      thenLaunch,
+    });
+  };
+  // An installed scenario stays listed with its Open link; Install and launch goes on to its launch check.
+  const markInstalled = (installed: CatalogScenarioOutput, scenarioId: string) => {
+    const name = installed.catalog_scenario_name ?? installed.catalog_scenario_external_id;
+    setInstalling(null);
+    notifyInstalled(name, installed.catalog_scenario_version, scenarioUrl(scenarioId));
+    if (installing?.thenLaunch) {
+      catalog.reload();
+      launch({
+        scenarioId,
+        name,
+        type: catalogScenarioType(installed),
+      });
+    } else {
+      navigate(scenarioUrl(scenarioId));
+    }
+  };
+
+  const columns: MarketplaceColumn<CatalogScenarioOutput>[] = [
     {
-      filterKey: SCENARIO_INSTALLATION_FILTER,
-      label: 'Installation',
-      values: [SCENARIO_INSTALLED, SCENARIO_NOT_INSTALLED],
-      valueLabel: value => t(value === SCENARIO_INSTALLED ? 'Installed' : 'Not installed'),
+      field: CATALOG_ITEM_NAME,
+      label: 'Name',
+      sortable: true,
+      width: '25%',
+      value: scenario => scenario.catalog_scenario_name ?? scenario.catalog_scenario_external_id,
     },
     {
-      filterKey: SCENARIO_TYPE_FILTER,
+      field: TYPE,
       label: 'Type',
-      valueLabel: value => t(SCENARIO_TYPE_LABELS[value] ?? value),
+      width: '10%',
+      value: scenario => t(catalogScenarioType(scenario)),
     },
     {
-      filterKey: SCENARIO_PLATFORM_FILTER,
-      label: 'Platform',
-      values: ['Windows', 'Linux', 'MacOS'],
-      icon: platform => <PlatformIcon platform={platform} width={16} />,
+      field: CATEGORY,
+      label: 'Category',
+      width: '15%',
+      value: scenario => (scenario.catalog_scenario_category ? t(scenarioCategoryLabel(scenario.catalog_scenario_category)) : '–'),
     },
     {
-      filterKey: SCENARIO_AUTHOR_FILTER,
-      label: 'Author',
+      field: CATALOG_ITEM_DESCRIPTION,
+      label: 'Description',
+      width: '25%',
+      value: scenario => scenario.catalog_scenario_description || '–',
+    },
+    {
+      field: CATALOG_ITEM_PLATFORMS,
+      label: 'Platforms',
+      width: '10%',
+      value: scenario => <MarketplaceCardMeta platforms={scenario.catalog_scenario_platforms} />,
+    },
+    {
+      field: CATALOG_ITEM_PUBLISHED,
+      label: 'Published',
+      sortable: true,
+      width: '15%',
+      value: scenario => (scenario.catalog_scenario_published_at ? nsd(scenario.catalog_scenario_published_at) : '–'),
     },
   ];
+  const emptyState = (
+    <EmptyPlaceholder
+      icon={<RouteOutlined />}
+      title={catalog.filtered ? t('No scenario matches these filters.') : t('No catalog scenario yet')}
+      message={catalog.filtered ? undefined : t('New Filigran scenarios show here as soon as they are published.')}
+      action={catalog.filtered && (
+        <Button type="button" priority="secondary" onClick={catalog.resetFilters}>{t('Reset filters')}</Button>
+      )}
+    />
+  );
 
   return (
-    <MarketplaceBrowser
-      tabs={tabs}
-      hero={(
-        <MarketplaceHero
-          title={t('Scenarios')}
-          subtitle={t('Browse, install and version ready-to-run scenarios.')}
-        />
-      )}
-      sidebar={(
-        <MarketplaceFacetSidebar
-          facets={facets}
-          facetCounts={facetCounts}
-          searchPaginationInput={searchPaginationInput}
-          filterHelpers={queryableHelpers.filterHelpers}
-        />
-      )}
-      toolbar={(
-        <PaginationComponentV2
-          resultsCount
-          infiniteScroll
-          fetch={fetchItems}
-          searchPaginationInput={searchPaginationInput}
-          setContent={setItems}
-          propertySchemas={scenarioCatalogFilterSchemas(facetCounts)}
-          topBarButtons={<MarketplaceViewToggle value={viewMode} onChange={handleViewModeChange} />}
-          queryableHelpers={queryableHelpers}
-          filtersEndSlot={(
-            <MarketplaceSortSelect
-              sortHelpers={queryableHelpers.sortHelpers}
-              options={SORT_OPTIONS}
-              descendingFields={['catalog_item_published_at']}
-            />
-          )}
-        />
-      )}
-    >
-      <MarketplaceGrid
-        view={viewMode}
-        loading={loading && searchPaginationInput.page === 0}
-        isEmpty={items.length === 0}
-        emptyState={<EmptyPlaceholder icon={<RouteOutlined />} title={t('No scenario matches these filters.')} />}
-      >
-        {items.map(item => (
-          <ScenarioCatalogCard
-            key={item.catalog_item_external_id}
-            item={item}
-            canInstall={canInstall}
-            canLaunch={canLaunch}
-            onOpen={() => setOpened(item)}
-            onInstall={() => install(item, false)}
-            onLaunch={() => {
-              const installed = (item.catalog_item_installed_scenarios ?? [])[0];
-              if (installed) {
-                launch(installed.scenario_id, item.catalog_item_name ?? item.catalog_item_external_id);
-              } else {
-                install(item, true);
-              }
+    <>
+      <MarketplaceBrowser
+        hero={<ScenariosHero />}
+        tabs={<MarketplaceCatalogTabs active="available" baseUrl={SCENARIO_BASE_URL} />}
+        sidebar={(
+          <MarketplaceFacetSidebar
+            facets={FACETS}
+            facetCounts={catalog.facetCounts}
+            searchPaginationInput={searchPaginationInput}
+            filterHelpers={queryableHelpers.filterHelpers}
+          />
+        )}
+        toolbar={(
+          <MarketplaceCatalogToolbar
+            catalog={catalog}
+            view={view}
+            entityPrefix="catalog_scenario"
+            filterNames={[TYPE, CATALOG_ITEM_PLATFORMS, CATEGORY, AUTHOR]}
+            install={{
+              autoInstallSetting: 'scenario_auto_install',
+              autoInstallHelp: t('Installs each new Filigran scenario as soon as it is published.'),
+              canInstall,
+              installAll: installAllCatalogScenarios,
+              installedMessage: count => t('{count} scenarios installed', { count }),
+              onInstalledAll: catalog.reload,
             }}
           />
-        ))}
-      </MarketplaceGrid>
-      <MarketplaceLoadMore
-        hasMore={items.length < queryableHelpers.paginationHelpers.getTotalElements()}
-        loading={loading && searchPaginationInput.page > 0}
-        paused={loading && searchPaginationInput.page === 0}
-        onLoadMore={() => queryableHelpers.paginationHelpers.handleChangePage(searchPaginationInput.page + 1)}
-      />
-      <ScenarioCatalogDrawer
-        item={opened}
-        canInstall={canInstall}
-        onClose={() => setOpened(null)}
-        onInstall={(item) => {
-          setOpened(null);
-          install(item, false);
-        }}
-      />
-      {installing && (
-        <CatalogScenarioInstallDrawer
-          externalId={installing.catalog_item_external_id}
-          name={installing.catalog_item_name ?? installing.catalog_item_external_id}
-          version={installing.catalog_item_version}
-          thenLaunch={launchAfterInstall}
-          chained={installing.catalog_item_scenario_type === 'chained'}
-          onClose={() => setInstalling(null)}
-          onInstalled={(scenarioId) => {
-            if (launchAfterInstall) {
-              setInstalling(null);
-              launch(scenarioId, installing.catalog_item_name ?? installing.catalog_item_external_id);
-            } else {
-              navigate(`/admin/scenarios/${scenarioId}`);
-            }
-          }}
+        )}
+      >
+        {view.viewMode === 'grid'
+          ? (
+              <MarketplaceSections
+                items={catalog.items}
+                loading={catalog.loadingFirstPage}
+                emptyState={emptyState}
+                renderItem={scenario => (
+                  <ScenarioCatalogCard
+                    key={scenario.catalog_scenario_external_id}
+                    scenario={scenario}
+                    canInstall={canInstall}
+                    onInstall={() => install(scenario)}
+                    onLaunch={canLaunch ? () => install(scenario, true) : undefined}
+                    onOpen={() => setOpened(scenario)}
+                    onUpdate={updateOf(scenario)}
+                  />
+                )}
+              />
+            )
+          : (
+              <MarketplaceList
+                items={catalog.items}
+                loading={catalog.loadingFirstPage}
+                emptyState={emptyState}
+                columns={columns}
+                sortHelpers={queryableHelpers.sortHelpers}
+                rowKey={scenario => scenario.catalog_scenario_external_id}
+                icon={scenario => <ScenarioTypeIcon type={catalogScenarioType(scenario)} />}
+                open={scenario => ({ onClick: () => setOpened(scenario) })}
+                action={scenario => (
+                  <CatalogScenarioAction
+                    scenario={scenario}
+                    canInstall={canInstall}
+                    onInstall={() => install(scenario)}
+                    onLaunch={canLaunch ? () => install(scenario, true) : undefined}
+                    onUpdate={updateOf(scenario)}
+                    size="sm"
+                  />
+                )}
+              />
+            )}
+        <MarketplaceLoadMore {...catalog.loadMore} />
+      </MarketplaceBrowser>
+      {opened && (
+        <ScenarioCatalogDrawer
+          scenario={opened}
+          canInstall={canInstall}
+          onClose={() => setOpened(null)}
+          onInstall={scenario => install(scenario)}
+          onUpdate={updateOf(opened)}
         />
       )}
-      {targetsDrawer}
-    </MarketplaceBrowser>
+      {updating && <ScenarioUpdateDialog target={updating} onClose={() => setUpdating(null)} onApplied={updated} />}
+      {installing && (
+        <CatalogScenarioInstallDrawer
+          scenario={installing.scenario}
+          thenLaunch={installing.thenLaunch}
+          onClose={() => setInstalling(null)}
+          onInstalled={markInstalled}
+        />
+      )}
+      {launchDrawer}
+    </>
   );
 };
 

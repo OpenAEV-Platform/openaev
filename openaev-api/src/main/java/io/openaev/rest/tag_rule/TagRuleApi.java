@@ -5,7 +5,6 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.UserRoleDescription;
-import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
@@ -108,8 +107,7 @@ public class TagRuleApi extends RestBehavior {
         @ApiResponse(responseCode = "200", description = "TagRule created"),
         @ApiResponse(responseCode = "404", description = "Tag or Asset Group not found")
       })
-  public TagRuleOutput createTagRule(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody final TagRuleInput input) {
+  public TagRuleOutput createTagRule(TxCtx ctx, @Valid @RequestBody final TagRuleInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     return tagRuleMapper.toTagRuleOutput(
         tagRuleService.createTagRule(input.getTagName(), input.getAssetGroups(), false, tenantId));

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.LessonsCategory;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.LessonsCategoryRepository;
 import io.openaev.database.repository.LessonsQuestionRepository;
@@ -23,13 +24,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=lessons_templates")
 @WithMockUser(isAdmin = true)
 @DisplayName("ExerciseLessonsApi scopes the template lookup to the caller's tenants")
 class ExerciseLessonsApiTenantIsolationTest extends IntegrationTest {
@@ -55,8 +54,9 @@ class ExerciseLessonsApiTenantIsolationTest extends IntegrationTest {
     templateA = seedTemplate(tenantA, "exercise-template-a");
     templateB = seedTemplate(tenantB, "exercise-template-b");
 
-    when(exerciseRepository.findByIdAndTenantId(anyString(), anyString()))
-        .thenReturn(Optional.of(new Exercise()));
+    Exercise exercise = new Exercise();
+    exercise.setTenant(new Tenant(tenantA));
+    when(exerciseRepository.findById(anyString())).thenReturn(Optional.of(exercise));
     when(lessonsCategoryRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
     when(lessonsCategoryRepository.findAll(any(Specification.class)))
         .thenReturn(List.<LessonsCategory>of());

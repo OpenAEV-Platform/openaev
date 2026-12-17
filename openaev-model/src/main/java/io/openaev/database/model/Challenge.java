@@ -27,9 +27,8 @@ import org.hibernate.annotations.UuidGenerator;
 @Setter
 @Entity
 @Table(name = "challenges")
-// Fully on v2: no v1 @Filter and no TenantBaseListener. Neither must come back — the filter's
-// thread-local predicate ANDs with the v2 scope and empties header-route reads, and the listener is
-// a TenantContext fallback that would silently mask a write path missing its explicit attribution.
+// Scoped by the statement inspector (can_access_tenant). A write path missing its explicit
+// attribution fails on the NOT NULL column.
 @EntityListeners({ModelBaseListener.class})
 public class Challenge implements TenantBase {
 

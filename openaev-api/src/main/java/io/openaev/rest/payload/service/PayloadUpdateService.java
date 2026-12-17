@@ -10,36 +10,25 @@ import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AttackPatternRepository;
 import io.openaev.database.repository.DomainRepository;
-import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.PayloadRepository;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.ee.EnterpriseEditionService;
-import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
-import io.openaev.rest.exception.ManagedPayloadReadOnlyException;
 import io.openaev.rest.payload.PayloadUtils;
 import io.openaev.rest.payload.form.PayloadUpdateInput;
-import io.openaev.service.GrantService;
 import io.openaev.service.UserService;
-import io.openaev.service.content.ContentHistoryService;
 import io.openaev.service.payload.PayloadFieldChangeService;
-import io.openaev.service.payload.PayloadVersionNumbering;
-import io.openaev.service.payload.PayloadVersionService;
+import io.openaev.service.payload.PayloadLocalVersioning;
 import io.openaev.service.payload_approval.PayloadApprovalService;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Saves a local payload (ADR-018): a change of its hashed content adds a new version, the previous
- * row never changes; tags and domains are metadata, saved on the version as it is.
- */
 @RequiredArgsConstructor
 @Service
 public class PayloadUpdateService {
@@ -47,6 +36,7 @@ public class PayloadUpdateService {
   private final PayloadUtils payloadUtils;
 
   private final PayloadService payloadService;
+  private final PayloadLocalVersioning payloadLocalVersioning;
   private final EnterpriseEditionService enterpriseEditionService;
   private final LicenseCacheManager licenseCacheManager;
 
@@ -54,16 +44,15 @@ public class PayloadUpdateService {
   private final AttackPatternRepository attackPatternRepository;
   private final DomainRepository domainRepository;
   private final PayloadRepository payloadRepository;
-  private final InjectorContractRepository injectorContractRepository;
-  private final DocumentService documentService;
-  private final ContentHistoryService contentHistoryService;
-  private final PayloadVersionService payloadVersionService;
-  private final PayloadVersionNumbering payloadVersionNumbering;
-  private final GrantService grantService;
+
+  private final UserService userService;
+  private final PayloadApprovalService payloadApprovalService;
+  private final PayloadFieldChangeService payloadFieldChangeService;
 
   /**
    * @param previous the version saved over, when a new one was created; null otherwise
-   * @param previousUsages injects and chained steps still on the previous version
+   * @param previousUsages injects and chained steps still on the version the saver may move them
+   *     from
    */
   public record PayloadSaveResult(
       Payload payload, InjectorContract injectorContract, Payload previous, int previousUsages) {
@@ -78,22 +67,22 @@ public class PayloadUpdateService {
     }
   }
 
-  private final UserService userService;
-  private final PayloadApprovalService payloadApprovalService;
-  private final PayloadFieldChangeService payloadFieldChangeService;
-
   @Transactional(rollbackFor = Exception.class)
-  public PayloadSaveResult updatePayload(String payloadId, PayloadUpdateInput input) {
-    return updatePayload(payloadId, input, false);
+  public PayloadCreationService.PayloadInjectorContractCreationResult updatePayload(
+      String payloadId, PayloadUpdateInput input) {
+    return save(payloadId, input).creation();
   }
 
   /**
-   * Saves a version of a payload as its next version.
-   *
-   * @param fromDraft the content comes from a draft started from this version: the history says so
+   * Same as {@link #updatePayload}, telling whether a new version was created and, when it is
+   * approved at once, which approved version it replaces and how many usages that one still has.
    */
-  public PayloadSaveResult updatePayload(
-      String payloadId, PayloadUpdateInput input, boolean fromDraft) {
+  @Transactional(rollbackFor = Exception.class)
+  public PayloadSaveResult saveVersion(String payloadId, PayloadUpdateInput input) {
+    return save(payloadId, input);
+  }
+
+  private PayloadSaveResult save(String payloadId, PayloadUpdateInput input) {
     if (enterpriseEditionService.isEnterpriseLicenseInactive(
         licenseCacheManager.getEnterpriseEditionInfo())) {
       input.setDetectionRemediations(null);
@@ -101,21 +90,14 @@ public class PayloadUpdateService {
 
     Payload payload =
         this.payloadRepository.findById(payloadId).orElseThrow(ElementNotFoundException::new);
-    if (PayloadVersionService.isManaged(payload)) {
-      throw new ManagedPayloadReadOnlyException(
-          "Payload " + payloadId + " is a managed version and is read-only: duplicate it to edit.");
-    }
-    if (payload.getIdentity().isVariant()) {
-      throw new BadRequestException(
-          "Payload " + payloadId + " is customized: change its overrides instead.");
-    }
     // Same guard as PayloadCreationService: callers converting action inputs (threat arsenal
     // update) can carry null id collections, which findAllById rejects with "Ids must not be
     // null". An absent collection means "no associations".
     List<AttackPattern> attackPatterns =
         fromIterable(
-            attackPatternRepository.findAllById(emptyIfNull(input.getAttackPatternsIds())));
-    return save(input, (Payload) Hibernate.unproxy(payload), attackPatterns, fromDraft);
+            attackPatternRepository.findAllByIdInTenant(
+                emptyIfNull(input.getAttackPatternsIds()), payload.getTenant().getId()));
+    return update(input, payload, attackPatterns);
   }
 
   /**
@@ -133,22 +115,16 @@ public class PayloadUpdateService {
                 this.payloadRepository
                     .findById(payloadId)
                     .orElseThrow(ElementNotFoundException::new));
-    Payload candidate = payloadService.copyForNewVersion(current);
-    payloadUtils.copyProperties(input, candidate);
-    if (candidate instanceof Executable executable) {
-      executable.setExecutableFile(documentOrNull(input.getExecutableFile()));
-    } else if (candidate instanceof FileDrop fileDrop) {
-      fileDrop.setFileDropFile(documentOrNull(input.getFileDropFile()));
-    }
+    String tenantId = current.getTenant().getId();
+    Payload candidate = payloadService.generateDuplicatedPayload(current);
+    candidate.setTenant(current.getTenant());
+    payloadUtils.copyProperties(input.withoutChildIds(), candidate);
     List<AttackPattern> attackPatterns =
         fromIterable(
-            attackPatternRepository.findAllById(emptyIfNull(input.getAttackPatternsIds())));
+            attackPatternRepository.findAllByIdInTenant(
+                emptyIfNull(input.getAttackPatternsIds()), tenantId));
     return payloadFieldChangeService.between(
         current, payloadFieldChangeService.attackPatternsOf(current), candidate, attackPatterns);
-  }
-
-  private Document documentOrNull(String documentId) {
-    return documentId == null ? null : documentService.document(documentId);
   }
 
   /**
@@ -156,6 +132,7 @@ public class PayloadUpdateService {
    * number, and sends it for approval again. Only a rejected version can be rewritten: it never
    * ran, and nothing can run it until it is approved.
    */
+  @Transactional(rollbackFor = Exception.class)
   public PayloadSaveResult rework(String payloadId, PayloadUpdateInput input) {
     if (enterpriseEditionService.isEnterpriseLicenseInactive(
         licenseCacheManager.getEnterpriseEditionInfo())) {
@@ -167,7 +144,7 @@ public class PayloadUpdateService {
                 this.payloadRepository
                     .findById(payloadId)
                     .orElseThrow(ElementNotFoundException::new));
-    if (PayloadVersionService.isManaged(current) || current.getIdentity().isVariant()) {
+    if (current.isManaged() || current.isCustomized()) {
       throw new BadRequestException("Payload " + payloadId + " cannot be changed in place.");
     }
     if (current.getApprovalStatus() != Payload.PAYLOAD_APPROVAL_STATUS.REJECTED) {
@@ -176,98 +153,81 @@ public class PayloadUpdateService {
     }
     PayloadType payloadType = PayloadType.fromString(current.getType());
     validateArchitecture(payloadType.key, input.getExecutionArch());
+    String tenantId = current.getTenant().getId();
+    payloadUtils.validateDocumentArguments(input.getArguments(), current.getArguments(), tenantId);
     List<AttackPattern> attackPatterns =
         fromIterable(
-            attackPatternRepository.findAllById(emptyIfNull(input.getAttackPatternsIds())));
-    Set<Domain> domains =
-        iterableToSet(domainRepository.findAllById(emptyIfNull(input.getDomainIds())));
-    Set<Tag> tags = iterableToSet(tagRepository.findAllById(emptyIfNull(input.getTagIds())));
-    // What the version was, for the history of what changed.
-    Payload before = payloadService.copyForNewVersion(current);
-    before.setVersion(current.getVersion());
-    // Its action is changed in place below: keep the attack patterns it had for the history.
-    List<AttackPattern> beforePatterns =
-        injectorContractRepository
-            .findInjectorContractByPayload(current)
-            .<List<AttackPattern>>map(contract -> new ArrayList<>(contract.getAttackPatterns()))
-            .orElseGet(List::of);
-    payloadUtils.copyProperties(input, current);
-    current.setLastModifiedBy(userService.currentUserOrNull());
-    if (current instanceof Executable executable) {
-      executable.setExecutableFile(documentService.document(input.getExecutableFile()));
-    } else if (current instanceof FileDrop fileDrop) {
-      fileDrop.setFileDropFile(documentService.document(input.getFileDropFile()));
-    }
-    Payload saved = payloadRepository.save(current);
+            attackPatternRepository.findAllByIdInTenant(
+                emptyIfNull(input.getAttackPatternsIds()), tenantId));
+    Payload reworked = updateInPlace(input, current);
+    reworked.setLastModifiedBy(userService.currentUserOrNull());
+    Payload saved = payloadRepository.save(reworked);
     // Decided before the contract is synchronised, as for a new version: the synchronisation
     // leaves the payload detached, so a later status change would not be written.
     payloadApprovalService.resubmit(saved, saved.getLastModifiedBy());
-    InjectorContract contract =
-        payloadService.synchroniseInjectorContractBasedOnPayload(
-            saved, attackPatterns, domains, tags);
-    contentHistoryService.payloadReworked(before, beforePatterns, saved);
-    return new PayloadSaveResult(saved, contract, null, 0);
+    return new PayloadSaveResult(saved, synchronise(saved, input, attackPatterns), null, 0);
   }
 
-  private PayloadSaveResult save(
-      PayloadUpdateInput input,
-      Payload current,
-      List<AttackPattern> attackPatterns,
-      boolean fromDraft) {
-    PayloadType payloadType = PayloadType.fromString(current.getType());
+  private PayloadSaveResult update(
+      PayloadUpdateInput input, Payload existingPayload, List<AttackPattern> attackPatterns) {
+    PayloadType payloadType = PayloadType.fromString(existingPayload.getType());
     validateArchitecture(payloadType.key, input.getExecutionArch());
-    Set<Domain> domains =
-        iterableToSet(domainRepository.findAllById(emptyIfNull(input.getDomainIds())));
-    Set<Tag> tags = iterableToSet(tagRepository.findAllById(emptyIfNull(input.getTagIds())));
-    Optional<InjectorContract> currentContract =
-        injectorContractRepository.findInjectorContractByPayload(current);
 
-    Payload candidate = payloadService.copyForNewVersion(current);
-    payloadUtils.copyProperties(input, candidate);
+    // Validated against the request's own arguments, before copyProperties: copyProperties sets
+    // the arguments straight onto the managed entity below, so a refusal after that point would
+    // still leave Hibernate's dirty checking holding the cross-tenant value to flush.
+    String tenantId = existingPayload.getTenant().getId();
+    payloadUtils.validateDocumentArguments(
+        input.getArguments(), existingPayload.getArguments(), tenantId);
+
+    Payload current = (Payload) Hibernate.unproxy(existingPayload);
+    Payload payload =
+        payloadLocalVersioning
+            .newVersion(current, input, attackPatterns)
+            .orElseGet(() -> updateInPlace(input, current));
+    boolean newVersion = payload != current;
     // Null outside an authenticated request (system flows): an unknown modifier, never a stale one.
-    candidate.setLastModifiedBy(userService.currentUserOrNull());
-    if (candidate instanceof Executable executable) {
-      executable.setExecutableFile(documentService.document(input.getExecutableFile()));
-    } else if (candidate instanceof FileDrop fileDrop) {
-      fileDrop.setFileDropFile(documentService.document(input.getFileDropFile()));
-    }
+    payload.setLastModifiedBy(userService.currentUserOrNull());
 
-    Optional<PayloadVersionNumbering.Change> change =
-        payloadVersionNumbering.change(
-            current,
-            currentContract.map(InjectorContract::getAttackPatterns).orElse(List.of()),
-            candidate,
-            attackPatterns);
-    if (change.isEmpty()) {
-      InjectorContract contract =
-          payloadService.synchroniseInjectorContractBasedOnPayload(
-              current, attackPatterns, domains, tags);
-      return new PayloadSaveResult(current, contract, null, 0);
+    Payload saved = payloadRepository.save(payload);
+    if (newVersion) {
+      // Decided before the contract is synchronised: the synchronisation leaves the payload
+      // detached, so a later status change would not be written.
+      payloadApprovalService.onWrite(
+          saved, saved.getLastModifiedBy(), PayloadApproval.ORIGIN.UPDATE);
     }
-
-    Payload saved =
-        payloadVersionService.addVersion(
-            current.getIdentity(),
-            candidate,
-            highest -> PayloadVersionNumbering.bump(highest.getVersion(), change.get()));
-    payloadApprovalService.onWrite(saved, saved.getLastModifiedBy(), PayloadApproval.ORIGIN.UPDATE);
-    InjectorContract contract =
-        payloadService.synchroniseInjectorContractBasedOnPayload(
-            saved, attackPatterns, domains, tags);
-    currentContract.ifPresent(
-        previous ->
-            grantService.copyGrants(
-                previous.getId(), contract.getId(), Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL));
-    if (fromDraft) {
-      contentHistoryService.payloadPublishedFromDraft(current, saved);
-    } else {
-      contentHistoryService.payloadUpdated(current, saved);
+    InjectorContract injectorContract = synchronise(saved, input, attackPatterns);
+    if (!newVersion) {
+      return new PayloadSaveResult(saved, injectorContract, null, 0);
     }
     // The saver is asked to move the injects only when the new version is approved at once; a
     // pending version is offered to them by the approver who approves it.
     return payloadApprovalService
         .moveOffer(saved)
-        .map(offer -> new PayloadSaveResult(saved, contract, offer.from(), offer.usages()))
-        .orElseGet(() -> new PayloadSaveResult(saved, contract, current, 0));
+        .map(offer -> new PayloadSaveResult(saved, injectorContract, offer.from(), offer.usages()))
+        .orElseGet(() -> new PayloadSaveResult(saved, injectorContract, current, 0));
+  }
+
+  private InjectorContract synchronise(
+      Payload saved, PayloadUpdateInput input, List<AttackPattern> attackPatterns) {
+    return payloadService.synchroniseInjectorContractBasedOnPayload(
+        saved,
+        attackPatterns,
+        iterableToSet(
+            domainRepository.findAllByIdInTenant(
+                emptyIfNull(input.getDomainIds()), saved.getTenant().getId())),
+        iterableToSet(
+            tagRepository.findAllByIdInTenant(
+                emptyIfNull(input.getTagIds()), saved.getTenant().getId())));
+  }
+
+  private Payload updateInPlace(PayloadUpdateInput input, Payload payload) {
+    payloadUtils.copyProperties(input, payload);
+    // Somehow, loading tags can create a detached error on detection remediation.
+    // Detaching the collection before and reattaching it after bypass the issue
+    List<DetectionRemediation> originalDrs = new ArrayList<>(payload.getDetectionRemediations());
+    payload.setDetectionRemediations(Collections.emptyList());
+    payload.setDetectionRemediations(originalDrs);
+    return payload;
   }
 }

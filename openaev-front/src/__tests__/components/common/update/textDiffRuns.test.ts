@@ -1,53 +1,79 @@
 import { describe, expect, it } from 'vitest';
 
-import { lineDiff } from '../../../../components/common/update/textDiffRuns';
+import { diffRuns, lineDiff } from '../../../../components/common/update/textDiffRuns';
+
+describe('diffRuns', () => {
+  it.each([
+    ['', 'nmap', []],
+    ['10.0.0.1/24', '10.0.0.2/24', [{
+      token: '10.0.0.1/24',
+      changed: true,
+    }]],
+    ['scan a b', '(scan', [
+      {
+        token: 'scan ',
+        changed: false,
+      },
+      {
+        token: 'a b',
+        changed: true,
+      },
+    ]],
+  ])('splits %o compared with %o into runs', (text, other, runs) => {
+    // Act & Assert
+    expect(diffRuns(text, other)).toEqual(runs);
+  });
+
+  it('given_aTooLongText_should_markNothingChanged', () => {
+    // Arrange
+    const text = 'a '.repeat(201);
+
+    // Act
+    const runs = diffRuns(text, 'b');
+
+    // Assert
+    expect(runs.some(run => run.changed)).toBe(false);
+    expect(runs.map(run => run.token).join('')).toBe(text);
+  });
+});
 
 describe('lineDiff', () => {
-  it('marks a changed line as removed then added, numbered on each side, and pairs them', () => {
-    // Arrange / Act
-    const lines = lineDiff('a\nb\nc', 'a\nB\nc');
+  it('numbers the unchanged, removed and added lines, a changed line paired with the one it replaces', () => {
+    // Act
+    const lines = lineDiff('echo start\nnmap -A\nexit', 'echo start\nnmap -sV\nexit');
 
     // Assert
-    expect(lines.map(line => line.kind)).toEqual(['same', 'removed', 'added', 'same']);
-    expect(lines[1]).toMatchObject({
-      text: 'b',
-      beforeNo: 2,
-      afterNo: undefined,
-      counterpart: 'B',
-    });
-    expect(lines[2]).toMatchObject({
-      text: 'B',
-      beforeNo: undefined,
-      afterNo: 2,
-      counterpart: 'b',
-    });
-    expect(lines[3]).toMatchObject({
-      beforeNo: 3,
-      afterNo: 3,
-    });
+    expect(lines).toEqual([
+      {
+        kind: 'same',
+        text: 'echo start',
+        beforeNo: 1,
+        afterNo: 1,
+      },
+      {
+        kind: 'removed',
+        text: 'nmap -A',
+        beforeNo: 2,
+        counterpart: 'nmap -sV',
+      },
+      {
+        kind: 'added',
+        text: 'nmap -sV',
+        afterNo: 2,
+        counterpart: 'nmap -A',
+      },
+      {
+        kind: 'same',
+        text: 'exit',
+        beforeNo: 3,
+        afterNo: 3,
+      },
+    ]);
   });
 
-  it('lists lines only added or only removed without a counterpart', () => {
-    // Arrange / Act
-    const added = lineDiff('a', 'a\nnew');
-    const removed = lineDiff('a\nold', 'a');
-
-    // Assert
-    expect(added[1]).toMatchObject({
-      kind: 'added',
-      text: 'new',
-    });
-    expect(added[1].counterpart).toBeUndefined();
-    expect(removed[1]).toMatchObject({
-      kind: 'removed',
-      text: 'old',
-    });
-    expect(removed[1].counterpart).toBeUndefined();
-  });
-
-  it('treats an empty side as no lines', () => {
-    // Arrange / Act / Assert
-    expect(lineDiff('', 'x').map(line => line.kind)).toEqual(['added']);
-    expect(lineDiff('x', '')).toEqual([expect.objectContaining({ kind: 'removed' })]);
+  it('given_anEmptySide_should_onlyAddOrRemove', () => {
+    // Act & Assert
+    expect(lineDiff('', 'a\nb').map(line => line.kind)).toEqual(['added', 'added']);
+    expect(lineDiff('a', '').map(line => line.kind)).toEqual(['removed']);
   });
 });

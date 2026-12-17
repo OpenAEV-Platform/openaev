@@ -2,7 +2,6 @@ import { Button, IconButton } from '@filigran/design-system';
 import { MoreVert } from '@mui/icons-material';
 import { Dialog, DialogActions, DialogContent, DialogContentText, Menu, MenuItem } from '@mui/material';
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 
@@ -10,6 +9,7 @@ import { deleteTag, updateTag } from '../../../../actions/tags/tag-action';
 import Drawer from '../../../../components/common/Drawer';
 import Transition from '../../../../components/common/Transition';
 import inject18n from '../../../../components/i18n';
+import { pick } from '../../../../utils/object';
 import { withAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import TagForm from './TagForm';
@@ -46,11 +46,11 @@ class TagPopoverComponent extends Component {
     return this.props
       .updateTag(this.props.tag.tag_id, data)
       .then((result) => {
-        if (this.props.onUpdate) {
+        if (result.result && this.props.onUpdate) {
           const tagUpdated = result.entities.tags[result.result];
           this.props.onUpdate(tagUpdated);
         }
-        this.handleCloseEdit();
+        return (result.result ? this.handleCloseEdit() : result);
       });
   }
 
@@ -76,9 +76,7 @@ class TagPopoverComponent extends Component {
     const { t, ability } = this.props;
     const canManageTags = ability?.can(ACTIONS.MANAGE, SUBJECTS.TAGS);
     const canDeleteTags = ability?.can(ACTIONS.DELETE, SUBJECTS.TAGS);
-    const initialValues = R.pipe(R.pick(['tag_name', 'tag_color']))(
-      this.props.tag,
-    );
+    const initialValues = pick(this.props.tag, ['tag_name', 'tag_color']);
     return (
       <>
         {(canManageTags || canDeleteTags) && (
@@ -154,13 +152,9 @@ TagPopoverComponent.propTypes = {
   onDelete: PropTypes.func,
 };
 
-const TagPopover = R.compose(
-  connect(null, {
-    updateTag,
-    deleteTag,
-  }),
-  inject18n,
-  withAbility,
-)(TagPopoverComponent);
+const TagPopover = connect(null, {
+  updateTag,
+  deleteTag,
+})(inject18n(withAbility(TagPopoverComponent)));
 
 export default TagPopover;

@@ -32,6 +32,7 @@ public record ChainingOutputType(
     registerComplex(ContractOutputType.Share, ComplexType.Share);
     registerComplex(ContractOutputType.File, ComplexType.File);
     registerComplex(ContractOutputType.Vulnerability, ComplexType.Vulnerability);
+    registerComplex(ContractOutputType.Weakness, ComplexType.Weakness);
     registerComplex(ContractOutputType.AsreproastableAccount, ComplexType.AsreproastableAccount);
     registerComplex(ContractOutputType.KerberoastableAccount, ComplexType.KerberoastableAccount);
     registerComplex(ContractOutputType.CVE, ComplexType.CVE);

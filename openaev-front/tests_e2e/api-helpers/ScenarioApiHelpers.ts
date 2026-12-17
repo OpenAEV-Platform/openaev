@@ -1,5 +1,6 @@
 import { type APIRequestContext } from '@playwright/test';
 
+import { type InjectInput, type InjectOutput } from '../../src/utils/api-types';
 import { tenantApiPath } from '../utils/url';
 
 class ScenarioApiHelpers {
@@ -19,12 +20,20 @@ class ScenarioApiHelpers {
         scenario_tags: [],
         scenario_external_reference: '',
         scenario_external_url: '',
-        scenario_mail_from: 'openaev-dev@test.io',
         scenario_mails_reply_to: ['openaev-dev@test.io'],
         scenario_message_header: 'SIMULATION HEADER',
         scenario_message_footer: 'SIMULATION FOOTER',
       },
     });
+    return response.json();
+  }
+
+  async createInject(scenarioId: string, input: InjectInput): Promise<InjectOutput> {
+    const uri = `${this.scenarioUri}/${scenarioId}/injects`;
+    const response = await this.request.post(uri, { data: input });
+    if (!response.ok()) {
+      throw new Error(`Failed to create inject (POST ${uri}): ${response.status()} ${response.statusText()} - ${await response.text()}`);
+    }
     return response.json();
   }
 

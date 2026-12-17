@@ -19,7 +19,7 @@ export const parseSelection = (value: string): DraftSelection | null => {
   };
 };
 
-const installed = (versions: PayloadVersionOutput[]) => versions.filter(version => version.payload_installed && version.payload_action_id);
+const installed = (versions: PayloadVersionOutput[]) => versions.filter(version => version.payload_action_id);
 
 const fixedIn = (version: PayloadVersionOutput, drafts: PayloadDraftOutput[]) => drafts
   .some(draft => draft.draft_rework && draft.draft_source_action_id === version.payload_action_id);

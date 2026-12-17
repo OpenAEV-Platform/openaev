@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
@@ -62,13 +61,13 @@ public class OpenCTIJwtAuthenticationTest extends IntegrationTest {
     userComposer.reset();
     tokenComposer.reset();
     builtinConnectorRegistration.register(
-        manualInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
   }
 
   private Stream<Arguments> authorizationOpenCTI() throws Exception {
     JwtFixture.Bundle validJwtJwk = JwtFixture.generateConnectorJwtBundle(false);
     JwtFixture.Bundle expiredJwtJwk = JwtFixture.generateConnectorJwtBundle(true);
-    String configuredTenantId = TenantContext.getCurrentTenant();
+    String configuredTenantId = Tenant.DEFAULT_TENANT_UUID;
     String otherTenantId = UUID.randomUUID().toString();
 
     return Stream.of(
@@ -165,7 +164,7 @@ public class OpenCTIJwtAuthenticationTest extends IntegrationTest {
   @Test
   void processBundle_withServletContextPath_authorizesConnectorJwtForUrlTenant() throws Exception {
     JwtFixture.Bundle validJwtJwk = JwtFixture.generateConnectorJwtBundle(false);
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = Tenant.DEFAULT_TENANT_UUID;
 
     SecurityCoverageConnector c = new SecurityCoverageConnector();
     c.setJwks(validJwtJwk.jwks());

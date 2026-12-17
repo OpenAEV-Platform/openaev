@@ -1,16 +1,16 @@
 package io.openaev.debug;
 
-import io.openaev.context.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.springframework.web.servlet.HandlerMapping;
 
 /**
- * Tenant to tag a request's logs with, under both tenant mechanisms. There is no ambient accessor
- * for the v2 {@code TxCtx} (it is passed as a method argument by design), so this reads the v2
- * request selector - same inputs as {@code TxCtxArgumentResolver} - and falls back to the v1 {@link
- * TenantContext}. Resolution lives here only, so a future switch is a one-class change.
+ * Tenant to tag a request's logs with. There is no ambient accessor for the {@code TxCtx} (it is
+ * passed as a method argument by design), so this reads the request selector, the same inputs as
+ * {@code TxCtxArgumentResolver}: the path tenant, else the {@code X-Tenant-Ids} header. A request
+ * that names no tenant has no tag. Resolution lives here only, so a future switch is a one-class
+ * change.
  */
 public class DebugTenantSource {
 
@@ -23,12 +23,8 @@ public class DebugTenantSource {
   private static final Pattern TENANT_CHARS = Pattern.compile("[^A-Za-z0-9,_-]");
   private static final int MAX_TENANT_TAG_LENGTH = 128;
 
+  /** The tenant the request names, sanitised, or {@code null} when it names none. */
   public String currentTenant(HttpServletRequest request) {
-    String selector = requestSelector(request);
-    return selector != null ? selector : TenantContext.getCurrentTenant();
-  }
-
-  private String requestSelector(HttpServletRequest request) {
     if (request == null) {
       return null;
     }

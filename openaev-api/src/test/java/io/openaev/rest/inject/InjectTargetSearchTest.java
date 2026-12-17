@@ -1,6 +1,7 @@
 package io.openaev.rest.inject;
 
 import static io.openaev.rest.inject.InjectApi.INJECT_URI;
+import static io.openaev.utils.MarkingUtils.markingIds;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -96,6 +97,7 @@ public class InjectTargetSearchTest extends IntegrationTest {
             endpoint.getId(),
             endpoint.getName(),
             endpoint.getTags().stream().map(Tag::getId).collect(Collectors.toSet()),
+            markingIds(endpoint),
             endpoint.getPlatform().name());
     if (endpoint.getCategory() != null) {
       target.setTargetCategory(endpoint.getCategory().name());
@@ -128,6 +130,7 @@ public class InjectTargetSearchTest extends IntegrationTest {
   public class WhenInjectDoesNotExist {
     @Test
     @DisplayName("Returns not found")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     public void whenInjectDoesNotExist_returnNotFound() throws Exception {
       String id = UUID.randomUUID().toString();
       mvc.perform(
@@ -167,6 +170,7 @@ public class InjectTargetSearchTest extends IntegrationTest {
   public class WhenInjectWithoutAuthorisation {
     @Test
     @DisplayName("Returns not found") // obfuscate lacking privs with NOT_FOUND
+    @WithMockUser(autoJoinDefaultTenant = true)
     public void withoutAuthorisation_returnNotFound() throws Exception {
       String id = UUID.randomUUID().toString();
       mvc.perform(
@@ -179,7 +183,7 @@ public class InjectTargetSearchTest extends IntegrationTest {
   }
 
   @Nested
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   @DisplayName("With agent search")
   public class WithAgentSearch {
     private final TargetType targetType = TargetType.AGENT;
@@ -1511,7 +1515,7 @@ public class InjectTargetSearchTest extends IntegrationTest {
   }
 
   @Nested
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   @DisplayName("With endpoint search")
   public class WithEndpointSearch {
     private final TargetType targetType = TargetType.ASSETS;
@@ -2286,7 +2290,7 @@ public class InjectTargetSearchTest extends IntegrationTest {
   }
 
   @Nested
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   @DisplayName("With asset groups search")
   public class WithAssetGroupsSearch {
     private final TargetType targetType = TargetType.ASSETS_GROUPS;
@@ -2619,10 +2623,27 @@ public class InjectTargetSearchTest extends IntegrationTest {
                     BaseInjectExpectation.EXPECTATION_TYPE.VULNERABILITY,
                     BaseInjectExpectation.EXPECTATION_STATUS.PENDING)
                 .withAssetGroup(assetGroupWrapper);
+        // A group score is read from its assets: one asset per type with the same outcome
+        EndpointComposer.Composer memberEndpointWrapper =
+            endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+        InjectExpectationComposer.Composer expectationDetectionChildWrapper =
+            getExpectationWrapperWithResult(
+                    BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+                    BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS)
+                .withAssetGroup(assetGroupWrapper)
+                .withEndpoint(memberEndpointWrapper);
+        InjectExpectationComposer.Composer expectationPreventionChildWrapper =
+            getExpectationWrapperWithResult(
+                    BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+                    BaseInjectExpectation.EXPECTATION_STATUS.FAILED)
+                .withAssetGroup(assetGroupWrapper)
+                .withEndpoint(memberEndpointWrapper);
         injectWrapper.withAssetGroup(assetGroupWrapper);
         injectWrapper.withExpectation(expectationDetectionWrapper);
         injectWrapper.withExpectation(expectationPreventionWrapper);
         injectWrapper.withExpectation(expectationHumanResponseWrapper);
+        injectWrapper.withExpectation(expectationDetectionChildWrapper);
+        injectWrapper.withExpectation(expectationPreventionChildWrapper);
         Inject inject = injectWrapper.persist().get();
         entityManager.flush();
         entityManager.clear();
@@ -2670,7 +2691,7 @@ public class InjectTargetSearchTest extends IntegrationTest {
   }
 
   @Nested
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   @DisplayName("With teams search")
   public class WithTeamsSearch {
 
@@ -3143,7 +3164,7 @@ public class InjectTargetSearchTest extends IntegrationTest {
   }
 
   @Nested
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   @DisplayName("With players search")
   public class WithPlayersSearch {
 

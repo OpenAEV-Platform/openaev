@@ -5,7 +5,10 @@ import static io.openaev.database.model.SettingKeys.PLATFORM_INSTANCE_CREATION;
 
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.LicenseCacheManager;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Setting;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.SettingRepository;
 import io.openaev.debug.DebugLogCorrelationListener;
 import io.openaev.debug.DebugTracingContextInitializer;
@@ -15,6 +18,7 @@ import jakarta.annotation.PostConstruct;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.IntConsumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
@@ -29,10 +33,39 @@ public class App {
   private final SettingRepository settingRepository;
   private final OpenAEVConfig openAEVConfig;
   private final LicenseCacheManager licenseCacheManager;
+  private final TenantScopedTransaction tenantScopedTransaction;
 
   public static void main(String[] args) {
     FlywayMigrationValidator.validateFlywayMigrationNames();
-    application().run(args);
+    runOrExit(() -> application().run(args), System::exit);
+  }
+
+  /**
+   * Runs the startup and exits the JVM with status 1 when it fails. Spring only logs the failure
+   * and returns: threads started before it (search engine client, RabbitMQ connections) would keep
+   * the process alive with no web server, and the orchestrator would never restart it.
+   *
+   * <p>A devtools restart ends the original main thread with a {@code SilentExitException}, which
+   * is rethrown so the restarted application keeps running.
+   */
+  static void runOrExit(Runnable startup, IntConsumer exit) {
+    try {
+      startup.run();
+    } catch (Throwable failure) {
+      if (isDevtoolsSilentExit(failure)) {
+        throw failure;
+      }
+      exit.accept(1);
+    }
+  }
+
+  private static boolean isDevtoolsSilentExit(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause.getClass().getSimpleName().equals("SilentExitException")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -50,6 +83,19 @@ public class App {
   @PostConstruct
   public void init() {
     log.info("Startup init");
+    // parameters is a dual-scope (platform-write) table: the instance-id bootstrap below reads and
+    // writes a platform row (tenant_id IS NULL) with no HTTP request or tenant data around it, so
+    // it
+    // carries its own explicit scope and platform-write marking.
+    String platformId =
+        tenantScopedTransaction.executeAsPlatformWrite(
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), this::initInstanceId);
+    licenseCacheManager.refreshAndNotify();
+    log.info("Startup of the platform - Platform Instance ID: {}", platformId);
+  }
+
+  /** The instance-id bootstrap: reads, and on first boot or override creates, the platform row. */
+  private String initInstanceId() {
     // Get the platform instance id
     Optional<Setting> instanceId =
         this.settingRepository.findByKeyAndTenantIsNull(PLATFORM_INSTANCE.key());
@@ -80,9 +126,8 @@ public class App {
     } else {
       platformId = instanceId.get().getValue();
     }
-    licenseCacheManager.refreshAndNotify();
     keepInstanceCreationDate(instanceCreationDate, instanceId.isEmpty());
-    log.info("Startup of the platform - Platform Instance ID: {}", platformId);
+    return platformId;
   }
 
   /**

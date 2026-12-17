@@ -1,70 +1,57 @@
 package io.openaev.api.payload;
 
-import static io.openaev.api.payload.PayloadRevocationMapper.toOutput;
-import static io.openaev.rest.payload.PayloadApi.PAYLOAD_URI;
 import static io.openaev.rest.payload.PayloadApi.TENANT_PAYLOAD_URI;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.aop.LogExecutionTime;
+import io.openaev.api.payload.dto.PayloadRevocationInput;
+import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.payload.PayloadRevocationService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequiredArgsConstructor
 public class PayloadRevocationApi {
 
-  private static final String REVOCATION_PATH = "/{payloadId}/revocation";
+  private static final String REVOCATION_URI = TENANT_PAYLOAD_URI + "/{payloadId}/revocation";
 
   private final PayloadRevocationService payloadRevocationService;
-
-  // -- READ --
-
-  @LogExecutionTime
-  @Operation(summary = "Active revocation of a payload, from its tenant or the revocation list")
-  @GetMapping({PAYLOAD_URI + REVOCATION_PATH, TENANT_PAYLOAD_URI + REVOCATION_PATH})
-  @Transactional(readOnly = true)
-  @AccessControl(
-      resourceId = "#payloadId",
-      actionPerformed = Action.READ,
-      resourceType = ResourceType.PAYLOAD)
-  public PayloadRevocationOutput revocation(TxCtx ctx, @PathVariable String payloadId) {
-    return payloadRevocationService
-        .findActive(payloadId)
-        .map(revocation -> PayloadRevocationMapper.toOutput(revocation, payloadId))
-        .orElseThrow(() -> new ElementNotFoundException("Payload not revoked: " + payloadId));
-  }
+  private final TenantWriteScopeResolver writeScopeResolver;
 
   // -- CREATE --
 
-  @LogExecutionTime
-  @Operation(summary = "Revoke a payload in its tenant")
-  @PostMapping({PAYLOAD_URI + REVOCATION_PATH, TENANT_PAYLOAD_URI + REVOCATION_PATH})
+  @Operation(summary = "Revoke a payload version: it no longer runs in the tenant")
+  @PostMapping(REVOCATION_URI)
   @ResponseStatus(HttpStatus.CREATED)
-  @Transactional(rollbackFor = Exception.class)
-  @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.PAYLOAD_REVOCATION)
-  public PayloadRevocationOutput revoke(
+  @AccessControl(actionPerformed = Action.REVOKE, resourceType = ResourceType.THREAT_ARSENAL)
+  @Transactional(propagation = Propagation.SUPPORTS)
+  public void revoke(
       TxCtx ctx, @PathVariable String payloadId, @Valid @RequestBody PayloadRevocationInput input) {
-    return toOutput(payloadRevocationService.revoke(payloadId, input.reason()));
+    payloadRevocationService.revoke(
+        ctx, writeScopeResolver.tenantForWrite(ctx, null), payloadId, input.reason());
   }
 
   // -- DELETE --
 
-  @LogExecutionTime
-  @Operation(summary = "Lift the tenant revocation of a payload")
-  @DeleteMapping({PAYLOAD_URI + REVOCATION_PATH, TENANT_PAYLOAD_URI + REVOCATION_PATH})
+  @Operation(summary = "Lift the revocation of a payload version")
+  @DeleteMapping(REVOCATION_URI)
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  @Transactional(rollbackFor = Exception.class)
-  @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.PAYLOAD_REVOCATION)
+  @AccessControl(actionPerformed = Action.REVOKE, resourceType = ResourceType.THREAT_ARSENAL)
+  @Transactional(propagation = Propagation.SUPPORTS)
   public void lift(TxCtx ctx, @PathVariable String payloadId) {
-    payloadRevocationService.lift(payloadId);
+    payloadRevocationService.lift(ctx, writeScopeResolver.tenantForWrite(ctx, null), payloadId);
   }
 }

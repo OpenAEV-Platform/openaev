@@ -131,7 +131,7 @@ const ScenarioCard = ({ scenario }: { scenario: Scenario }) => {
         )}
         <div style={{ flex: 1 }} />
         <MUILink
-          href="https://docs.openaev.io/latest/usage/foundations/scenarios-and-simulations/ "
+          href="https://filigran.io/docs/openaev/concepts/scenarios-simulations/ "
           target="_blank"
           rel="noopener noreferrer"
           underline="hover"
@@ -190,7 +190,7 @@ const GettingStartedScenarios = () => {
         gap: 2.5,
         marginTop: 2,
         gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-        alignItems: 'stretch',
+        gridAutoRows: '1fr',
       }}
       >
         {loading

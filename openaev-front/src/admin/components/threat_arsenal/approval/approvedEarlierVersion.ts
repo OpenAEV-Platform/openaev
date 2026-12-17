@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { fetchThreatArsenalVersions } from '../../../../actions/threat_arsenals/threatArsenal-version-actions';
+import { fetchThreatArsenalVersions } from '../../../../actions/threat_arsenals/threatArsenal-actions';
 import { type PayloadVersionOutput } from '../../../../utils/api-types';
 
 // One request per version shown, shared by every card, row and page that asks.
@@ -16,7 +16,6 @@ export const hasApprovedEarlierVersion = (actionId: string): Promise<boolean> =>
   if (known) return known;
   const loading = fetchThreatArsenalVersions(actionId)
     .then((response: { data: PayloadVersionOutput[] }) => response.data.some(version => version.payload_action_id !== actionId
-      && version.payload_installed
       && version.payload_approval_status === 'APPROVED'))
     .catch(() => {
       cache.delete(actionId);

@@ -5,9 +5,13 @@ import { type FunctionComponent, memo, useCallback, useContext, useMemo } from '
 import Chart from '../../../../../../components/Chart';
 import { useFormatter } from '../../../../../../components/i18n';
 import { type EsSeries, type StructuralHistogramWidget } from '../../../../../../utils/api-types';
+import { textLabelOptions } from '../../../../../../utils/Charts';
 import { CustomDashboardContext } from '../../CustomDashboardContext';
 import { isSeriesEmpty, sampleRadarSeries } from './sample/sampleData';
 import SamplePreview from './sample/SamplePreview';
+
+// Category and series names are user data: the tooltip and the legend show them as text.
+const textLabels = textLabelOptions();
 
 interface Props {
   widgetId: string;
@@ -126,8 +130,12 @@ const PostureRadarWidget: FunctionComponent<Props> = ({ widgetId, widgetConfig, 
         horizontal: 10,
         vertical: 0,
       },
+      ...textLabels.legend,
     },
-    tooltip: { theme: theme.palette.mode },
+    tooltip: {
+      theme: theme.palette.mode,
+      ...textLabels.tooltip,
+    },
     xaxis: {
       labels: {
         style: {

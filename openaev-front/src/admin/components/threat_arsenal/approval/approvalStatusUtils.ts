@@ -1,6 +1,6 @@
 import { type ChipSeverity } from '@filigran/design-system';
 
-import { type PayloadApprovalOutput, type ThreatArsenalActionUsageOutput } from '../../../../utils/api-types';
+import { type PayloadApprovalOutput, type PayloadVersionOutput, type ThreatArsenalActionUsageOutput } from '../../../../utils/api-types';
 
 export type ApprovalStatus = NonNullable<PayloadApprovalOutput['approval_status']>;
 export type ApprovalOrigin = NonNullable<PayloadApprovalOutput['approval_origin']>;
@@ -67,3 +67,11 @@ export const isPayloadUsed = (usage?: ThreatArsenalActionUsageOutput) => !!usage
 /** What "New action" and "New version" mean, said the same way wherever they appear (chips, filters). */
 export const NEW_ACTION_HINT = 'New action: created for the first time. Nothing can use it until it is approved.';
 export const NEW_VERSION_HINT = 'New version: a change to an action already in use. The approved version keeps running until someone decides on the change.';
+
+export type ApprovalDecision = 'reject' | 'reopen';
+
+/** The versions a decision can take: rejecting a pending or approved one, moving back to pending an approved or rejected one. */
+export const approvalDecisionVersions = (versions: PayloadVersionOutput[], decision: ApprovalDecision) => versions
+  .filter(v => !v.payload_revoked && (decision === 'reject'
+    ? v.payload_approval_status === 'PENDING' || v.payload_approval_status === 'APPROVED'
+    : v.payload_approval_status === 'APPROVED' || v.payload_approval_status === 'REJECTED'));

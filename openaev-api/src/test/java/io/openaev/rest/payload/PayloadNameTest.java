@@ -1,85 +1,93 @@
 package io.openaev.rest.payload;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static io.openaev.rest.payload.service.PayloadService.PAYLOAD_NAME_TAKEN;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Payload;
+import io.openaev.database.model.Tenant;
+import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.payload.service.PayloadService;
-import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.PayloadFixture;
-import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.PayloadComposer;
-import io.openaev.utils.helpers.PayloadVersionTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
-@TestInstance(PER_CLASS)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
-@DisplayName("Payload name uniqueness (#3399)")
+@WithMockUser(isAdmin = true)
+@DisplayName("A payload name")
 class PayloadNameTest extends IntegrationTest {
 
   @Autowired private PayloadService payloadService;
   @Autowired private PayloadComposer payloadComposer;
-  @Autowired private InjectorContractComposer injectorContractComposer;
-  @Autowired private PayloadVersionTestHelper payloadVersionTestHelper;
 
-  private Payload persist(String name, String externalId, String version) {
-    Payload payload = PayloadFixture.createDefaultCommand();
+  private String tenantId;
+  private String name;
+
+  @BeforeEach
+  void setup() {
+    payloadComposer.reset();
+    tenantId = Tenant.DEFAULT_TENANT_UUID;
+    name = "Dump LSASS " + UUID.randomUUID();
+  }
+
+  private Payload persist(Payload payload) {
     payload.setName(name);
-    Payload persisted =
-        injectorContractComposer
-            .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
-            .withPayload(payloadComposer.forPayload(payload))
-            .persist()
-            .get()
-            .getPayload();
-    return version == null
-        ? persisted
-        : payloadVersionTestHelper.asManagedVersion(persisted, externalId, version);
+    return payloadComposer.forPayload(payload).persist().get();
   }
 
   @Test
-  @DisplayName("A name used by another payload is taken, whatever its case")
-  @WithMockUser(isAdmin = true)
+  @DisplayName("used by another payload is taken, whatever its case and spaces")
   void given_otherPayloadWithName_should_refuseName() {
     // Arrange
-    String name = "Dump LSASS " + UUID.randomUUID();
-    persist(name, null, null);
+    persist(PayloadFixture.createDefaultCommand());
 
     // Act & Assert
-    assertFalse(payloadService.isNameAvailable(name.toUpperCase(), null));
+    assertThatThrownBy(
+            () -> payloadService.assertNameAvailable(tenantId, " " + name.toUpperCase(), null))
+        .isInstanceOf(BadRequestException.class)
+        .hasMessage(PAYLOAD_NAME_TAKEN);
   }
 
   @Test
-  @DisplayName("A payload keeps its own name")
-  @WithMockUser(isAdmin = true)
+  @DisplayName("stays available to the payload that has it")
   void given_ownName_should_acceptName() {
     // Arrange
-    String name = "Dump LSASS " + UUID.randomUUID();
-    Payload payload = persist(name, null, null);
+    Payload payload = persist(PayloadFixture.createDefaultCommand());
 
     // Act & Assert
-    assertTrue(payloadService.isNameAvailable(name, payload.getId()));
+    assertThatCode(() -> payloadService.assertNameAvailable(tenantId, name, payload.getId()))
+        .doesNotThrowAnyException();
   }
 
   @Test
-  @DisplayName("Versions of the same payload share their name")
-  @WithMockUser(isAdmin = true)
+  @DisplayName("is shared by the versions of one payload")
   void given_otherVersionOfSamePayload_should_acceptName() {
     // Arrange
-    String name = "Dump LSASS " + UUID.randomUUID();
-    String externalId = UUID.randomUUID().toString();
-    persist(name, externalId, "1.0.0");
-    Payload v2 = persist(name, externalId, "2.0.0");
+    Payload first = persist(PayloadFixture.createDefaultCommand());
+    Payload second = PayloadFixture.createDefaultCommand();
+    second.setIdentity(first.getIdentity());
+    second.setVersion("2.0.0");
+    persist(second);
 
     // Act & Assert
-    assertTrue(payloadService.isNameAvailable(name, v2.getId()));
+    assertThatCode(() -> payloadService.assertNameAvailable(tenantId, name, second.getId()))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("left blank is not checked")
+  void given_blankName_should_acceptIt() {
+    // Act & Assert
+    assertThatCode(() -> payloadService.assertNameAvailable(tenantId, " ", null))
+        .doesNotThrowAnyException();
   }
 }

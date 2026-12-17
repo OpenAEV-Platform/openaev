@@ -19,10 +19,8 @@ import org.hibernate.annotations.UuidGenerator;
  * inserted when a collector type is first registered and never deleted (even if all instances of
  * that type are removed). Detection rules survive instance lifecycle.
  *
- * <p>This entity is fully switched to v2 tenant isolation (statement inspector + {@code
- * can_access_tenant}). Keep the v1 {@code @Filter} and {@code TenantBaseListener} removed to avoid
- * mixed isolation/write-attribution modes; {@code CollectorService#ensureCollectorTypeExists}
- * stamps {@code tenant} explicitly.
+ * <p>This entity is scoped by the statement inspector ({@code can_access_tenant}); {@code
+ * CollectorService#ensureCollectorTypeExists} stamps {@code tenant} explicitly.
  */
 @Entity
 @Table(name = "collector_types")

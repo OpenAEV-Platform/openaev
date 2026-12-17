@@ -3,10 +3,10 @@ package io.openaev.executors.paloaltocortex.service;
 import static io.openaev.integration.impl.executors.paloaltocortex.PaloAltoCortexExecutorIntegration.PALOALTOCORTEX_EXECUTOR_TYPE;
 
 import com.google.common.annotations.VisibleForTesting;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.executors.ExecutorService;
 import io.openaev.executors.model.AgentRegisterInput;
 import io.openaev.executors.paloaltocortex.client.PaloAltoCortexExecutorClient;
 import io.openaev.executors.paloaltocortex.config.PaloAltoCortexExecutorConfig;
@@ -29,6 +29,7 @@ public class PaloAltoCortexExecutorService implements Runnable {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final TenantScopedTransaction tenantTx;
+  private final ExecutorService executorService;
   private Executor executor;
 
   public static Endpoint.PLATFORM_TYPE toPlatform(@NotBlank final String platform) {
@@ -47,7 +48,8 @@ public class PaloAltoCortexExecutorService implements Runnable {
       EndpointService endpointService,
       AgentService agentService,
       AssetGroupService assetGroupService,
-      TenantScopedTransaction tenantTx) {
+      TenantScopedTransaction tenantTx,
+      ExecutorService executorService) {
     this.executor = executor;
     this.client = client;
     this.config = config;
@@ -55,26 +57,17 @@ public class PaloAltoCortexExecutorService implements Runnable {
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.tenantTx = tenantTx;
+    this.executorService = executorService;
   }
 
   @Override
   public void run() {
-    try {
-      tenantTx.execute(
-          TxCtx.forTenant(executor.getTenantId()),
-          () -> {
-            // Bridge for v1 tables (Tag, Asset, Agent, AssetGroup) still relying on
-            // TenantContext via HibernateFilterTransactionAspect: this Runnable executes on the
-            // shared scheduler thread pool outside any HTTP request, so TenantContext is never
-            // set here otherwise and falls back to the default tenant, silently scoping the v1
-            // Hibernate filter to the wrong tenant.
-            TenantContext.setCurrentTenant(executor.getTenantId());
-            doRun();
-            return null;
-          });
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    tenantTx.execute(
+        TxCtx.forTenant(executor.getTenantId()),
+        () -> {
+          doRun();
+          return null;
+        });
   }
 
   private void doRun() {
@@ -112,6 +105,8 @@ public class PaloAltoCortexExecutorService implements Runnable {
             assetGroup, executor.getTenantId());
       }
     }
+    // Reached only when the pass succeeded (an error propagates): that is the heartbeat.
+    executorService.heartbeat(executor);
   }
 
   private List<AgentRegisterInput> toAgentEndpoint(List<PaloAltoCortexEndpoint> endpoints) {

@@ -38,18 +38,17 @@ import io.openaev.architecture.background_fixtures.ThreadSubclassFixture;
 import io.openaev.context.TenantScopedTransaction;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Proves the background-guard's family detection and its until-active waiver check fire on the
- * near-miss shapes that a coarser guard misses (G7): a bean whose ONLY marker is
- * {@code @Scheduled}, inline {@code CompletableFuture.runAsync} / {@code new Thread} hand-offs with
- * no executor field, a marker inherited from an abstract parent, and a waiver whose table becomes
- * active. The frozen guard in {@link BackgroundEntrypointTenantScopeArchTest} runs on production
- * classes with {@code DoNotIncludeTests}, so these fixtures never reach its enumeration; here they
- * are imported explicitly and fed to the same detection methods.
+ * Proves the background-guard's family detection and its baseline checks fire on the near-miss
+ * shapes that a coarser guard misses (G7): a bean whose ONLY marker is {@code @Scheduled}, inline
+ * {@code CompletableFuture.runAsync} / {@code new Thread} hand-offs with no executor field, a
+ * marker inherited from an abstract parent, and a baseline entry that is stale or ill-formed. The
+ * frozen guard in {@link BackgroundEntrypointTenantScopeArchTest} runs on production classes with
+ * {@code DoNotIncludeTests}, so these fixtures never reach its enumeration; here they are imported
+ * explicitly and fed to the same detection methods.
  */
 class BackgroundEntrypointDetectionTest {
 
@@ -384,146 +383,12 @@ class BackgroundEntrypointDetectionTest {
   }
 
   @Test
-  @DisplayName("a waiver expires when its named table appears in the active-tables list")
-  void waiverExpiresWhenTableActivates() {
-    Map<String, String> baseline =
-        Map.of("io.openaev.Fixture", "cross-tenant-resolve until-active:injects");
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.expiredWaivers(
-                baseline, Set.of("tags", "injects"), Set.of())
-            .stream()
-            .anyMatch(s -> s.contains("io.openaev.Fixture")),
-        "the waiver must expire once 'injects' is active");
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.expiredWaivers(baseline, Set.of("tags"), Set.of())
-            .isEmpty(),
-        "the same waiver must NOT expire while 'injects' is still v1 (red for the right reason)");
-  }
-
-  @Test
-  @DisplayName("a waiver expires under '*' only when its table is one '*' actually activates")
-  void waiverExpiresUnderWildcard() {
-    Map<String, String> baseline =
-        Map.of("io.openaev.Fixture", "cross-tenant-resolve until-active:reporting_schedules");
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.expiredWaivers(
-                baseline, Set.of("*"), Set.of("reporting_schedules", "injects"))
-            .stream()
-            .anyMatch(s -> s.contains("io.openaev.Fixture")),
-        "'*' activates reporting_schedules (a strict table), so the waiver must expire");
-  }
-
-  @Test
-  @DisplayName("a waiver on a table '*' does not activate (dual-scope) does NOT expire under '*'")
-  void dualScopeWaiverDoesNotExpireUnderWildcard() {
-    // 'groups' is a dual-scope table; '*' activates strict tables only, so a waiver named against a
-    // dual-scope table must not be treated as expired the moment '*' appears.
-    Map<String, String> baseline =
-        Map.of("io.openaev.Fixture", "cross-tenant-resolve until-active:groups");
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.expiredWaivers(
-                baseline, Set.of("*"), Set.of("reporting_schedules", "injects"))
-            .isEmpty(),
-        "'*' does not activate dual-scope tables, so a waiver on 'groups' must not spuriously"
-            + " expire");
-  }
-
-  @Test
-  @DisplayName("a dual-scope until-active waiver expires when its table is listed explicitly")
-  void dualScopeWaiverExpiresWhenListedExplicitly() {
-    // '*' never activates 'groups' (a dual table), but an explicit allowlist can, so a
-    // cross-tenant-resolve until-active:groups waiver must expire the day 'groups' is listed.
-    Map<String, String> baseline =
-        Map.of("io.openaev.Fixture", "cross-tenant-resolve until-active:groups");
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.expiredWaivers(
-                baseline, Set.of("groups"), Set.of("reporting_schedules"))
-            .stream()
-            .anyMatch(s -> s.contains("io.openaev.Fixture")),
-        "an explicit allowlist naming 'groups' must expire the dual-scope waiver");
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.expiredWaivers(
-                baseline, Set.of("tags"), Set.of("reporting_schedules"))
-            .isEmpty(),
-        "while 'groups' is still v1 the waiver must not expire (red for the right reason)");
-  }
-
-  @Test
-  @DisplayName(
-      "an until-active tag naming an unknown table is rejected through the validation seam")
-  void unknownUntilActiveTableIsRejected() {
-    Set<String> known = BackgroundEntrypointTenantScopeArchTest.knownTenantTables();
-    Map<String, String> baseline =
-        Map.of(
-            "io.openaev.Ok", "cross-tenant-resolve until-active:injects",
-            "io.openaev.Typo", "cross-tenant-resolve until-active:injcts_typo");
-    List<String> unknown =
-        BackgroundEntrypointTenantScopeArchTest.unknownUntilActiveTables(baseline, known);
-    assertTrue(
-        unknown.stream().anyMatch(s -> s.contains("io.openaev.Typo") && s.contains("injcts_typo")),
-        "a typo'd table name must be rejected by the validation, not merely absent from the known"
-            + " set. Got: "
-            + unknown);
-    assertTrue(
-        unknown.stream().noneMatch(s -> s.contains("io.openaev.Ok")),
-        "a real strict table ('injects') must not be flagged. Got: " + unknown);
-  }
-
-  @Test
-  @DisplayName(
-      "a dual-scope table is a legal until-active target; self-isolated tables and typos are not")
-  void untilActiveTargetsAreEveryActivatableTable() {
-    Set<String> known = BackgroundEntrypointTenantScopeArchTest.knownTenantTables();
-    assertTrue(known.contains("injects"), "a strict table '*' activates must be known");
-    assertTrue(known.contains("reporting_schedules"), "a strict table '*' activates must be known");
-    // A dual-scope table is never activated by '*', but TenantTables.restrictTo accepts it in an
-    // explicit allowlist, so an until-active:<dual> waiver has an activation to expire it and must
-    // be a legal target (otherwise it is rejected as unknown and never expires).
-    assertTrue(
-        known.contains("groups"),
-        "a dual-scope table an explicit allowlist can activate must be a legal until-active target");
-    assertTrue(
-        !known.contains("attackpath_graph_version"),
-        "a self-isolated strict table is never activated, so it must not be a legal"
-            + " until-active target");
-    assertTrue(
-        !known.contains("injcts_typo"),
-        "a typo'd table name must not be a legal until-active" + " target");
-
-    // Not just membership of the known set: drive the tags through the actual validation seam. A
-    // regression that dropped dual tables from the legal set (rejecting a legal waiver) or that
-    // stopped rejecting self-isolated targets fails here. 'groups' is dual-scope and now legal;
-    // 'attackpath_graph_version' is strict but self-isolated (never activated); 'injects'
-    // is a real strict target.
-    Map<String, String> baseline =
-        Map.of(
-            "io.openaev.Dual", "cross-tenant-resolve until-active:groups",
-            "io.openaev.Outside", "cross-tenant-resolve until-active:attackpath_graph_version",
-            "io.openaev.Ok", "cross-tenant-resolve until-active:injects");
-    List<String> unknown =
-        BackgroundEntrypointTenantScopeArchTest.unknownUntilActiveTables(baseline, known);
-    assertTrue(
-        unknown.stream().noneMatch(s -> s.contains("io.openaev.Dual")),
-        "a dual-scope table tag must be accepted (an explicit allowlist can activate it). Got: "
-            + unknown);
-    assertTrue(
-        unknown.stream()
-            .anyMatch(
-                s -> s.contains("io.openaev.Outside") && s.contains("attackpath_graph_version")),
-        "a self-isolated table tag must be rejected by the validation, not merely absent. Got: "
-            + unknown);
-    assertTrue(
-        unknown.stream().noneMatch(s -> s.contains("io.openaev.Ok")),
-        "a real strict target ('injects') must not be flagged. Got: " + unknown);
-  }
-
-  @Test
   @DisplayName("a duplicate FQCN in the baseline is rejected, naming both line numbers")
   void duplicateFqcnIsRejected() {
     List<BackgroundEntrypointTenantScopeArchTest.RawLine> entries =
         List.of(
             new BackgroundEntrypointTenantScopeArchTest.RawLine(
-                3, "io.openaev.Fixture", "cross-tenant-resolve until-active:injects"),
+                3, "io.openaev.Fixture", "platform-global: first"),
             new BackgroundEntrypointTenantScopeArchTest.RawLine(
                 7, "io.openaev.Fixture", "touches-no-tenant-table: nothing"));
     IllegalStateException thrown =
@@ -579,111 +444,35 @@ class BackgroundEntrypointDetectionTest {
         BackgroundEntrypointTenantScopeArchTest.isWellFormedReason("touches-no-tenant-table: x"),
         "touches-no-tenant-table is a documented classification");
     assertTrue(
+        BackgroundEntrypointTenantScopeArchTest.isWellFormedReason("platform-global: x"),
+        "platform-global is a documented classification");
+    assertTrue(
         BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
             "delegates-to-Foo#bar: delegates"),
         "delegates-to-<Class>#<method> is a documented classification");
     assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "cross-tenant-resolve until-active:injects: x"),
-        "cross-tenant-resolve with an until-active tag is well formed");
-    assertTrue(
         !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason("temporary"),
         "arbitrary text must be rejected");
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason("until-active:injects only"),
-        "a bare until-active tag with no classification must be rejected");
   }
 
   @Test
   @DisplayName(
-      "delegates-to must name a method and cross-tenant-resolve must carry an until-active")
-  void grammarRequiresMethodSeparatorAndTag() {
+      "delegates-to must name a method, and the cross-tenant-resolve waiver does not exist")
+  void grammarRequiresMethodSeparatorAndRejectsCrossTenantResolve() {
     // delegates-to needs the <Class>#<method> separator: a bare delegate names nothing.
     assertTrue(
         !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason("delegates-to-Foo"),
         "delegates-to without a #method separator must be rejected");
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "delegates-to-ReportingScheduleService#runDueSchedules until-active:reporting_schedules"),
-        "delegates-to with #method (and an optional until-active tag) is well formed");
 
-    // cross-tenant-resolve is honest only while a table stays v1, so it MUST carry the tag that
-    // expires it; a bare form or one whose only tag is malformed launders a permanent waiver.
+    // Every tenant table is gated, so a path that resolves a row of another tenant unscoped has
+    // no waiver: the classification is not in the grammar, with or without a tag.
     assertTrue(
         !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason("cross-tenant-resolve"),
-        "a bare cross-tenant-resolve with no until-active tag must be rejected");
+        "a cross-tenant-resolve waiver must be rejected");
     assertTrue(
         !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "cross-tenant-resolve: launders an unscoped write"),
-        "cross-tenant-resolve with free text but no until-active tag must be rejected");
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "cross-tenant-resolve until-active:injects-typo"),
-        "a malformed (hyphenated) until-active tag is no tag, so cross-tenant-resolve is rejected");
-
-    // touches-no-tenant-table and platform-global are permanent: an until-active tag is a
-    // contradiction (nothing activates to make them wrong) and must be rejected, so a temporary
-    // waiver cannot hide behind a permanent label.
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "touches-no-tenant-table until-active:injects"),
-        "an until-active tag on the permanent touches-no-tenant-table must be rejected");
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "platform-global until-active:injects"),
-        "an until-active tag on the permanent platform-global must be rejected");
-  }
-
-  @Test
-  @DisplayName(
-      "a malformed until-active token is rejected for every classification, not just"
-          + " cross-tenant-resolve")
-  void malformedUntilActiveIsRejectedForEveryClassification() {
-    // The tag extractor returns nothing for a malformed until-active token (a hyphenated name, a
-    // missing colon, an empty table). For the two PERMANENT classifications that is read as "no
-    // tag", which they accept, and for delegates-to the tag is optional, so the malformed token
-    // slips through and the unknown-table / expiry checks never see it: a typo launders a permanent
-    // waiver. Every classification must reject a malformed until-active token before its own rule.
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "platform-global until-active:injects-typo"),
-        "a malformed (hyphenated) until-active tag on platform-global must be rejected, not read as"
-            + " no tag");
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "delegates-to-Foo#bar until-active:injects-typo"),
-        "a malformed (hyphenated) until-active tag on delegates-to must be rejected, not treated as"
-            + " an absent optional tag");
-
-    // Near misses: an empty table after the colon, and a space breaking the colon, are both
-    // malformed tokens and must be rejected wherever they appear.
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "delegates-to-Foo#bar until-active:"),
-        "an until-active token with no table must be rejected");
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "delegates-to-Foo#bar until-active :injects"),
-        "an until-active token whose colon is broken by a space must be rejected");
-
-    // A well-formed tag on a permanent classification is already rejected (nothing activates to
-    // make
-    // it wrong); keep that, so this test is not merely rejecting every until-active mention.
-    assertTrue(
-        !BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "platform-global until-active:injects"),
-        "a well-formed tag on the permanent platform-global stays rejected");
-
-    // A well-formed tag where it is allowed (delegates-to, cross-tenant-resolve) must still pass:
-    // the rejection is of malformed tokens, not of the legal until-active shape.
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "delegates-to-Foo#bar until-active:injects"),
-        "a well-formed until-active tag on delegates-to must still be accepted");
-    assertTrue(
-        BackgroundEntrypointTenantScopeArchTest.isWellFormedReason(
-            "cross-tenant-resolve until-active:reporting_schedules: free text after a colon"),
-        "a well-formed tag followed by colon-separated free text must still be accepted");
+            "cross-tenant-resolve until-active:injects: x"),
+        "a cross-tenant-resolve waiver carrying a table tag must be rejected");
   }
 
   @Test
@@ -774,8 +563,9 @@ class BackgroundEntrypointDetectionTest {
       "a background entry point that touches tenant-bearing tables is not waived"
           + " touches-no-tenant-table")
   void writesToTenantTableAreNotWaivedAsTouchingNothing() {
-    // OpenCTIConnectorRegisterPingJob's flow writes Group/Role (DualScopeBase) and the strict
-    // users_tenants join (TenantUserService.attachToTenant); AiMetricCollector reads the
+    // OpenCTIConnectorRegisterPingJob's flow writes Group/Role (DualScopeBase) and the
+    // users_tenants membership rows, a self-isolated table (TenantUserService.attachToTenant);
+    // AiMetricCollector reads the
     // platform Setting row (DualScopeBase). Neither "touches no tenant table"; both are
     // platform-global. This pins the reclassification against a revert to the false reason.
     Map<String, String> baseline = BackgroundEntrypointTenantScopeArchTest.loadBaseline();
@@ -805,93 +595,5 @@ class BackgroundEntrypointDetectionTest {
     assertTrue(
         reason.startsWith(classification),
         fqcn + " must be classified '" + classification + "', got: " + reason);
-  }
-
-  @Test
-  @DisplayName(
-      "the effective active-tables prefers the JVM system property over the production file")
-  void effectiveActiveTablesPrefersTheShadowSystemProperty() {
-    Set<String> file = Set.of("tags");
-    // A shadow run passes -Dopenaev.tenant.active-tables='*'; that must win over the file so the
-    // wildcard expiry the guard promises actually fires in that run.
-    assertEquals(
-        Set.of("*"),
-        BackgroundEntrypointTenantScopeArchTest.resolveActiveTables("*", () -> file),
-        "the system property the JVM carries is the effective allowlist and must win over the file");
-    // No property set: an ordinary build reads the production application.properties.
-    assertEquals(
-        file,
-        BackgroundEntrypointTenantScopeArchTest.resolveActiveTables(null, () -> file),
-        "with no system property the production file is the source of truth");
-  }
-
-  @Test
-  @DisplayName("effectiveActiveTables reads the -D the shadow run passes, not only the file")
-  void effectiveActiveTablesReadsTheShadowProperty() {
-    String key = BackgroundEntrypointTenantScopeArchTest.ACTIVE_TABLES_PROPERTY;
-    String previous = System.getProperty(key);
-    try {
-      System.setProperty(key, "*");
-      assertTrue(
-          BackgroundEntrypointTenantScopeArchTest.effectiveActiveTables().contains("*"),
-          "the shadow run's -Dopenaev.tenant.active-tables='*' must reach the expiry check");
-    } finally {
-      if (previous == null) {
-        System.clearProperty(key);
-      } else {
-        System.setProperty(key, previous);
-      }
-    }
-  }
-
-  @Test
-  @DisplayName("a v1-scoped background path names every table it reaches outside the primitive")
-  void v1ScopedWaiversNameEveryTableTheyReach() {
-    // These paths run under the v1 TenantContext, not the v2 primitive, so activating any table
-    // they reach outside the primitive would turn their reads/writes into wrong-tenant accesses.
-    // Each must carry an until-active tag for every such table so the day it activates the guard
-    // fails and forces conversion. A revert to an incomplete reason fails here.
-    // PlaywrightReportingRenderer and ReportingScheduleJob are no longer listed at all: every
-    // documents/reporting_schedules/reportings/reporting_generations read or write on both paths
-    // now goes through the primitive (TxCtx.forTenant / TxCtx.allTenants() via
-    // TenantScopedJobRunner
-    // and TenantScopedTransaction), so neither reaches any table outside it any more.
-    // EsAttackPathService is no longer tagged either: its one JPA read of attack_patterns runs on
-    // the request thread, after both detached futures are joined, and all four entry points into
-    // it are REST endpoints carrying @Transactional with a TxCtx, so the read is inside the
-    // request's v2 scope rather than outside the primitive. Both halves of that are held by a
-    // machine: EndpointTransactionalRule refuses a mapped handler without @Transactional at
-    // compile time, and TenantScopedEntrypointsTxCtxArchTest pins the TxCtx parameter on
-    // DashboardApi#attackPaths, TenantSettingsApi#homeDashboardAttackPaths and the two
-    // dashboardAttackPaths handlers. A tag here would also contradict
-    // no_baseline_waiver_outlives_its_table now that the table is active. What the tag protected is
-    // asserted behaviourally instead, through the real endpoint, by
-    // DashboardAttackPathIsolationTest.
-    // StreamApi is no longer tagged either: its per-event read check runs through
-    // PermissionService#hasPermissionInTenant, whose TxCtx argument makes the aspect scope the
-    // check's transaction to the event row's tenant, so the inject it loads to resolve a parent is
-    // read inside a v2 scope. Asserted behaviourally, with injects armed, by
-    // StreamApiInjectsScopeTest.
-    Map<String, String> baseline = BackgroundEntrypointTenantScopeArchTest.loadBaseline();
-    assertUntilActive(
-        baseline, "io.openaev.notification.engine.NotificationEngineListener", "users_tenants");
-  }
-
-  private static void assertUntilActive(
-      Map<String, String> baseline, String fqcn, String... tables) {
-    String reason = baseline.get(fqcn);
-    assertTrue(reason != null, fqcn + " must be listed in the baseline");
-    Set<String> tagged = BackgroundEntrypointTenantScopeArchTest.untilActiveTables(reason);
-    for (String table : tables) {
-      assertTrue(
-          tagged.contains(table),
-          fqcn
-              + " reaches '"
-              + table
-              + "' outside the primitive and must carry until-active:"
-              + table
-              + ", got: "
-              + reason);
-    }
   }
 }

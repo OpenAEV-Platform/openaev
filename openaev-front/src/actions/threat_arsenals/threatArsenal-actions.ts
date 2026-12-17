@@ -2,8 +2,8 @@ import type { Dispatch } from 'redux';
 
 import { getReferential, simpleCall, simpleDelCall, simplePostCall, simplePutCall } from '../../utils/Action';
 import type {
-  InjectorContractSearchPaginationInput, SearchPaginationInput,
-  ThreatArsenalActionCreateInput, ThreatArsenalActionUpdateInput,
+  InjectorContractSearchPaginationInput, PayloadCustomizationUpdateInput, PayloadUsageMoveInput, SearchPaginationInput,
+  ThreatArsenalActionCreateInput, ThreatArsenalActionIdsInput, ThreatArsenalActionUpdateInput,
   ThreatArsenalApproveInput, ThreatArsenalRejectInput, ThreatArsenalReopenInput,
 } from '../../utils/api-types';
 import { arrayOfSecurityPlatforms } from '../assets/asset-schema';
@@ -22,17 +22,7 @@ export const addThreatArsenalAction = (data: ThreatArsenalActionCreateInput) => 
   return simplePostCall(THREAT_ARSENAL_URI, data, {}, true, true);
 };
 
-// #3399: another payload of the tenant may already use this name.
-export const isThreatArsenalNameAvailable = (name: string, actionId?: string) => {
-  return simpleCall(`${THREAT_ARSENAL_URI}/name-available`, {
-    params: {
-      name,
-      actionId: actionId || undefined,
-    },
-  }, false);
-};
-
-export const fetchThreatArsenalActionIdOfPayload = (payloadId: string) => simpleCall(`${THREAT_ARSENAL_URI}/action-id`, { params: { payload_id: payloadId } });
+export const fetchThreatArsenalVersionChanges = (actionId: string) => simpleCall(`${THREAT_ARSENAL_URI}/${actionId}/changes`);
 
 export const fetchThreatArsenalAction = (actionId: string) => {
   const uri = `${THREAT_ARSENAL_URI}/${actionId}`;
@@ -43,6 +33,29 @@ export const updateThreatArsenalAction = (actionId: string, data: ThreatArsenalA
   const uri = `${THREAT_ARSENAL_URI}/${actionId}`;
   return simplePutCall(uri, data, {}, true, true);
 };
+
+export const fetchThreatArsenalActionOfPayload = (payloadId: string) => simpleCall(`${THREAT_ARSENAL_URI}/payloads/${payloadId}/action`);
+
+export const fetchThreatArsenalVersions = (actionId: string, notifyError = true) => simpleCall(`${THREAT_ARSENAL_URI}/${actionId}/versions`, undefined, notifyError);
+
+export const fetchThreatArsenalUsages = (actionId: string) => simpleCall(`${THREAT_ARSENAL_URI}/${actionId}/usages`);
+
+export const fetchThreatArsenalUsageCounts = (actionId: string) => simpleCall(`${THREAT_ARSENAL_URI}/${actionId}/usage-counts`);
+
+export const moveThreatArsenalUsages = (actionId: string, input: PayloadUsageMoveInput) => simplePostCall(`${THREAT_ARSENAL_URI}/${actionId}/usages/move`, input);
+export const searchThreatArsenalHistory = (actionId: string, input: SearchPaginationInput) => simplePostCall(`${THREAT_ARSENAL_URI}/${actionId}/history/search`, input);
+
+export const customizeThreatArsenalAction = (actionId: string) => simplePostCall(`${THREAT_ARSENAL_URI}/${actionId}/customize`);
+
+export const fetchThreatArsenalCustomization = (actionId: string) => simpleCall(`${THREAT_ARSENAL_URI}/${actionId}/customization`);
+
+export const updateThreatArsenalCustomization = (actionId: string, input: PayloadCustomizationUpdateInput) => simplePostCall(`${THREAT_ARSENAL_URI}/${actionId}/customization/update`, input);
+
+export const fetchThreatArsenalOlderVersionsInUse = (input: ThreatArsenalActionIdsInput) => simplePostCall(`${THREAT_ARSENAL_URI}/older-versions-in-use`, input);
+
+export const keepThreatArsenalOlderVersions = (actionId: string) => simplePutCall(`${THREAT_ARSENAL_URI}/${actionId}/older-versions-kept`, undefined, undefined, true, false);
+
+export const showThreatArsenalOlderVersions = (actionId: string) => simpleDelCall(`${THREAT_ARSENAL_URI}/${actionId}/older-versions-kept`, undefined, true, false);
 
 // Payload approval: approve / reject need "Approve content" and act on the pending version when
 // there is one; errors (nothing pending, content changed since shown, missing reason) are surfaced
@@ -64,11 +77,6 @@ export const reopenThreatArsenalAction = (actionId: string, data: ThreatArsenalR
 // Approval history of the action's payload (who created, edited, approved or rejected it), newest first.
 export const fetchThreatArsenalActionApprovals = (actionId: string) => {
   return simpleCall(`${THREAT_ARSENAL_URI}/${actionId}/approvals`);
-};
-
-// Versions submitted after the first approval, newest first (version 1 is not listed).
-export const fetchThreatArsenalActionVersions = (actionId: string) => {
-  return simpleCall(`${THREAT_ARSENAL_URI}/${actionId}/approval-versions`);
 };
 
 export const duplicateThreatArsenalAction = (actionId: string) => {

@@ -6,11 +6,12 @@ import static io.openaev.injectors.email.EmailContract.EMAIL_DEFAULT;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.injectors.challenge.model.ChallengeContent;
 import io.openaev.rest.atomic_testing.form.AtomicTestingInput;
+import io.openaev.rest.inject.form.DirectInjectInput;
 import io.openaev.rest.inject.form.InjectDocumentInput;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,16 @@ public class InjectFixture {
       documentInput.setAttached(true);
       input.setDocuments(List.of(documentInput));
     }
+    return input;
+  }
+
+  public static DirectInjectInput createDirectInjectInput(
+      String injectorContractId, List<String> userIds) {
+    DirectInjectInput input = new DirectInjectInput();
+    input.setTitle("Direct inject");
+    input.setInjectorContract(injectorContractId);
+    input.setContent(JsonNodeFactory.instance.objectNode());
+    input.setUserIds(userIds);
     return input;
   }
 
@@ -83,19 +94,18 @@ public class InjectFixture {
 
   public static Inject createTechnicalInject(
       InjectorContract injectorContract, String title, Asset asset) {
-    Inject inject = new Inject();
+    Inject inject = newInject();
     inject.setTitle(title);
     inject.setInjectorContract(injectorContract);
     inject.setAssets(List.of(asset));
     inject.setEnabled(true);
     inject.setDependsDuration(0L);
-    inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
     return inject;
   }
 
   public static Inject createTechnicalInjectWithAssetGroup(
       InjectorContract injectorContract, String title, AssetGroup assetGroup) {
-    Inject inject = new Inject();
+    Inject inject = newInject();
     inject.setTitle(title);
     inject.setInjectorContract(injectorContract);
     inject.setAssetGroups(List.of(assetGroup));
@@ -185,9 +195,20 @@ public class InjectFixture {
 
   private static Inject createInjectWithTitle(String title) {
     String new_title = title == null ? "inject-%s".formatted(UUID.randomUUID()) : title;
-    Inject inject = new Inject();
+    Inject inject = newInject();
     inject.setDependsDuration(0L);
     inject.setTitle(new_title);
+    return inject;
+  }
+
+  /**
+   * An inject carries the tenant of its parent row. A fixture knows no parent, so it takes the
+   * default tenant; a test that attaches the inject to a row of another tenant sets that tenant on
+   * the inject.
+   */
+  private static Inject newInject() {
+    Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return inject;
   }
 }

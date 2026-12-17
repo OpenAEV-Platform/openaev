@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.NotificationTriggerEventType;
 import io.openaev.database.model.NotificationTriggerPeriod;
 import io.openaev.database.model.NotificationTriggerType;
@@ -31,7 +32,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,17 +39,15 @@ import org.springframework.transaction.annotation.Transactional;
  * Isolation of {@code notification_triggers} through the real {@link NotificationTriggerApi}.
  *
  * <p>The caller belongs to three tenants: the platform default one, A and B. The default membership
- * is what makes the write tests meaningful. {@code TenantContext} falls back to {@code
- * Tenant.DEFAULT_TENANT_UUID} whenever the route carries no {@code {tenantId}}, so on the header
- * route the v1 thread-local and the v2 request scope name DIFFERENT tenants. Every write that reads
- * the thread-local instead of the request scope therefore attributes the row, and resolves the
- * child triggers, against the default tenant while the caller selected A.
+ * is what makes the write tests meaningful: on the header route, a write that picks the default
+ * tenant when the caller selected A attributes the row, and resolves the child triggers, against
+ * the default tenant.
  *
  * <p>Each test method issues a single request so the per-request scope is set once: changing it
  * inside the test transaction would hit {@code TenantScopeTransactionAspect}'s nesting guard.
  */
+@CoversTenantIsolation("notification_triggers")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=notification_triggers")
 @WithMockUser(isAdmin = true)
 @DisplayName("notification_triggers read and write isolation through the real HTTP endpoint")
 class NotificationTriggerHttpIsolationTest extends IntegrationTest {
@@ -137,14 +135,14 @@ class NotificationTriggerHttpIsolationTest extends IntegrationTest {
 
   @Test
   @DisplayName(
-      "a create selecting tenant A by header is attributed to A, not to the thread-local default")
+      "a create selecting tenant A by header is attributed to A, not to the default tenant")
   void createViaHeaderIsAttributedToTheSelectedTenant() throws Exception {
     String response =
         mvc.perform(
                 post("/api/notification-triggers")
                     .header("X-Tenant-Ids", tenantA)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .content(asJsonString(liveTrigger("created-via-header", notifierDefault)))
+                    .content(asJsonString(liveTrigger("created-via-header", notifierA)))
                     .with(csrf()))
             .andExpect(status().isOk())
             .andReturn()
@@ -153,20 +151,18 @@ class NotificationTriggerHttpIsolationTest extends IntegrationTest {
     assertEquals(
         tenantA,
         rawTenantOf(JsonPath.read(response, "$.notification_trigger_id")),
-        "the request selected tenant A, so the row must be attributed to A. The default tenant here"
-            + " means the write read TenantContext (which falls back to the default when the route"
-            + " carries no path tenant) instead of the request scope");
+        "the request selected tenant A, so the row must be attributed to A, not to the default"
+            + " tenant");
   }
 
   @Test
   @DisplayName(
       "a create under a multi-tenant scope must not compose a digest with another tenant's child")
   void createUnderAMultiTenantScopeDoesNotComposeAForeignChild() throws Exception {
-    // The scope holds the default tenant AND tenant A. Resolving children from the v1 thread-local
-    // (which is the default tenant here) picks a child the inspector happily returns, because the
-    // default tenant is inside the read scope - while the row the caller means to write belongs to
-    // exactly one tenant that the request never names. The write must be refused before any
-    // child is resolved, not attributed to whichever tenant the thread-local happened to hold.
+    // The scope holds the default tenant AND tenant A. A child of the default tenant is inside the
+    // read scope, so the inspector returns it, while the row the caller means to write belongs to
+    // exactly one tenant that the request never names. The write is refused before any child is
+    // resolved.
     mvc.perform(
             post("/api/notification-triggers")
                 .header("X-Tenant-Ids", Tenant.DEFAULT_TENANT_UUID + "," + tenantA)
@@ -190,7 +186,7 @@ class NotificationTriggerHttpIsolationTest extends IntegrationTest {
             post("/api/notification-triggers")
                 .header("X-Tenant-Ids", tenantA)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(asJsonString(digestWith(childDefault, notifierDefault)))
+                .content(asJsonString(digestWith(childDefault, notifierA)))
                 .with(csrf()))
         .andExpect(status().is4xxClientError());
 

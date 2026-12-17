@@ -1,29 +1,28 @@
 package io.openaev.service.catalog;
 
+import static io.openaev.utils.fixtures.CatalogReleaseFixture.archive;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.openaev.database.model.catalog.CatalogItemStatus;
+import io.openaev.utils.catalog.SemanticVersion;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayName("Catalogue sync guards")
 class CatalogSyncGuardsTest {
-
-  private static byte[] zip(String name, byte[] content) throws Exception {
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    try (ZipOutputStream zip = new ZipOutputStream(out)) {
-      zip.putNextEntry(new ZipEntry(name));
-      zip.write(content);
-      zip.closeEntry();
-    }
-    return out.toByteArray();
-  }
 
   // Writes the Unix symbolic link mode into the external attributes of the first central entry.
   private static byte[] asSymbolicLink(byte[] archive) {
@@ -45,19 +44,31 @@ class CatalogSyncGuardsTest {
     @DisplayName("Releases compare as numbers, not as text")
     void given_longerCounter_should_beNewer() {
       // Act & Assert
-      assertThat(CatalogReleaseOrder.ORDER.compare("2026.10.30.10", "2026.10.30.9")).isPositive();
-      assertThat(CatalogReleaseOrder.ORDER.compare("2026.9.1.1", "2026.10.1.1")).isNegative();
-      assertThat(CatalogReleaseOrder.ORDER.compare("2026.10.30.1", "2026.10.30.1")).isZero();
+      assertThat(SemanticVersion.ORDER.compare("1.261104.10", "1.261104.9")).isPositive();
+      assertThat(SemanticVersion.ORDER.compare("1.261103.0", "1.261029.10")).isPositive();
+      assertThat(SemanticVersion.ORDER.compare("2.260101.0", "1.261231.5")).isPositive();
+      assertThat(SemanticVersion.ORDER.compare("1.261104.0", "1.261104.0")).isZero();
     }
 
     @Test
-    @DisplayName("Only YYYY.MM.DD.N names are releases")
+    @DisplayName("A pre-release comes before its release, and compares identifier by identifier")
+    void given_preRelease_should_comeBeforeRelease() {
+      // Act & Assert
+      assertThat(SemanticVersion.ORDER.compare("1.0.0-rc.1", "1.0.0")).isNegative();
+      assertThat(SemanticVersion.ORDER.compare("1.0.0-rc.10", "1.0.0-rc.9")).isPositive();
+      assertThat(SemanticVersion.ORDER.compare("1.0.0-1", "1.0.0-alpha")).isNegative();
+      assertThat(SemanticVersion.ORDER.compare("1.0.0-alpha.1", "1.0.0-alpha")).isPositive();
+      assertThat(SemanticVersion.ORDER.compare("v1.0.0+build.5", "1.0.0")).isZero();
+    }
+
+    @Test
+    @DisplayName("Only semantic versions are releases")
     void given_otherName_should_beInvalid() {
       // Act & Assert
-      assertThat(CatalogReleaseOrder.isValid("2026.10.30.123456789")).isTrue();
-      assertThat(CatalogReleaseOrder.isValid("r1")).isFalse();
-      assertThat(CatalogReleaseOrder.isValid("2026.10.30")).isFalse();
-      assertThat(CatalogReleaseOrder.isValid(null)).isFalse();
+      assertThat(SemanticVersion.isValid("1.261104.0")).isTrue();
+      assertThat(SemanticVersion.isValid("2026.10.30.1")).isFalse();
+      assertThat(SemanticVersion.isValid("r1")).isFalse();
+      assertThat(SemanticVersion.isValid(null)).isFalse();
     }
   }
 
@@ -65,36 +76,75 @@ class CatalogSyncGuardsTest {
   @DisplayName("Archives")
   class Archives {
 
-    @Test
-    @DisplayName("A plain archive is safe")
-    void given_plainArchive_should_beSafe() throws Exception {
-      // Arrange
-      byte[] archive = zip("scenario.json", "{\"name\":\"EASM\"}".getBytes(StandardCharsets.UTF_8));
+    private static byte[] entries(int count) throws Exception {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      try (ZipOutputStream zip = new ZipOutputStream(out)) {
+        for (int n = 0; n < count; n++) {
+          zip.putNextEntry(new ZipEntry("entry-" + n + ".json"));
+          zip.closeEntry();
+        }
+      }
+      return out.toByteArray();
+    }
 
+    static Stream<Arguments> cases() throws Exception {
+      byte[] json = "{}".getBytes(StandardCharsets.UTF_8);
+      return Stream.of(
+          Arguments.of("plain archive", archive("scenario.json", json), null),
+          Arguments.of(
+              "symbolic link",
+              asSymbolicLink(archive("link", json)),
+              "Archive holds a symbolic link"),
+          Arguments.of(
+              "zip bomb",
+              archive("bomb.json", new byte[5 * 1024 * 1024]),
+              "Archive entry compressed too much: bomb.json"),
+          Arguments.of(
+              "absolute path",
+              archive("/etc/passwd", json),
+              "Archive entry outside its folder: /etc/passwd"),
+          Arguments.of(
+              "too many entries",
+              entries(CatalogArchiveChecks.MAX_ENTRIES + 1),
+              "Archive has more than " + CatalogArchiveChecks.MAX_ENTRIES + " entries"),
+          Arguments.of("empty archive", entries(0), "Empty archive"),
+          Arguments.of("not a zip", json, "Unreadable archive"),
+          Arguments.of(
+              "too large",
+              new byte[(int) CatalogArchiveChecks.MAX_ARCHIVE_BYTES + 1],
+              "Archive larger than " + CatalogArchiveChecks.MAX_ARCHIVE_BYTES + " bytes"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    @DisplayName("An archive is safe, or refused with its reason")
+    void given_archive_should_beSafeOrRefused(String label, byte[] archive, String reason) {
       // Act & Assert
-      assertThat(CatalogArchiveChecks.unsafeReason(archive)).isEmpty();
+      assertThat(CatalogArchiveChecks.unsafeReason(archive)).isEqualTo(Optional.ofNullable(reason));
+    }
+  }
+
+  @Nested
+  @DisplayName("Catalogue listing")
+  class Listing {
+
+    @Test
+    @DisplayName("Deprecated and revoked versions are not offered, any other is")
+    void given_status_should_tellWhetherOffered() {
+      // Act & Assert
+      assertThat(CatalogItemStatus.VERIFIED.isOffered()).isTrue();
+      assertThat(CatalogItemStatus.DEPRECATED.isOffered()).isFalse();
+      assertThat(CatalogItemStatus.REVOKED.isOffered()).isFalse();
     }
 
     @Test
-    @DisplayName("An archive holding a symbolic link is refused")
-    void given_symbolicLink_should_beRefused() throws Exception {
-      // Arrange
-      byte[] archive = asSymbolicLink(zip("link", "/etc/passwd".getBytes(StandardCharsets.UTF_8)));
-
+    @DisplayName("A manifest status is read whatever its case, a missing one means verified")
+    void given_manifestStatus_should_mapToEnum() {
       // Act & Assert
-      assertThat(CatalogArchiveChecks.unsafeReason(archive))
-          .contains("Archive holds a symbolic link");
-    }
-
-    @Test
-    @DisplayName("An entry that decompresses far beyond its size is refused")
-    void given_zipBomb_should_beRefused() throws Exception {
-      // Arrange
-      byte[] archive = zip("bomb.json", new byte[5 * 1024 * 1024]);
-
-      // Act & Assert
-      assertThat(CatalogArchiveChecks.unsafeReason(archive))
-          .contains("Archive entry compressed too much: bomb.json");
+      assertThat(CatalogItemStatus.fromManifest(null)).isEqualTo(CatalogItemStatus.VERIFIED);
+      assertThat(CatalogItemStatus.fromManifest("revoked")).isEqualTo(CatalogItemStatus.REVOKED);
+      assertThatThrownBy(() -> CatalogItemStatus.fromManifest("BETA"))
+          .isInstanceOf(IllegalArgumentException.class);
     }
   }
 }

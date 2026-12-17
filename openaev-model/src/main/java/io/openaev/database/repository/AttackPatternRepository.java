@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.util.Assert;
 
 @Repository
 public interface AttackPatternRepository
@@ -31,6 +32,20 @@ public interface AttackPatternRepository
 
   List<AttackPattern> findAllByIdIn(List<String> ids);
 
+  List<AttackPattern> findAllByIdInAndTenantId(Collection<String> ids, @NotNull String tenantId);
+
+  /**
+   * The attack patterns among the given ids that belong to the given tenant; the id of an attack
+   * pattern of another tenant is skipped, as {@code findAllById} skips an unknown id. Refuses a
+   * null id list, as {@code findAllById} does, with an {@link IllegalArgumentException} (answered
+   * by a 400); the derived query alone accepts a null list.
+   */
+  default List<AttackPattern> findAllByIdInTenant(
+      Collection<String> ids, @NotNull String tenantId) {
+    Assert.notNull(ids, "Ids must not be null");
+    return findAllByIdInAndTenantId(ids, tenantId);
+  }
+
   /**
    * Load attack patterns together with their kill chain phases in a single query. Avoids the N+1
    * pattern that would otherwise occur when iterating the LAZY {@code killChainPhases} association
@@ -48,8 +63,7 @@ public interface AttackPatternRepository
   /**
    * External-id lookup scoped by the transaction alone. The caller does not name a tenant: the
    * statement inspector restricts the rows to the request's scope, which is what a read on the
-   * non-prefixed route needs (the v1 thread-local resolves to the default tenant there, so a {@code
-   * ...AndTenantId} variant would silently read nothing).
+   * non-prefixed route needs.
    */
   List<AttackPattern> findAllByExternalIdInIgnoreCase(List<String> externalIds);
 

@@ -2,7 +2,6 @@ import {
   BlockOutlined,
   CancelOutlined,
   DomainOutlined,
-  GroupsOutlined,
   PendingOutlined,
   PersonOffOutlined,
   PersonOutlined,
@@ -10,7 +9,9 @@ import {
 } from '@mui/icons-material';
 import { type ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 
+import ContractOutputElementType, { CONTRACT_OUTPUT_ELEMENT_TYPE_KEYS } from '../../../admin/components/findings/ContractOutputElementType';
 import { type Filter, type SearchPaginationInput } from '../../../utils/api-types';
+import FindingIcon from '../../FindingIcon';
 import { type FilterHelpers } from '../queryable/filter/FilterHelpers';
 import { generateFilterId } from '../queryable/filter/FilterUtils';
 import { buildSearchPagination } from '../queryable/QueryableUtils';
@@ -100,6 +101,15 @@ export const useAuthorFacetOptions = (
   );
 };
 
+// Every author, loaded once and sorted by name: a facet listed without counts.
+export const useAuthorOptions = (fetchAuthors: () => Promise<AuthorOption[]>): AuthorOption[] => {
+  const [authors, setAuthors] = useState<AuthorOption[]>([]);
+  useEffect(() => {
+    fetchAuthors().then(loaded => setAuthors([...loaded].sort((a, b) => a.label.localeCompare(b.label))));
+  }, []);
+  return authors;
+};
+
 /**
  * The author filter is polymorphic: it holds either a set of author ids
  * (operator `eq`) OR the special "no author" state (operator `empty`). The two
@@ -184,8 +194,6 @@ export const useAuthorFacetFilter = (
 
 const authorIconComponent = (type?: string) => {
   switch (type) {
-    case 'team':
-      return GroupsOutlined;
     case 'organization':
       return DomainOutlined;
     default:
@@ -295,3 +303,45 @@ export const buildStatusRows = ({
   checked: statusValues.includes(status.value),
   onToggle: () => toggle(status.value),
 }));
+
+// Technical outputs a user never looks for: the raw output of a command, the signature an expectation
+// matches on.
+const HIDDEN_FINDING_TYPES = new Set<string>(['action_output', 'expectation_signature']);
+
+const findingTypeFacetMeta = (t: (key: string) => string): {
+  value: string;
+  label: string;
+  icon: () => ReactElement;
+}[] => {
+  return CONTRACT_OUTPUT_ELEMENT_TYPE_KEYS
+    .filter(type => !HIDDEN_FINDING_TYPES.has(type))
+    .map(type => ({
+      value: type,
+      label: t(ContractOutputElementType[type]),
+      icon: () => <FindingIcon findingType={type} />,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+};
+
+export const buildFindingTypeRows = ({
+  t,
+  statusValues,
+  statusCounts,
+  toggle,
+}: {
+  t: (key: string) => string;
+  statusValues: string[];
+  statusCounts: Record<string, number> | undefined;
+  toggle: (value: string) => void;
+}): FacetRow[] => findingTypeFacetMeta(t)
+  .map(findingType => ({
+    value: findingType.value,
+    label: findingType.label,
+    count: statusCounts ? statusCounts[findingType.value] ?? 0 : undefined,
+    icon: findingType.icon,
+    checked: statusValues.includes(findingType.value),
+    onToggle: () => toggle(findingType.value),
+  }))
+  // Most found types first, so the types with no finding do not have to be scrolled past;
+  // the sort is stable, so equal counts keep the label order
+  .sort((a, b) => (b.count ?? 0) - (a.count ?? 0));

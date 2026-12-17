@@ -3,7 +3,6 @@ package io.openaev.config;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.MitigationRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -16,15 +15,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Both detectors must see every statement when both are enabled in one JVM. Each detector installs
  * a datasource-proxy listener through its own bean post-processor; if one wrapper wins the
- * datasource and the other is silently dropped, a detector looks armed but observes nothing. This
- * is the shape that ships in the shadow CI job, where {@code -Dopenaev.failclosed.detector=on} and
- * {@code -Dopenaev.writeattr.detector=on} run together.
+ * datasource and the other is silently dropped, a detector looks armed but observes nothing. Every
+ * API shard of the pull request CI runs this shape, with {@code -Dopenaev.failclosed.detector=on}
+ * and {@code -Dopenaev.writeattr.detector=on} together.
  *
  * <p>The test wires both detectors on one context, then in a single unit does an unscoped read of
  * an active table (which the fail-closed detector must flag) and a wrong-tenant write (which the
@@ -35,7 +33,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @Import({FailClosedDetectorTestConfig.class, WriteAttrDetectorTestConfig.class})
-@TestPropertySource(properties = "openaev.tenant.active-tables=mitigations")
 @WithMockUser(isAdmin = true)
 @DisplayName("Fail-closed and write-attribution detectors coexist in one JVM, each sees its signal")
 class DetectorCoexistenceTest extends IntegrationTest {
@@ -50,14 +47,11 @@ class DetectorCoexistenceTest extends IntegrationTest {
   @BeforeEach
   void setUp() throws Exception {
     tenantB = tenantHelper.createTenantWithCurrentUser("coexist-b").getId();
-    entityManager
-        .unwrap(Session.class)
-        .doWork(c -> WriteAttrDetectorTrigger.install(c, TenantTables.selfIsolatedTables()));
+    entityManager.unwrap(Session.class).doWork(c -> WriteAttrDetectorTrigger.install(c));
   }
 
   @AfterEach
   void clearContext() {
-    TenantContext.clearCurrentTenant();
     FailClosedAccessRecorder.stop();
     WriteAttrDetectorRecorder.stop();
   }
@@ -106,12 +100,11 @@ class DetectorCoexistenceTest extends IntegrationTest {
   private void seedScenario(String tenantId) {
     entityManager
         .createNativeQuery(
-            "INSERT INTO scenarios (scenario_id, scenario_name, scenario_mail_from, tenant_id)"
-                + " VALUES (?1, ?2, ?3, ?4)")
+            "INSERT INTO scenarios (scenario_id, scenario_name, tenant_id)"
+                + " VALUES (?1, ?2, ?3)")
         .setParameter(1, UUID.randomUUID().toString())
         .setParameter(2, "coexist-scenario")
-        .setParameter(3, "planner@openaev.io")
-        .setParameter(4, tenantId)
+        .setParameter(3, tenantId)
         .executeUpdate();
   }
 }

@@ -81,6 +81,13 @@ public class PlatformSettings extends PublicPlatformSettings {
   @Schema(description = "Current version of analytics engine")
   private String analyticsEngineVersion;
 
+  @JsonProperty("platform_external_findings_ingest")
+  @Schema(
+      description =
+          "True when the platform records the findings an external source reports"
+              + " (POST /api/tenants/{tenantId}/findings/external); absent on an older version")
+  private Boolean externalFindingsIngest;
+
   @JsonProperty("platform_xtm_one_configured")
   @Schema(description = "True if XTM One is configured (url and token set)")
   private Boolean xtmOneConfigured;
@@ -105,8 +112,7 @@ public class PlatformSettings extends PublicPlatformSettings {
       externalDocs =
           @ExternalDocumentation(
               description = "How to configure AI service",
-              url =
-                  "https://docs.openaev.io/latest/deployment/configuration/?h=ai+type#ai-service"))
+              url = "https://filigran.io/docs/reference/openaev/configuration/#ai"))
   private String aiType;
 
   @JsonProperty("platform_ai_model")
@@ -127,6 +133,11 @@ public class PlatformSettings extends PublicPlatformSettings {
   @JsonProperty("expectation_prevention_expiration_time")
   @Schema(description = "Time to wait before prevention time has expired")
   private long preventionExpirationTime;
+
+  @NotNull
+  @JsonProperty("expectation_logging_expiration_time")
+  @Schema(description = "Time to wait before logging time has expired")
+  private long loggingExpirationTime;
 
   @NotNull
   @JsonProperty("expectation_vulnerability_expiration_time")
@@ -188,6 +199,20 @@ public class PlatformSettings extends PublicPlatformSettings {
   @Schema(description = "XTM Hub should send connectivity email")
   private String xtmHubShouldSendConnectivityEmail;
 
+  // XTM Composer: what it reported at its last registration or connectivity refresh, null when
+  // no XTM Composer is registered
+  @JsonProperty("xtm_composer_version")
+  @Schema(description = "Version XTM Composer reported, 'unknown' when it reported none")
+  private String xtmComposerVersion;
+
+  @JsonProperty("xtm_composer_image")
+  @Schema(description = "Container image XTM Composer reported, empty when it reported none")
+  private String xtmComposerImage;
+
+  @JsonProperty("xtm_composer_last_connectivity_check")
+  @Schema(description = "Last connectivity check of XTM Composer")
+  private String xtmComposerLastConnectivityCheck;
+
   @JsonProperty("smtp_service_available")
   @Schema(description = "SMTP Service availability")
   private String smtpServiceAvailable;
@@ -218,4 +243,12 @@ public class PlatformSettings extends PublicPlatformSettings {
   @JsonProperty("platform_session_max_concurrent")
   @Schema(description = "Maximum number of concurrent sessions per user (0 = unlimited)")
   private Integer platformSessionMaxConcurrent;
+
+  // RUNTIME SETTINGS
+  @JsonProperty("runtime_settings")
+  @Schema(
+      description =
+          "Settings an administrator may change at runtime, each with its value in force and its"
+              + " source: env (environment variable, read-only), ui or default")
+  private java.util.List<RuntimeSettingOutput> runtimeSettings;
 }

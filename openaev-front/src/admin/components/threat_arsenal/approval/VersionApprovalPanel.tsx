@@ -12,6 +12,7 @@ import { type Error as ApiError } from '../../../../utils/error/errorHandlerUtil
 import { useAppDispatch } from '../../../../utils/hooks';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
+import useUsageCounts from '../versions/usages/useUsageCounts';
 import { APPROVAL_COMMENT_MAX_LENGTH } from './approvalStatusUtils';
 import { lastEdited } from './lastEdited';
 import PayloadVersionComparison from './PayloadVersionComparison';
@@ -51,6 +52,7 @@ const VersionApprovalPanel: FunctionComponent<Props> = ({ version, baseline, onD
   }, [actionId]);
   const edited = lastEdited(version);
   const changes = useVersionChanges(actionId, baseline?.payload_action_id);
+  const usageCounts = useUsageCounts(actionId);
 
   const closeApprove = () => {
     setApproveOpen(false);
@@ -92,7 +94,7 @@ const VersionApprovalPanel: FunctionComponent<Props> = ({ version, baseline, onD
   };
 
   // What approving changes, said where the decision is taken.
-  const inUse = baseline?.payload_usage_count ?? 0;
+  const inUse = (baseline && usageCounts?.[baseline.payload_id]) ?? 0;
   const consequence = (() => {
     if (!canApprove) {
       return baseline

@@ -24,6 +24,7 @@ import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.EventInput;
 import io.openaev.api.chaining.dto.StepInput;
 import io.openaev.api.chaining.dto.WorkflowConfigurationInput;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Condition;
@@ -75,7 +76,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -92,8 +92,9 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * manual injector contract, and a condition linked to that step. The caller belongs to tenant B
  * only and addresses tenant A's rows through tenant B's path. Every read, update and delete below
  * resolves the row by its id alone, and the chaining tables carry no Hibernate filter, so nothing
- * but the statement inspector stands between the caller and tenant A's rows: emptying the armed
- * list below turns every cross-tenant assertion red while the same-tenant ones stay green.
+ * but the statement inspector stands between the caller and tenant A's rows: leaving {@code
+ * workflows} ungated turns the cross-tenant assertions that reach a workflow red while the
+ * same-tenant ones stay green.
  *
  * <p>The admin caller bypasses the parent-permission resolution of the access control aspect and
  * reaches the handlers' own reads; the non-admin caller is stopped by that resolution, which reads
@@ -103,11 +104,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * <p>The three APIs are mapped on the tenant prefix only (pinned in {@link Routes}), so there is no
  * header route to cover; a header naming another tenant is ignored on the prefixed route.
  */
+@CoversTenantIsolation({"workflows", "steps", "conditions"})
 @Transactional
-@TestPropertySource(
-    properties =
-        "openaev.tenant.active-tables=workflows,steps,conditions,scope_variables,steps_delay_queue,"
-            + "workflow_scope_rules,workflow_states")
 @WithMockUser(isAdmin = true)
 @DisplayName("Chaining workflow, step and condition isolation through the real HTTP endpoints")
 class ChainingHttpIsolationTest extends IntegrationTest {
@@ -163,7 +161,10 @@ class ChainingHttpIsolationTest extends IntegrationTest {
     teamComposer.reset();
     assetGroupComposer.reset();
 
-    // Tenant A is foreign to the caller, who holds no membership in it.
+    // Creating a tenant enrols its creator, so the caller is a member of A as well as of B. What
+    // keeps A's rows out of the cases below is the request path, not the memberships: every request
+    // reaching for an A row is sent on B's path, so the resolved scope is {B} whatever the caller
+    // belongs to. The two cases that read A on A's path state that premise themselves.
     String tenantA = tenantHelper.createTenant("chaining-iso-a").getId();
     String tenantB = tenantHelper.createTenantWithCurrentUser("chaining-iso-b").getId();
     graphA = seedGraph(tenantA);
@@ -736,7 +737,9 @@ class ChainingHttpIsolationTest extends IntegrationTest {
     @DisplayName(
         "given a member of both tenants on A's path, when reading A's step, then it is found")
     void given_memberOfBothTenantsOnTenantAPath_should_readTenantAStep() throws Exception {
-      // Arrange
+      // Arrange: kept although the seed already enrolled the caller in A (the insert is a no-op
+      // when the membership stands), so this case states its own premise instead of resting on a
+      // side effect of tenant creation.
       tenantHelper.attachCurrentUserToTenant(graphA.tenantId());
 
       // Act, Assert

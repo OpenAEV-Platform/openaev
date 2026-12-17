@@ -9,8 +9,6 @@ import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.autonomous.AutonomousScopeTarget;
@@ -18,7 +16,6 @@ import io.openaev.rest.inject.form.InjectInput;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.TreeSet;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -29,8 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * An autonomous run mirrors every step it authors on its simulation onto its scenario, in a {@code
@@ -40,21 +35,26 @@ import org.springframework.test.context.DynamicPropertySource;
  * targets and tags of the twin are written empty, and once {@code injectors_contracts} is active
  * the contract check refuses the twin altogether.
  *
- * <p>The tests arm the production list plus {@code injectors_contracts}, seed a tenant of their own
- * through auto-committed JDBC, and call the service inside a scoped transaction, the shape of the
- * orchestrator callback handler. Not {@code @Transactional}: the mirror's own transaction could not
- * see rows left uncommitted in a test-managed one.
+ * <p>The statement inspector gates {@code injectors_contracts} and the seven chaining tables, so
+ * the mirror is checked in the scope it runs in: a twin read or deleted outside the run's tenant is
+ * then not found. They seed a tenant of their own through auto-committed JDBC, and call the service
+ * inside a scoped transaction, the shape of the orchestrator callback handler. Not
+ * {@code @Transactional}: the mirror's own transaction does not see rows left uncommitted in a
+ * test-managed one.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Autonomous run scenario mirror under the run's tenant scope")
 class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
 
-  @DynamicPropertySource
-  static void productionActiveTablesWithInjectorContracts(DynamicPropertyRegistry registry) {
-    TreeSet<String> tables = new TreeSet<>(ProductionActiveTables.names());
-    tables.add("injectors_contracts");
-    registry.add("openaev.tenant.active-tables", () -> String.join(",", tables));
-  }
+  private static final List<String> CHAINING_TABLES =
+      List.of(
+          "workflows",
+          "workflow_states",
+          "workflow_scope_rules",
+          "steps",
+          "steps_delay_queue",
+          "scope_variables",
+          "conditions");
 
   @Autowired private AutonomousRunService autonomousRunService;
   @Autowired private TenantScopedTransaction tenantTx;
@@ -111,14 +111,13 @@ class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
         "autonomous-mirror-" + tagId,
         tenantId);
     jdbc.update(
-        "INSERT INTO exercises (exercise_id, exercise_name, exercise_mail_from, exercise_status,"
-            + " tenant_id) VALUES (?, 'autonomous-mirror', 'mirror@openaev.invalid',"
-            + " 'RUNNING', ?)",
+        "INSERT INTO exercises (exercise_id, exercise_name, exercise_status,"
+            + " tenant_id) VALUES (?, 'autonomous-mirror', 'RUNNING', ?)",
         exerciseId,
         tenantId);
     jdbc.update(
-        "INSERT INTO scenarios (scenario_id, scenario_name, scenario_mail_from, tenant_id)"
-            + " VALUES (?, 'autonomous-mirror', 'mirror@openaev.invalid', ?)",
+        "INSERT INTO scenarios (scenario_id, scenario_name, tenant_id)"
+            + " VALUES (?, 'autonomous-mirror', ?)",
         scenarioId,
         tenantId);
     seedTemplate("workflow_simulation_id", exerciseId);
@@ -140,7 +139,8 @@ class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
         memberId,
         "autonomous-mirror-" + memberId + "@openaev.invalid");
     jdbc.update("INSERT INTO users_teams (team_id, user_id) VALUES (?, ?)", teamId, memberId);
-    TenantContext.clearCurrentTenant();
+    // A player of a team is a member of the team's tenant; the link goes with the user.
+    jdbc.update("INSERT INTO users_tenants (user_id, tenant_id) VALUES (?, ?)", memberId, tenantId);
 
     serviceLogger = (Logger) LoggerFactory.getLogger(AutonomousRunService.class);
     // The test profile logs at ERROR only
@@ -170,7 +170,6 @@ class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
     jdbc.update("DELETE FROM assets WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM injectors_contracts WHERE tenant_id = ?", tenantId);
     jdbc.update("DELETE FROM tenants WHERE tenant_id = ?", tenantId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -280,6 +279,40 @@ class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("Pruning a step")
+  class Prune {
+
+    @Test
+    @DisplayName("the scenario twin is deleted with the executing step")
+    void given_prunedStep_should_deleteTheTwin() {
+      // Arrange
+      String simStepId = author(input(assetId));
+      String twinId = twinOf(simStepId);
+      assertThat(twinId).isNotBlank();
+
+      // Act
+      tenantTx.execute(
+          TxCtx.forTenant(tenantId),
+          () -> {
+            autonomousRunService.deleteAttackPathStep(runId, simStepId);
+          });
+
+      // Assert - the executing step first, so a failure below is about the twin alone
+      assertThat(stepExists(simStepId)).isFalse();
+      assertThat(stepExists(twinId))
+          .as("the scenario twin must be pruned with the executing step")
+          .isFalse();
+      assertThat(twinOf(simStepId))
+          .as("the run must drop the pruned step from its mirror map")
+          .isNull();
+      assertThat(appender.list)
+          .filteredOn(e -> e.getLevel() == Level.WARN)
+          .filteredOn(e -> e.getFormattedMessage().contains("pruning its scenario mirror twin"))
+          .isEmpty();
+    }
+  }
+
+  @Nested
   @DisplayName("Enabling the members of a targeted team")
   class TeamMembers {
 
@@ -383,6 +416,12 @@ class AutonomousScenarioMirrorScopeTest extends IntegrationTest {
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  private boolean stepExists(String stepId) {
+    return jdbc.queryForObject(
+            "SELECT count(*) FROM steps WHERE step_id = ?", Integer.class, stepId)
+        > 0;
   }
 
   private JsonNode stepData(String stepId) throws Exception {

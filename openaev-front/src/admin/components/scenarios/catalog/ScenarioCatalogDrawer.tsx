@@ -1,144 +1,99 @@
-import { Button, Chip, Text } from '@filigran/design-system';
-import { type FunctionComponent, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Text } from '@filigran/design-system';
+import { useTheme } from '@mui/material/styles';
+import { type FunctionComponent } from 'react';
 
-import Drawer from '../../../../components/common/Drawer';
+import { Field } from '../../../../components/common/detail/EntityDetailCommon';
+import MarketplaceItemDrawer from '../../../../components/common/marketplace/drawer/MarketplaceItemDrawer';
 import { useFormatter } from '../../../../components/i18n';
-import { type CatalogItemOutput } from '../../../../utils/api-types';
-import ScenarioForm, { type ScenarioFormInput } from '../ScenarioForm';
+import PlatformIconGroup from '../../../../components/PlatformIconGroup';
+import { type CatalogScenarioOutput } from '../../../../utils/api-types';
+import { type ScenarioFormInput } from '../ScenarioForm';
+import CatalogScenarioAction from './CatalogScenarioAction';
+import MissingRequirementAlert from './MissingRequirementAlert';
+import ScenarioCatalogFacts from './ScenarioCatalogFacts';
 
 interface Props {
-  item: CatalogItemOutput | null;
+  scenario: CatalogScenarioOutput;
   canInstall: boolean;
   onClose: () => void;
-  onInstall: (item: CatalogItemOutput) => void;
+  onInstall: (scenario: CatalogScenarioOutput) => void;
+  onUpdate?: () => void;
 }
 
-const Section = ({ title, children }: {
-  title: string;
-  children: ReactNode;
-}) => (
-  <div style={{
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-  }}
-  >
-    <Text variant="title-xs">{title}</Text>
-    {children}
-  </div>
-);
+const factsOf = (scenario: CatalogScenarioOutput): ScenarioFormInput => ({
+  scenario_name: scenario.catalog_scenario_name ?? scenario.catalog_scenario_external_id,
+  scenario_description: scenario.catalog_scenario_description ?? '',
+  scenario_category: scenario.catalog_scenario_category,
+  scenario_main_focus: scenario.catalog_scenario_main_focus,
+  scenario_severity: scenario.catalog_scenario_severity as ScenarioFormInput['scenario_severity'],
+  scenario_tags: [],
+});
 
 // A scenario of the Available tab: what it runs and needs, before installing it.
-const ScenarioCatalogDrawer: FunctionComponent<Props> = ({ item, canInstall, onClose, onInstall }) => {
+const ScenarioCatalogDrawer: FunctionComponent<Props> = ({ scenario, canInstall, onClose, onInstall, onUpdate }) => {
   const { t, nsd } = useFormatter();
-  if (!item) {
-    return null;
-  }
-  const installed = (item.catalog_item_installed_scenarios ?? [])[0];
-  const missing = item.catalog_item_missing_prerequisites ?? [];
-  const payloads = item.catalog_item_payloads ?? [];
-  const initialValues = {
-    scenario_name: item.catalog_item_name ?? item.catalog_item_external_id,
-    scenario_description: item.catalog_item_description ?? '',
-    scenario_category: item.catalog_item_category ?? undefined,
-    scenario_main_focus: item.catalog_item_main_focus ?? undefined,
-    scenario_severity: item.catalog_item_severity,
-    scenario_tags: [],
-  } as ScenarioFormInput;
+  const theme = useTheme();
+  const missing = scenario.catalog_scenario_missing_requirements ?? [];
+  const payloads = scenario.catalog_scenario_payloads ?? [];
+  const row = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(1),
+  } as const;
+  const column = {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: theme.spacing(1),
+  } as const;
 
   return (
-    <Drawer open handleClose={onClose} title={item.catalog_item_name ?? item.catalog_item_external_id}>
+    <MarketplaceItemDrawer
+      title={scenario.catalog_scenario_name ?? scenario.catalog_scenario_external_id}
+      onClose={onClose}
+      actions={<CatalogScenarioAction scenario={scenario} canInstall={canInstall} onInstall={() => onInstall(scenario)} onUpdate={onUpdate} />}
+    >
       <div style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 24,
+        ...row,
+        flexWrap: 'wrap',
       }}
       >
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 8,
-        }}
-        >
-          {(item.catalog_item_platforms ?? []).map(platform => <Chip key={platform} label={platform} />)}
-          <Text variant="content-caption">
-            {[
-              `v${item.catalog_item_version}`,
-              item.catalog_item_injects_count != null ? `${item.catalog_item_injects_count} ${t('injects')}` : null,
-              item.catalog_item_published_at ? `${t('Published')} ${nsd(item.catalog_item_published_at)}` : null,
-              item.catalog_item_author ? `${t('by')} ${item.catalog_item_author}` : null,
-            ].filter(Boolean).join(' · ')}
-          </Text>
-        </div>
-        <ScenarioForm
-          key={`${item.catalog_item_external_id}:${item.catalog_item_version}`}
-          readOnly
-          initialValues={initialValues}
-          onSubmit={() => onInstall(item)}
-          handleClose={onClose}
-          extra={(
-            <>
-              {missing.length > 0 && (
-                <Section title={t('Missing to run it')}>
-                  {missing.map(prerequisite => (
-                    <div
-                      key={`${prerequisite.requirement_kind}:${prerequisite.requirement_key}`}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                      }}
-                    >
-                      <Text variant="content-base" style={{ flex: 1 }}>
-                        {prerequisite.requirement_catalog_connector_title ?? prerequisite.requirement_label}
-                      </Text>
-                      {prerequisite.requirement_status && (
-                        <Chip label={t(prerequisite.requirement_status === 'NOT_RUNNING' ? 'Not running' : 'Not deployed')} severity="high" />
-                      )}
-                      {prerequisite.requirement_kind === 'INJECTOR' && prerequisite.requirement_catalog_connector_id && (
-                        <Button asChild size="sm" priority="secondary">
-                          <Link to={`/admin/integrations/catalog/${prerequisite.requirement_catalog_connector_id}`} target="_blank">
-                            {t('Enable integration')}
-                          </Link>
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                </Section>
-              )}
-              {payloads.length > 0 && (
-                <Section title={t('Payloads')}>
-                  {payloads.map(payload => (
-                    <Text key={`${payload.external_id}:${payload.version}`} variant="content-base">
-                      {`${payload.name ?? payload.external_id} · v${payload.version ?? '-'}`}
-                    </Text>
-                  ))}
-                </Section>
-              )}
-              {item.catalog_item_changelog && (
-                <Section title={t('What\'s new in v{version}', { version: item.catalog_item_version })}>
-                  <Text variant="content-base">{item.catalog_item_changelog}</Text>
-                </Section>
-              )}
-            </>
-          )}
-          actions={(
-            <>
-              <Button type="button" priority="secondary" onClick={onClose}>{t('Cancel')}</Button>
-              {installed
-                ? (
-                    <Button asChild>
-                      <Link to={`/admin/scenarios/${installed.scenario_id}`}>{t('Open')}</Link>
-                    </Button>
-                  )
-                : <Button type="button" onClick={() => onInstall(item)} disabled={!canInstall}>{t('Install')}</Button>}
-            </>
-          )}
-        />
+        <PlatformIconGroup platforms={scenario.catalog_scenario_platforms} width={16} />
+        <Text variant="content-caption">
+          {[
+            `v${scenario.catalog_scenario_version}`,
+            scenario.catalog_scenario_injects_count != null ? t('{count} injects', { count: String(scenario.catalog_scenario_injects_count) }) : null,
+            scenario.catalog_scenario_published_at ? `${t('Published')} ${nsd(scenario.catalog_scenario_published_at)}` : null,
+            scenario.catalog_scenario_author ? `${t('by')} ${scenario.catalog_scenario_author}` : null,
+          ].filter(Boolean).join(' · ')}
+        </Text>
       </div>
-    </Drawer>
+      <ScenarioCatalogFacts key={`${scenario.catalog_scenario_external_id}:${scenario.catalog_scenario_version}`} values={factsOf(scenario)} />
+      {missing.length > 0 && (
+        <Field label={t('Missing to run it')}>
+          <div style={column}>
+            {missing.map(requirement => (
+              <MissingRequirementAlert key={requirement.requirement_label} requirement={requirement} severity="warning" />
+            ))}
+          </div>
+        </Field>
+      )}
+      {payloads.length > 0 && (
+        <Field label={t('Payloads')}>
+          <div style={column}>
+            {payloads.map(payload => (
+              <Text key={`${payload.catalog_payload_external_id}:${payload.catalog_payload_version}`} variant="content-base">
+                {`${payload.catalog_payload_name ?? payload.catalog_payload_external_id} · v${payload.catalog_payload_version}`}
+              </Text>
+            ))}
+          </div>
+        </Field>
+      )}
+      {scenario.catalog_scenario_changelog && (
+        <Field label={t('What\'s new in v{version}', { version: scenario.catalog_scenario_version })}>
+          {scenario.catalog_scenario_changelog}
+        </Field>
+      )}
+    </MarketplaceItemDrawer>
   );
 };
 

@@ -4,6 +4,8 @@ import jakarta.annotation.PostConstruct;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.*;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 
 @Slf4j
 public abstract class SelfConfiguredPlatformJob {
@@ -16,7 +18,10 @@ public abstract class SelfConfiguredPlatformJob {
   @PostConstruct
   public void register() throws SchedulerException {
     this.registerTriggers();
+  }
 
+  @EventListener(ApplicationReadyEvent.class)
+  public void start() throws SchedulerException {
     if (!scheduler.isStarted()) {
       scheduler.start();
     }

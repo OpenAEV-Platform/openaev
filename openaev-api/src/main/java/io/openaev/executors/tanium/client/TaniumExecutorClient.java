@@ -1,14 +1,21 @@
 package io.openaev.executors.tanium.client;
 
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_QUERY_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttpUtils.EDR_SEND_TIMEOUT;
+import static io.openaev.executors.utils.EdrHttpUtils.edrHttpClient;
+import static io.openaev.executors.utils.EdrHttpUtils.failOnErrorStatus;
+import static io.openaev.executors.utils.EdrHttpUtils.loggable;
 import static io.openaev.integration.impl.executors.tanium.TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME;
 import static org.apache.hc.core5.http.HttpHeaders.CONTENT_TYPE;
 import static org.springframework.http.MediaType.APPLICATION_JSON_VALUE;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorException;
+import io.openaev.executors.exception.ExecutorRefusedException;
 import io.openaev.executors.tanium.config.TaniumExecutorConfig;
 import io.openaev.executors.tanium.model.DataComputerGroup;
 import io.openaev.executors.tanium.model.DataEndpoints;
@@ -25,6 +32,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.ClientProtocolException;
@@ -33,8 +41,7 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
-import org.springframework.http.HttpStatus;
-import org.springframework.scheduling.annotation.Async;
+import org.apache.hc.core5.util.Timeout;
 import org.springframework.stereotype.Service;
 
 @RequiredArgsConstructor
@@ -133,12 +140,13 @@ public class TaniumExecutorClient {
 
       Map<String, Object> body = new HashMap<>();
       body.put(QUERY, query);
-      String jsonResponse = this.postSync(body);
+      String jsonResponse = this.post(body, EDR_QUERY_TIMEOUT);
+      failOnGraphQlErrors(jsonResponse);
 
       GraphQLResponse<DataEndpoints> response =
           objectMapper.readValue(jsonResponse, new TypeReference<>() {});
 
-      if (response == null || response.data == null) {
+      if (response == null || response.data == null || response.data.getEndpoints() == null) {
         throw new ExecutorException(
             "API response for Tanium endpoints is malformed or empty, computerGroupId: "
                 + computerGroupId,
@@ -169,7 +177,8 @@ public class TaniumExecutorClient {
 
       Map<String, Object> body = new HashMap<>();
       body.put(QUERY, query);
-      String jsonResponse = this.postSync(body);
+      String jsonResponse = this.post(body, EDR_QUERY_TIMEOUT);
+      failOnGraphQlErrors(jsonResponse);
 
       GraphQLResponse<DataComputerGroup> response =
           objectMapper.readValue(jsonResponse, new TypeReference<>() {});
@@ -210,27 +219,16 @@ public class TaniumExecutorClient {
       Map<String, Object> requestBody = new HashMap<>();
       requestBody.put(QUERY, mutation);
 
-      this.postAsync(requestBody);
+      refuseUnlessCreated(this.post(requestBody, EDR_SEND_TIMEOUT));
     } catch (IOException e) {
-      log.error(
-          String.format("Error while executing action with Tanium API. Error: %s", e.getMessage()),
-          e);
       throw new ExecutorException(e, e.getMessage(), TANIUM_EXECUTOR_NAME);
     }
   }
 
-  private String postSync(@NotNull final Map<String, Object> body) throws IOException {
-    return post(body);
-  }
-
-  @Async
-  protected void postAsync(@NotNull final Map<String, Object> body) throws IOException {
-    post(body);
-  }
-
   // -- PRIVATE --
-  private String post(@NotNull final Map<String, Object> body) throws IOException {
-    try (CloseableHttpClient httpClient = httpClientFactory.httpClientCustom()) {
+  private String post(@NotNull final Map<String, Object> body, Timeout readTimeout)
+      throws IOException {
+    try (CloseableHttpClient httpClient = edrHttpClient(httpClientFactory, readTimeout)) {
       HttpPost httpPost = new HttpPost(this.config.getGatewayUrl());
       // Headers
       httpPost.addHeader(KEY_HEADER, this.config.getApiKey());
@@ -242,48 +240,46 @@ public class TaniumExecutorClient {
       return httpClient.execute(
           httpPost,
           (ClassicHttpResponse response) -> {
-            int status = response.getCode();
             String result = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
-
-            if (HttpStatus.valueOf(response.getCode()).is2xxSuccessful()) {
-              Map<String, Object> responseMap =
-                  objectMapper.readValue(result, new TypeReference<>() {});
-              if (responseMap.containsKey("errors")) {
-                StringBuilder errorMessage =
-                    new StringBuilder("GraphQL errors detected while targeting Tanium API:\n");
-                for (Map<String, Object> error :
-                    (Iterable<Map<String, Object>>) responseMap.get("errors")) {
-                  errorMessage.append("- ").append(error.get("message")).append("\n");
-
-                  Map<String, Object> extensions = (Map<String, Object>) error.get("extensions");
-                  if (extensions != null && extensions.containsKey("argumentErrors")) {
-                    for (Map<String, Object> argError :
-                        (Iterable<Map<String, Object>>) extensions.get("argumentErrors")) {
-                      errorMessage
-                          .append("  • ")
-                          .append(argError.get("message"))
-                          .append(" (code: ")
-                          .append(argError.get("code"))
-                          .append(")\n");
-                    }
-                  }
-                }
-                throw new ExecutorException(errorMessage.toString(), TANIUM_EXECUTOR_NAME);
-              }
-
-              return result;
-            } else if (status == 401) {
-              throw new TokenExpiredException(
-                  "Tanium token expired or invalid : " + +status + "\nBody: " + result);
-            } else {
-              throw new ClientProtocolException(
-                  "Unexpected response for Tanium API, status: " + status + "\nBody: " + result);
-            }
+            failOnErrorStatus(
+                response.getCode(), "Body: " + loggable(result), TANIUM_EXECUTOR_NAME);
+            return result;
           });
 
     } catch (IOException e) {
       throw new ClientProtocolException("Unexpected response for Tanium API: ", e);
     }
+  }
+
+  // GraphQL can answer errors with the created action: it then exists and will run.
+  private void refuseUnlessCreated(String result) throws JsonProcessingException {
+    JsonNode response = objectMapper.readTree(result);
+    Optional<String> errors = graphQlErrors(response);
+    if (errors.isEmpty()) {
+      return;
+    }
+    if (response.path("data").path("actionCreate").path("action").hasNonNull("id")) {
+      log.warn("Tanium created the action with {}", errors.get());
+      return;
+    }
+    throw new ExecutorRefusedException(
+        "refused the action (GraphQL errors)", errors.get(), TANIUM_EXECUTOR_NAME);
+  }
+
+  private void failOnGraphQlErrors(String result) throws JsonProcessingException {
+    Optional<String> errors = graphQlErrors(objectMapper.readTree(result));
+    if (errors.isPresent()) {
+      throw new ExecutorException(errors.get(), TANIUM_EXECUTOR_NAME);
+    }
+  }
+
+  // Cut for the logs: Tanium may echo the request.
+  private static Optional<String> graphQlErrors(JsonNode response) {
+    JsonNode errors = response.path("errors");
+    if (!errors.isArray() || errors.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.of(loggable("GraphQL errors: " + errors));
   }
 
   private static class GraphQLResponse<T> {

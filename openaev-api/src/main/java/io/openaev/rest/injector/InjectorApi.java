@@ -1,9 +1,11 @@
 package io.openaev.rest.injector;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
+import static io.openaev.config.TenantUriUtils.tenantImageCacheControl;
 import static io.openaev.database.specification.InjectorSpecification.byName;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.SecurityUtils.validateJFrogUri;
+import static io.openaev.utils.TxCtxScopeUtils.requireOneTenantOfScope;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -19,13 +21,14 @@ import io.openaev.database.repository.*;
 import io.openaev.rest.catalog_connector.dto.ConnectorIds;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
-import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.rest.injector.form.InjectorCreateInput;
 import io.openaev.rest.injector.form.InjectorOutput;
 import io.openaev.rest.injector.form.InjectorUpdateInput;
 import io.openaev.rest.injector.response.InjectorRegistration;
+import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.service.FileService;
 import io.openaev.service.InjectorService;
+import io.openaev.service.UserService;
 import io.openaev.service.exception.ConnectorStatusException;
 import io.openaev.utils.AgentUtils;
 import io.openaev.utils.FilterUtilsJpa;
@@ -35,6 +38,7 @@ import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.io.BufferedInputStream;
 import java.io.IOException;
@@ -58,12 +62,12 @@ import org.springframework.web.multipart.MultipartFile;
 public class InjectorApi extends RestBehavior {
 
   public static final String INJECT0R_URI = "/api/injectors";
-  private static final String TENANT_INJECTOR_URI = TENANT_PREFIX + "/injectors";
+  public static final String TENANT_INJECTOR_URI = TENANT_PREFIX + "/injectors";
 
   private final InjectorRepository injectorRepository;
-  private final InjectorContractRepository injectorContractRepository;
-  private final InjectStatusService injectStatusService;
+  private final InjectorContractService injectorContractService;
   private final InjectorService injectorService;
+  private final UserService userService;
   private final FileService fileService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
@@ -97,7 +101,7 @@ public class InjectorApi extends RestBehavior {
               required = false)
           @RequestParam(value = "include_next", required = false, defaultValue = "false")
           boolean includeNext) {
-    return injectorService.injectorsOutput(includeNext);
+    return injectorService.injectorsOutput(ctx, includeNext);
   }
 
   @GetMapping({
@@ -113,9 +117,9 @@ public class InjectorApi extends RestBehavior {
   // force a single-tenant scope so findByInjectorId stays deterministic.
   public Collection<JsonNode> injectorInjectTypes(
       @RequireTenantSelector TxCtx ctx, @PathVariable String injectorId) {
-    Injector injector =
-        injectorRepository.findByInjectorId(injectorId).orElseThrow(ElementNotFoundException::new);
-    return fromIterable(injectorContractRepository.findByInjectorsContaining(injector)).stream()
+    return injectorContractService
+        .findAllOfInjectorVisibleTo(userService.currentUser(), injectorId)
+        .stream()
         .map(
             contract -> {
               try {
@@ -200,8 +204,14 @@ public class InjectorApi extends RestBehavior {
   @Operation(summary = "Get injector image by type")
   @Transactional
   public ResponseEntity<InputStreamResource> getInjectorImage(
-      TxCtx ctx, @PathVariable String injectorType) {
-    return this.fileService.getConnectorImage(ConnectorType.INJECTOR, injectorType);
+      @RequireTenantSelector TxCtx ctx,
+      @PathVariable String injectorType,
+      HttpServletRequest request) {
+    return this.fileService.getConnectorImage(
+        requireOneTenantOfScope(ctx),
+        ConnectorType.INJECTOR,
+        injectorType,
+        tenantImageCacheControl(request));
   }
 
   @DeleteMapping({INJECT0R_URI + "/{injectorId}", TENANT_INJECTOR_URI + "/{injectorId}"})
@@ -229,7 +239,7 @@ public class InjectorApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.INJECTOR)
   @Transactional(rollbackFor = Exception.class)
   public InjectorRegistration registerInjector(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @Valid @RequestPart("input") InjectorCreateInput input,
       @RequestPart("icon") Optional<MultipartFile> file) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
@@ -246,22 +256,13 @@ public class InjectorApi extends RestBehavior {
   @Transactional
   @AccessControl(skipRBAC = true)
   public @ResponseBody ResponseEntity<InputStreamResource> getOpenAevImplant(
-      TxCtx ctx,
-      @PathVariable String platform,
-      @PathVariable String architecture,
-      @RequestParam(required = false) final String injectId,
-      @RequestParam(required = false) final String agentId)
+      TxCtx ctx, @PathVariable String platform, @PathVariable String architecture)
       throws IOException {
-    String resolvedPlatform;
-    String resolvedArch;
-    try {
-      resolvedPlatform = AgentUtils.normaliseSupportedAgentPlatform(platform).name().toLowerCase();
-      resolvedArch = AgentUtils.normaliseSupportedAgentArch(architecture).name().toLowerCase();
-    } catch (IllegalArgumentException e) {
-      this.injectStatusService.setImplantErrorTrace(
-          injectId, agentId, "Unable to download the implant. %s".formatted(e.getMessage()));
-      throw e;
-    }
+    // An unsupported platform or architecture is refused (400, see RestBehavior) before anything
+    // is read or written: this route is public, so it records no trace, status or audit event.
+    String resolvedPlatform =
+        AgentUtils.normaliseSupportedAgentPlatform(platform).name().toLowerCase();
+    String resolvedArch = AgentUtils.normaliseSupportedAgentArch(architecture).name().toLowerCase();
 
     InputStream in = null;
     String filename = "";

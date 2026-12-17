@@ -1,154 +1,80 @@
-import { Button, IconButton } from '@filigran/design-system';
+import { Button, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@filigran/design-system';
 import { MoreVert } from '@mui/icons-material';
-import { Dialog, DialogActions, DialogContent, DialogContentText, Divider, Menu, MenuItem } from '@mui/material';
-import { type MouseEvent, useEffect, useState } from 'react';
+import { Dialog, DialogActions, DialogContent, DialogContentText } from '@mui/material';
+import { type MouseEvent, useState } from 'react';
 
-import { uninstallCatalogPayload } from '../../../actions/catalog/payload-catalog-actions';
-import { liftPayloadRevocation, revokePayload } from '../../../actions/payloads/payload-revocation-actions';
-import { customizePayload, liftInheritedRevocation, type VariantSaveOutput } from '../../../actions/payloads/payload-variant-actions';
 import {
+  customizeThreatArsenalAction,
   deleteThreatArsenalAction,
   duplicateThreatArsenalAction,
   exportThreatArsenalAction,
-  fetchThreatArsenalAction,
-  rejectThreatArsenalAction,
-  reopenThreatArsenalAction,
-  updateThreatArsenalAction,
 } from '../../../actions/threat_arsenals/threatArsenal-actions';
-import { fetchThreatArsenalVersions } from '../../../actions/threat_arsenals/threatArsenal-version-actions';
-import DialogConfirmation from '../../../components/common/DialogConfirmation';
 import DialogDelete from '../../../components/common/DialogDelete';
-import Drawer from '../../../components/common/Drawer';
 import Transition from '../../../components/common/Transition';
 import { useFormatter } from '../../../components/i18n';
-import {
-  type PayloadVersionOutput,
-  type ThreatArsenalAction,
-  type ThreatArsenalActionFullOutput,
-  type ThreatArsenalApprovalDecisionOutput,
-} from '../../../utils/api-types';
-import { type ThreatArsenalActionCreateCustomInput } from '../../../utils/api-types-custom';
+import { type PayloadVersionOutput, type ThreatArsenalAction } from '../../../utils/api-types';
 import { MESSAGING$ } from '../../../utils/Environment';
-import { type Error as ApiError } from '../../../utils/error/errorHandlerUtil';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
 import { download } from '../../../utils/utils';
-import InjectorContractForm, { type InjectorContractFormValues } from '../integrations/injectors/injector_contracts/InjectorContractForm';
-import { toActionUpdateInput } from './actionFormValues';
-import useApprovalDecisionError from './approval/useApprovalDecisionError';
-import ThreatArsenalDraftEditor from './drafts/ThreatArsenalDraftEditor';
-import PayloadNewVersionDialog from './PayloadNewVersionDialog';
-import payloadVersionDecisionChoices from './payloadVersionDecisionChoices';
-import PayloadVersionDecisionDialog from './PayloadVersionDecisionDialog';
-import PayloadVariantEditor from './variants/PayloadVariantEditor';
+import { type ApprovalDecision, approvalDecisionVersions } from './approval/approvalStatusUtils';
+import PayloadApprovalDecisionDialog from './approval/PayloadApprovalDecisionDialog';
+import useCanUpdateAction from './hook/useCanUpdateAction';
+import { type OpenedTab } from './hook/useOpenedAction';
+import PayloadLiftDialog from './revocation/PayloadLiftDialog';
+import PayloadRevokeDialog from './revocation/PayloadRevokeDialog';
+import usePayloadRevocation from './revocation/usePayloadRevocation';
+import ThreatArsenalActionEditDrawer from './ThreatArsenalActionEditDrawer';
+import { isCustomizedCopy } from './utils/threatArsenalStatusUtils';
+import useAfterNewVersion from './versions/useAfterNewVersion';
+import usePayloadVersions from './versions/usePayloadVersions';
 
 interface PayloadPopoverNewProps {
-  actionId: string;
-  payloadId?: string;
-  name: string;
-  onUpdate?: (action: ThreatArsenalAction) => void;
+  action: ThreatArsenalAction;
+  onUpdate?: (action: ThreatArsenalAction, replacedId?: string) => void;
   onDelete?: () => void;
-  onDuplicate?: (action: ThreatArsenalAction, open?: boolean) => void;
-  disableUpdate?: boolean;
-  disableDuplicate?: boolean;
-  disableJsonExport?: boolean;
-  disableDelete?: boolean;
-  revoked?: boolean;
-  // A catalogue payload version: uninstalled, never deleted (F26).
-  managed?: boolean;
-  // A customized catalogue payload: changed through its overrides, not "Update".
-  variantIdentityId?: string;
-  onRevocationChange?: (revoked: boolean, status?: ThreatArsenalActionFullOutput['action_status']) => void;
-  // The approval status of the version shown changed (rejected or moved back to pending).
-  onApprovalChange?: (status: ThreatArsenalActionFullOutput['action_approval_status']) => void;
+  onDuplicate?: (action: ThreatArsenalAction) => void;
+  onShowVersions?: (action: ThreatArsenalAction, tab?: OpenedTab) => void;
 }
 
 const ThreatArsenalActionPopover = ({
-  actionId,
-  payloadId,
-  name,
+  action,
   onUpdate,
   onDuplicate,
   onDelete,
-  disableUpdate,
-  disableDuplicate,
-  disableJsonExport,
-  disableDelete,
-  revoked,
-  managed,
-  variantIdentityId,
-  onRevocationChange,
-  onApprovalChange,
+  onShowVersions,
 }: PayloadPopoverNewProps) => {
-  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
-  const [openEdit, setOpenEdit] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // The action whose edit drawer is open: this one, or the copy Customize just made.
+  const [editing, setEditing] = useState<ThreatArsenalAction | null>(null);
   const [openDuplicate, setOpenDuplicate] = useState(false);
   const [deletion, setDeletion] = useState(false);
-  const [uninstall, setUninstall] = useState(false);
-  const [editingVariant, setEditingVariant] = useState<string | null>(null);
-  const [revocation, setRevocation] = useState(false);
-  const [lifting, setLifting] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [reopening, setReopening] = useState(false);
-  const [fetchedAction, setFetchedAction] = useState<ThreatArsenalActionFullOutput | null>(null);
 
   const { t, tPick } = useFormatter();
-  const onDecisionError = useApprovalDecisionError();
   const ability = useAbility();
 
-  // -- Popover --
-  const handlePopoverOpen = (event: MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    setAnchorEl(event.currentTarget);
-  };
-  const handlePopoverClose = () => setAnchorEl(null);
+  const actionId = action.injector_contract_id;
+  const afterSave = useAfterNewVersion(actionId, onUpdate, saved => onShowVersions?.(saved, 'saved'));
+  const payloadId = action.action_payload?.payload_id ?? '';
+  const grantResourceId = action.action_grant_resource_id;
+  const name = tPick(action.action_labels);
+  // Dummy injectors were removed (#6779): an action whose injector is not registered has no injector type.
+  const isUnregistered = action.action_injector_type == null;
+  const isFromCollector = action.action_payload?.payload_collector_type != null;
+  const customized = isCustomizedCopy(action);
+  // A Filigran payload changes only through Customize.
+  const disableUpdate = isFromCollector || isUnregistered || !!action.action_payload_managed;
+  const disableDuplicate = action.action_payload == null || isUnregistered;
+  const disableJsonExport = action.action_payload == null || isUnregistered;
+  // Orphaned actions can always be purged; collector actions only once deprecated.
+  const disableDelete = !isUnregistered
+    && (action.action_payload == null || (isFromCollector && action.action_payload.payload_status !== 'DEPRECATED'));
 
   // -- Edit --
-  const handleOpenEdit = async () => {
-    handlePopoverClose();
-    const response = await fetchThreatArsenalAction(actionId);
-    setFetchedAction(response.data as ThreatArsenalActionFullOutput);
-    setOpenEdit(true);
-  };
-
-  const handleCloseEdit = () => {
-    setOpenEdit(false);
-    setFetchedAction(null);
-  };
-
-  const [newVersion, setNewVersion] = useState<ThreatArsenalAction | null>(null);
-
-  // After a save (or a published draft): the card shows the version, and the injects of the version
-  // it replaces may move to it.
-  const afterSave = (saved: ThreatArsenalAction | undefined) => {
-    if (saved && onUpdate) {
-      onUpdate(saved);
-    }
-    handleCloseEdit();
-    if (saved?.action_previous_version_id && (saved.action_previous_version_usages ?? 0) > 0) {
-      setNewVersion(saved);
-    } else if (saved?.action_previous_version_id && saved.action_payload?.payload_approval_status === 'PENDING') {
-      // The move question goes to the approver, when the version is approved.
-      MESSAGING$.notifySuccess(t('v{version} is waiting for approval. Injects keep running their current version until an approver approves it.', { version: saved.action_payload.payload_version ?? '' }));
-    }
-  };
-
-  const onSubmitEdit = async (data: ThreatArsenalActionCreateCustomInput) => {
-    const inputValues = toActionUpdateInput(data);
-    const response = await updateThreatArsenalAction(actionId, inputValues);
-    afterSave(response.data as ThreatArsenalAction | undefined);
-  };
-
-  const onSubmitInjectorContractEdit = (data: InjectorContractFormValues) => {
-    const updatedDataInput: ThreatArsenalActionCreateCustomInput = {
-      ...fetchedAction,
-      action_name: fetchedAction?.action_labels ? tPick(fetchedAction?.action_labels) : '',
-      action_tags: data.injector_contract_tags,
-      action_attack_patterns: data.injector_contract_attack_patterns,
-      action_domains: data.injector_contract_domains,
-    } as ThreatArsenalActionCreateCustomInput;
-    onSubmitEdit(updatedDataInput);
-  };
+  // A new copy has no older version in use: its card is replaced at once.
+  const editSaved = (saved: ThreatArsenalAction) => (editing === action
+    ? afterSave(saved)
+    : onUpdate?.(saved, editing?.injector_contract_id));
 
   // -- Delete --
   const handleOpenDelete = () => setDeletion(true);
@@ -165,19 +91,8 @@ const ThreatArsenalActionPopover = ({
     });
   };
 
-  // -- Uninstall: a catalogue payload goes back to Available, its versions hidden (F26) --
-  const submitUninstall = () => {
-    uninstallCatalogPayload(payloadId ?? '').then(() => {
-      setUninstall(false);
-      if (onDelete) onDelete();
-    });
-  };
-
   // -- Duplicate --
-  const handleOpenDuplicate = () => {
-    setOpenDuplicate(true);
-    handlePopoverClose();
-  };
+  const handleOpenDuplicate = () => setOpenDuplicate(true);
   const handleCloseDuplicate = () => setOpenDuplicate(false);
 
   const submitDuplicate = async () => {
@@ -188,108 +103,57 @@ const ThreatArsenalActionPopover = ({
     handleCloseDuplicate();
   };
 
-  // -- Revocation --
-  const handleOpenRevocation = () => {
-    handlePopoverClose();
-    setRevocation(true);
-  };
-
-  const submitRevocation = async (revokedId: string, reason: string) => {
-    await revokePayload(revokedId, { content_revocation_reason: reason });
-    if (revokedId === payloadId) {
-      onRevocationChange?.(true, 'REVOKED');
-    }
-    setRevocation(false);
-  };
-
-  const submitCustomize = () => {
-    handlePopoverClose();
-    customizePayload(payloadId ?? '').then((response: { data: VariantSaveOutput }) => {
-      const variant = response.data.action;
-      if (variant && onDuplicate) {
-        onDuplicate(variant, false);
-      }
+  // -- Customize --
+  const submitCustomize = async () => {
+    const response = await customizeThreatArsenalAction(actionId);
+    if (response.data) {
+      const copy = response.data as ThreatArsenalAction;
+      onDuplicate?.(copy);
       MESSAGING$.notifySuccess(t('Customized copy created: it keeps receiving Filigran updates'));
-      // The copy is made to be changed: its editor opens right away.
-      if (variant?.action_payload?.payload_identity_id) {
-        setEditingVariant(variant.action_payload.payload_identity_id);
-      }
-    });
-  };
-
-  // A customized version revoked through its base is freed with a reason; its own revocation is lifted.
-  const submitLiftRevocation = async (liftedId: string, reason: string, inherited: boolean) => {
-    if (inherited) {
-      await liftInheritedRevocation(liftedId, reason);
-    } else {
-      await liftPayloadRevocation(liftedId);
+      setEditing(copy);
     }
-    if (liftedId === payloadId) {
-      // Lifting restores the status the payload had before; read it back.
-      const response = await fetchThreatArsenalAction(actionId);
-      onRevocationChange?.(false, (response.data as ThreatArsenalActionFullOutput | undefined)?.action_status);
-    }
-    setLifting(false);
   };
 
   const hasDuplicateCapability = ability.can(ACTIONS.MANAGE, SUBJECTS.THREAT_ARSENALS);
-
-  // Saving what an action runs adds a version: without "Approve content", it waits for approval and
-  // the injects stay on their version until an approver approves it and moves them.
-  const hasUpdateCapability = hasDuplicateCapability || ability.can(ACTIONS.MANAGE, SUBJECTS.RESOURCE, payloadId);
-  const hasDeleteCapability = ability.can(ACTIONS.DELETE, SUBJECTS.THREAT_ARSENALS) || ability.can(ACTIONS.DELETE, SUBJECTS.RESOURCE, payloadId);
-  const hasRevokeCapability = ability.can(ACTIONS.REVOKE, SUBJECTS.THREAT_ARSENALS);
-  // Without "Approve content", the approval actions are not shown at all.
-  const hasApproveCapability = ability.can(ACTIONS.APPROVE, SUBJECTS.THREAT_ARSENALS);
-
-  // Revoke, Lift revocation, Reject and Move to pending approval only show when some version can
-  // take them.
-  const [versions, setVersions] = useState<PayloadVersionOutput[]>([]);
-  useEffect(() => {
-    if (anchorEl && (hasRevokeCapability || hasApproveCapability) && payloadId) {
-      fetchThreatArsenalVersions(actionId).then((response: { data: PayloadVersionOutput[] }) => setVersions(response.data));
-    }
-  }, [anchorEl]);
-  const canRevoke = hasRevokeCapability && payloadVersionDecisionChoices(versions, 'revoke').length > 0;
-  const canLift = hasRevokeCapability && payloadVersionDecisionChoices(versions, 'lift', !!variantIdentityId).length > 0;
-  const canReject = hasApproveCapability && payloadVersionDecisionChoices(versions, 'reject').length > 0;
-  const canReopen = hasApproveCapability && payloadVersionDecisionChoices(versions, 'reopen').length > 0;
-
-  // -- Approval: an approver takes a decision back, on the version they pick --
-  const submitRejection = async (rejectedId: string, reason: string) => {
-    const actionOf = versions.find(v => v.payload_id === rejectedId)?.payload_action_id ?? actionId;
-    const response = await rejectThreatArsenalAction(actionOf, { approval_reason: reason }, false).catch((error: ApiError) => {
-      if (error?.status === 403) setRejecting(false);
-      onDecisionError(error);
-      throw error;
-    });
-    if (rejectedId === payloadId) {
-      onApprovalChange?.((response.data as ThreatArsenalApprovalDecisionOutput).action_approval_status);
-    }
-    setRejecting(false);
-  };
-
-  const submitReopen = async (reopenedId: string, note: string) => {
-    const actionOf = versions.find(v => v.payload_id === reopenedId)?.payload_action_id ?? actionId;
-    const response = await reopenThreatArsenalAction(actionOf, { approval_comment: note || undefined }, false).catch((error: ApiError) => {
-      if (error?.status === 403) setReopening(false);
-      onDecisionError(error);
-      throw error;
-    });
-    if (reopenedId === payloadId) {
-      onApprovalChange?.((response.data as ThreatArsenalApprovalDecisionOutput).action_approval_status);
-    }
-    setReopening(false);
-  };
+  const hasUpdateCapability = useCanUpdateAction(action);
+  const canCustomize = hasDuplicateCapability && !!action.action_payload_managed && !action.action_payload_revoked;
+  const hasDeleteCapability = ability.can(ACTIONS.DELETE, SUBJECTS.THREAT_ARSENALS) || ability.can(ACTIONS.DELETE, SUBJECTS.RESOURCE, grantResourceId);
 
   const duplicateOff = !hasDuplicateCapability || !!disableDuplicate;
   const updateOff = !hasUpdateCapability || !!disableUpdate;
   const deleteOff = !hasDeleteCapability || !!disableDelete;
-  const allDisabled = duplicateOff && !!disableJsonExport && updateOff && deleteOff && !hasRevokeCapability && !hasApproveCapability;
+  // -- Revocation --
+  const { canRevoke, revocable, liftable, revocation, openRevocation, closeRevocation, revocationDone } = usePayloadRevocation(
+    action,
+    menuOpen,
+    (changed) => {
+      onUpdate?.(changed);
+      onShowVersions?.(changed);
+    },
+  );
+  // -- Approval: an approver takes a decision back, on the version they pick --
+  // Without "Approve content", the approval actions are not shown at all.
+  const canApprove = !!payloadId && ability.can(ACTIONS.APPROVE, SUBJECTS.THREAT_ARSENALS);
+  const approvalVersions = usePayloadVersions(actionId, menuOpen && canApprove) ?? [];
+  const rejectable = canApprove ? approvalDecisionVersions(approvalVersions, 'reject') : [];
+  const reopenable = canApprove ? approvalDecisionVersions(approvalVersions, 'reopen') : [];
+  const [decision, setDecision] = useState<ApprovalDecision | null>(null);
+  const decisionDone = (version: PayloadVersionOutput) => {
+    const decided = decision;
+    setDecision(null);
+    if (version.payload_id !== payloadId || !action.action_payload) return;
+    onUpdate?.({
+      ...action,
+      action_payload: {
+        ...action.action_payload,
+        payload_approval_status: decided === 'reject' ? 'REJECTED' : 'PENDING',
+      },
+    });
+  };
+  const allDisabled = duplicateOff && !!disableJsonExport && updateOff && deleteOff && !canRevoke && !canCustomize && !canApprove;
 
   // -- Export --
   const handleExportJsonSingle = async () => {
-    handlePopoverClose();
     const response = await exportThreatArsenalAction(actionId);
     const match = (response.headers['content-disposition'] as string).match(/filename="?([^"]+)"?/);
     const filename = match?.[1] ?? 'payload.zip';
@@ -298,154 +162,75 @@ const ThreatArsenalActionPopover = ({
 
   return (
     <>
-      <IconButton
-        icon={<MoreVert fontSize="small" />}
-        aria-label={t('More actions')}
-        onClick={handlePopoverOpen}
-        aria-haspopup="true"
-        disabled={allDisabled}
-        priority="tertiary"
-        size="sm"
-      />
-      <Menu
-        anchorEl={anchorEl}
-        open={Boolean(anchorEl)}
-        onClose={handlePopoverClose}
-      >
-        {hasDuplicateCapability && (
-          <MenuItem onClick={handleOpenDuplicate} disabled={disableDuplicate}>{t('Duplicate')}</MenuItem>
-        )}
-        <MenuItem onClick={handleExportJsonSingle} disabled={disableJsonExport}>{t('Export')}</MenuItem>
-        {hasDuplicateCapability && managed && !revoked && !!payloadId && (
-          <MenuItem onClick={submitCustomize}>{t('Customize')}</MenuItem>
-        )}
-        {hasUpdateCapability && !variantIdentityId && (
-          <MenuItem onClick={handleOpenEdit} disabled={disableUpdate}>{t('Update')}</MenuItem>
-        )}
-        {hasUpdateCapability && variantIdentityId && (
-          <MenuItem onClick={() => {
-            handlePopoverClose();
-            setEditingVariant(variantIdentityId);
-          }}
-          >
-            {t('Edit customization')}
-          </MenuItem>
-        )}
-        {hasDeleteCapability && !managed && (
-          <MenuItem onClick={handleOpenDelete} disabled={disableDelete}>{t('Delete')}</MenuItem>
-        )}
-        {((hasDeleteCapability && managed) || canRevoke || canLift || canReject || canReopen) && <Divider />}
-        {hasDeleteCapability && managed && (
-          <MenuItem onClick={() => {
-            handlePopoverClose();
-            setUninstall(true);
-          }}
-          >
-            {t('Uninstall')}
-          </MenuItem>
-        )}
-        {!!payloadId && canRevoke && (
-          <MenuItem onClick={handleOpenRevocation}>{t('Revoke')}</MenuItem>
-        )}
-        {!!payloadId && canLift && (
-          <MenuItem onClick={() => {
-            handlePopoverClose();
-            setLifting(true);
-          }}
-          >
-            {t('Lift revocation')}
-          </MenuItem>
-        )}
-        {!!payloadId && canReject && (
-          <MenuItem onClick={() => {
-            handlePopoverClose();
-            setRejecting(true);
-          }}
-          >
-            {t('Reject')}
-          </MenuItem>
-        )}
-        {!!payloadId && canReopen && (
-          <MenuItem onClick={() => {
-            handlePopoverClose();
-            setReopening(true);
-          }}
-          >
-            {t('Move to pending approval')}
-          </MenuItem>
-        )}
+      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+        <MenuTrigger asChild>
+          <IconButton
+            icon={<MoreVert fontSize="small" />}
+            aria-label={t('More actions')}
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+            disabled={allDisabled}
+            priority="tertiary"
+            size="sm"
+          />
+        </MenuTrigger>
+        {/* The card behind opens its drawer on click: a click in the menu stays in the menu. */}
+        <MenuContent align="end" onClick={event => event.stopPropagation()}>
+          {hasDuplicateCapability && (
+            <MenuItem onSelect={handleOpenDuplicate} disabled={disableDuplicate}>{t('Duplicate')}</MenuItem>
+          )}
+          {canCustomize && (
+            <MenuItem onSelect={submitCustomize}>{t('Customize')}</MenuItem>
+          )}
+          <MenuItem onSelect={handleExportJsonSingle} disabled={disableJsonExport}>{t('Export')}</MenuItem>
+          {hasUpdateCapability && (
+            <MenuItem onSelect={() => setEditing(action)} disabled={disableUpdate}>{customized ? t('Edit customization') : t('Update')}</MenuItem>
+          )}
+          {hasDeleteCapability && (
+            <MenuItem onSelect={handleOpenDelete} disabled={disableDelete}>{t('Delete')}</MenuItem>
+          )}
+          {(revocable.length > 0 || liftable.length > 0 || rejectable.length > 0 || reopenable.length > 0) && <MenuSeparator />}
+          {revocable.length > 0 && (
+            <MenuItem onSelect={() => openRevocation('revoke')}>{t('Revoke')}</MenuItem>
+          )}
+          {liftable.length > 0 && (
+            <MenuItem onSelect={() => openRevocation('lift')}>{t('Lift revocation')}</MenuItem>
+          )}
+          {rejectable.length > 0 && (
+            <MenuItem onSelect={() => setDecision('reject')}>{t('Reject')}</MenuItem>
+          )}
+          {reopenable.length > 0 && (
+            <MenuItem onSelect={() => setDecision('reopen')}>{t('Move to pending approval')}</MenuItem>
+          )}
+        </MenuContent>
       </Menu>
 
-      {editingVariant && (
-        <PayloadVariantEditor
-          identityId={editingVariant}
-          onClose={() => setEditingVariant(null)}
-          onSaved={(output) => {
-            if (output.action && onUpdate) {
-              onUpdate({
-                ...output.action,
-                action_previous_version_id: output.previous_action_id ?? output.action.action_previous_version_id,
-              });
-            }
-            if (output.new_version && output.previous_action_id && output.previous_version_usages > 0 && output.action) {
-              setNewVersion({
-                ...output.action,
-                action_previous_version_id: output.previous_action_id,
-                action_previous_version_usages: output.previous_version_usages,
-              });
-            }
-          }}
-        />
-      )}
-
-      <PayloadVersionDecisionDialog
-        open={revocation}
+      <PayloadRevokeDialog
+        open={revocation === 'revoke'}
         name={name}
-        decision="revoke"
+        versions={revocable}
+        currentPayloadId={payloadId}
         actionId={actionId}
-        payloadId={payloadId}
-        onClose={() => setRevocation(false)}
-        onSubmit={submitRevocation}
+        onClose={closeRevocation}
+        onDone={revocationDone}
+      />
+      <PayloadLiftDialog
+        open={revocation === 'lift'}
+        name={name}
+        versions={liftable}
+        currentPayloadId={payloadId}
+        actionId={actionId}
+        onClose={closeRevocation}
+        onDone={revocationDone}
       />
 
-      <PayloadVersionDecisionDialog
-        open={rejecting}
+      <PayloadApprovalDecisionDialog
+        open={decision !== null}
+        decision={decision ?? 'reject'}
         name={name}
-        decision="reject"
-        actionId={actionId}
-        payloadId={payloadId}
-        onClose={() => setRejecting(false)}
-        onSubmit={submitRejection}
-      />
-
-      <PayloadVersionDecisionDialog
-        open={reopening}
-        name={name}
-        decision="reopen"
-        actionId={actionId}
-        payloadId={payloadId}
-        onClose={() => setReopening(false)}
-        onSubmit={submitReopen}
-      />
-
-      <PayloadVersionDecisionDialog
-        open={lifting}
-        name={name}
-        decision="lift"
-        customized={!!variantIdentityId}
-        actionId={actionId}
-        payloadId={payloadId}
-        onClose={() => setLifting(false)}
-        onSubmit={submitLiftRevocation}
-      />
-
-      <DialogConfirmation
-        open={uninstall}
-        handleClose={() => setUninstall(false)}
-        handleSubmit={submitUninstall}
-        submitLabel={t('Uninstall')}
-        submitColor="error"
-        text={t('Do you want to uninstall this action? All its versions go back to the catalog; scenarios that use it block the uninstall.')}
+        versions={decision === 'reopen' ? reopenable : rejectable}
+        currentPayloadId={payloadId}
+        onClose={() => setDecision(null)}
+        onDone={decisionDone}
       />
 
       <DialogDelete
@@ -472,40 +257,7 @@ const ThreatArsenalActionPopover = ({
         </DialogActions>
       </Dialog>
 
-      <Drawer
-        open={openEdit}
-        handleClose={handleCloseEdit}
-        title={`${t('Update the action :')} ${name}`}
-      >
-        <>
-          {/* Payload drafts: the version worked on is chosen at the top, then saved as a draft or
-              published (sent for approval without "Approve content"). */}
-          {openEdit && !!payloadId && (
-            <ThreatArsenalDraftEditor actionId={actionId} onClose={handleCloseEdit} onPublished={afterSave} />
-          )}
-          {fetchedAction && !payloadId && (
-            <InjectorContractForm
-              initialValues={{
-                injector_contract_attack_patterns: fetchedAction.action_attack_patterns,
-                injector_contract_domains: fetchedAction.action_domains,
-                injector_contract_tags: fetchedAction.action_tags,
-              }}
-              editing
-              onSubmit={onSubmitInjectorContractEdit}
-              handleClose={handleCloseEdit}
-            />
-          )}
-        </>
-      </Drawer>
-      {newVersion?.action_previous_version_id && newVersion.action_payload?.payload_id && (
-        <PayloadNewVersionDialog
-          previousActionId={newVersion.action_previous_version_id}
-          newPayloadId={newVersion.action_payload.payload_id}
-          newVersion={newVersion.action_payload.payload_version ?? ''}
-          usages={newVersion.action_previous_version_usages ?? 0}
-          onClose={() => setNewVersion(null)}
-        />
-      )}
+      <ThreatArsenalActionEditDrawer action={editing} onClose={() => setEditing(null)} onSaved={editSaved} />
     </>
   );
 };

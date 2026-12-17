@@ -22,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.execution.ExecutableInject;
@@ -30,6 +31,7 @@ import io.openaev.rest.exercise.form.InjectExpectationUpdateFromUIInput;
 import io.openaev.rest.inject.form.InjectExpectationBulkUpdateInput;
 import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
 import io.openaev.rest.inject.service.AssetToExecute;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.InjectExpectationService;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -39,6 +41,8 @@ import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +68,8 @@ class ExpectationApiTest extends IntegrationTest {
   @Autowired private InjectorContractRepository injectorContractRepository;
   @Autowired private InjectExpectationRepository injectExpectationRepository;
   @Autowired private InjectExpectationService injectExpectationService;
+  @Autowired private OpenAEVConfig openAEVConfig;
+  @Autowired private CacheManager cacheManager;
 
   // Saved entities for test setup
   private Injector savedInjector;
@@ -164,7 +170,7 @@ class ExpectationApiTest extends IntegrationTest {
      */
     @Test
     @DisplayName("Add results on inject expectation from UI on one agent")
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void addResultsOnOneAgentFromUI() throws Exception {
       // -- PREPARE --
       ExecutableInject executableInject = newExecutableInjectWithTargets(true);
@@ -247,7 +253,7 @@ class ExpectationApiTest extends IntegrationTest {
      */
     @Test
     @DisplayName("Add results on inject expectation from UI on two agents")
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void addResultsOnTwoAgentFromUI() throws Exception {
       // -- PREPARE --
       ExecutableInject executableInject = newExecutableInjectWithTargets(true);
@@ -383,7 +389,7 @@ class ExpectationApiTest extends IntegrationTest {
      */
     @Test
     @DisplayName("Delete result on asset expectation from UI cascades to all agents")
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void deleteResultOnAssetWithAgentsFromUI() throws Exception {
       // -- PREPARE --
       ExecutableInject executableInject = newExecutableInjectWithTargets(true);
@@ -465,6 +471,7 @@ class ExpectationApiTest extends IntegrationTest {
      */
     @Test
     @DisplayName("Get Inject Expectations for a Specific Source")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void getInjectExpectationsForSource() throws Exception {
       // -- PREPARE --
       // Build and save expectations
@@ -523,6 +530,7 @@ class ExpectationApiTest extends IntegrationTest {
      */
     @Test
     @DisplayName("Serialize signatures for collector polling endpoint")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void getInjectExpectationsForSourceReturnsSignatures() throws Exception {
       // -- PREPARE --
       ExecutableInject executableInject = newExecutableInjectWithTargets(false);
@@ -601,6 +609,7 @@ class ExpectationApiTest extends IntegrationTest {
      */
     @Test
     @DisplayName("Get Prevention Inject Expectations for a Specific Source")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void getInjectPreventionExpectationsForSource() throws Exception {
       // -- PREPARE --
       // Build and save expectations for an asset with 2 agents
@@ -692,6 +701,7 @@ class ExpectationApiTest extends IntegrationTest {
      */
     @Test
     @DisplayName("Get Detection Inject Expectations for a Specific Source")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void getInjectDetectionExpectationsForSource() throws Exception {
       // -- PREPARE --
       // Build and save expectations for an asset with 2 agents
@@ -782,6 +792,7 @@ class ExpectationApiTest extends IntegrationTest {
      * propagation results in 0 at higher levels.
      */
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Add results on inject expectation from one collectors on two agents")
     void updateInjectExpectationWithTwoSuccess() throws Exception {
       // -- PREPARE --
@@ -864,7 +875,7 @@ class ExpectationApiTest extends IntegrationTest {
      * propagation to asset and asset-group levels for each collector.
      */
     @Test
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Add results on inject expectation from two collectors on one agent")
     void updateInjectExpectationFromTwoCollectors() throws Exception {
       // -- PREPARE --
@@ -925,6 +936,7 @@ class ExpectationApiTest extends IntegrationTest {
      * all agent expectations are not fully satisfied.
      */
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Bulk update Inject expectation from collector with success")
     void bulkUpdateInjectExpectationWithTwoSuccess() throws Exception {
       // -- PREPARE --
@@ -1008,6 +1020,7 @@ class ExpectationApiTest extends IntegrationTest {
      */
     @Test
     @DisplayName("AI defense feed excludes endpoint parents with agent children")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void aiDefenseFeedExcludesParentsWithAgentChildren() throws Exception {
       // -- PREPARE --
       Collector llmCollector = createCollectorWithSecurityPlatform("LLM_FIREWALL");
@@ -1036,6 +1049,7 @@ class ExpectationApiTest extends IntegrationTest {
      * even when it is a genuine agentless leaf.
      */
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("AI defense feed respects expected security platform types")
     void aiDefenseFeedRespectsExpectedSecurityPlatforms() throws Exception {
       // -- PREPARE --
@@ -1097,6 +1111,7 @@ class ExpectationApiTest extends IntegrationTest {
      * written on the agents, where the green verdict of another source still settles them.
      */
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Direct collector failure cannot clobber a parent whose agents are green")
     void directFailureOnParentKeepsChildrenVerdict() throws Exception {
       // -- PREPARE --
@@ -1153,6 +1168,7 @@ class ExpectationApiTest extends IntegrationTest {
      * parent PENDING (null score) - the agents' security platform may still answer green.
      */
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Direct collector failure keeps parent pending while agents are unanswered")
     void directFailureOnParentKeepsPendingChildren() throws Exception {
       // -- PREPARE --
@@ -1217,6 +1233,244 @@ class ExpectationApiTest extends IntegrationTest {
           .andReturn()
           .getResponse()
           .getContentAsString();
+    }
+  }
+
+  @Nested
+  @Transactional
+  @WithMockUser(isAdmin = true)
+  @DisplayName("Logging expectations for collectors")
+  class LoggingExpectationsForCollectors {
+
+    private static final String LOGGING_URI = INJECTS_EXPECTATIONS_URI + "/logging/";
+
+    private String originalDevFeatures;
+
+    @BeforeEach
+    void declareLoggingOnSiemCollector() {
+      originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
+      // Only the SIEM collector declares Logging: the EDR one keeps the legacy behaviour.
+      Collector siem =
+          collectorRepository
+              .findByIdAndTenantId(savedSIEMCollector.getId(), Tenant.DEFAULT_TENANT_UUID)
+              .orElseThrow();
+      siem.setSupportedExpectationTypes(
+          new BaseInjectExpectation.EXPECTATION_TYPE[] {
+            BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+            BaseInjectExpectation.EXPECTATION_TYPE.LOGGING
+          });
+      collectorRepository.save(siem);
+      em.flush();
+      em.clear();
+    }
+
+    @AfterEach
+    void restoreDevFeatures() {
+      // The config bean is shared by the Spring context: restore the flags of the test profile
+      openAEVConfig.setEnabledDevFeatures(originalDevFeatures);
+      Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
+    }
+
+    @Test
+    @DisplayName("given_flag_off_should_return_an_empty_list")
+    void given_flag_off_should_return_an_empty_list() throws Exception {
+      // Arrange
+      setLoggingFlag(false);
+      computeDetectionAndLoggingExpectations();
+
+      // Act & Assert
+      mvc.perform(
+              get(LOGGING_URI + savedSIEMCollector.getId())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("given_flag_on_should_return_only_unanswered_logging_leaves")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_flag_on_should_return_only_unanswered_logging_leaves() throws Exception {
+      // Arrange
+      setLoggingFlag(true);
+      computeDetectionAndLoggingExpectations();
+
+      // Act & Assert
+      mvc.perform(
+              get(LOGGING_URI + savedSIEMCollector.getId())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$", hasSize(2)))
+          .andExpect(
+              jsonPath(
+                  "$[*].inject_expectation_type",
+                  everyItem(is(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING_VALUE))))
+          .andExpect(
+              jsonPath(
+                  "$[*].inject_expectation_agent",
+                  containsInAnyOrder(savedAgent1.getId(), savedAgent2.getId())));
+    }
+
+    @Test
+    @DisplayName("given_logging_expectations_should_not_be_returned_by_the_assets_route")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_logging_expectations_should_not_be_returned_by_the_assets_route() throws Exception {
+      // Arrange
+      setLoggingFlag(true);
+      computeDetectionAndLoggingExpectations();
+
+      // Act & Assert
+      mvc.perform(
+              get(INJECTS_EXPECTATIONS_URI + "/assets/" + savedSIEMCollector.getId())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$", hasSize(2)))
+          .andExpect(
+              jsonPath(
+                  "$[*].inject_expectation_type",
+                  everyItem(is(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION_VALUE))));
+    }
+
+    @Test
+    @DisplayName("given_collector_without_declaration_should_not_be_awaited_on_logging")
+    void given_collector_without_declaration_should_not_be_awaited_on_logging() {
+      // Arrange
+      setLoggingFlag(true);
+      computeDetectionAndLoggingExpectations();
+
+      // Act
+      List<BaseInjectExpectation> agentExpectations =
+          injectExpectationRepository.findAllByInjectAndAgent(
+              savedInject.getId(), savedAgent1.getId());
+
+      // Assert
+      BaseInjectExpectation logging =
+          agentExpectations.stream()
+              .filter(e -> e.getType() == BaseInjectExpectation.EXPECTATION_TYPE.LOGGING)
+              .findFirst()
+              .orElseThrow();
+      BaseInjectExpectation detection =
+          agentExpectations.stream()
+              .filter(e -> e.getType() == BaseInjectExpectation.EXPECTATION_TYPE.DETECTION)
+              .findFirst()
+              .orElseThrow();
+      assertEquals(
+          List.of(savedSIEMCollector.getId()),
+          logging.getResults().stream().map(InjectExpectationResult::getSourceId).toList());
+      assertEquals(
+          Set.of(savedEDRCollector.getId(), savedSIEMCollector.getId()),
+          new HashSet<>(
+              detection.getResults().stream().map(InjectExpectationResult::getSourceId).toList()));
+    }
+
+    @Test
+    @DisplayName("given_collector_not_awaited_should_not_receive_logging_leaves")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_collector_not_awaited_should_not_receive_logging_leaves() throws Exception {
+      // Arrange
+      setLoggingFlag(true);
+      computeDetectionAndLoggingExpectations();
+
+      // Act & Assert
+      mvc.perform(
+              get(LOGGING_URI + savedEDRCollector.getId())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("given_expired_logging_leaves_should_not_be_returned")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_expired_logging_leaves_should_not_be_returned() throws Exception {
+      // Arrange
+      setLoggingFlag(true);
+      computeDetectionAndLoggingExpectations();
+      backdateExpectationsOfInject();
+
+      // Act & Assert
+      mvc.perform(
+              get(LOGGING_URI + savedSIEMCollector.getId())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("given_agentless_leaf_should_be_returned_only_while_not_expired")
+    void given_agentless_leaf_should_be_returned_only_while_not_expired() throws Exception {
+      // Arrange
+      setLoggingFlag(true);
+      Endpoint agentlessEndpoint =
+          endpointRepository.save(EndpointFixture.createEndpoint("agentless-endpoint"));
+      ExecutableInject executableInject = newExecutableInjectWithTargets(false);
+      executableInject.cacheAssetsToExecute(List.of(new AssetToExecute(agentlessEndpoint)));
+      Expectation logging =
+          createExpectation(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING, "Logging");
+      logging.setExpirationTime(DEFAULT_TECHNICAL_EXPECTATION_EXPIRATION_TIME);
+      injectExpectationService.computeAndSaveExpectations(
+          executableInject, List.of(logging), "implantType");
+      em.flush();
+      em.clear();
+
+      // Act & Assert: awaited from the collector declaring Logging only
+      mvc.perform(
+              get(LOGGING_URI + savedSIEMCollector.getId())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$", hasSize(1)))
+          .andExpect(jsonPath("$[0].inject_expectation_asset", is(agentlessEndpoint.getId())));
+      mvc.perform(
+              get(LOGGING_URI + savedEDRCollector.getId())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$", hasSize(0)));
+
+      // Act & Assert: no longer handed out once expired
+      backdateExpectationsOfInject();
+      mvc.perform(
+              get(LOGGING_URI + savedSIEMCollector.getId())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    /** Moves the creation of the inject's expectations far enough back for them to be expired. */
+    private void backdateExpectationsOfInject() {
+      em.createNativeQuery(
+              "UPDATE injects_expectations SET inject_expectation_created_at = now() - interval '30 days'"
+                  + " WHERE inject_id = :injectId")
+          .setParameter("injectId", savedInject.getId())
+          .executeUpdate();
+      em.flush();
+      em.clear();
+    }
+
+    private void computeDetectionAndLoggingExpectations() {
+      Expectation detection =
+          createExpectation(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION, "Detection");
+      detection.setExpirationTime(DEFAULT_TECHNICAL_EXPECTATION_EXPIRATION_TIME);
+      Expectation logging =
+          createExpectation(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING, "Logging");
+      logging.setExpirationTime(DEFAULT_TECHNICAL_EXPECTATION_EXPIRATION_TIME);
+      injectExpectationService.computeAndSaveExpectations(
+          newExecutableInjectWithTargets(false), List.of(detection, logging), "implantType");
+      em.flush();
+      em.clear();
+    }
+
+    private void setLoggingFlag(boolean enabled) {
+      openAEVConfig.setEnabledDevFeatures(
+          enabled ? PreviewFeature.LOGGING_EXPECTATION.getValue() : "");
+      Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
     }
   }
 

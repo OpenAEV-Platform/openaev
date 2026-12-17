@@ -35,9 +35,7 @@ import org.hibernate.annotations.UuidGenerator;
  *
  * <p>Tags are globally accessible to all users (no RBAC restrictions).
  *
- * <p>This entity is fully switched to v2 tenant isolation (statement inspector +
- * can_access_tenant). Keep v1 @Filter and TenantBaseListener removed to avoid mixed
- * isolation/write-attribution modes.
+ * <p>This entity is scoped by the statement inspector (can_access_tenant).
  */
 @Entity
 @Table(name = "tags")

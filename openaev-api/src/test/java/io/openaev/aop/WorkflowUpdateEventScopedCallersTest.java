@@ -13,17 +13,25 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.collectors.expectations_expiration_manager.ExpectationsExpirationManagerJob;
-import io.openaev.context.TenantContext;
+import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Agent;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.StepStatus;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowStatus;
+import io.openaev.integration.ComponentRequestEngine;
+import io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegrationFactory;
+import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
+import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.chaining.QueueChainingService;
+import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
@@ -50,7 +58,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -70,7 +77,6 @@ import org.springframework.test.web.servlet.MockMvc;
  * transaction, as in production. The rows are committed in their own tenant and removed with it.
  */
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.tenant.active-tables=collectors,workflows,steps")
 @DisplayName("A scoped expectation update notifies the chaining step that runs the inject")
 class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
 
@@ -81,7 +87,14 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
-  @Autowired private ExpectationsExpirationManagerJob expectationsExpirationManagerJob;
+  @Autowired private ExpectationsExpirationManagerService expectationsExpirationManagerService;
+  @Autowired private ConnectorInstanceService connectorInstanceService;
+  @Autowired private CatalogConnectorService catalogConnectorService;
+  @Autowired private ExpirationManagerTenants expirationManagerTenants;
+  @Autowired private HttpClientFactory httpClientFactory;
+  @Autowired private ComponentRequestEngine componentRequestEngine;
+  @Autowired private CollectorService collectorService;
+  @Autowired private ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private InjectComposer injectComposer;
   @Autowired private InjectExpectationComposer injectExpectationComposer;
@@ -106,6 +119,9 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
     // expiration collector in it.
     tenantId = tenantHelper.createTenantWithCurrentUser("update-event").getId();
     doNothing().when(queueChainingService).updateStep(anyString());
+
+    // integration factories are disabled in tests; register collector explicitly
+    registerExpirationCollector(tenantId);
   }
 
   @AfterEach
@@ -117,7 +133,17 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
           tenantHelper.deleteCommittedTenants(tenantId);
           return null;
         });
-    TenantContext.clearCurrentTenant();
+  }
+
+  private ExpirationManagerIntegrationFactory getExpirationManagerIntegrationFactory() {
+    return new ExpirationManagerIntegrationFactory(
+        connectorInstanceService,
+        catalogConnectorService,
+        httpClientFactory,
+        componentRequestEngine,
+        collectorService,
+        expectationsExpirationManagerConfig,
+        expirationManagerTenants);
   }
 
   @Nested
@@ -153,11 +179,6 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
     @Test
     @DisplayName("given the non-prefixed route with a tenant header, should notify the owning step")
     void given_nonPrefixedRouteWithTenantHeader_should_notifyOwningStep() throws Exception {
-      // -- Arrange --
-      // No path tenant, so nothing sets the thread-local: start from production's empty one.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-
       // -- Act --
       mvc.perform(
               put(INJECTS_EXPECTATIONS_URI + "/{expectationId}", seeded.expectationId())
@@ -176,10 +197,7 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
         "given the non-prefixed route without a header, as a collector calls it,"
             + " should notify the owning step")
     void given_nonPrefixedRouteWithoutHeader_should_notifyOwningStep() throws Exception {
-      // -- Arrange --
-      // The scope is then the caller's memberships, which is this tenant only.
-      TenantContext.clearCurrentTenant();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      // The scope is the caller's memberships, which is this tenant only.
 
       // -- Act --
       mvc.perform(
@@ -210,13 +228,14 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
       Seeded seeded =
           seedChainedInject(InjectExpectationFixture.createDefaultDetectionInjectExpectation());
       backdatePastItsExpiration(seeded.expectationId());
-      // The job resolves the built-in collector in every tenant it visits. The default tenant
-      // registers it lazily, on its first manager start, so register it here as that start would.
-      registerExpirationCollector(Tenant.DEFAULT_TENANT_UUID);
-      TenantContext.clearCurrentTenant();
 
       // -- Act --
-      expectationsExpirationManagerJob.run();
+      inTenant(
+          tenantId,
+          () -> {
+            expectationsExpirationManagerService.computeExpectations(tenantId);
+            return null;
+          });
 
       // -- Assert --
       verify(queueChainingService).updateStep(seeded.stepId());
@@ -237,19 +256,19 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
                       .executeUpdate());
       assertThat(updated).isEqualTo(1);
     }
+  }
 
-    private void registerExpirationCollector(String tenant) {
-      inTenant(
-          tenant,
-          () -> {
-            try {
-              expectationsExpirationManagerJob.registerForTenant(tenant);
-            } catch (Exception e) {
-              throw new IllegalStateException(e);
-            }
-            return null;
-          });
-    }
+  private void registerExpirationCollector(String tenant) {
+    inTenant(
+        tenant,
+        () -> {
+          try {
+            getExpirationManagerIntegrationFactory().registerForTenant(tenant);
+          } catch (Exception e) {
+            throw new IllegalStateException(e);
+          }
+          return null;
+        });
   }
 
   // -- helpers --
@@ -259,23 +278,28 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
    * from it, and a running workflow whose step runs that inject.
    */
   private Seeded seedChainedInject(BaseInjectExpectation expectation) {
+    Tenant owner = new Tenant(tenantId);
     return inTenant(
         tenantId,
         () -> {
-          AgentComposer.Composer agent =
-              agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+          Agent agentEntity = AgentFixture.createDefaultAgentService();
+          agentEntity.setTenant(owner);
+          AgentComposer.Composer agent = agentComposer.forAgent(agentEntity);
           InjectComposer.Composer inject =
               injectComposer
                   .forInject(InjectFixture.getDefaultInject())
+                  .withTenant(owner)
                   .withEndpoint(
                       endpointComposer
                           .forEndpoint(EndpointFixture.createEndpoint())
+                          .withTenant(owner)
                           .withAgent(agent))
                   .withExpectation(
                       injectExpectationComposer.forExpectation(expectation).withAgent(agent));
           ExerciseComposer.Composer simulation =
               exerciseComposer
                   .forExercise(ExerciseFixture.createDefaultExercise())
+                  .withTenant(owner)
                   .withInject(inject)
                   .persist();
           StepComposer.Composer step =
@@ -290,17 +314,6 @@ class WorkflowUpdateEventScopedCallersTest extends IntegrationTest {
   }
 
   private <T> T inTenant(String tenant, Supplier<T> work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenant);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenant), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenant), work);
   }
 }

@@ -33,6 +33,7 @@ public class CatalogConnectorIngestionService {
   private final ConnectorInstanceService connectorInstanceService;
   private final ConnectorInstanceConfigurationRepository connectorInstanceConfigurationRepository;
   private final TenantScopedTransaction tenantScopedTransaction;
+  private final CatalogConnectorInjectorContractSync injectorContractSync;
 
   public List<CatalogConnector> extractCatalog(JsonNode rootNode) {
     JsonNode contracts = rootNode.get("contracts");
@@ -72,7 +73,7 @@ public class CatalogConnectorIngestionService {
   public CatalogConnector buildCatalogConnector(JsonNode contract) {
     CatalogConnector connector =
         catalogConnectorService
-            .findBySlug(contract.path("slug").asText())
+            .findBySlugWithConfigurationsAndInjectorContracts(contract.path("slug").asText())
             .orElseGet(CatalogConnector::new);
 
     List<String> useCases = new ArrayList<>();
@@ -125,47 +126,13 @@ public class CatalogConnectorIngestionService {
       log.warn("container_type is null or empty");
     }
 
-    connector.setInjectorContracts(buildInjectorContracts(contract));
+    injectorContractSync.syncFromManifest(connector, contract);
 
     Set<CatalogConnectorConfiguration> conf = buildConnectorConfigurations(contract, connector);
     connector.getCatalogConnectorConfigurations().clear();
     connector.getCatalogConnectorConfigurations().addAll(conf);
 
     return connector;
-  }
-
-  private List<CatalogConnectorInjectorContract> buildInjectorContracts(JsonNode contract) {
-    JsonNode contracts = contract.path("injector_contracts");
-    if (!contracts.isArray()) {
-      return new ArrayList<>();
-    }
-    List<CatalogConnectorInjectorContract> result = new ArrayList<>();
-    for (JsonNode node : contracts) {
-      String contractId = node.path("contract_id").asText(null);
-      if (contractId == null || contractId.isBlank()) {
-        continue;
-      }
-      Map<String, String> labels = new HashMap<>();
-      node.path("labels")
-          .fields()
-          .forEachRemaining(e -> labels.put(e.getKey(), e.getValue().asText()));
-      result.add(
-          new CatalogConnectorInjectorContract(
-              contractId,
-              labels,
-              texts(node.path("domains")),
-              texts(node.path("platforms")),
-              texts(node.path("attack_patterns"))));
-    }
-    return result;
-  }
-
-  private static List<String> texts(JsonNode array) {
-    List<String> values = new ArrayList<>();
-    if (array.isArray()) {
-      array.forEach(value -> values.add(value.asText()));
-    }
-    return values;
   }
 
   private void cleanupInstanceConfigurations(CatalogConnector connector) {

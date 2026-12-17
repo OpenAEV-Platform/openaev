@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.StepActionClass;
 import io.openaev.database.model.StepStatus;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowStatus;
 import io.openaev.database.model.autonomous.AutonomousRun;
@@ -56,6 +58,8 @@ import org.springframework.transaction.annotation.Transactional;
 @DisplayName("Exercise pause and cancel integration tests")
 class ExerciseServicePauseCancelIntegrationTest extends IntegrationTest {
 
+  private static final TxCtx CTX = TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
+
   @Autowired private ExerciseService exerciseService;
   @Autowired private ExerciseRepository exerciseRepository;
   @Autowired private WorkflowRepository workflowRepository;
@@ -87,7 +91,7 @@ class ExerciseServicePauseCancelIntegrationTest extends IntegrationTest {
       Exercise simulation = persistSimulation(ExerciseStatus.RUNNING);
 
       // Act
-      exerciseService.changeExerciseStatus(ExerciseStatus.PAUSED, simulation.getId());
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.PAUSED, simulation.getId());
       Exercise result = reload(simulation);
 
       // Assert - pausing is not cancelling: the simulation is not over, it has no end date
@@ -106,7 +110,7 @@ class ExerciseServicePauseCancelIntegrationTest extends IntegrationTest {
       String simulationId = run.getSimulation().getId();
 
       // Act
-      exerciseService.changeExerciseStatus(ExerciseStatus.PAUSED, simulationId);
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.PAUSED, simulationId);
       entityManager.flush();
       entityManager.clear();
 
@@ -132,7 +136,7 @@ class ExerciseServicePauseCancelIntegrationTest extends IntegrationTest {
       Exercise simulation = persistSimulation(ExerciseStatus.PAUSED);
 
       // Act
-      exerciseService.changeExerciseStatus(ExerciseStatus.CANCELED, simulation.getId());
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.CANCELED, simulation.getId());
       Exercise result = reload(simulation);
 
       // Assert
@@ -150,7 +154,7 @@ class ExerciseServicePauseCancelIntegrationTest extends IntegrationTest {
       String simulationId = run.getSimulation().getId();
 
       // Act
-      exerciseService.changeExerciseStatus(ExerciseStatus.CANCELED, simulationId);
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.CANCELED, simulationId);
       entityManager.flush();
       entityManager.clear();
 
@@ -173,14 +177,14 @@ class ExerciseServicePauseCancelIntegrationTest extends IntegrationTest {
       Step activeStep = persistStep(run, StepStatus.RUN);
       Step readyStep = persistStep(run, StepStatus.READY);
       String simulationId = run.getSimulation().getId();
-      exerciseService.changeExerciseStatus(ExerciseStatus.PAUSED, simulationId);
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.PAUSED, simulationId);
       entityManager.flush();
       entityManager.clear();
       assertEquals(
           WorkflowStatus.STOP, workflowRepository.findById(run.getId()).orElseThrow().getStatus());
 
       // Act
-      exerciseService.changeExerciseStatus(ExerciseStatus.CANCELED, simulationId);
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.CANCELED, simulationId);
       entityManager.flush();
       entityManager.clear();
 
@@ -205,10 +209,10 @@ class ExerciseServicePauseCancelIntegrationTest extends IntegrationTest {
       String simulationId = run.getSimulation().getId();
       Inject neverStarted = persistInject(run.getSimulation(), false);
       Inject executed = persistInject(run.getSimulation(), true);
-      exerciseService.changeExerciseStatus(ExerciseStatus.PAUSED, simulationId);
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.PAUSED, simulationId);
 
       // Act
-      exerciseService.changeExerciseStatus(ExerciseStatus.CANCELED, simulationId);
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.CANCELED, simulationId);
       entityManager.flush();
       entityManager.clear();
 
@@ -231,10 +235,10 @@ class ExerciseServicePauseCancelIntegrationTest extends IntegrationTest {
       persistAutonomousRun(simulation);
       Inject neverStarted = persistInject(simulation, false);
       Inject executed = persistInject(simulation, true);
-      exerciseService.changeExerciseStatus(ExerciseStatus.PAUSED, simulationId);
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.PAUSED, simulationId);
 
       // Act
-      exerciseService.changeExerciseStatus(ExerciseStatus.CANCELED, simulationId);
+      exerciseService.changeExerciseStatus(CTX, ExerciseStatus.CANCELED, simulationId);
       entityManager.flush();
       entityManager.clear();
 

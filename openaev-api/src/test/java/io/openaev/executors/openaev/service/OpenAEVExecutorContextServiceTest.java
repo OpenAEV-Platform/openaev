@@ -196,7 +196,7 @@ class OpenAEVExecutorContextServiceTest {
 
     // Act
     List<Agent> result =
-        service.launchBatchExecutorSubprocess(inject, agents, injectStatus, "token");
+        service.launchBatchExecutorSubprocess(inject, injectStatus, agents, "token");
 
     // Assert
     assertNotNull(result);

@@ -9,7 +9,8 @@ import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.api.groups.dto.TenantGroupCreateInput;
 import io.openaev.config.SessionManager;
-import io.openaev.context.TenantContext;
+import io.openaev.config.TenantWriteScopeResolver;
+import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
@@ -27,7 +28,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -36,6 +36,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +57,9 @@ class CatalogConnectorPrivilegeServiceTest {
   @Mock private UserService userService;
   @Mock private TenantUserService tenantUserService;
   @Mock private SessionManager sessionManager;
+  @Mock private MarkingClearanceCacheManager markingClearanceCacheManager;
+  @Mock private UserGroupMembershipService userGroupMembershipService;
+  @Spy private TenantWriteScopeResolver writeScopeResolver = new TenantWriteScopeResolver();
 
   @InjectMocks private CatalogConnectorPrivilegeService privilegeService;
 
@@ -98,26 +102,23 @@ class CatalogConnectorPrivilegeServiceTest {
       // Arrange
       givenExistingRoleAndGroup();
       when(userService.findByEmailIgnoreCase(ACCOUNT_EMAIL)).thenReturn(Optional.empty());
-      when(userService.createInternalUser(
-              anyString(), anyString(), any(), anyBoolean(), anyString()))
+      when(userService.createInternalUser(anyString(), anyString(), any(), anyString()))
           .thenReturn(account);
       ArgumentCaptor<String> createdToken = ArgumentCaptor.forClass(String.class);
 
       // Act
-      String result = privilegeService.getOrCreateToken(TENANT_ID);
+      String result = privilegeService.getOrCreateToken(TxCtx.forTenant(TENANT_ID), TENANT_ID);
 
       // Assert
       verify(userService)
           .createInternalUser(
-              eq(ACCOUNT_EMAIL),
-              eq("Catalog connectors"),
-              isNull(),
-              eq(false),
-              createdToken.capture());
+              eq(ACCOUNT_EMAIL), eq("Catalog connectors"), isNull(), createdToken.capture());
       assertThat(result).isEqualTo(createdToken.getValue());
       assertThat(account.getUnscopedGroups()).containsExactly(group);
+      verify(userGroupMembershipService, never()).addMembership(any(), any());
       verify(tenantUserService).attachToTenant(any(), eq(TENANT_ID));
       verify(userService).saveUser(account);
+      verify(tenantGroupService).receiveEveryMarking(TENANT_ID, group);
     }
 
     @Test
@@ -129,11 +130,11 @@ class CatalogConnectorPrivilegeServiceTest {
       when(userService.findByEmailIgnoreCase(ACCOUNT_EMAIL)).thenReturn(Optional.of(account));
 
       // Act
-      String result = privilegeService.getOrCreateToken(TENANT_ID);
+      String result = privilegeService.getOrCreateToken(TxCtx.forTenant(TENANT_ID), TENANT_ID);
 
       // Assert
       assertThat(result).isEqualTo("existing-token");
-      verify(userService, never()).createInternalUser(any(), any(), any(), anyBoolean(), any());
+      verify(userService, never()).createInternalUser(any(), any(), any(), any());
       verify(userService, never()).createUserToken(any(), any());
       verify(userService, never()).saveUser(any());
     }
@@ -147,11 +148,11 @@ class CatalogConnectorPrivilegeServiceTest {
       when(userService.createUserToken(eq(account), anyString())).thenReturn(token("new-token"));
 
       // Act
-      String result = privilegeService.getOrCreateToken(TENANT_ID);
+      String result = privilegeService.getOrCreateToken(TxCtx.forTenant(TENANT_ID), TENANT_ID);
 
       // Assert
       assertThat(result).isEqualTo("new-token");
-      verify(userService, never()).createInternalUser(any(), any(), any(), anyBoolean(), any());
+      verify(userService, never()).createInternalUser(any(), any(), any(), any());
       verify(tenantUserService).attachToTenant(any(), eq(TENANT_ID));
       verify(userService).saveUser(account);
     }
@@ -165,7 +166,7 @@ class CatalogConnectorPrivilegeServiceTest {
       when(userService.findByEmailIgnoreCase(ACCOUNT_EMAIL)).thenReturn(Optional.of(account));
 
       // Act
-      privilegeService.getOrCreateToken(TENANT_ID);
+      privilegeService.getOrCreateToken(TxCtx.forTenant(TENANT_ID), TENANT_ID);
 
       // Assert
       verify(tenantRoleService)
@@ -197,13 +198,12 @@ class CatalogConnectorPrivilegeServiceTest {
       when(tenantGroupService.createInternalGroupWithRole(any(), any(), any(), any()))
           .thenReturn(group);
       when(userService.findByEmailIgnoreCase(ACCOUNT_EMAIL)).thenReturn(Optional.empty());
-      when(userService.createInternalUser(any(), any(), any(), anyBoolean(), any()))
-          .thenReturn(account);
+      when(userService.createInternalUser(any(), any(), any(), any())).thenReturn(account);
       ArgumentCaptor<TenantGroupCreateInput> groupInput =
           ArgumentCaptor.forClass(TenantGroupCreateInput.class);
 
       // Act
-      privilegeService.getOrCreateToken(TENANT_ID);
+      privilegeService.getOrCreateToken(TxCtx.forTenant(TENANT_ID), TENANT_ID);
 
       // Assert
       verify(tenantRoleService)
@@ -215,7 +215,7 @@ class CatalogConnectorPrivilegeServiceTest {
               TENANT_ID);
       verify(tenantGroupService)
           .createInternalGroupWithRole(
-              eq(GROUP_ID), groupInput.capture(), eq(List.of(role)), eq(TENANT_ID));
+              eq(TENANT_ID), eq(GROUP_ID), groupInput.capture(), eq(List.of(role)));
       assertThat(groupInput.getValue().getName()).isEqualTo(CATALOG_CONNECTOR.access().groupName());
       assertThat(groupInput.getValue().getDescription())
           .isEqualTo(CATALOG_CONNECTOR.access().groupDescription());
@@ -263,16 +263,6 @@ class CatalogConnectorPrivilegeServiceTest {
   @DisplayName("Reservation")
   class Reservation {
 
-    @BeforeEach
-    void setTenant() {
-      TenantContext.setCurrentTenant(TENANT_ID);
-    }
-
-    @AfterEach
-    void clearTenant() {
-      TenantContext.clearCurrentTenant();
-    }
-
     @Test
     @DisplayName("Reserves the account email")
     void given_catalogConnectorEmail_should_beReserved() {
@@ -284,7 +274,7 @@ class CatalogConnectorPrivilegeServiceTest {
     @DisplayName("Reserves the account role")
     void given_catalogConnectorRoleId_should_beRejected() {
       // Act & Assert
-      assertThatThrownBy(() -> ReservedKeyValidator.validateRoleId(ROLE_ID))
+      assertThatThrownBy(() -> ReservedKeyValidator.validateRoleId(ROLE_ID, TENANT_ID))
           .isInstanceOf(BadRequestException.class);
     }
 
@@ -292,7 +282,7 @@ class CatalogConnectorPrivilegeServiceTest {
     @DisplayName("Reserves the account group")
     void given_catalogConnectorGroupId_should_beRejected() {
       // Act & Assert
-      assertThatThrownBy(() -> ReservedKeyValidator.validateGroupId(GROUP_ID))
+      assertThatThrownBy(() -> ReservedKeyValidator.validateGroupId(GROUP_ID, TENANT_ID))
           .isInstanceOf(BadRequestException.class);
     }
   }

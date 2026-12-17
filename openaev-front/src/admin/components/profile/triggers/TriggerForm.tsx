@@ -135,7 +135,12 @@ const TriggerForm: FunctionComponent<Props> = ({
               onValueChange={(next) => {
                 setResourceType(next as NotificationTriggerInput['notification_trigger_resource_type']);
                 setFilters(undefined);
-                setEventTypes(existing => existing.filter(eventType => eventTypesOf(next).includes(eventType)));
+                // Keep the checked events the new resource sends, else check its first one
+                const offered: string[] = eventTypesOf(next);
+                setEventTypes((existing) => {
+                  const kept = existing.filter(eventType => offered.includes(eventType));
+                  return kept.length > 0 ? kept : offered.slice(0, 1);
+                });
               }}
               disabled={!!initialValues?.notification_trigger_instance_id}
             >

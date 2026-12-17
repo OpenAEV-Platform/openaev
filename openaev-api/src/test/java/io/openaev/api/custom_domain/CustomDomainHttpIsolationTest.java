@@ -13,17 +13,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.custom_domain.form.CustomDomainInput;
-import io.openaev.context.TenantContext;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.utils.TenantIsolationTestHelper;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,15 +29,15 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * custom_domains read/write isolation through the real HTTP endpoint (v2 activation, #7903), on
  * both routes: the tenant path and the {@code X-Tenant-Ids} header. Every row is seeded with a raw
- * native INSERT carrying an explicit tenant_id, never through v1 TenantContext.
+ * native INSERT carrying an explicit tenant_id.
  *
  * <p>The one deliberately cross-tenant path ({@code CustomDomainPublicLookupService}, behind the
  * unauthenticated {@code domain-check} endpoint) is covered separately in {@code
  * io.openaev.injectors.phishing.api.HostedPublicApiTest}, not here: this class is about the admin
  * CRUD scope.
  */
+@CoversTenantIsolation("custom_domains")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=custom_domains")
 @io.openaev.utils.mockUser.WithMockUser(isAdmin = true)
 @DisplayName("custom_domains read and write isolation through the real HTTP endpoint, both routes")
 class CustomDomainHttpIsolationTest extends IntegrationTest {
@@ -61,11 +59,6 @@ class CustomDomainHttpIsolationTest extends IntegrationTest {
     tenantB = tenantHelper.createTenantWithCurrentUser("custom-domain-iso-b").getId();
     domainA = seedDomain(tenantA, "a-" + System.currentTimeMillis() + ".example.test");
     domainB = seedDomain(tenantB, "b-" + System.currentTimeMillis() + ".example.test");
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -97,7 +90,6 @@ class CustomDomainHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("via the X-Tenant-Ids header: reading tenant A's domain is not found for tenant B")
   void readCrossTenantViaHeaderIsNotFound() throws Exception {
-    TenantContext.clearCurrentTenant();
     mvc.perform(
             get(CUSTOM_DOMAINS + "/{id}", domainA)
                 .header("X-Tenant-Ids", tenantB)
@@ -151,7 +143,6 @@ class CustomDomainHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create via the X-Tenant-Ids header is attributed to the header tenant")
   void createViaHeaderIsAttributedToHeaderTenant() throws Exception {
-    TenantContext.clearCurrentTenant();
     CustomDomainInput input = new CustomDomainInput();
     input.setHostname("created-header-b-" + System.currentTimeMillis() + ".example.test");
 
@@ -174,7 +165,6 @@ class CustomDomainHttpIsolationTest extends IntegrationTest {
   @Test
   @DisplayName("a create with no tenant selector is refused (a single-tenant scope is required)")
   void createWithoutSelectorIsRejected() throws Exception {
-    TenantContext.clearCurrentTenant();
     CustomDomainInput input = new CustomDomainInput();
     input.setHostname("no-selector-" + System.currentTimeMillis() + ".example.test");
 

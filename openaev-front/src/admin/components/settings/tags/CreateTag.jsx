@@ -1,5 +1,4 @@
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 
@@ -24,10 +23,10 @@ class CreateTagComponent extends Component {
   }
 
   onSubmit(data) {
-    this.props
+    return this.props
       .addTag(data)
       .then((result) => {
-        if (this.props.onCreate) {
+        if (result.result && this.props.onCreate) {
           const tagCreated = result.entities.tags[result.result];
           this.props.onCreate(tagCreated);
         }
@@ -61,9 +60,6 @@ CreateTagComponent.propTypes = {
   onCreate: PropTypes.func,
 };
 
-const CreateTag = R.compose(
-  connect(null, { addTag }),
-  inject18n,
-)(CreateTagComponent);
+const CreateTag = connect(null, { addTag })(inject18n(CreateTagComponent));
 
 export default CreateTag;

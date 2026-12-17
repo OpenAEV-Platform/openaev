@@ -67,7 +67,7 @@ public class PaloAltoCortexGarbageCollectorServiceTest {
     paloAltoCortexGarbageCollectorService.run();
     // Asserts
     ArgumentCaptor<List<PaloAltoCortexAction>> actionsCaptor = ArgumentCaptor.forClass(List.class);
-    verify(paloAltoCortexExecutorContextService).executeActions(actionsCaptor.capture());
+    verify(paloAltoCortexExecutorContextService).dispatchCleanup(actionsCaptor.capture());
     assertEquals(1, actionsCaptor.getValue().size());
     PaloAltoCortexAction action = actionsCaptor.getValue().get(0);
     assertEquals("test script", action.getScriptId());

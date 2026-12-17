@@ -4,6 +4,7 @@ import static com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.rest.asset.endpoint.form.AgentOutput;
@@ -45,4 +46,11 @@ public class ExecutionTraceOutput {
 
   @JsonProperty("execution_agent")
   private AgentOutput agent;
+
+  @JsonProperty("execution_structured_output")
+  @Schema(
+      description =
+          "The structured output the injector or agent reported with this trace (the parsed JSON"
+              + " report, e.g. a tls-pqc measurement), absent when none was reported")
+  private ObjectNode structuredOutput;
 }

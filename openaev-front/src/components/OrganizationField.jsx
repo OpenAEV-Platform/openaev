@@ -1,6 +1,5 @@
 import { DomainOutlined } from '@mui/icons-material';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import { withStyles } from 'tss-react/mui';
@@ -46,9 +45,10 @@ class OrganizationFieldComponent extends Component {
 
   onSubmit(data) {
     const { name, setFieldValue } = this.props;
-    const inputValues = R.pipe(
-      R.assoc('organization_tags', R.pluck('id', data.organization_tags)),
-    )(data);
+    const inputValues = {
+      ...data,
+      organization_tags: data.organization_tags.map(item => item.id),
+    };
     this.props.addOrganization(inputValues).then((result) => {
       if (result.result) {
         const newOrganization = result.entities.organizations[result.result];
@@ -65,12 +65,11 @@ class OrganizationFieldComponent extends Component {
 
   render() {
     const { t, name, organizations, classes } = this.props;
-    const organizationsOptions = R.map(
+    const organizationsOptions = organizations.map(
       n => ({
         id: n.organization_id,
         label: n.organization_name,
       }),
-      organizations,
     );
     return (
       <>
@@ -120,13 +119,9 @@ const select = (state) => {
   return { organizations: helper.getOrganizations().toJS() };
 };
 
-const OrganizationField = R.compose(
-  connect(select, {
-    fetchOrganizations,
-    addOrganization,
-  }),
-  inject18n,
-  Component => withStyles(Component, styles),
-)(OrganizationFieldComponent);
+const OrganizationField = connect(select, {
+  fetchOrganizations,
+  addOrganization,
+})(inject18n(withStyles(OrganizationFieldComponent, styles)));
 
 export default OrganizationField;

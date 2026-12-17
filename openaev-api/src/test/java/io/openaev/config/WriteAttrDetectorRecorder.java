@@ -3,6 +3,7 @@ package io.openaev.config;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 
 /**
  * Test-only collector for the write-attribution detector, the write-side twin of {@link
@@ -28,7 +29,8 @@ public final class WriteAttrDetectorRecorder {
    * relation} come from the trigger and are always exact. {@code entryFrame} is the outermost
    * production frame on the stack (the waiver key, null when the write is test-driven with no
    * production frame); {@code innermostCaller} is the nearest frame that emitted the statement,
-   * kept for triage, best effort for a lazily flushed insert.
+   * kept for triage, best effort for a lazily flushed insert. {@code thread} names the thread that
+   * ran the statement (a test, request, scheduler or consumer thread).
    */
   public record Violation(
       String table,
@@ -36,7 +38,8 @@ public final class WriteAttrDetectorRecorder {
       String scope,
       WriteAttrSignature.Relation relation,
       String entryFrame,
-      String innermostCaller) {}
+      String innermostCaller,
+      String thread) {}
 
   private static final List<Violation> VIOLATIONS = new CopyOnWriteArrayList<>();
   private static volatile boolean recording = false;
@@ -79,6 +82,16 @@ public final class WriteAttrDetectorRecorder {
     }
   }
 
+  /**
+   * Drops the violations of the current test that match {@code deliberate}. For the detector's own
+   * tests that drive a deliberate wrong-tenant write and assert on the recorded violation
+   * themselves: once they have, the gate must not judge the same write a second time as if
+   * production code had made it. Every other violation stays for the gate.
+   */
+  static void discardViolations(Predicate<Violation> deliberate) {
+    VIOLATIONS.removeIf(deliberate);
+  }
+
   public static List<Violation> violations() {
     return Collections.unmodifiableList(VIOLATIONS);
   }
@@ -89,6 +102,15 @@ public final class WriteAttrDetectorRecorder {
    */
   static void recordInstrumentationFailure(String detail) {
     INSTRUMENTATION_FAILURES.add(detail);
+  }
+
+  /**
+   * Drops the instrumentation failures that match {@code deliberate}. For the detector's own tests
+   * that force a failure and assert on it: once they have, it must neither fail the test through
+   * the gate nor count in the shard report.
+   */
+  static void discardInstrumentationFailures(Predicate<String> deliberate) {
+    INSTRUMENTATION_FAILURES.removeIf(deliberate);
   }
 
   public static List<String> instrumentationFailures() {

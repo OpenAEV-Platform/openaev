@@ -5,52 +5,68 @@ import static io.openaev.database.audit.ModelBaseListener.DATA_PERSIST;
 import static io.openaev.database.audit.ModelBaseListener.DATA_UPDATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.OpenAEVPrincipal;
-import io.openaev.context.TenantContext;
+import io.openaev.context.MarkingCtx;
+import io.openaev.context.TransactionTenantScope;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.helper.ObjectMapperHelper;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.PermissionService;
+import io.openaev.service.StreamPermits;
 import io.openaev.service.StreamService;
 import io.openaev.service.UserService;
 import io.openaev.service.attackpath.AttackPathAccessControl;
 import io.openaev.service.attackpath.ingestion.AttackPathVersionEvent;
+import io.openaev.service.stream.StreamClearanceService;
+import io.openaev.service.stream.StreamVisibility;
+import io.openaev.service.stream.StreamVisibilityService;
 import io.openaev.service.utils.BulkOperationMonitor.BulkOperation;
 import io.openaev.service.utils.BulkOperationMonitor.BulkOperationEvent;
 import io.openaev.service.utils.BulkOperationMonitor.BulkOperationStatus;
 import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
+import jakarta.persistence.EntityManager;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import reactor.core.publisher.FluxSink;
 
 @MockitoSettings(strictness = Strictness.LENIENT) // class-wide
@@ -77,14 +93,38 @@ public class StreamServiceTest {
 
   @Mock private AttackPathAccessControl attackPathAccessControl;
 
-  @InjectMocks private StreamService streamService;
+  @Mock private StreamClearanceService streamClearanceService;
+
+  @Mock private StreamVisibilityService streamVisibilityService;
+
+  @Mock private StreamPermits streamPermits;
+
+  private StreamService streamService;
 
   @BeforeEach
   public void setup() throws Exception {
+    streamService =
+        new StreamService(
+            permissionService,
+            userService,
+            attackPathAccessControl,
+            streamClearanceService,
+            streamVisibilityService,
+            mapper,
+            streamPermits,
+            StreamService.DEFAULT_BUFFER_SIZE);
+    // The consumer's rights are read in its tenant: the view of the user is the user itself here.
+    when(permissionService.rightsIn(any(), any()))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+    // Marking filtering is opt-in per test: by default every reader sees everything.
+    when(streamClearanceService.clearanceFor(any(), any())).thenReturn(MarkingCtx.all());
+    when(streamVisibilityService.visibilityOrUnresolved(any(), any()))
+        .thenReturn(StreamVisibility.UNFILTERED);
+
     // mock consumer
     OpenAEVPrincipal mockPrincipal = mock(OpenAEVPrincipal.class);
     when(mockPrincipal.getId()).thenReturn(USER_ID);
-    when(userService.user(USER_ID)).thenReturn(mockUser);
+    when(userService.userWithRoles(USER_ID)).thenReturn(mockUser);
 
     // mock objectmapper using reflection
     Field mapperField = StreamService.class.getDeclaredField("mapper");
@@ -166,7 +206,7 @@ public class StreamServiceTest {
   private FluxSink<Object> registerSecondConsumer(User user) throws Exception {
     OpenAEVPrincipal principal = mock(OpenAEVPrincipal.class);
     when(principal.getId()).thenReturn(OTHER_USER_ID);
-    when(userService.user(OTHER_USER_ID)).thenReturn(user);
+    when(userService.userWithRoles(OTHER_USER_ID)).thenReturn(user);
     FluxSink<Object> sink = mock(FluxSink.class);
     @SuppressWarnings("unchecked")
     Map<String, Object> consumers =
@@ -212,7 +252,7 @@ public class StreamServiceTest {
             mockUser, Optional.empty(), RESOURCE_ID, ResourceType.SCENARIO, Action.READ))
         .thenReturn(true);
 
-    Scenario scenario = ScenarioFixture.getScenario();
+    Scenario scenario = tenantlessScenario();
     scenario.setId(RESOURCE_ID);
     BaseEvent event = new BaseEvent(DATA_UPDATE, scenario, mock(ObjectMapper.class));
 
@@ -228,6 +268,53 @@ public class StreamServiceTest {
     assertEquals(event.getType(), baseEventCaptured.getType());
     assertTrue(baseEventCaptured.getInstance() instanceof Scenario);
     assertEquals(scenario.getId(), ((Scenario) baseEventCaptured.getInstance()).getId());
+  }
+
+  private FluxSink<Object> registerConsumerOfTenant(String sessionId, String tenantId)
+      throws Exception {
+    OpenAEVPrincipal principal = mock(OpenAEVPrincipal.class);
+    when(principal.getId()).thenReturn(USER_ID);
+    @SuppressWarnings("unchecked")
+    FluxSink<Object> sink = mock(FluxSink.class);
+    @SuppressWarnings("unchecked")
+    Map<String, Object> consumers =
+        (Map<String, Object>) ReflectionTestUtils.getField(streamService, "consumers");
+    consumers.put(sessionId, buildStreamConsumer(principal, tenantId, sink));
+    return sink;
+  }
+
+  @Test
+  public void given_userEventOfTenantA_should_leaveOutTheOrganizationForConsumersOfTenantB()
+      throws Exception {
+    // Arrange
+    ObjectMapper jsonMapper = useRealMapper();
+    User player = new User();
+    player.setId(RESOURCE_ID);
+    player.setEmail("player@filigran.io");
+    Organization organization = new Organization();
+    organization.setId("organization-a");
+    organization.setTenant(tenant(TENANT_ID));
+    player.setOrganizationForTenant(TENANT_ID, organization);
+    when(permissionService.hasPermissionInTenant(
+            any(), eq(mockUser), any(), any(), eq(Action.READ)))
+        .thenReturn(true);
+    when(permissionService.rightsIn(eq(player), any()))
+        .thenAnswer(
+            invocation -> UserMapper.withRightsIn(player, invocation.getArgument(1, String.class)));
+    BaseEvent event = eventWrittenIn(TENANT_ID, player, jsonMapper);
+    FluxSink<Object> sinkOfTenantA = registerConsumerOfTenant("session-a", TENANT_ID);
+    FluxSink<Object> sinkOfTenantB = registerConsumerOfTenant("session-b", OTHER_TENANT_ID);
+
+    // Act
+    streamService.listenDatabaseUpdate(event);
+
+    // Assert
+    JsonNode wireOfTenantA = captureWireEvent(sinkOfTenantA, jsonMapper);
+    JsonNode wireOfTenantB = captureWireEvent(sinkOfTenantB, jsonMapper);
+    assertEquals(
+        "organization-a", wireOfTenantA.path("instance").path("user_organization").asText());
+    assertFalse(wireOfTenantB.path("instance").has("user_organization"));
+    assertEquals(RESOURCE_ID, wireOfTenantB.path("instance").path("user_id").asText());
   }
 
   private static Agent restrictedAgent() {
@@ -250,8 +337,18 @@ public class StreamServiceTest {
     return expectation;
   }
 
-  private static Scenario restrictedScenario() {
+  /**
+   * A scenario that belongs to no tenant, the premise of the tests that check permissions without a
+   * tenant: the scenario fixture carries a tenant of its own.
+   */
+  private static Scenario tenantlessScenario() {
     Scenario scenario = ScenarioFixture.getScenario();
+    scenario.setTenant(null);
+    return scenario;
+  }
+
+  private static Scenario restrictedScenario() {
+    Scenario scenario = tenantlessScenario();
     scenario.setId(RESOURCE_ID);
     return scenario;
   }
@@ -501,7 +598,7 @@ public class StreamServiceTest {
     Agent agent = restrictedAgent();
     stubRead(mockUser, agent, true);
     stubRead(otherUser, agent, true);
-    when(userService.user(defaultConsumerFails ? USER_ID : OTHER_USER_ID))
+    when(userService.userWithRoles(defaultConsumerFails ? USER_ID : OTHER_USER_ID))
         .thenThrow(new ElementNotFoundException("User not found"));
     FluxSink<Object> failingSink = defaultConsumerFails ? mockSink : otherSink;
     FluxSink<Object> healthySink = defaultConsumerFails ? otherSink : mockSink;
@@ -521,7 +618,7 @@ public class StreamServiceTest {
     User privilegedUser = mock(User.class);
     OpenAEVPrincipal privilegedPrincipal = mock(OpenAEVPrincipal.class);
     when(privilegedPrincipal.getId()).thenReturn("privileged-user");
-    when(userService.user("privileged-user")).thenReturn(privilegedUser);
+    when(userService.userWithRoles("privileged-user")).thenReturn(privilegedUser);
     FluxSink<Object> privilegedSink = mock(FluxSink.class);
     @SuppressWarnings("unchecked")
     Map<String, Object> consumers =
@@ -540,18 +637,10 @@ public class StreamServiceTest {
             Action.READ))
         .thenReturn(true);
     when(permissionService.hasCapabilityPermission(mockUser, ResourceType.NOTIFIER, Action.READ))
-        .thenAnswer(
-            invocation -> {
-              assertEquals(TENANT_ID, TenantContext.getCurrentTenant());
-              return false;
-            });
+        .thenReturn(false);
     when(permissionService.hasCapabilityPermission(
             privilegedUser, ResourceType.NOTIFIER, Action.READ))
-        .thenAnswer(
-            invocation -> {
-              assertEquals(TENANT_ID, TenantContext.getCurrentTenant());
-              return true;
-            });
+        .thenReturn(true);
 
     Map<String, Object> configuration =
         Map.of("headers", Map.of("Authorization", "synthetic-stream-secret"));
@@ -570,6 +659,9 @@ public class StreamServiceTest {
     assertEquals(eventType, privilegedWire.path("event_type").asText());
     assertEquals(RESOURCE_ID, restrictedWire.path("instance").path("notifier_id").asText());
     assertTrue(restrictedWire.path("instance").path("notifier_configuration").isNull());
+    // The capability is read in the tenant of each consumer
+    verify(permissionService, atLeastOnce()).rightsIn(mockUser, TENANT_ID);
+    verify(permissionService, atLeastOnce()).rightsIn(privilegedUser, TENANT_ID);
     assertEquals(originalData, privilegedWire.path("instance"));
     assertEquals(originalData, event.getInstanceData());
     assertEquals(configuration, notifier.getConfiguration());
@@ -610,6 +702,37 @@ public class StreamServiceTest {
     verify(sink, never()).next(any());
   }
 
+  @Test
+  public void given_bulkOperationWithNoTenant_should_reachEveryTenantStreamOfItsLauncher()
+      throws Exception {
+    // Arrange
+    FluxSink<Object> sinkOfTenantA = registerConsumerOfTenant("launcher-session-a", TENANT_ID);
+    FluxSink<Object> sinkOfTenantB =
+        registerConsumerOfTenant("launcher-session-b", OTHER_TENANT_ID);
+
+    // Act
+    streamService.listenBulkOperation(new BulkOperationEvent(bulkOperation(null, USER_ID)));
+
+    // Assert
+    verify(sinkOfTenantA).next(any());
+    verify(sinkOfTenantB).next(any());
+    verify(mockSink).next(any());
+  }
+
+  @Test
+  public void given_bulkOperationWithNoTenant_when_consumerIsNotOwner_should_notReceiveIt()
+      throws Exception {
+    // Arrange
+    FluxSink<Object> sinkOfTenantA = registerConsumerOfTenant("launcher-session-a", TENANT_ID);
+
+    // Act
+    streamService.listenBulkOperation(new BulkOperationEvent(bulkOperation(null, OTHER_USER_ID)));
+
+    // Assert
+    verify(sinkOfTenantA, never()).next(any());
+    verify(mockSink, never()).next(any());
+  }
+
   private static BulkOperation bulkOperation(String tenantId, String userId) {
     return new BulkOperation(
         "bulk-operation-id",
@@ -633,7 +756,7 @@ public class StreamServiceTest {
             mockUser, Optional.empty(), RESOURCE_ID, ResourceType.SCENARIO, Action.READ))
         .thenReturn(true);
 
-    Scenario scenario = ScenarioFixture.getScenario();
+    Scenario scenario = tenantlessScenario();
     scenario.setId(RESOURCE_ID);
 
     streamService.listenDatabaseUpdate(
@@ -644,6 +767,303 @@ public class StreamServiceTest {
     verify(permissionService, times(1))
         .hasPermission(mockUser, Optional.empty(), RESOURCE_ID, ResourceType.SCENARIO, Action.READ);
     verify(mockSink, times(2)).next(any());
+  }
+
+  // -- Marking clearance --
+  //
+  // Checked after the READ permission: a reader allowed to read assets still receives nothing about
+  // an asset carrying a marking they do not hold, deletions included (same reason as above). What
+  // an event shows each clearance is StreamVisibilityService's (StreamVisibilityServiceTest): here,
+  // how
+  // the stream applies it.
+
+  private static final MarkingCtx AMBER =
+      MarkingCtx.forMarkings(List.of("tlp-clear", "tlp-green", "tlp-amber"));
+
+  private void readerHolds(User user, MarkingCtx clearance) {
+    // In the tenant the event's markings are read in, the subject of its own test
+    when(streamClearanceService.clearanceFor(eq(user), any())).thenReturn(clearance);
+  }
+
+  /** Visible to every clearance but AMBER's, with no payload to filter. */
+  private StreamVisibility hiddenFromAmber() {
+    StreamVisibility visibility = mock(StreamVisibility.class);
+    when(visibility.visibleUnder(any())).thenReturn(true);
+    when(visibility.visibleUnder(AMBER)).thenReturn(false);
+    when(streamVisibilityService.visibilityOrUnresolved(any(), any())).thenReturn(visibility);
+    return visibility;
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {DATA_PERSIST, DATA_UPDATE, DATA_DELETE})
+  public void given_eventHiddenFromTheReader_should_sendNothing(String eventType) {
+    // Arrange
+    Endpoint endpoint = restrictedEndpoint();
+    stubRead(mockUser, endpoint, true);
+    hiddenFromAmber();
+    readerHolds(mockUser, AMBER);
+
+    // Act
+    streamService.listenDatabaseUpdate(
+        new BaseEvent(eventType, endpoint, mock(ObjectMapper.class)));
+
+    // Assert
+    verify(mockSink, never()).next(any());
+  }
+
+  @Test
+  public void given_markedEvent_should_serveEachReaderByTheirOwnClearance() throws Exception {
+    // Arrange
+    User admin = mock(User.class);
+    FluxSink<Object> adminSink = registerSecondConsumer(admin);
+    Endpoint endpoint = restrictedEndpoint();
+    stubRead(mockUser, endpoint, true);
+    stubRead(admin, endpoint, true);
+    hiddenFromAmber();
+    readerHolds(mockUser, AMBER);
+    readerHolds(admin, MarkingCtx.all());
+
+    // Act
+    streamService.listenDatabaseUpdate(
+        new BaseEvent(DATA_UPDATE, endpoint, mock(ObjectMapper.class)));
+
+    // Assert
+    verify(mockSink, never()).next(any());
+    verify(adminSink).next(any());
+    verify(streamVisibilityService, times(1)).visibilityOrUnresolved(any(), any());
+  }
+
+  @Test
+  public void given_markedAssetInATenant_should_readTheMarkingsAndClearanceInTheRowsTenant() {
+    // Arrange
+    Endpoint endpoint = restrictedEndpoint();
+    endpoint.setTenant(tenant(TENANT_ID));
+    when(permissionService.hasPermissionInTenant(
+            TxCtx.forTenant(TENANT_ID),
+            mockUser,
+            RESOURCE_ID,
+            endpoint.getPermissionResourceType(),
+            Action.READ))
+        .thenReturn(true);
+    hiddenFromAmber();
+    when(streamClearanceService.clearanceFor(mockUser, TENANT_ID)).thenReturn(AMBER);
+    BaseEvent event = new BaseEvent(DATA_UPDATE, endpoint, mock(ObjectMapper.class));
+
+    // Act
+    streamService.listenDatabaseUpdate(event);
+
+    // Assert
+    verify(streamVisibilityService).visibilityOrUnresolved(event, TENANT_ID);
+    verify(streamClearanceService).clearanceFor(mockUser, TENANT_ID);
+    verify(mockSink, never()).next(any());
+  }
+
+  @Test
+  public void given_unfilteredVisibility_should_readNeitherTheMarkingsNorTheClearance() {
+    // Arrange: StreamVisibilityServiceTest covers isFiltering() gating the read itself; here
+    // only the downstream effect of an unfiltered visibility on the stream matters.
+    Endpoint endpoint = restrictedEndpoint();
+    stubRead(mockUser, endpoint, true);
+    when(streamVisibilityService.visibilityOrUnresolved(any(), any()))
+        .thenReturn(StreamVisibility.UNFILTERED);
+
+    // Act
+    streamService.listenDatabaseUpdate(
+        new BaseEvent(DATA_UPDATE, endpoint, mock(ObjectMapper.class)));
+
+    // Assert
+    verify(mockSink).next(any());
+    verify(streamClearanceService, never()).clearanceFor(any(), any());
+  }
+
+  @Test
+  public void given_entityWithoutTenant_should_readItsMarkingsInTheEventsTenant() {
+    // Arrange: an expectation has no tenant of its own; its event keeps the tenant it was written
+    // in
+    PreventionInjectExpectation expectation = restrictedExpectation();
+    BaseEvent event = eventWrittenIn(TENANT_ID, expectation);
+
+    // Act
+    streamService.listenDatabaseUpdate(event);
+
+    // Assert
+    verify(streamVisibilityService).visibilityOrUnresolved(event, TENANT_ID);
+  }
+
+  @Test
+  public void given_entityWithoutTenant_should_resolveTheClearanceInTheEventsTenant() {
+    // Arrange: the default consumer has no tenant; the markings are read in the event's tenant
+    PreventionInjectExpectation expectation = restrictedExpectation();
+    stubRead(mockUser, expectation, true);
+    hiddenFromAmber();
+    BaseEvent event = eventWrittenIn(TENANT_ID, expectation);
+
+    // Act
+    streamService.listenDatabaseUpdate(event);
+
+    // Assert
+    verify(streamClearanceService).clearanceFor(mockUser, TENANT_ID);
+  }
+
+  @Test
+  public void given_entityWithoutTenantWrittenWithNoPin_should_reachNoConsumer() throws Exception {
+    // Arrange: a write whose transaction scope pins no tenant, read by a consumer of the default
+    // tenant and of another one
+    PreventionInjectExpectation expectation = restrictedExpectation();
+    allowEveryRead();
+    FluxSink<Object> sinkOfDefaultTenant =
+        registerConsumerOfTenant("session-default", Tenant.DEFAULT_TENANT_UUID);
+    FluxSink<Object> sinkOfTenantB = registerConsumerOfTenant("session-b", OTHER_TENANT_ID);
+    BaseEvent event = new BaseEvent(DATA_UPDATE, expectation, mock(ObjectMapper.class));
+
+    // Act
+    streamService.listenDatabaseUpdate(event);
+
+    // Assert
+    assertNull(event.getTenantId());
+    verify(sinkOfDefaultTenant, never()).next(any());
+    verify(sinkOfTenantB, never()).next(any());
+  }
+
+  @Test
+  public void given_entityWithoutTenantWrittenWithAPin_should_reachTheConsumersOfThatTenantOnly()
+      throws Exception {
+    // Arrange: a write whose transaction scope pins one tenant
+    PreventionInjectExpectation expectation = restrictedExpectation();
+    allowEveryRead();
+    FluxSink<Object> sinkOfTenantA = registerConsumerOfTenant("session-a", TENANT_ID);
+    FluxSink<Object> sinkOfTenantB = registerConsumerOfTenant("session-b", OTHER_TENANT_ID);
+    BaseEvent event = eventWrittenIn(TENANT_ID, expectation);
+
+    // Act
+    streamService.listenDatabaseUpdate(event);
+
+    // Assert
+    verify(sinkOfTenantA).next(any());
+    verify(sinkOfTenantB, never()).next(any());
+  }
+
+  private void allowEveryRead() {
+    lenient()
+        .when(permissionService.hasPermission(any(), any(), any(), any(), eq(Action.READ)))
+        .thenReturn(true);
+    lenient()
+        .when(permissionService.hasPermissionInTenant(any(), any(), any(), any(), eq(Action.READ)))
+        .thenReturn(true);
+  }
+
+  @Test
+  public void given_unfilteredEvent_should_notResolveTheReadersClearance() {
+    // Arrange
+    Endpoint endpoint = restrictedEndpoint();
+    stubRead(mockUser, endpoint, true);
+
+    // Act
+    streamService.listenDatabaseUpdate(
+        new BaseEvent(DATA_UPDATE, endpoint, mock(ObjectMapper.class)));
+
+    // Assert
+    verify(mockSink).next(any());
+    verify(streamClearanceService, never()).clearanceFor(any(), any());
+  }
+
+  @Test
+  public void given_markedEvent_when_readerCannotRead_should_notResolveTheReadersClearance() {
+    // Arrange
+    Endpoint endpoint = restrictedEndpoint();
+    denyRead(endpoint);
+    hiddenFromAmber();
+
+    // Act
+    streamService.listenDatabaseUpdate(
+        new BaseEvent(DATA_UPDATE, endpoint, mock(ObjectMapper.class)));
+
+    // Assert
+    verify(mockSink, never()).next(any());
+    verify(streamClearanceService, never()).clearanceFor(any(), any());
+  }
+
+  @Test
+  public void given_payloadToFilter_should_sendEachReaderTheirs() throws Exception {
+    // Arrange
+    ObjectMapper jsonMapper = useRealMapper();
+    User admin = mock(User.class);
+    FluxSink<Object> adminSink = registerSecondConsumer(admin);
+    Inject inject = InjectFixture.getDefaultInject();
+    inject.setId(RESOURCE_ID);
+    // The read checks are stubbed without a tenant, as for the tenantless scenario: the fixture
+    // carries a tenant of its own, so it is cleared here.
+    inject.setTenant(null);
+    stubRead(mockUser, inject, true);
+    stubRead(admin, inject, true);
+    StreamVisibility visibility = mock(StreamVisibility.class);
+    when(visibility.visibleUnder(any())).thenReturn(true);
+    when(visibility.filtersPayload()).thenReturn(true);
+    ObjectNode amberPayload = jsonMapper.createObjectNode().put("inject_title", "for amber");
+    when(visibility.payloadFor(AMBER)).thenReturn(amberPayload);
+    when(streamVisibilityService.visibilityOrUnresolved(any(), any())).thenReturn(visibility);
+    readerHolds(mockUser, AMBER);
+    readerHolds(admin, MarkingCtx.all());
+
+    // Act
+    streamService.listenDatabaseUpdate(new BaseEvent(DATA_UPDATE, inject, jsonMapper));
+
+    // Assert
+    assertEquals(
+        "for amber",
+        captureWireEvent(mockSink, jsonMapper).path("instance").path("inject_title").asText());
+    assertEquals(
+        inject.getTitle(),
+        captureWireEvent(adminSink, jsonMapper).path("instance").path("inject_title").asText());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {DATA_UPDATE, DATA_DELETE})
+  public void given_rowDeletedWithItsParent_should_sendItsIdOnlyOnDeletion(String eventType) {
+    // Arrange: the agents of a deleted endpoint, whose markings are gone with it
+    ObjectMapper jsonMapper = useRealMapper();
+    Agent agent = restrictedAgent();
+    stubRead(mockUser, agent, true);
+    StreamVisibility visibility = hiddenFromAmber();
+    when(visibility.parentDeleted()).thenReturn(true);
+    readerHolds(mockUser, AMBER);
+
+    // Act
+    streamService.listenDatabaseUpdate(new BaseEvent(eventType, agent, jsonMapper));
+
+    // Assert
+    if (DATA_UPDATE.equals(eventType)) {
+      verify(mockSink, never()).next(any());
+      return;
+    }
+    JsonNode wire = captureWireEvent(mockSink, jsonMapper);
+    assertEquals(DATA_DELETE, wire.path("event_type").asText());
+    assertEquals(jsonMapper.createObjectNode().put("agent_id", RESOURCE_ID), wire.path("instance"));
+  }
+
+  @Test
+  public void given_markingsThatCannotBeRead_should_reachOnlyUnrestrictedReaders()
+      throws Exception {
+    // Arrange
+    User admin = mock(User.class);
+    FluxSink<Object> adminSink = registerSecondConsumer(admin);
+    Endpoint endpoint = restrictedEndpoint();
+    stubRead(mockUser, endpoint, true);
+    stubRead(admin, endpoint, true);
+    // StreamVisibilityService.visibilityOrUnresolved() never throws: a read failure fails closed
+    // to unresolved() internally (see StreamVisibilityServiceTest).
+    when(streamVisibilityService.visibilityOrUnresolved(any(), any()))
+        .thenReturn(StreamVisibility.unresolved());
+    readerHolds(mockUser, AMBER);
+    readerHolds(admin, MarkingCtx.all());
+
+    // Act
+    streamService.listenDatabaseUpdate(
+        new BaseEvent(DATA_UPDATE, endpoint, mock(ObjectMapper.class)));
+
+    // Assert
+    verify(mockSink, never()).next(any());
+    verify(adminSink).next(any());
   }
 
   @Test
@@ -679,10 +1099,10 @@ public class StreamServiceTest {
             communication.getPermissionResourceType(),
             Action.READ))
         .thenReturn(true);
+    BaseEvent event = eventWrittenIn(TENANT_ID, communication);
 
     // Act
-    streamService.listenDatabaseUpdate(
-        new BaseEvent(DATA_UPDATE, communication, mock(ObjectMapper.class)));
+    streamService.listenDatabaseUpdate(event);
 
     // Assert
     verify(sink).next(any());
@@ -740,6 +1160,219 @@ public class StreamServiceTest {
 
     // Assert
     assertFalse(visible);
+  }
+
+  private static BaseEvent eventWrittenIn(String tenantId, Base row) {
+    return eventWrittenIn(tenantId, row, mock(ObjectMapper.class));
+  }
+
+  /** The event of a write whose transaction scope pins {@code tenantId}. */
+  private static BaseEvent eventWrittenIn(String tenantId, Base row, ObjectMapper jsonMapper) {
+    TransactionSynchronizationManager.initSynchronization();
+    TransactionSynchronizationManager.setActualTransactionActive(true);
+    try {
+      TransactionTenantScope.write(mock(EntityManager.class, RETURNS_DEEP_STUBS), tenantId);
+      return new BaseEvent(DATA_UPDATE, row, jsonMapper);
+    } finally {
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED));
+      TransactionSynchronizationManager.clear();
+    }
+  }
+
+  @Test
+  public void given_rowWithoutTenantColumn_when_writtenInTheConsumersTenant_should_beVisible()
+      throws Exception {
+    // Arrange
+    Communication communication = new Communication();
+    communication.setId(RESOURCE_ID);
+    BaseEvent event = eventWrittenIn(TENANT_ID, communication);
+
+    // Act
+    boolean visible = invokeIsVisibleForTenant(event, TENANT_ID);
+
+    // Assert
+    assertTrue(visible);
+  }
+
+  @Test
+  public void given_rowWithoutTenantColumn_when_writtenInAnotherTenant_should_notBeVisible()
+      throws Exception {
+    // Arrange
+    Communication communication = new Communication();
+    communication.setId(RESOURCE_ID);
+    BaseEvent event = eventWrittenIn(OTHER_TENANT_ID, communication);
+
+    // Act
+    boolean visible = invokeIsVisibleForTenant(event, TENANT_ID);
+
+    // Assert
+    assertFalse(visible);
+  }
+
+  @Test
+  public void given_tenantRow_when_writtenInAnotherTenant_should_beVisible() throws Exception {
+    // Arrange: a tenant is a platform row, shown to the platform screens of every tenant
+    BaseEvent event = eventWrittenIn(OTHER_TENANT_ID, new Tenant(RESOURCE_ID));
+
+    // Act
+    boolean visible = invokeIsVisibleForTenant(event, TENANT_ID);
+
+    // Assert
+    assertTrue(visible);
+  }
+
+  @Test
+  public void given_rowOfOneUser_when_writtenInAnotherTenant_should_beVisible() throws Exception {
+    // Arrange: a row of one user goes to that user alone, whatever the tenant of the stream
+    NewsFeedItem item = new NewsFeedItem();
+    item.setId(RESOURCE_ID);
+    BaseEvent event = eventWrittenIn(OTHER_TENANT_ID, item);
+
+    // Act
+    boolean visible = invokeIsVisibleForTenant(event, TENANT_ID);
+
+    // Assert
+    assertTrue(visible);
+  }
+
+  static Stream<Base> platformRowsOfNoTenant() {
+    return Stream.of(
+        new UserEvent(),
+        new CatalogConnector(),
+        new CatalogConnectorConfiguration(),
+        new CatalogConnectorInjectorContract());
+  }
+
+  @ParameterizedTest
+  @MethodSource("platformRowsOfNoTenant")
+  public void given_platformRow_when_writtenInAnotherTenant_should_beVisible(Base row)
+      throws Exception {
+    // Arrange: a row of the platform reaches the consumers of every tenant
+    BaseEvent event = eventWrittenIn(OTHER_TENANT_ID, row);
+
+    // Act
+    boolean visible = invokeIsVisibleForTenant(event, TENANT_ID);
+
+    // Assert
+    assertTrue(visible);
+  }
+
+  @Test
+  public void given_rowOfOneUser_when_writtenInAnotherTenant_should_reachItsOwnerAlone()
+      throws Exception {
+    // Arrange: the owner and another user, both consumers of a tenant the row is not written in
+    FluxSink<Object> ownerSink = registerTenantConsumer(TENANT_ID);
+    FluxSink<Object> otherUserSink = mock(FluxSink.class);
+    OpenAEVPrincipal otherUser = mock(OpenAEVPrincipal.class);
+    when(otherUser.getId()).thenReturn(OTHER_USER_ID);
+    consumersOf(streamService)
+        .put(OTHER_SESSION_ID, buildStreamConsumer(otherUser, TENANT_ID, otherUserSink));
+    User owner = new User();
+    owner.setId(USER_ID);
+    NewsFeedItem item = new NewsFeedItem();
+    item.setId(RESOURCE_ID);
+    item.setUser(owner);
+    BaseEvent event = eventWrittenIn(OTHER_TENANT_ID, item);
+
+    // Act
+    streamService.listenDatabaseUpdate(event);
+
+    // Assert
+    verify(ownerSink).next(any());
+    verify(otherUserSink, never()).next(any());
+  }
+
+  /**
+   * The event of {@code row} built on a request whose transaction scope holds two tenants and pins
+   * none: a short route with no header, for a caller in several tenants.
+   */
+  private static BaseEvent eventOfARequestScopedToTwoTenants(Base row) {
+    RequestContextHolder.setRequestAttributes(
+        new ServletRequestAttributes(new MockHttpServletRequest()));
+    TransactionSynchronizationManager.initSynchronization();
+    TransactionSynchronizationManager.setActualTransactionActive(true);
+    try {
+      TransactionTenantScope.write(
+          mock(EntityManager.class, RETURNS_DEEP_STUBS), TENANT_ID + "," + OTHER_TENANT_ID);
+      return new BaseEvent(DATA_UPDATE, row, mock(ObjectMapper.class));
+    } finally {
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED));
+      TransactionSynchronizationManager.clear();
+      RequestContextHolder.resetRequestAttributes();
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {TENANT_ID, OTHER_TENANT_ID})
+  public void given_rowWithoutTenantColumn_when_writtenOnARequestOfTwoTenants_should_notBeVisible(
+      String consumerTenantId) throws Exception {
+    // Arrange: a consumer of each of the two tenants of the scope
+    Communication communication = new Communication();
+    communication.setId(RESOURCE_ID);
+    BaseEvent event = eventOfARequestScopedToTwoTenants(communication);
+
+    // Act
+    boolean visible = invokeIsVisibleForTenant(event, consumerTenantId);
+
+    // Assert
+    assertFalse(visible);
+  }
+
+  @Test
+  public void given_platformRow_when_writtenOnARequestOfTwoTenants_should_beVisible()
+      throws Exception {
+    // Arrange
+    BaseEvent event = eventOfARequestScopedToTwoTenants(new CatalogConnector());
+
+    // Act
+    boolean visible = invokeIsVisibleForTenant(event, OTHER_TENANT_ID);
+
+    // Assert
+    assertTrue(visible);
+  }
+
+  @Test
+  public void
+      given_rowWithoutTenantColumn_when_writtenOnARequestOfTwoTenants_should_reachAConsumerWithNoTenant()
+          throws Exception {
+    // Arrange
+    Communication communication = new Communication();
+    communication.setId(RESOURCE_ID);
+    BaseEvent event = eventOfARequestScopedToTwoTenants(communication);
+
+    // Act
+    boolean visible = invokeIsVisibleForTenant(event, null);
+
+    // Assert
+    assertTrue(visible);
+  }
+
+  @Test
+  public void given_rowOfOneUser_when_writtenOnARequestOfTwoTenants_should_reachItsOwner()
+      throws Exception {
+    // Arrange
+    FluxSink<Object> ownerSink = registerTenantConsumer(OTHER_TENANT_ID);
+    User owner = new User();
+    owner.setId(USER_ID);
+    NewsFeedItem item = new NewsFeedItem();
+    item.setId(RESOURCE_ID);
+    item.setUser(owner);
+    BaseEvent event = eventOfARequestScopedToTwoTenants(item);
+
+    // Act
+    streamService.listenDatabaseUpdate(event);
+
+    // Assert
+    verify(ownerSink).next(any());
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> consumersOf(StreamService service) throws Exception {
+    Field consumersField = StreamService.class.getDeclaredField("consumers");
+    consumersField.setAccessible(true);
+    return (Map<String, Object>) consumersField.get(service);
   }
 
   @Test
@@ -800,6 +1433,8 @@ public class StreamServiceTest {
     AttackPathVersionEvent payload = (AttackPathVersionEvent) sent.data();
     assertEquals(SIMULATION_ID, payload.simulationId());
     assertEquals(42L, payload.version());
+    // The check reads the grants of the consumer's tenant, not the default tenant.
+    verify(permissionService).rightsIn(mockUser, TENANT_ID);
 
     // And on the wire: exactly the two notification fields. Asserted on the serialized form, not on
     // the record's accessors, because the invariant that matters is that the routing tenant never

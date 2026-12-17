@@ -9,6 +9,7 @@ import io.openaev.api.autonomous.dto.CapabilityResolution;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.rest.inject.service.InjectAssistantService;
+import io.openaev.service.UserService;
 import io.openaev.service.autonomous.CapabilityResolverService;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.InjectorFixture;
@@ -48,6 +49,7 @@ class AutomaticSelectionApprovalTest extends IntegrationTest {
   @Autowired private InjectorContractFixture injectorContractFixture;
   @Autowired private InjectorContractRepository injectorContractRepository;
   @Autowired private CapabilityResolverService capabilityResolverService;
+  @Autowired private UserService userService;
 
   @BeforeEach
   void beforeEach() {
@@ -164,7 +166,8 @@ class AutomaticSelectionApprovalTest extends IntegrationTest {
       // -- ACT --
       Set<String> found =
           injectorContractRepository
-              .findInjectorContractsByVulnerabilityIdIn(Set.of(cve.toLowerCase()), 5)
+              .findInjectorContractsByVulnerabilityIdIn(
+                  Set.of(cve.toLowerCase()), 5, Tenant.DEFAULT_TENANT_UUID)
               .stream()
               .map(InjectorContract::getId)
               .collect(Collectors.toSet());
@@ -213,7 +216,9 @@ class AutomaticSelectionApprovalTest extends IntegrationTest {
       Payload approved = payload(Payload.PAYLOAD_APPROVAL_STATUS.APPROVED);
       InjectorContract uninstalled =
           contract(approved).withVulnerability(vulnerability).persist().get();
-      approved.getIdentity().setUninstalled(true);
+      // A catalogue payload whose identity no longer has a latest version is uninstalled.
+      approved.getIdentity().setRepository("filigran");
+      approved.getIdentity().setLatestVersion(null);
 
       // -- ACT --
       Set<String> found = vulnerabilityContracts(cve);
@@ -224,7 +229,8 @@ class AutomaticSelectionApprovalTest extends IntegrationTest {
 
     private Set<String> vulnerabilityContracts(String cve) {
       return injectorContractRepository
-          .findInjectorContractsByVulnerabilityIdIn(Set.of(cve.toLowerCase()), 5)
+          .findInjectorContractsByVulnerabilityIdIn(
+              Set.of(cve.toLowerCase()), 5, Tenant.DEFAULT_TENANT_UUID)
           .stream()
           .map(InjectorContract::getId)
           .collect(Collectors.toSet());
@@ -255,7 +261,7 @@ class AutomaticSelectionApprovalTest extends IntegrationTest {
       query.setTechniques(List.of(technique));
 
       // -- ACT --
-      CapabilityReport report = capabilityResolverService.resolve(query);
+      CapabilityReport report = capabilityResolverService.resolve(userService.currentUser(), query);
 
       // -- ASSERT --
       Set<String> offered =

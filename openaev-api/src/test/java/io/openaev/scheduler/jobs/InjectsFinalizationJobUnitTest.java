@@ -443,4 +443,69 @@ class InjectsFinalizationJobUnitTest {
       assertEquals(CollectExecutionStatus.COMPLETED, saved.get(0).getCollectExecutionStatus());
     }
   }
+
+  @Nested
+  @DisplayName("isPastEffectiveThreshold (#9415)")
+  class EffectiveThresholdTests {
+
+    private final Instant now = Instant.parse("2026-12-05T12:00:00Z");
+
+    private Inject pendingInjectSentMinutesAgo(long minutes, Integer override, Integer contract) {
+      Inject inject = new Inject();
+      inject.setExecutionThresholdMinutes(override);
+      if (contract != null) {
+        InjectorContract injectorContract = new InjectorContract();
+        injectorContract.setExecutionThresholdMinutes(contract);
+        inject.setInjectorContract(injectorContract);
+      }
+      InjectStatus status = new InjectStatus();
+      status.setName(ExecutionStatus.PENDING);
+      status.setTrackingSentDate(now.minusSeconds(minutes * 60));
+      inject.setStatus(status);
+      return inject;
+    }
+
+    @Test
+    @DisplayName("inject with override 60 is not finalized at 11 minutes")
+    void overrideKeepsInjectPending() {
+      assertFalse(
+          InjectsFinalizationJob.isPastEffectiveThreshold(
+              pendingInjectSentMinutesAgo(11, 60, null), 10, now));
+    }
+
+    @Test
+    @DisplayName("inject without override is finalized at 11 minutes with platform 10")
+    void platformValueApplies() {
+      Inject inject = pendingInjectSentMinutesAgo(11, null, null);
+      assertTrue(InjectsFinalizationJob.isPastEffectiveThreshold(inject, 10, now));
+      assertEquals(10, inject.effectiveExecutionThresholdMinutes(10));
+    }
+
+    @Test
+    @DisplayName("contract default applies when the inject has no override")
+    void contractDefaultApplies() {
+      Inject inject = pendingInjectSentMinutesAgo(11, null, 30);
+      assertFalse(InjectsFinalizationJob.isPastEffectiveThreshold(inject, 10, now));
+      assertEquals(30, inject.effectiveExecutionThresholdMinutes(10));
+      assertTrue(
+          InjectsFinalizationJob.isPastEffectiveThreshold(
+              pendingInjectSentMinutesAgo(31, null, 30), 10, now));
+    }
+
+    @Test
+    @DisplayName("inject override wins over the contract default")
+    void injectOverrideWinsOverContract() {
+      Inject inject = pendingInjectSentMinutesAgo(6, 5, 30);
+      assertEquals(5, inject.effectiveExecutionThresholdMinutes(10));
+      assertTrue(InjectsFinalizationJob.isPastEffectiveThreshold(inject, 10, now));
+    }
+
+    @Test
+    @DisplayName("inject never sent is not finalized")
+    void notSentIsNotFinalized() {
+      Inject inject = pendingInjectSentMinutesAgo(11, null, null);
+      inject.getStatus().orElseThrow().setTrackingSentDate(null);
+      assertFalse(InjectsFinalizationJob.isPastEffectiveThreshold(inject, 10, now));
+    }
+  }
 }

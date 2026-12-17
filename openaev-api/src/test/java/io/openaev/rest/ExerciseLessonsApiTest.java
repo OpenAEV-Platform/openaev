@@ -12,7 +12,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.LessonsCategory;
 import io.openaev.database.model.Team;
@@ -30,7 +31,9 @@ import io.openaev.service.MailingService;
 import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RabbitMQTestListener;
+import io.openaev.utilstest.RowTenantScope;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +57,8 @@ public class ExerciseLessonsApiTest extends IntegrationTest {
   static User USER;
 
   @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
+  @Autowired private RowTenantScope rowTenantScope;
+  @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private MockMvc mvc;
   @Autowired private ExerciseService exerciseService;
   @Autowired private ExerciseRepository exerciseRepository;
@@ -67,8 +72,8 @@ public class ExerciseLessonsApiTest extends IntegrationTest {
   @BeforeEach
   void beforeEach() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    managerFactory.getManager(TenantContext.getCurrentTenant()).monitorIntegrations();
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    managerFactory.getManager(Tenant.DEFAULT_TENANT_UUID).monitorIntegrations();
   }
 
   @BeforeAll
@@ -78,29 +83,28 @@ public class ExerciseLessonsApiTest extends IntegrationTest {
 
   @AfterAll
   void afterAll() {
-    this.lessonsCategoryRepository.delete(LESSONCATEGORY);
-    this.exerciseRepository.delete(EXERCISE);
-    this.teamRepository.delete(TEAM);
-    this.userRepository.delete(USER);
+    // The class's rows were committed in the default tenant: delete them in its scope.
+    rowTenantScope.write(
+        Tenant.DEFAULT_TENANT_UUID,
+        () -> {
+          this.lessonsCategoryRepository.delete(LESSONCATEGORY);
+          this.exerciseRepository.delete(EXERCISE);
+          this.teamRepository.delete(TEAM);
+          this.userRepository.delete(USER);
+        });
   }
 
   private LessonsCategory getLessonCategory() {
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, so this
-    // class-wide fixture names the default tenant explicitly rather than relying on it.
-    TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
-    try {
-      USER = this.userRepository.save(getUser());
-      TEAM = teamRepository.save(getTeam(USER, "My team", false));
-      EXERCISE = this.exerciseService.createExercise(getExercise(List.of(TEAM)));
-      return this.lessonsCategoryRepository.save(getLessonsCategory(EXERCISE, List.of(TEAM)));
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    // The fixtures build the class-wide rows in the default tenant.
+    USER = this.userRepository.save(getUser());
+    TEAM = teamRepository.save(getTeam(USER, "My team", false));
+    EXERCISE = this.exerciseService.createExercise(getExercise(List.of(TEAM)));
+    return this.lessonsCategoryRepository.save(getLessonsCategory(EXERCISE, List.of(TEAM)));
   }
 
   @DisplayName("Send surveys for exercise lessons")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void sendExerciseLessonsTest() throws Exception {
 
     // -- PREPARE --
@@ -121,11 +125,11 @@ public class ExerciseLessonsApiTest extends IntegrationTest {
         .andExpect(status().is2xxSuccessful());
 
     // -- ASSERT --
-    verify(mailingService)
-        .sendEmail(
-            lessonSubject,
-            lessonBody,
-            List.of(user),
-            exerciseRepository.findById(EXERCISE.getId()));
+    // The exercise is read in the scope of the tenant that owns it, as the request read it.
+    Optional<Exercise> exercise =
+        tenantTx.execute(
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+            () -> exerciseRepository.findById(EXERCISE.getId()));
+    verify(mailingService).sendEmail(lessonSubject, lessonBody, List.of(user), exercise);
   }
 }

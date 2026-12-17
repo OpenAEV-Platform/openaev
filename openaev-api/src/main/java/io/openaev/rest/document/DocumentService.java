@@ -6,9 +6,9 @@ import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.model.hash.FileFingerprint;
 import io.openaev.database.raw.RawDocument;
 import io.openaev.database.repository.*;
 import io.openaev.injectors.challenge.model.ChallengeContent;
@@ -20,7 +20,9 @@ import io.openaev.utils.TxCtxScopeUtils;
 import jakarta.annotation.Resource;
 import jakarta.validation.constraints.NotBlank;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
@@ -30,7 +32,6 @@ import java.util.Set;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.commons.io.FilenameUtils;
 import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
@@ -51,7 +52,6 @@ public class DocumentService {
   private final TagRepository tagRepository;
   private final ReportingGenerationRepository reportingGenerationRepository;
   private final FileService fileService;
-  private final AmbientTenantBridge ambientTenantBridge;
 
   // -- CRUD --
 
@@ -59,6 +59,23 @@ public class DocumentService {
     return documentRepository
         .findById(documentId)
         .orElseThrow(() -> new ElementNotFoundException("Document not found"));
+  }
+
+  /**
+   * Same as {@link #document(String)}, resolved within the given tenant: a document id named in a
+   * request body resolves only within {@code tenantId}, so an id of another tenant is treated like
+   * an unknown id.
+   */
+  public Document documentInTenant(
+      @NotBlank final String documentId, @NotBlank final String tenantId) {
+    return documentRepository
+        .findByIdInTenant(documentId, tenantId)
+        .orElseThrow(() -> new ElementNotFoundException("Document not found"));
+  }
+
+  /** The first document of {@code tenantId}, by id, whose file is stored under {@code target}. */
+  public Optional<Document> findInTenantByTarget(String target, String tenantId) {
+    return documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(target, tenantId);
   }
 
   /**
@@ -81,39 +98,23 @@ public class DocumentService {
       DocumentCreateInput input,
       String tenantId)
       throws Exception {
-    // Simulations and scenarios are still scoped by the ambient tenant, which may differ from the
-    // write tenant: resolve the ids the caller supplies in the write tenant, so the document is
-    // only bound to parents of its own tenant.
-    return ambientTenantBridge.callInTenantChecked(
-        tenantId,
-        () -> upsertInTenant(fileName, fileIS, fileSize, fileContentType, input, tenantId));
-  }
-
-  private Document upsertInTenant(
-      String fileName,
-      InputStream fileIS,
-      long fileSize,
-      String fileContentType,
-      DocumentCreateInput input,
-      String tenantId)
-      throws Exception {
     fileName = sanitizeFileName(fileName);
     byte[] content = fileIS.readAllBytes();
     String extension = FilenameUtils.getExtension(fileName);
-    String fileTarget = DigestUtils.md5Hex(new ByteArrayInputStream(content)) + "." + extension;
-    // Scope both duplicate lookups to the resolved write tenant: an unscoped lookup runs under the
-    // ambient tenant filter, so on the header route an upsert scoped to B would find and mutate the
-    // default tenant's document with the same bytes or name.
-    Optional<Document> targetDocument =
-        documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(fileTarget, tenantId);
+    FileFingerprint fingerprint = FileFingerprint.of(content, extension);
+    String fileTarget = fingerprint.storageName();
+    // Both duplicate lookups name the write tenant: the same bytes or name in another tenant of the
+    // request scope is another document.
+    Optional<Document> targetDocument = findInTenantByTarget(fileTarget, tenantId);
     // Document already exists by hash
     if (targetDocument.isPresent()) {
       Document document = targetDocument.get();
+      document.describeFile(fingerprint);
       // Compute exercises
       if (!document.getExercises().isEmpty()) {
         Set<Exercise> exercises = new HashSet<>(document.getExercises());
         List<Exercise> inputExercises =
-            fromIterable(exerciseRepository.findAllById(input.getExerciseIds()));
+            fromIterable(exerciseRepository.findAllByIdInTenant(input.getExerciseIds(), tenantId));
         exercises.addAll(inputExercises);
         document.setExercises(exercises);
       }
@@ -121,13 +122,14 @@ public class DocumentService {
       if (!document.getScenarios().isEmpty()) {
         Set<Scenario> scenarios = new HashSet<>(document.getScenarios());
         List<Scenario> inputScenarios =
-            fromIterable(scenarioRepository.findAllById(input.getScenarioIds()));
+            fromIterable(scenarioRepository.findAllByIdInTenant(input.getScenarioIds(), tenantId));
         scenarios.addAll(inputScenarios);
         document.setScenarios(scenarios);
       }
       // Compute tags
       Set<Tag> tags = new HashSet<>(document.getTags());
-      List<Tag> inputTags = fromIterable(tagRepository.findAllById(input.getTagIds()));
+      List<Tag> inputTags =
+          fromIterable(tagRepository.findAllByIdInTenant(input.getTagIds(), tenantId));
       tags.addAll(inputTags);
       document.setTags(tags);
       return save(document);
@@ -136,6 +138,8 @@ public class DocumentService {
           documentRepository.findFirstByNameAndTenantIdOrderByIdAsc(fileName, tenantId);
       if (existingDocument.isPresent()) {
         Document document = existingDocument.get();
+        // A generated report is read-only here: an upsert by name must not replace its content.
+        assertNotReportingGenerationOutput(document.getId());
         // Update doc: store the new bytes under the existing row's tenant so the object stays
         // co-located with the row that points at it, regardless of the ambient scope.
         fileService.uploadFile(
@@ -144,13 +148,15 @@ public class DocumentService {
             new ByteArrayInputStream(content),
             fileSize,
             fileContentType);
+        document.setTarget(fileTarget);
         document.setDescription(input.getDescription());
 
         // Compute exercises
         if (!document.getExercises().isEmpty()) {
           Set<Exercise> exercises = new HashSet<>(document.getExercises());
           List<Exercise> inputExercises =
-              fromIterable(exerciseRepository.findAllById(input.getExerciseIds()));
+              fromIterable(
+                  exerciseRepository.findAllByIdInTenant(input.getExerciseIds(), tenantId));
           exercises.addAll(inputExercises);
           document.setExercises(exercises);
         }
@@ -158,13 +164,15 @@ public class DocumentService {
         if (!document.getScenarios().isEmpty()) {
           Set<Scenario> scenarios = new HashSet<>(document.getScenarios());
           List<Scenario> inputScenarios =
-              fromIterable(scenarioRepository.findAllById(input.getScenarioIds()));
+              fromIterable(
+                  scenarioRepository.findAllByIdInTenant(input.getScenarioIds(), tenantId));
           scenarios.addAll(inputScenarios);
           document.setScenarios(scenarios);
         }
         // Compute tags
         Set<Tag> tags = new HashSet<>(document.getTags());
-        List<Tag> inputTags = fromIterable(tagRepository.findAllById(input.getTagIds()));
+        List<Tag> inputTags =
+            fromIterable(tagRepository.findAllByIdInTenant(input.getTagIds(), tenantId));
         tags.addAll(inputTags);
         document.setTags(tags);
         return save(document);
@@ -173,18 +181,21 @@ public class DocumentService {
             tenantId, fileTarget, new ByteArrayInputStream(content), fileSize, fileContentType);
         Document document = new Document();
         document.setTenant(new Tenant(tenantId));
-        document.setTarget(fileTarget);
+        document.describeFile(fingerprint);
         document.setName(fileName);
         document.setDescription(input.getDescription());
         if (!input.getExerciseIds().isEmpty()) {
           document.setExercises(
-              iterableToSet(exerciseRepository.findAllById(input.getExerciseIds())));
+              iterableToSet(
+                  exerciseRepository.findAllByIdInTenant(input.getExerciseIds(), tenantId)));
         }
         if (!input.getScenarioIds().isEmpty()) {
           document.setScenarios(
-              iterableToSet(scenarioRepository.findAllById(input.getScenarioIds())));
+              iterableToSet(
+                  scenarioRepository.findAllByIdInTenant(input.getScenarioIds(), tenantId)));
         }
-        document.setTags(iterableToSet(tagRepository.findAllById(input.getTagIds())));
+        document.setTags(
+            iterableToSet(tagRepository.findAllByIdInTenant(input.getTagIds(), tenantId)));
         document.setType(fileContentType);
         return save(document);
       }
@@ -303,15 +314,11 @@ public class DocumentService {
     List<Document> documents = documentRepository.removeById(documentId);
 
     // Remove document from minio (best-effort: a missing file must not fail the row deletion).
-    // Delete the object under the tenant that owns the removed row, not the ambient path: on the
-    // header route the ambient tenant may differ from the row's, and deleting through the ambient
-    // path would leave the real object behind while removing a same-hash object of another tenant.
     documents.forEach(
         documentToRemove -> {
           try {
-            Tenant tenant = documentToRemove.getTenant();
-            String tenantId = tenant == null ? null : tenant.getId();
-            fileService.deleteFile(tenantId, documentToRemove.getTarget());
+            fileService.deleteFile(
+                documentToRemove.getTenant().getId(), documentToRemove.getTarget());
           } catch (Exception e) {
             log.warn(
                 "File already removed or not found in minio: {}", documentToRemove.getTarget(), e);
@@ -410,5 +417,28 @@ public class DocumentService {
 
   public Document save(Document document) {
     return documentRepository.save(document);
+  }
+
+  public InputStream openFile(Document document, String owningTenantId) {
+    return fileService
+        .getFile(document, owningTenantId)
+        .orElseThrow(() -> new ElementNotFoundException("File not found"));
+  }
+
+  /** The hash of the document's bytes, read once from storage and kept; empty when unreadable. */
+  public Optional<String> contentHash(Document document) {
+    if (document.getContentHash() == null) {
+      Optional<InputStream> file = fileService.getFile(document, document.getTenant().getId());
+      if (file.isEmpty()) {
+        return Optional.empty();
+      }
+      try (InputStream content = file.get()) {
+        document.setContentHash(FileFingerprint.contentHashOf(content));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+      save(document);
+    }
+    return Optional.of(document.getContentHash());
   }
 }

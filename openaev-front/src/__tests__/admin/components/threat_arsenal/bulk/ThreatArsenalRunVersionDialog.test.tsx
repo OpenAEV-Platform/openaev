@@ -5,7 +5,7 @@ import ThreatArsenalRunVersionDialog from '../../../../../admin/components/threa
 import { type PayloadVersionOutput, type ThreatArsenalAction } from '../../../../../utils/api-types';
 
 const mockFetchVersions = vi.fn();
-vi.mock('../../../../../actions/threat_arsenals/threatArsenal-version-actions', () => ({ fetchThreatArsenalVersions: (...args: unknown[]) => mockFetchVersions(...args) }));
+vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({ fetchThreatArsenalVersions: (...args: unknown[]) => mockFetchVersions(...args) }));
 vi.mock('../../../../../components/i18n', () => ({
   useFormatter: () => ({
     t: (value: string) => value,
@@ -19,9 +19,9 @@ const action: ThreatArsenalAction = {
   action_attack_patterns_ids: [],
   action_domains_ids: [],
   action_labels: { en: 'Whoami' },
+  action_grant_resource_id: 'v3',
   action_payload: {
     payload_id: 'payload-v3',
-    payload_version: '3.0.0',
     payload_approval_status: 'PENDING',
   },
 };
@@ -30,10 +30,11 @@ const version = (id: string, number: string, status: PayloadVersionOutput['paylo
   payload_id: `payload-${id}`,
   payload_action_id: id,
   payload_version: number,
-  payload_installed: true,
+  payload_is_latest: false,
+  payload_older_versions_kept: false,
+  payload_revoked_by_catalogue: false,
   payload_revoked: false,
   payload_approval_status: status,
-  payload_usage_count: 0,
 });
 
 describe('ThreatArsenalRunVersionDialog', () => {

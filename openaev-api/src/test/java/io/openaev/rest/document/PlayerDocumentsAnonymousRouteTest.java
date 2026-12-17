@@ -2,13 +2,11 @@ package io.openaev.rest.document;
 
 import static io.openaev.api.url_access_token.UrlAccessTokenApi.URL_ACCESS_COOKIE_NAME;
 import static org.hamcrest.Matchers.hasItem;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +24,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -47,20 +44,18 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  *       turns it into the router basename and {@code buildTenantApiPath} prefixes every API call
  *       with it. Everything is visible.
  *   <li>the default tenant in the path, which is what the SPA falls back to when the browser URL
- *       carries no tenant segment. The simulation itself is resolved through the ambient tenant, so
- *       the page is refused before any document or challenge is read. This predates the activation
- *       of {@code documents}: the lookup is the v1 one and {@code exercises} is not active.
+ *       carries no tenant segment. The simulation itself is resolved in the request's tenant scope,
+ *       here the default tenant, so the page is refused before any document or challenge is read.
  *   <li>the non-prefixed route, which the SPA never produces and only a direct client reaches. No
- *       tenant is named, the scope is empty and an active table reads nothing. {@code challenges}
- *       accepted exactly this at its own activation, pinned by {@code
- *       SimulationChallengeApiPlayerLegacyRouteTest}.
+ *       tenant is named, so the simulation is resolved in the default tenant and the page is
+ *       refused the same way. {@code challenges} accepted an empty legacy route at its own
+ *       activation, pinned by {@code SimulationChallengeApiPlayerLegacyRouteTest}.
  * </ul>
  *
  * <p>Not {@code @Transactional}: the rows are committed through an auto-committing {@link
  * JdbcTemplate} so every read of the request is a statement the inspector rewrites, and removed on
  * teardown.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=challenges,documents")
 @DisplayName("Anonymous player pages of a non-default tenant, challenges and documents active")
 class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
 
@@ -99,13 +94,6 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
     String playerId = seedPlayerOfTheSimulation();
     challengeId = seedChallengeExpectation(playerId);
     rawToken = seedUrlAccessToken(playerId);
-    // Production has no ambient tenant on the non-prefixed route, where it falls back to the
-    // default one. Nothing in this class sets one, but a leftover would decide the outcome.
-    TenantContext.clearCurrentTenant();
-    assertEquals(
-        DEFAULT_TENANT,
-        TenantContext.getCurrentTenant(),
-        "the ambient tenant must be the default one, as it is outside a tenant-prefixed request");
   }
 
   @AfterEach
@@ -115,7 +103,6 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
       jdbc.update("DELETE FROM " + row[0] + " WHERE " + row[1] + " = ?", row[2]);
     }
     seededRows.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -164,12 +151,12 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given a simulation of tenant B, when the challenges are listed under the default tenant, then none is visible")
-    void given_simulationOfTenantB_should_showNoChallengeUnderTheDefaultTenant() throws Exception {
+        "given a simulation of tenant B, when the challenges are listed under the default tenant, then the simulation is not found")
+    void given_simulationOfTenantB_should_notFindTheSimulationUnderTheDefaultTenant()
+        throws Exception {
       // -- ACT & ASSERT --
       asPlayer(get(SIMULATION_CHALLENGES, DEFAULT_TENANT, exerciseId))
-          .andExpect(status().isOk())
-          .andExpect(jsonPath("$.exercise_challenges").isEmpty());
+          .andExpect(status().isNotFound());
     }
   }
 
@@ -188,12 +175,10 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given a simulation of tenant B, when the challenges are listed with no tenant named, then none is visible")
-    void given_simulationOfTenantB_should_showNoChallengeWithNoTenantNamed() throws Exception {
+        "given a simulation of tenant B, when the challenges are listed with no tenant named, then the simulation is not found")
+    void given_simulationOfTenantB_should_notFindTheSimulationWithNoTenantNamed() throws Exception {
       // -- ACT & ASSERT --
-      asPlayer(get(LEGACY_SIMULATION_CHALLENGES, exerciseId))
-          .andExpect(status().isOk())
-          .andExpect(jsonPath("$.exercise_challenges").isEmpty());
+      asPlayer(get(LEGACY_SIMULATION_CHALLENGES, exerciseId)).andExpect(status().isNotFound());
     }
   }
 
@@ -218,8 +203,7 @@ class PlayerDocumentsAnonymousRouteTest extends IntegrationTest {
   private String seedExercise() {
     String id = UUID.randomUUID().toString();
     jdbc.update(
-        "INSERT INTO exercises (exercise_id, exercise_name, exercise_mail_from, tenant_id)"
-            + " VALUES (?, ?, 'noreply@openaev.io', ?)",
+        "INSERT INTO exercises (exercise_id, exercise_name, tenant_id) VALUES (?, ?, ?)",
         id,
         "player-anon-" + id,
         tenantB);

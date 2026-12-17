@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.Capability;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -17,7 +18,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,11 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
  * because every case there runs with {@code isAdmin = true}, which short-circuits the capability
  * checks and could in principle mask an isolation model that only held for admins.
  */
+@CoversTenantIsolation("autonomous_runs")
 @Transactional
-@TestPropertySource(
-    properties = {
-      "openaev.tenant.active-tables=autonomous_runs,autonomous_events,autonomous_directives"
-    })
 @WithMockUser(isAdmin = false)
 @DisplayName("autonomous run isolation holds for a non-admin spanning two tenants")
 class AutonomousRunNonAdminIsolationTest extends IntegrationTest {

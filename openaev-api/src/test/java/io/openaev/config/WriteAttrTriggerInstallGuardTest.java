@@ -5,7 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,21 @@ import org.junit.jupiter.api.Test;
  */
 @DisplayName("Write-attribution trigger install guard")
 class WriteAttrTriggerInstallGuardTest {
+
+  /** Marks the failures these tests force, so the cleanup discards them and nothing else. */
+  private static final String FORCED = "forced by the install guard test " + UUID.randomUUID();
+
+  private static final String UNREACHABLE = "database unreachable (" + FORCED + ")";
+  private static final String DENIED = "permission denied (" + FORCED + ")";
+
+  /**
+   * The failures these tests force are deliberate: once asserted, they leave the JVM-wide list, so
+   * the write-attribution gate does not fail the test and the shard report does not count them.
+   */
+  @AfterEach
+  void discardDeliberateFailures() {
+    WriteAttrDetectorRecorder.discardInstrumentationFailures(detail -> detail.contains(FORCED));
+  }
 
   @Nested
   @DisplayName("When the first install fails")
@@ -36,7 +54,7 @@ class WriteAttrTriggerInstallGuardTest {
           () ->
               guard.installOnce(
                   () -> {
-                    throw new IllegalStateException("database unreachable");
+                    throw new IllegalStateException(UNREACHABLE);
                   }));
       guard.installOnce(secondInstalls::incrementAndGet);
 
@@ -58,12 +76,34 @@ class WriteAttrTriggerInstallGuardTest {
               () ->
                   guard.installOnce(
                       () -> {
-                        throw new java.sql.SQLException("permission denied");
+                        throw new java.sql.SQLException(DENIED);
                       }));
 
       // Assert
       assertTrue(thrown.getMessage().contains("cannot install the write-attribution trigger"));
       assertFalse(guard.isInstalled(), "a failed install must not mark the guard");
+    }
+
+    @Test
+    @DisplayName("Given a failing install, should record an instrumentation failure for the gate")
+    void given_failingInstall_should_recordAnInstrumentationFailure() {
+      // Arrange
+      WriteAttrTriggerInstallGuard guard = new WriteAttrTriggerInstallGuard();
+      int before = WriteAttrDetectorRecorder.instrumentationFailures().size();
+
+      // Act
+      assertThrows(
+          IllegalStateException.class,
+          () ->
+              guard.installOnce(
+                  () -> {
+                    throw new java.sql.SQLException(DENIED);
+                  }));
+
+      // Assert
+      List<String> failures = WriteAttrDetectorRecorder.instrumentationFailures();
+      assertEquals(before + 1, failures.size(), "a failed install must reach the shard report");
+      assertTrue(failures.get(failures.size() - 1).contains(DENIED));
     }
   }
 

@@ -3,6 +3,7 @@ package io.openaev.service;
 import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ConnectorInstanceRepository;
 import io.openaev.database.repository.InjectRepository;
@@ -14,13 +15,19 @@ import io.openaev.execution.ExecutionContext;
 import io.openaev.execution.ExecutionContextService;
 import io.openaev.integration.ManagerFactory;
 import io.openaev.rest.exception.BadRequestException;
+import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.inject.output.InjectTestStatusOutput;
+import io.openaev.rest.inject.service.ScenarioInjectService;
+import io.openaev.rest.inject.service.SimulationInjectService;
 import io.openaev.service.utils.BulkOperationMonitor;
 import io.openaev.utils.mapper.InjectStatusMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityNotFoundException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,29 +51,31 @@ public class InjectTestStatusService {
   private final ManagerFactory managerFactory;
   private final ConnectorInstanceRepository connectorInstanceRepository;
   private final BulkOperationMonitor bulkOperationMonitor;
+  private final SimulationInjectService simulationInjectService;
+  private final ScenarioInjectService scenarioInjectService;
+  private final PermissionService permissionService;
 
   @Autowired
   public void setContext(ApplicationContext context) {
     this.context = context;
   }
 
-  public InjectTestStatusOutput testInject(String injectId) {
-    Inject inject =
-        this.injectRepository
-            .findById(injectId)
-            .orElseThrow(() -> new EntityNotFoundException("Inject not found"));
+  /**
+   * Tests the inject only when it belongs to the simulation.
+   *
+   * @throws ElementNotFoundException when the id is unknown or the inject is not of the simulation
+   */
+  public InjectTestStatusOutput testInjectOfSimulation(String simulationId, String injectId) {
+    return runTest(simulationInjectService.findInjectForSimulation(simulationId, injectId));
+  }
 
-    if (!inject.getInjectTestable()) {
-      throw new IllegalArgumentException("Inject: " + injectId + " is not testable");
-    }
-
-    User user =
-        this.userRepository
-            .findById(currentUser().getId())
-            .orElseThrow(() -> new EntityNotFoundException("User not found"));
-
-    InjectTestStatus injectStatus = testInject(inject, user);
-    return injectStatusMapper.toInjectTestStatusOutput(injectStatus);
+  /**
+   * Tests the inject only when it belongs to the scenario.
+   *
+   * @throws ElementNotFoundException when the id is unknown or the inject is not of the scenario
+   */
+  public InjectTestStatusOutput testInjectOfScenario(String scenarioId, String injectId) {
+    return runTest(scenarioInjectService.findInjectForScenario(scenarioId, injectId));
   }
 
   /**
@@ -77,7 +86,7 @@ public class InjectTestStatusService {
    * @return the list of inject test status
    */
   public List<InjectTestStatusOutput> bulkTestInjects(
-      final Specification<Inject> searchSpecifications) {
+      final TxCtx ctx, final Specification<Inject> searchSpecifications) {
     List<Inject> searchResult = this.injectRepository.findAll(searchSpecifications);
     if (searchResult.isEmpty()) {
       throw new BadRequestException("No inject ID is testable");
@@ -88,7 +97,7 @@ public class InjectTestStatusService {
             .orElseThrow(() -> new EntityNotFoundException("User not found"));
 
     List<InjectTestStatus> results = new ArrayList<>();
-    String operationId = bulkOperationMonitor.start("test", "injects", searchResult.size());
+    String operationId = bulkOperationMonitor.start(ctx, "test", "injects", searchResult.size());
     try {
       for (Inject inject : searchResult) {
         results.add(testInject(inject, user));
@@ -126,12 +135,85 @@ public class InjectTestStatusService {
         .map(injectStatusMapper::toInjectTestStatusOutput);
   }
 
-  public InjectTestStatusOutput findInjectTestStatusById(String testId) {
-    return injectStatusMapper.toInjectTestStatusOutput(
-        injectTestStatusRepository.findById(testId).orElseThrow());
+  /**
+   * The test status of an inject of a simulation, for a caller who reads that simulation. A test
+   * status carries no tenant of its own: it is found only when its inject lies in the request
+   * scope, which leaves the inject association empty otherwise.
+   *
+   * @param caller the authenticated user, whose read right on the simulation is checked in the
+   *     tenant of the inject
+   * @throws ElementNotFoundException when the id is unknown, or its inject is outside the scope or
+   *     not of a simulation
+   * @throws ForbiddenException when the caller does not read the simulation of the inject
+   */
+  public InjectTestStatus findInjectTestStatusOfSimulation(TxCtx ctx, User caller, String testId) {
+    return findReadableTestStatus(
+        ctx,
+        caller,
+        testId,
+        inject -> Optional.ofNullable(inject.getExercise()).map(Exercise::getId),
+        ResourceType.SIMULATION);
+  }
+
+  /**
+   * The test status of an inject of a scenario, for a caller who reads that scenario. A test status
+   * carries no tenant of its own: it is found only when its inject lies in the request scope, which
+   * leaves the inject association empty otherwise.
+   *
+   * @param caller the authenticated user, whose read right on the scenario is checked in the tenant
+   *     of the inject
+   * @throws ElementNotFoundException when the id is unknown, or its inject is outside the scope or
+   *     not of a scenario
+   * @throws ForbiddenException when the caller does not read the scenario of the inject
+   */
+  public InjectTestStatus findInjectTestStatusOfScenario(TxCtx ctx, User caller, String testId) {
+    return findReadableTestStatus(
+        ctx,
+        caller,
+        testId,
+        inject -> Optional.ofNullable(inject.getScenario()).map(Scenario::getId),
+        ResourceType.SCENARIO);
+  }
+
+  /**
+   * Deletes the test status only when its inject belongs to the simulation.
+   *
+   * @throws ElementNotFoundException when the id is unknown or its inject is not of the simulation
+   */
+  public void deleteInjectTestOfSimulation(String simulationId, String testId) {
+    injectTestStatusRepository.delete(
+        injectTestStatusRepository
+            .findByIdAndInjectExerciseId(testId, simulationId)
+            .orElseThrow(() -> testStatusNotFound(testId)));
+  }
+
+  /**
+   * Deletes the test status only when its inject belongs to the scenario.
+   *
+   * @throws ElementNotFoundException when the id is unknown or its inject is not of the scenario
+   */
+  public void deleteInjectTestOfScenario(String scenarioId, String testId) {
+    injectTestStatusRepository.delete(
+        injectTestStatusRepository
+            .findByIdAndInjectScenarioId(testId, scenarioId)
+            .orElseThrow(() -> testStatusNotFound(testId)));
   }
 
   // -- PRIVATE --
+  private InjectTestStatusOutput runTest(Inject inject) {
+    if (!inject.getInjectTestable()) {
+      throw new IllegalArgumentException("Inject: " + inject.getId() + " is not testable");
+    }
+
+    User user =
+        this.userRepository
+            .findById(currentUser().getId())
+            .orElseThrow(() -> new EntityNotFoundException("User not found"));
+
+    InjectTestStatus injectStatus = testInject(inject, user);
+    return injectStatusMapper.toInjectTestStatusOutput(injectStatus);
+  }
+
   private InjectTestStatus testInject(Inject inject, User user) {
     ExecutionContext userInjectContext =
         this.executionContextService.executionContext(user, inject, "Direct test");
@@ -194,7 +276,33 @@ public class InjectTestStatusService {
     return this.injectTestStatusRepository.save(injectTestStatus);
   }
 
-  public void deleteInjectTest(String testId) {
-    injectTestStatusRepository.deleteById(testId);
+  private InjectTestStatus findReadableTestStatus(
+      TxCtx ctx,
+      User caller,
+      String testId,
+      Function<Inject, Optional<String>> parentIdOf,
+      ResourceType parentType) {
+    InjectTestStatus testStatus =
+        injectTestStatusRepository
+            .findById(testId)
+            .filter(found -> found.getInject() != null)
+            .orElseThrow(() -> testStatusNotFound(testId));
+    Inject inject = testStatus.getInject();
+    String parentId = parentIdOf.apply(inject).orElseThrow(() -> testStatusNotFound(testId));
+    boolean readsParent =
+        permissionService.holdsInTenant(
+            inject.getTenant().getId(),
+            caller,
+            reader ->
+                permissionService.hasPermissionInTenant(
+                    ctx, reader, parentId, parentType, Action.READ));
+    if (!readsParent) {
+      throw new ForbiddenException("Not allowed to read the inject test status " + testId);
+    }
+    return testStatus;
+  }
+
+  private static ElementNotFoundException testStatusNotFound(String testId) {
+    return new ElementNotFoundException("Inject test status not found: " + testId);
   }
 }

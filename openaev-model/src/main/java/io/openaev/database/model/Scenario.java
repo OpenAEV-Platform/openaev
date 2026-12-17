@@ -8,15 +8,17 @@ import static java.time.Instant.now;
 import static lombok.AccessLevel.NONE;
 
 import com.fasterxml.jackson.annotation.*;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.hypersistence.utils.hibernate.type.array.StringArrayType;
-import io.hypersistence.utils.hibernate.type.json.JsonType;
 import io.openaev.annotation.OnDeleteAction;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
-import io.openaev.database.audit.TenantBaseListener;
 import io.openaev.database.model.Endpoint.PLATFORM_TYPE;
+import io.openaev.database.model.author.Authored;
+import io.openaev.database.model.author.Authorship;
+import io.openaev.database.model.catalog.CatalogContent;
+import io.openaev.database.model.catalog.ContentType;
+import io.openaev.database.model.scenario.ScenarioIdentity;
 import io.openaev.helper.InjectStatisticsHelper;
 import io.openaev.helper.MonoIdSerializer;
 import io.openaev.helper.MultiIdListSerializer;
@@ -28,7 +30,6 @@ import jakarta.persistence.CascadeType;
 import jakarta.persistence.NamedEntityGraph;
 import jakarta.persistence.NamedEntityGraphs;
 import jakarta.persistence.Table;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -37,7 +38,6 @@ import java.time.Instant;
 import java.util.*;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.stream.Collectors;
 import lombok.Data;
 import lombok.Getter;
 import lombok.Setter;
@@ -78,15 +78,17 @@ import org.hibernate.type.SqlTypes;
 @Data
 @Entity
 @Table(name = "scenarios")
-@EntityListeners({ModelBaseListener.class, TenantBaseListener.class})
-@Filter(name = "tenantFilter", condition = "tenant_id = :tenantId")
+@EntityListeners(ModelBaseListener.class)
+// scenarios is scoped by the statement inspector (can_access_tenant). A create path that forgets
+// to stamp the tenant fails loudly on the NOT NULL constraint of tenant_id.
 @NamedEntityGraphs({
   @NamedEntityGraph(
       name = "Scenario.tags-injects",
       attributeNodes = {@NamedAttributeNode("tags"), @NamedAttributeNode("injects")})
 })
 @Grantable(Grant.GRANT_RESOURCE_TYPE.SCENARIO)
-public class Scenario extends ModelBehaviour implements GrantableBase, TenantBase {
+public class Scenario extends ModelBehaviour
+    implements GrantableBase, TenantBase, Authored, CatalogContent {
 
   /** Status of scenario recurrence scheduling. */
   public enum RECURRENCE_STATUS {
@@ -242,6 +244,20 @@ public class Scenario extends ModelBehaviour implements GrantableBase, TenantBas
   @JsonProperty("scenario_type_affinity")
   private String typeAffinity;
 
+  /**
+   * Opt-in reachability assertion: the scenario declares what its targets are expected to answer (a
+   * port closed, an address answering 403, a protocol off) through the expectations of its injects,
+   * checked on its recurrence. Every enabled inject of such a scenario must be read-only (its
+   * injector contract or payload is marked read-only): scheduling is refused otherwise and the
+   * scheduler skips it. A failing check becomes a finding through the inject's output parser, and a
+   * regression against the previous run raises the existing score degradation event. Off by
+   * default; set only through {@code PUT /api/scenarios/{scenarioId}/reachability-assertion}.
+   */
+  @Column(name = "scenario_reachability_assertion")
+  @JsonProperty("scenario_reachability_assertion")
+  @Queryable(filterable = true)
+  private boolean reachabilityAssertion;
+
   // -- OCTI GENERATION SCENARIO FROM HTTP CALL--
 
   @Column(name = "scenario_external_reference")
@@ -251,69 +267,6 @@ public class Scenario extends ModelBehaviour implements GrantableBase, TenantBas
   @Column(name = "scenario_external_url")
   @JsonProperty("scenario_external_url")
   private String externalUrl;
-
-  // -- AUTHOR (the user who made it or the organization that published it; never exported) --
-
-  @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "scenario_author_user")
-  @JsonSerialize(using = MonoIdSerializer.class)
-  @JsonProperty("scenario_author_user")
-  @Queryable(dynamicValues = true, filterable = true, path = "authorUser.id")
-  @Schema(description = "User author of the scenario", type = "string")
-  private User authorUser;
-
-  @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "scenario_author_organization")
-  @JsonSerialize(using = MonoIdSerializer.class)
-  @JsonProperty("scenario_author_organization")
-  @Queryable(dynamicValues = true, filterable = true, path = "authorOrganization.id")
-  @Schema(description = "Organization author of the scenario", type = "string")
-  private Organization authorOrganization;
-
-  // -- CATALOGUE --
-
-  // Identity of the catalogue scenario this one was installed from; never set by a zip import.
-  @Column(name = "scenario_catalog_id")
-  @JsonProperty("scenario_catalog_id")
-  @Queryable(filterable = true)
-  private String catalogId;
-
-  @Column(name = "scenario_version")
-  @JsonProperty("scenario_version")
-  private String version;
-
-  @Column(name = "scenario_catalog_repository")
-  @JsonProperty("scenario_catalog_repository")
-  private String catalogRepository;
-
-  // Soft uninstall: the instance, its revisions and simulations stay; read-only and hidden.
-  @Column(name = "scenario_uninstalled")
-  @JsonProperty("scenario_uninstalled")
-  private boolean uninstalled;
-
-  // Installed on main before revisions: no update until the base is computed from its package.
-  @Column(name = "scenario_base_pending")
-  @JsonProperty("scenario_base_pending")
-  private boolean basePending;
-
-  // The content the catalogue last wrote, normalized: what each update merges against.
-  @Type(JsonType.class)
-  @Column(name = "scenario_base_content", columnDefinition = "jsonb")
-  @JsonIgnore
-  private JsonNode baseContent;
-
-  // Single author filter over both author FKs (the facet and the filter bar use it).
-  @Queryable(
-      filterable = true,
-      dynamicValues = true,
-      paths = {"authorUser.id", "authorOrganization.id"})
-  @JsonProperty("scenario_author")
-  public String getAuthor() {
-    if (authorUser != null) {
-      return authorUser.getId();
-    }
-    return authorOrganization != null ? authorOrganization.getId() : null;
-  }
 
   // -- OCTI GENERATION SCENARIO FROM STIX --
 
@@ -360,6 +313,54 @@ public class Scenario extends ModelBehaviour implements GrantableBase, TenantBas
   @Schema(implementation = String.class)
   private User scheduledBy;
 
+  // -- AUTHOR --
+
+  @Embedded
+  @AssociationOverride(name = "user", joinColumns = @JoinColumn(name = "scenario_author_user"))
+  @AssociationOverride(
+      name = "organization",
+      joinColumns = @JoinColumn(name = "scenario_author_organization"))
+  @JsonIgnore
+  @JsonProperty("scenario_author")
+  @Queryable(
+      filterable = true,
+      dynamicValues = true,
+      paths = {"author.user.id", "author.organization.id"},
+      clazz = String.class)
+  private Authorship author;
+
+  // -- CATALOGUE --
+
+  // Where the scenario was installed from; kept out of exports, a copy is a scenario of its own.
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "scenario_catalog_identity")
+  @JsonIgnore
+  private ScenarioIdentity catalogIdentity;
+
+  @Column(name = "scenario_catalog_version")
+  @JsonIgnore
+  private String catalogVersion;
+
+  @Override
+  public ContentType getCatalogType() {
+    return ContentType.SCENARIO;
+  }
+
+  @Override
+  public String getCatalogRepository() {
+    return catalogIdentity == null ? null : catalogIdentity.getRepository();
+  }
+
+  @Override
+  public String getCatalogExternalId() {
+    return catalogIdentity == null ? null : catalogIdentity.getExternalId();
+  }
+
+  @Override
+  public String getCatalogContentId() {
+    return id;
+  }
+
   // -- MESSAGE --
 
   @Column(name = "scenario_message_header")
@@ -370,12 +371,6 @@ public class Scenario extends ModelBehaviour implements GrantableBase, TenantBas
   @JsonProperty("scenario_message_footer")
   private String footer = "SIMULATION FOOTER";
 
-  @Column(name = "scenario_mail_from")
-  @JsonProperty("scenario_mail_from")
-  @Email
-  @NotBlank
-  private String from;
-
   @Getter(NONE)
   @Pattern(regexp = FROM_NAME_PATTERN, message = FROM_NAME_PATTERN_MESSAGE)
   @Size(max = FROM_NAME_MAX_LENGTH, message = FROM_NAME_SIZE_MESSAGE)
@@ -384,7 +379,7 @@ public class Scenario extends ModelBehaviour implements GrantableBase, TenantBas
   private String fromName;
 
   public String getFromName() {
-    return resolveFromName(fromName, from);
+    return resolveFromName(fromName, null);
   }
 
   @ElementCollection(fetch = FetchType.EAGER)
@@ -507,7 +502,7 @@ public class Scenario extends ModelBehaviour implements GrantableBase, TenantBas
   private List<Document> documents = new ArrayList<>();
 
   @Schema(implementation = String[].class)
-  @OneToMany(mappedBy = "scenario", fetch = FetchType.LAZY)
+  @OneToMany(mappedBy = "scenario", cascade = CascadeType.REMOVE, fetch = FetchType.LAZY)
   @JsonSerialize(using = MultiIdListSerializer.class)
   @JsonProperty("scenario_articles")
   private List<Article> articles = new ArrayList<>();
@@ -645,21 +640,20 @@ public class Scenario extends ModelBehaviour implements GrantableBase, TenantBas
   }
 
   // -- DOMAINS --
-  // Filter only: search rows carry the domains, so a response never loads the injects for them.
+  // Filter only: the search rows carry the domains, so a response never loads the injects for them.
   @JsonIgnore
   @JsonProperty("scenario_domains")
-  @JsonSerialize(using = MultiIdSetSerializer.class)
-  @Schema(implementation = String[].class)
   @Queryable(
       filterable = true,
       dynamicValues = true,
       path = "injects.injectorContract.domains.id",
       clazz = String[].class)
-  public Set<Domain> getDomains() {
+  public List<Domain> getDomains() {
     return getInjects().stream()
-        .flatMap(inject -> inject.getInjectorContract().map(InjectorContract::getDomains).stream())
-        .flatMap(Set::stream)
-        .collect(Collectors.toSet());
+        .flatMap(inject -> inject.getInjectorContract().stream())
+        .flatMap(contract -> contract.getDomains().stream())
+        .distinct()
+        .toList();
   }
 
   // -- KILL CHAIN PHASES --

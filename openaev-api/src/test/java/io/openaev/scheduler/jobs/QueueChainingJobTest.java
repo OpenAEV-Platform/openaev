@@ -2,7 +2,6 @@ package io.openaev.scheduler.jobs;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
@@ -12,23 +11,20 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
-import io.openaev.database.model.Cwe;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.StepDelayQueue;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowStatus;
-import io.openaev.database.repository.CweRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.database.repository.StepDelayQueueRepository;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.WorkflowRepository;
-import io.openaev.rest.exception.ChainingException;
+import io.openaev.service.chaining.StepDelayQueueService;
 import io.openaev.service.chaining.StepService;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.utils.fixtures.ScenarioFixture;
@@ -38,9 +34,12 @@ import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.fixtures.composers.StepComposer;
 import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
@@ -74,30 +73,17 @@ class QueueChainingJobTest extends IntegrationTest {
   @Autowired private StepRepository stepRepository;
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private TenantRepository tenantRepository;
-  @Autowired private CweRepository cweRepository;
   @Autowired private TenantScopedTransaction tenantTx;
+
+  @Autowired private EntityManager entityManager;
   @MockitoSpyBean private StepService stepService;
   @MockitoSpyBean private WorkflowService workflowService;
+  @MockitoSpyBean private StepDelayQueueService stepDelayQueueService;
 
-  private final List<String> committedCweIds = new ArrayList<>();
   private final List<String> committedTenantIds = new ArrayList<>();
 
   @AfterEach
   void cleanup() {
-    TenantContext.clearCurrentTenant();
-    // cwes is v2-active and these rows were committed under whichever tenant the thread-local
-    // carried at the time, which is the very thing under test. With no scope the delete reads
-    // nothing and silently leaves them behind, so it runs under an enumerated all-tenants scope.
-    if (!committedCweIds.isEmpty()) {
-      List<String> toDelete = List.copyOf(committedCweIds);
-      tenantTx.execute(
-          TxCtx.allTenants(),
-          () -> {
-            cweRepository.deleteAllById(toDelete);
-            return null;
-          });
-    }
-    committedCweIds.clear();
     stepDelayQueueRepository.deleteAll(stepDelayQueueRepository.findAll());
     // Workflow FKs (scenario_id) must be cleared before the scenario itself is deleted.
     workflowRepository.deleteAll(
@@ -122,8 +108,8 @@ class QueueChainingJobTest extends IntegrationTest {
   private StepDelayQueue persistDueDelayQueueEntry(Workflow workflowRun, Scenario scenario) {
     Step stepTemplate = StepFixture.getDefaultStepTemplate();
     // A workflow must reference a simulation OR a scenario (chk_workflow_simulation_or_scenario).
-    // A scenario-backed run is the interesting case: it has no simulation, and the job resolves its
-    // tenant from the scenario instead of dereferencing getSimulation().
+    // A scenario-backed run has no simulation: the job runs the entry in the tenant the entry
+    // names.
     Workflow persistedWorkflowRun =
         workflowComposer
             .forWorkflow(workflowRun)
@@ -147,21 +133,24 @@ class QueueChainingJobTest extends IntegrationTest {
   @Test
   @DisplayName("an uncaught failure while processing a popped entry rolls back the whole pop batch")
   void given_processing_failure_should_roll_back_the_pop() throws Exception {
-    // Arrange: the failure is injected rather than taken from a null simulation. Resolving the
-    // tenant no longer throws on a scenario-backed run - the job reads the scenario's tenant - so
-    // the rollback has to be provoked by a genuine processing failure instead.
+    // Arrange: the job reads the tenant from the entry, so the rollback is provoked by a processing
+    // failure injected in the step service.
     Workflow scenarioBackedRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
     StepDelayQueue dueEntry = persistDueDelayQueueEntry(scenarioBackedRun);
     doThrow(new IllegalStateException("processing blew up"))
         .when(stepService)
-        .createReadySteps(any(), any(), any(), anyInt());
+        .createReadySteps(any(), any(), any());
 
     // Act & Assert: the exception escapes the job's top-level transaction uncaught ...
     assertThatThrownBy(() -> job.execute(null)).isInstanceOf(IllegalStateException.class);
 
     // ... which rolls back the DELETE...RETURNING pop: the entry is not lost, it stays queued for
-    // the next tick, exactly as before the job was moved onto TenantScopedTransaction.
-    assertThat(stepDelayQueueRepository.findById(dueEntry.getId())).isPresent();
+    // the next tick, exactly as before the job was moved onto TenantScopedTransaction. Read in the
+    // scope the next tick pops it in.
+    assertThat(
+            tenantTx.execute(
+                TxCtx.allTenants(), () -> stepDelayQueueRepository.findById(dueEntry.getId())))
+        .isPresent();
   }
 
   @Test
@@ -173,7 +162,7 @@ class QueueChainingJobTest extends IntegrationTest {
     Workflow scenarioBackedRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
     StepDelayQueue dueEntry = persistDueDelayQueueEntry(scenarioBackedRun);
     String runId = dueEntry.getWorkflowRun().getId();
-    doReturn(List.of()).when(stepService).createReadySteps(any(), any(), any(), anyInt());
+    doReturn(List.of()).when(stepService).createReadySteps(any(), any(), any());
     AtomicBoolean entryGoneWhenEvaluated = new AtomicBoolean();
     doAnswer(
             invocation -> {
@@ -192,32 +181,12 @@ class QueueChainingJobTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("an entry whose ready step cannot be published evaluates its run after commit")
-  void given_readyStepNotPublished_should_evaluateItsRunAfterCommit() throws Exception {
-    // Arrange: publishing ends the step and throws; no READY event follows to wake its dependents
-    Workflow scenarioBackedRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
-    StepDelayQueue dueEntry = persistDueDelayQueueEntry(scenarioBackedRun);
-    String runId = dueEntry.getWorkflowRun().getId();
-    doReturn(List.of(new Step())).when(stepService).createReadySteps(any(), any(), any(), anyInt());
-    doThrow(new ChainingException("broker down")).when(stepService).enqueueReadySteps(any(), any());
-    doAnswer(invocation -> invocation.getArgument(0))
-        .when(workflowService)
-        .evaluateWorkflowProgress(any());
-
-    // Act
-    job.execute(null);
-
-    // Assert
-    verify(workflowService).evaluateWorkflowProgress(argThat(run -> runId.equals(run.getId())));
-  }
-
-  @Test
   @DisplayName("an entry popped with ready steps leaves the evaluation to their events")
   void given_entryPoppedWithReadySteps_should_notEvaluate() throws Exception {
     // Arrange
     Workflow scenarioBackedRun = WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN);
     persistDueDelayQueueEntry(scenarioBackedRun);
-    doReturn(List.of(new Step())).when(stepService).createReadySteps(any(), any(), any(), anyInt());
+    doReturn(List.of(new Step())).when(stepService).createReadySteps(any(), any(), any());
     doNothing().when(stepService).enqueueReadySteps(any(), any());
 
     // Act
@@ -238,49 +207,102 @@ class QueueChainingJobTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Tenant thread-local after a pass")
-  class TenantThreadLocalAfterAPass {
+  @DisplayName("Tenant scope of a pass")
+  class TenantScopeOfAPass {
 
     @Test
-    @DisplayName("A failed pass leaves no tenant behind for the next write on the thread")
-    void given_failedPassOnAnotherTenant_should_notStampTheNextWriteWithThatTenant()
-        throws Exception {
-      // Arrange
+    @DisplayName("Entries of two tenants in one pass each run in the tenant the entry names")
+    void given_entriesOfTwoTenantsInOnePass_should_runEachInItsEntryTenant() throws Exception {
+      // Arrange: both runs are scenario-backed, one in the default tenant and one in another. The
+      // entries share the pass's transaction, so the second one is scoped after the first one
+      // narrowed the scope to its own tenant.
       Tenant otherTenant = persistTenant();
-      persistDueEntryOf(otherTenant);
-      doThrow(new IllegalStateException("processing blew up"))
+      String otherRunId = persistDueEntryOf(otherTenant).getWorkflowRun().getId();
+      String defaultRunId =
+          persistDueDelayQueueEntry(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
+              .getWorkflowRun()
+              .getId();
+      Map<String, String> scopeOfRun = new HashMap<>();
+      doAnswer(
+              invocation -> {
+                Workflow run = invocation.getArgument(1);
+                scopeOfRun.put(
+                    run.getId(),
+                    (String)
+                        entityManager
+                            .createNativeQuery(
+                                "SELECT coalesce(current_setting('app.current_tenants', true), '')")
+                            .getSingleResult());
+                return List.of(new Step());
+              })
           .when(stepService)
-          .createReadySteps(any(), any(), any(), anyInt());
-      TenantContext.clearCurrentTenant();
+          .createReadySteps(any(), any(), any());
+      doNothing().when(stepService).enqueueReadySteps(any(), any());
 
       // Act
-      assertThatThrownBy(() -> job.execute(null)).isInstanceOf(IllegalStateException.class);
-      Cwe nextWrite = persistCweWithoutTenant();
+      job.execute(null);
 
-      // Assert
-      assertThat(nextWrite.getTenant().getId())
-          .isNotEqualTo(otherTenant.getId())
-          .isEqualTo(Tenant.DEFAULT_TENANT_UUID);
-      assertThat(TenantContext.hasCurrentTenant()).isFalse();
+      // Assert: each entry reads in the scope of its own tenant
+      assertThat(scopeOfRun)
+          .containsEntry(otherRunId, otherTenant.getId())
+          .containsEntry(defaultRunId, Tenant.DEFAULT_TENANT_UUID);
     }
 
     @Test
-    @DisplayName("A failed pass restores the tenant the thread carried before it")
-    void given_tenantOnTheThreadBeforeAFailedPass_should_restoreIt() throws Exception {
-      // Arrange
+    @DisplayName(
+        "An entry whose run names no owner runs in the tenant the entry names, next to the others")
+    void given_entryWhoseRunNamesNoOwner_should_runEveryEntryInItsOwnTenant() throws Exception {
+      // Arrange: the schema refuses a workflow with no simulation and no scenario, so the state is
+      // built on the popped entry: its run carries the same id and neither owner. The entry's own
+      // tenant column is the only place left to name its tenant.
       Tenant otherTenant = persistTenant();
-      persistDueEntryOf(otherTenant);
-      doThrow(new IllegalStateException("processing blew up"))
+      String strippedRunId = persistDueEntryOf(otherTenant).getWorkflowRun().getId();
+      String defaultRunId =
+          persistDueDelayQueueEntry(WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN))
+              .getWorkflowRun()
+              .getId();
+      doAnswer(
+              invocation -> {
+                @SuppressWarnings("unchecked")
+                List<StepDelayQueue> popped = (List<StepDelayQueue>) invocation.callRealMethod();
+                for (StepDelayQueue entry : popped) {
+                  if (strippedRunId.equals(entry.getWorkflowRun().getId())) {
+                    Workflow runWithoutOwner = new Workflow();
+                    runWithoutOwner.setId(strippedRunId);
+                    runWithoutOwner.setStatus(WorkflowStatus.RUN);
+                    entry.setWorkflowRun(runWithoutOwner);
+                  }
+                }
+                return popped;
+              })
+          .when(stepDelayQueueService)
+          .popNextToProcess();
+      Map<String, String> scopeOfRun = new HashMap<>();
+      doAnswer(
+              invocation -> {
+                Workflow run = invocation.getArgument(1);
+                scopeOfRun.put(
+                    run.getId(),
+                    (String)
+                        entityManager
+                            .createNativeQuery(
+                                "SELECT coalesce(current_setting('app.current_tenants', true), '')")
+                            .getSingleResult());
+                return List.of(new Step());
+              })
           .when(stepService)
-          .createReadySteps(any(), any(), any(), anyInt());
-      TenantContext.setCurrentTenant(Tenant.DEFAULT_TENANT_UUID);
+          .createReadySteps(any(), any(), any());
+      doNothing().when(stepService).enqueueReadySteps(any(), any());
 
       // Act
-      assertThatThrownBy(() -> job.execute(null)).isInstanceOf(IllegalStateException.class);
+      job.execute(null);
 
-      // Assert
-      assertThat(TenantContext.hasCurrentTenant()).isTrue();
-      assertThat(TenantContext.getCurrentTenant()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
+      // Assert: both ran, each in its entry's tenant, and neither is queued again
+      assertThat(scopeOfRun)
+          .containsEntry(strippedRunId, otherTenant.getId())
+          .containsEntry(defaultRunId, Tenant.DEFAULT_TENANT_UUID);
+      assertThat(tenantTx.execute(TxCtx.allTenants(), () -> stepDelayQueueRepository.findAll()))
+          .isEmpty();
     }
 
     private Tenant persistTenant() {
@@ -292,19 +314,11 @@ class QueueChainingJobTest extends IntegrationTest {
       return tenant;
     }
 
-    private void persistDueEntryOf(Tenant tenant) {
+    private StepDelayQueue persistDueEntryOf(Tenant tenant) {
       Scenario scenario = ScenarioFixture.getScenario();
       scenario.setTenant(tenant);
-      persistDueDelayQueueEntry(
+      return persistDueDelayQueueEntry(
           WorkflowFixture.getDefaultWorkflowExecution(WorkflowStatus.RUN), scenario);
-    }
-
-    private Cwe persistCweWithoutTenant() {
-      Cwe cwe = new Cwe();
-      cwe.setExternalId("CWE-" + UUID.randomUUID());
-      cwe = cweRepository.save(cwe);
-      committedCweIds.add(cwe.getId());
-      return cwe;
     }
   }
 }

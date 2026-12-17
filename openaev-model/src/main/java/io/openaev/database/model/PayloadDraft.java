@@ -5,6 +5,7 @@ import static java.time.Instant.now;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.openaev.annotation.ControlledUuidGeneration;
 import io.openaev.database.audit.ModelBaseListener;
+import io.openaev.database.model.payload.PayloadIdentity;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

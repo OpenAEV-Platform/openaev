@@ -1,6 +1,7 @@
 package io.openaev.service;
 
 import static io.openaev.database.criteria.GenericCriteria.countQuery;
+import static io.openaev.database.model.InjectorContract.INJECTOR_CONTRACT_CONTENT;
 import static io.openaev.utils.JpaUtils.createJoinArrayAggOnId;
 import static io.openaev.utils.JpaUtils.createJoinArrayAggOnIdForJoin;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
@@ -9,6 +10,7 @@ import static java.util.Collections.emptyList;
 import static java.util.Optional.ofNullable;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.database.repository.AiTargetRepository;
@@ -25,7 +27,7 @@ import io.openaev.rest.atomic_testing.form.InjectorContractSimple;
 import io.openaev.rest.atomic_testing.form.TargetSimple;
 import io.openaev.rest.inject.output.InjectOutput;
 import io.openaev.rest.payload.output.PayloadSimple;
-import io.openaev.service.payload.PayloadRevocationService;
+import io.openaev.service.InjectVisibleStatusService.StoredStatus;
 import io.openaev.utils.InjectContentUtils;
 import io.openaev.utils.InjectExpectationResultUtils;
 import io.openaev.utils.TargetType;
@@ -39,12 +41,14 @@ import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -57,15 +61,17 @@ public class InjectSearchService {
   private final InjectExpectationRepository injectExpectationRepository;
   private final TeamRepository teamRepository;
   private final UserService userService;
+  // Lazy: PermissionService is built from the inject services.
+  private final ObjectProvider<PermissionService> permissionServiceProvider;
   private final AssetRepository assetRepository;
   private final AssetGroupRepository assetGroupRepository;
   private final AiTargetRepository aiTargetRepository;
+  private final InjectVisibleStatusService injectVisibleStatusService;
 
   private final InjectMapper injectMapper;
   private final InjectExpectationMapper injectExpectationMapper;
 
   private final HealthCheckUtils healthCheckUtils;
-  private final PayloadRevocationService payloadRevocationService;
 
   @PersistenceContext private EntityManager entityManager;
 
@@ -181,6 +187,7 @@ public class InjectSearchService {
         injectRoot.get("id").alias("inject_id"),
         injectRoot.get("title").alias("inject_title"),
         injectRoot.get("enabled").alias("inject_enabled"),
+        injectRoot.get("updatedAt").alias("inject_updated_at"),
         injectRoot.get("content").alias("inject_content"),
         injectRoot.get("allTeams").alias("inject_all_teams"),
         injectExerciseJoin.get("id").alias("inject_exercise"),
@@ -213,28 +220,6 @@ public class InjectSearchService {
   }
 
   private List<InjectOutput> execInject(TypedQuery<Tuple> query) {
-    List<InjectOutput> injects = toInjectOutputs(query);
-    // One query for the whole list, not one per inject.
-    Set<String> revoked =
-        payloadRevocationService.revokedIdsAmong(
-            injects.stream()
-                .map(InjectSearchService::payloadIdOf)
-                .filter(Objects::nonNull)
-                .toList());
-    injects.forEach(
-        inject -> {
-          String payloadId = payloadIdOf(inject);
-          inject.setPayloadRevoked(payloadId != null && revoked.contains(payloadId));
-        });
-    return injects;
-  }
-
-  private static String payloadIdOf(InjectOutput inject) {
-    InjectorContract contract = inject.getInjectorContract();
-    return contract == null || contract.getPayload() == null ? null : contract.getPayload().getId();
-  }
-
-  private List<InjectOutput> toInjectOutputs(TypedQuery<Tuple> query) {
     return query.getResultList().stream()
         .map(
             tuple -> {
@@ -242,6 +227,7 @@ public class InjectSearchService {
               inject.setId(tuple.get("inject_id", String.class));
               inject.setTitle(tuple.get("inject_title", String.class));
               inject.setEnabled(tuple.get("inject_enabled", Boolean.class));
+              inject.setUpdatedAt(tuple.get("inject_updated_at", Instant.class));
               inject.setContent(tuple.get("inject_content", ObjectNode.class));
               inject.setAllTeams(tuple.get("inject_all_teams", Boolean.class));
               inject.setExercise(
@@ -388,50 +374,85 @@ public class InjectSearchService {
   // grants (OBSERVER or higher).
 
   public Page<InjectResultOutput> getPageOfInjectResultsForAsset(
-      @NotBlank final String assetId, @Valid SearchPaginationInput searchPaginationInput) {
+      @NotNull final TxCtx ctx,
+      @NotBlank final String assetId,
+      @Valid SearchPaginationInput searchPaginationInput) {
     return getPageOfInjectResultsForTarget(
-        InjectSpecification.targetsAsset(assetId), searchPaginationInput);
+        InjectSpecification.targetsAsset(assetId),
+        readableInEachTenant(ctx),
+        searchPaginationInput);
   }
 
   public Page<InjectResultOutput> getPageOfInjectResultsForAssetGroup(
-      @NotBlank final String assetGroupId, @Valid SearchPaginationInput searchPaginationInput) {
+      @NotNull final TxCtx ctx,
+      @NotBlank final String assetGroupId,
+      @Valid SearchPaginationInput searchPaginationInput) {
     return getPageOfInjectResultsForTarget(
-        InjectSpecification.targetsAssetGroup(assetGroupId), searchPaginationInput);
+        InjectSpecification.targetsAssetGroup(assetGroupId),
+        readableInEachTenant(ctx),
+        searchPaginationInput);
   }
 
   public Page<InjectResultOutput> getPageOfInjectResultsForTeam(
-      @NotBlank final String teamId, @Valid SearchPaginationInput searchPaginationInput) {
+      @NotNull final TxCtx ctx,
+      @NotBlank final String teamId,
+      @Valid SearchPaginationInput searchPaginationInput) {
     return getPageOfInjectResultsForTarget(
-        InjectSpecification.targetsTeam(teamId), searchPaginationInput);
+        InjectSpecification.targetsTeam(teamId), readableInEachTenant(ctx), searchPaginationInput);
   }
 
   public Page<InjectResultOutput> getPageOfInjectResultsForPlayer(
-      @NotBlank final String userId, @Valid SearchPaginationInput searchPaginationInput) {
+      @NotNull final TxCtx ctx,
+      @NotBlank final String userId,
+      @Valid SearchPaginationInput searchPaginationInput) {
     return getPageOfInjectResultsForTarget(
-        InjectSpecification.targetsPlayer(userId), searchPaginationInput);
+        InjectSpecification.targetsPlayer(userId),
+        readableInEachTenant(ctx),
+        searchPaginationInput);
   }
 
   public Page<InjectResultOutput> getPageOfInjectResultsForOrganization(
-      @NotBlank final String organizationId, @Valid SearchPaginationInput searchPaginationInput) {
+      @NotNull final TxCtx ctx,
+      @NotBlank final String organizationId,
+      @Valid SearchPaginationInput searchPaginationInput) {
     return getPageOfInjectResultsForTarget(
-        InjectSpecification.targetsOrganization(organizationId), searchPaginationInput);
+        InjectSpecification.targetsOrganization(organizationId),
+        readableInEachTenant(ctx),
+        searchPaginationInput);
+  }
+
+  /**
+   * The injects the caller reads: every inject of a tenant where it holds the access right, and the
+   * injects of the resources it holds a grant on.
+   */
+  private Specification<Inject> readableInEachTenant(TxCtx ctx) {
+    User currentUser = userService.currentUser();
+    return permissionServiceProvider
+        .getObject()
+        .filterInEachTenant(
+            ctx,
+            currentUser,
+            InjectSearchService::canAccessEveryInject,
+            accessRight ->
+                SpecificationUtils.hasGrantAccess(
+                    currentUser.getId(), false, accessRight, Grant.GRANT_TYPE.OBSERVER));
+  }
+
+  private static boolean canAccessEveryInject(User user) {
+    return user.isAdminOrBypass() || user.getCapabilities().contains(Capability.ACCESS_ASSESSMENT);
   }
 
   private Page<InjectResultOutput> getPageOfInjectResultsForTarget(
-      Specification<Inject> targetScope, SearchPaginationInput searchPaginationInput) {
+      Specification<Inject> targetScope,
+      Specification<Inject> readable,
+      SearchPaginationInput searchPaginationInput) {
     Map<String, Join<Base, Base>> joinMap = new HashMap<>();
 
-    User currentUser = userService.currentUser();
     Specification<Inject> customSpec =
         Specification.<Inject>unrestricted()
             .and((root, query, cb) -> cb.isNull(root.get("scenario")))
             .and(targetScope)
-            .and(
-                SpecificationUtils.hasGrantAccess(
-                    currentUser.getId(),
-                    currentUser.isAdminOrBypass(),
-                    currentUser.getCapabilities().contains(Capability.ACCESS_ASSESSMENT),
-                    Grant.GRANT_TYPE.OBSERVER));
+            .and(readable);
 
     return buildPaginationCriteriaBuilder(
         (Specification<Inject> specification,
@@ -533,6 +554,29 @@ public class InjectSearchService {
       // Map results to InjectResultOutput and set targets
       mapResultsToInjects(
           injects, teamMap, assetMap, assetGroupMap, manualMap, aiTargetMap, expectationMap);
+      applyVisibleStatuses(injects);
+    }
+  }
+
+  /** The status read from the status row is over every agent: show the reader's instead. */
+  private void applyVisibleStatuses(List<InjectResultOutput> injects) {
+    Map<String, StoredStatus> storedByInjectId = new HashMap<>();
+    for (InjectResultOutput inject : injects) {
+      InjectStatusSimple status = inject.getStatus();
+      if (status != null && status.getId() != null) {
+        storedByInjectId.put(
+            inject.getId(),
+            new StoredStatus(
+                ExecutionStatus.fromName(status.getName()), status.getExpectedAgentCount()));
+      }
+    }
+    Map<String, ExecutionStatus> visibleByInjectId =
+        injectVisibleStatusService.visibleStatuses(storedByInjectId);
+    for (InjectResultOutput inject : injects) {
+      ExecutionStatus visible = visibleByInjectId.get(inject.getId());
+      if (visible != null) {
+        inject.getStatus().setName(visible.name());
+      }
     }
   }
 
@@ -723,7 +767,7 @@ public class InjectSearchService {
         injectRoot.get("content").alias("inject_content"),
         injectorJoin.get("type").alias("inject_type"),
         injectorContractJoin.get("compositeId").get("id").alias("injector_contract_id"),
-        injectorContractJoin.get("content").alias("injector_contract_content"),
+        injectorContractJoin.get("content").alias(INJECTOR_CONTRACT_CONTENT),
         injectorContractJoin.get("convertedContent").alias("convertedContent"),
         injectorContractJoin.get("platforms").alias("injector_contract_platforms"),
         injectorContractJoin.get("labels").alias("injector_contract_labels"),
@@ -735,6 +779,7 @@ public class InjectSearchService {
         statusJoin.get("id").alias("status_id"),
         statusJoin.get("name").alias("status_name"),
         statusJoin.get("trackingSentDate").alias("status_tracking_sent_date"),
+        statusJoin.get("expectedAgentCount").alias("status_expected_agent_count"),
         exerciseJoin.get("id").alias("inject_exercise_id"),
         teamIdsExpression.alias("inject_teams"),
         assetIdsExpression.alias("inject_assets"),
@@ -774,6 +819,7 @@ public class InjectSearchService {
                         .id(tuple.get("status_id", String.class))
                         .name(status.name())
                         .trackingSentDate(tuple.get("status_tracking_sent_date", Instant.class))
+                        .expectedAgentCount(tuple.get("status_expected_agent_count", Integer.class))
                         .build();
               } else {
                 injectStatus = InjectStatusSimple.builder().build();
@@ -800,7 +846,7 @@ public class InjectSearchService {
                 injectorContractSimple =
                     InjectorContractSimple.builder()
                         .id(injectorContractId)
-                        .content(tuple.get("injector_contract_content", String.class))
+                        .content(tuple.get(INJECTOR_CONTRACT_CONTENT, String.class))
                         .convertedContent(tuple.get("convertedContent", ObjectNode.class))
                         .platforms(
                             tuple.get(

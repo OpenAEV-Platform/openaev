@@ -33,13 +33,12 @@ import { type ArticlesHelper } from '../../../../actions/channels/article-helper
 import { type ChallengeHelper } from '../../../../actions/helper';
 import { type InjectHelper } from '../../../../actions/injects/inject-helper';
 import {
-  createRunningExerciseFromScenario,
   dismissScenarioExpectationsDrift,
   fetchScenario,
   fetchScenarioExpectationsDrift,
   fetchScenarioTeams,
+  launchScenario,
   realignScenarioExpectations,
-  searchScenarioHealthcheks,
   updateScenarioRecurrence,
 } from '../../../../actions/scenarios/scenario-actions';
 import { type ScenariosHelper } from '../../../../actions/scenarios/scenario-helper';
@@ -51,16 +50,14 @@ import Transition from '../../../../components/common/Transition';
 import { useFormatter } from '../../../../components/i18n';
 import ItemCategory from '../../../../components/ItemCategory';
 import ItemSeverity from '../../../../components/ItemSeverity';
-import { SIMULATION_BASE_URL } from '../../../../constants/BaseUrls';
 import { useHelper } from '../../../../store';
 import {
   type Article,
   type Challenge,
-  type Exercise,
   type ExpectationsDriftOutput,
-  type HealthCheck,
   type Inject,
   type Scenario,
+  type ScenarioOutput,
   type Team,
 } from '../../../../utils/api-types';
 import { MESSAGING$, useQueryParameter } from '../../../../utils/Environment';
@@ -80,21 +77,28 @@ import AutonomousRunStatusChip from '../../autonomous/AutonomousRunStatusChip';
 import { isAutonomousRunActive, isAutonomousRunSettled } from '../../autonomous/autonomousStatus';
 import { DEFAULT_TIMEOUT_HOURS } from '../../autonomous/useAutonomousRunConfig';
 import EEChip from '../../common/entreprise_edition/EEChip';
-import HealthcheckIndicator from '../../common/healthchecks/HealthcheckIndicator';
 import isScopeLaunchBlocked from '../../common/healthchecks/scopeHealthcheck';
+import { latestInjectUpdate } from '../../common/healthchecks/useHealthchecks';
 import ExpectationsDriftIndicator from '../../common/injects/expectations/ExpectationsDriftIndicator';
 import { countDistinctInjectTargets } from '../../common/injects/utils';
 import SchedulingDialog from '../../common/scheduling/SchedulingDialog';
+import ExploreInGraphButton from '../../graph/ExploreInGraphButton';
 import TriggerSubscribeButton from '../../profile/triggers/TriggerSubscribeButton';
 import EntityReportsPanel from '../../reporting/EntityReportsPanel';
 import { CONTEXTUAL_ENTITY_WIDGET_IDS, contextualResultsUrl } from '../../workspaces/custom_dashboards/results/contextualWidgets';
+import ScenarioLaunchReadiness from '../launch/ScenarioLaunchReadiness';
+import useLaunchCheck from '../launch/useLaunchCheck';
+import useOpenLaunchedSimulation from '../launch/useOpenLaunchedSimulation';
+import useScenarioLaunch from '../launch/useScenarioLaunch';
 import {
   SCENARIO_CONFIGURATION_QUERY_PARAM,
   SCENARIO_CONFIGURATION_VARIABLES_QUERY_VALUE,
   ScenarioConfigurationTab,
 } from '../ScenarioConfigurationTab';
 import ScenarioConfiguration from './ScenarioConfiguration';
+import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 import ScenarioPopover from './ScenarioPopover';
+import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
 
 interface ScenarioHeaderProps {
   setOpenInstantiateSimulationAndStart: Dispatch<SetStateAction<boolean>>;
@@ -122,6 +126,7 @@ const ScenarioHeader = ({
   const { t, locale, fld } = useFormatter();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const openLaunchedSimulation = useOpenLaunchedSimulation();
   const location = useLocation();
   const theme = useTheme();
   const { scenarioId } = useParams() as { scenarioId: Scenario['scenario_id'] };
@@ -137,7 +142,6 @@ const ScenarioHeader = ({
   const [openConfiguration, setOpenConfiguration] = useState(false);
   const [configurationInitialTab, setConfigurationInitialTab] = useState<ScenarioConfigurationTab>(ScenarioConfigurationTab.TEAMS);
   const [openScheduling, setOpenScheduling] = useState(false);
-  const [healthchecks, setHealthchecks] = useState<HealthCheck[]>([]);
   const [expectationsDrift, setExpectationsDrift] = useState<ExpectationsDriftOutput | null>(null);
   // Number of authored attack-path steps on the scenario's chaining workflow. A chained scenario
   // builds its attack path as workflow step templates, not classic scenario injects, so this is the
@@ -165,7 +169,8 @@ const ScenarioHeader = ({
   }, [openScenarioAssistantQueryParam, scenarioId]);
   // Fetching data
   const { scenario, challenges, injects, teams, articles }: {
-    scenario: Scenario;
+    // The store entry is filled by the entity (ids) and by the ScenarioOutput DTO (resolved user, catalogue version).
+    scenario: Scenario & Pick<ScenarioOutput, 'scenario_scheduled_by_user' | 'scenario_version'>;
     challenges: Challenge[];
     injects: Inject[];
     teams: Team[];
@@ -193,6 +198,17 @@ const ScenarioHeader = ({
   const hasChallenges = challenges.length > 0;
 
   const scenarioWorkflowId = (scenario as unknown as Record<string, unknown>).scenario_workflow_id as string | undefined;
+  const scheduledBy = scenario.scenario_scheduled_by_user;
+  const scheduledByName = scheduledBy?.user_name ?? scheduledBy?.user_email;
+  // The resolved user only comes with GET /scenarios/{id}, while the bare id is kept fresh by the
+  // entity the recurrence endpoint returns and the SSE stream pushes: refetch when they disagree,
+  // so the chip follows a reschedule made here or from another browser.
+  const scheduledById = scenario.scenario_scheduled_by;
+  useEffect(() => {
+    if (scheduledById && scheduledById !== scenario.scenario_scheduled_by_user?.user_id) {
+      dispatch(fetchScenario(scenarioId));
+    }
+  }, [dispatch, scenarioId, scheduledById, scenario.scenario_scheduled_by_user?.user_id]);
   const isScenarioChaining = !!scenarioWorkflowId;
   const canOpenConfiguration = canManage && !isScenarioChaining;
 
@@ -348,12 +364,12 @@ const ScenarioHeader = ({
   // Grant-only users without any of the manage / launch / delete permissions get no overflow menu
   // at all instead of a popover full of disabled entries.
   const canDisplayScenarioActions = canManage || canLaunch || canDelete;
+  const healthchecks = useScenarioHealthchecks();
   const isScopeMissing = isScenarioChaining && isScopeLaunchBlocked(healthchecks);
 
   // Local
   const ended = scenario.scenario_recurrence_end && new Date(scenario.scenario_recurrence_end).getTime() < new Date().getTime();
   const isScheduled = !!scenario.scenario_recurrence;
-  const scheduleChipLabel = isScheduled ? t('Scheduled') : t('Not scheduled');
 
   // Headline stats surfaced right in the hero so they are visible on every
   // tab. The hero adapts to how the scenario is actually built: injects and
@@ -381,10 +397,6 @@ const ScenarioHeader = ({
       filterValuesMap,
     );
 
-  useEffect(() => {
-    searchScenarioHealthcheks(scenarioId).then((result: { data: HealthCheck[] }) => setHealthchecks(result.data));
-  }, [scenarioId, scenario, workflowConfiguration]);
-
   // Count the attack-path steps that back the hero stat, read from the scenario's chaining workflow
   // (its authored step templates).
   useEffect(() => {
@@ -404,7 +416,8 @@ const ScenarioHeader = ({
   }, [scenarioWorkflowId]);
 
   // Expectation drift between the injector contract templates and the inject
-  // content - recomputed when the scenario or its inject set changes.
+  // content - recomputed when the scenario or one of its injects changes.
+  const injectsUpdatedAt = latestInjectUpdate(injects ?? []);
   useEffect(() => {
     // The header survives scenario switches (no remount): a stale response from
     // the previous scenario must not overwrite the current one. simpleCall has
@@ -418,7 +431,7 @@ const ScenarioHeader = ({
     return () => {
       stale = true;
     };
-  }, [scenarioId, scenario, injectsCount]);
+  }, [scenarioId, scenario.scenario_updated_at, injectsCount, injectsUpdatedAt]);
 
   const onRealignExpectations = async () => {
     await realignScenarioExpectations(scenarioId);
@@ -455,10 +468,16 @@ const ScenarioHeader = ({
     }));
   };
 
-  // Normal launch: a plain, operator-driven simulation from the scenario. Opens the confirm dialog.
-  const handleLaunchNormal = () => {
-    setOpenInstantiateSimulationAndStart(true);
-  };
+  // Normal launch: through the launch check.
+  const scenarioType = isScenarioChaining ? SCENARIO_TYPE_CHAINED : SCENARIO_TYPE_TIME_BASED;
+  // One launch check for the header's button and the drawer it opens.
+  const launchCheck = useLaunchCheck(scenarioId);
+  const { launch, launchDrawer } = useScenarioLaunch(onAutonomousRunCleared, launchCheck);
+  const handleLaunchNormal = () => launch({
+    scenarioId,
+    name: scenario.scenario_name,
+    type: scenarioType,
+  });
 
   // AI builder - Save: persist the configuration on the scenario WITHOUT starting anything. The
   // scenario stays a normal, editable chained scenario; the operator can build or launch it later
@@ -693,7 +712,7 @@ const ScenarioHeader = ({
             </Button>
           </Box>
         </TooltipTrigger>
-        {isScopeMissing && <TooltipContent>{t('A chained scenario requires a defined scope.')}</TooltipContent>}
+        {(isScopeMissing ? t('A chained scenario requires a defined scope.') : '') && <TooltipContent>{isScopeMissing ? t('A chained scenario requires a defined scope.') : ''}</TooltipContent>}
       </Tooltip>
     );
   }
@@ -732,24 +751,35 @@ const ScenarioHeader = ({
               )}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Chip label={scheduleChipLabel} severity="low" />
+                  <Chip label={isScheduled ? t('Scheduled') : t('Not scheduled')} severity="low" />
                 </TooltipTrigger>
                 {(scheduleLabel ?? '') && <TooltipContent>{scheduleLabel ?? ''}</TooltipContent>}
               </Tooltip>
+              {scheduledByName && (
+                <Chip
+                  startIcon={<PersonOutlined sx={{ fontSize: 14 }} />}
+                  label={`${t('Scheduled by')} ${scheduledByName}`}
+                  severity="low"
+                />
+              )}
             </>
           )}
           // The alert-toned controls sit in the body row, right-aligned, where the
           // design file draws them (Figma 7929:13294). Each self-hides when healthy.
-          bodyAction={canManage && (
+          bodyAction={(canManage || canLaunch) && (
             <>
-              <HealthcheckIndicator healthchecks={healthchecks} scenarioId={scenarioId} />
-              <ExpectationsDriftIndicator
-                drift={expectationsDrift}
-                variant="scenario"
-                onRealign={onRealignExpectations}
-                onDismiss={onDismissExpectations}
-                placement="warning"
-              />
+              {/* One control says what the launch check finds (targets, integrations, revoked versions
+                  and the healthchecks) and opens it. */}
+              <ScenarioLaunchReadiness launchCheck={launchCheck.launchCheck} onOpen={handleLaunchNormal} />
+              {canManage && (
+                <ExpectationsDriftIndicator
+                  drift={expectationsDrift}
+                  variant="scenario"
+                  onRealign={onRealignExpectations}
+                  onDismiss={onDismissExpectations}
+                  placement="warning"
+                />
+              )}
             </>
           )}
           action={(
@@ -785,6 +815,7 @@ const ScenarioHeader = ({
                   <TooltipContent>{t('Preview challenges page')}</TooltipContent>
                 </Tooltip>
               )}
+              <ExploreInGraphButton type="SCENARIO" entityId={scenarioId} />
               {/* Entity-scoped reports - self-hides without the reporting
                   access capability. */}
               <EntityReportsPanel
@@ -1032,21 +1063,13 @@ const ScenarioHeader = ({
             type="button"
             onClick={async () => {
               setOpenInstantiateSimulationAndStart(false);
-              const exercise: Exercise = (await createRunningExerciseFromScenario(scenarioId)).data;
+              const { simulation_id } = await launchScenario(scenarioId);
               // A normal launch supersedes any settled AI outcome server-side (the by-scenario run
               // lookup now 404s), so forget the latched run: the overview reverts to the manual view
               // instead of keeping the stale AI plan outcome + status chip until a full page reload.
               onAutonomousRunCleared?.();
-              // A manual launch jumps into the simulation that was just created: a chained scenario
-              // lands on the simulation's Attack path tab (the live execution view), a time-based
-              // scenario on the simulation overview. Only the AUTONOMOUS launch stays on the
-              // scenario (its attack-path tab hosts the AI cockpit) - see handleAiLaunch.
-              if (isScenarioChaining) {
-                navigate(`${SIMULATION_BASE_URL}/${exercise.exercise_id}/attack-path`);
-              } else {
-                navigate(`${SIMULATION_BASE_URL}/${exercise.exercise_id}`);
-              }
-              MESSAGING$.notifySuccess(t('New simulation successfully created and started'));
+              // Only the autonomous launch stays on the scenario: see handleAiLaunch.
+              openLaunchedSimulation(simulation_id, scenarioType);
             }}
           >
             {t('Confirm')}
@@ -1097,6 +1120,7 @@ const ScenarioHeader = ({
         onSave={aiDrawerIntent === 'build' ? handleAiSave : undefined}
         onLaunch={aiDrawerIntent === 'build' ? handleAiBuild : handleAiLaunch}
       />
+      {launchDrawer}
     </>
   );
 };

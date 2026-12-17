@@ -7,20 +7,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.Capability;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,8 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>The gallery writes as well as reads, materialising the built-in catalog on first read, so this
  * also proves a non-admin's seed lands in its own tenant.
  */
+@CoversTenantIsolation("autonomous_objective_templates")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=autonomous_objective_templates")
 @WithMockUser(isAdmin = false)
 @DisplayName("autonomous objective template isolation holds for a non-admin spanning two tenants")
 class AutonomousObjectiveTemplateNonAdminIsolationTest extends IntegrationTest {
@@ -73,11 +71,6 @@ class AutonomousObjectiveTemplateNonAdminIsolationTest extends IntegrationTest {
             .getId();
     customTemplateA = insertTemplate(tenantA, "nonadmin-custom-a");
     customTemplateB = insertTemplate(tenantB, "nonadmin-custom-b");
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   @Test

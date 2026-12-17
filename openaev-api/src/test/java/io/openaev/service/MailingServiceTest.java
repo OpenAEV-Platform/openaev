@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,9 +16,11 @@ import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.InjectorContractId;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.execution.ExecutableInject;
 import io.openaev.execution.ExecutionContext;
 import io.openaev.execution.ExecutionContextService;
 import io.openaev.injectors.email.EmailContract;
@@ -31,6 +34,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -69,6 +73,7 @@ class MailingServiceTest {
     Injector injector = new Injector();
     injector.setId("injector-1");
     injector.setType(INJECTOR_TYPE);
+    injector.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     InjectorContract contract = new InjectorContract();
     contract.setId(EmailContract.EMAIL_DEFAULT);
     contract.addInjector(injector);
@@ -168,6 +173,30 @@ class MailingServiceTest {
 
       // -- ASSERT --
       assertThat(executionWith().getTraces()).isEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("The inject the email is sent through")
+  class EmailInject {
+
+    @Test
+    @DisplayName("given a tenant, should name that tenant on the inject")
+    void given_tenant_should_nameThatTenantOnTheInject() {
+      // -- PREPARE --
+      when(executor.executeInjection(any()))
+          .thenReturn(
+              executionWith(
+                  ExecutionTrace.getNewSuccessTrace("sent", ExecutionTraceAction.COMPLETE)));
+
+      // -- EXECUTE --
+      sendEmail();
+
+      // -- ASSERT --
+      ArgumentCaptor<ExecutableInject> sent = ArgumentCaptor.forClass(ExecutableInject.class);
+      verify(executor).executeInjection(sent.capture());
+      assertThat(sent.getValue().getInjection().getInject().getTenant().getId())
+          .isEqualTo(TENANT_ID);
     }
   }
 }

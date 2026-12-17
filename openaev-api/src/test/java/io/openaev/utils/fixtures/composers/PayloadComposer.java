@@ -1,10 +1,8 @@
 package io.openaev.utils.fixtures.composers;
 
 import io.openaev.api.detection_remediation.dto.PayloadInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.PayloadRepository;
-import io.openaev.service.payload.PayloadVersionService;
 import io.openaev.utils.fixtures.composers.payload_composers.OutputParserComposer;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,9 +12,8 @@ import org.springframework.stereotype.Component;
 public class PayloadComposer extends ComposerBase<Payload> {
 
   @Autowired PayloadRepository payloadRepository;
-  @Autowired PayloadVersionService payloadVersionService;
 
-  public class Composer extends InnerComposerBase<Payload> {
+  public class Composer extends TenantInnerComposerBase<Payload> {
 
     private final Payload payload;
     private Optional<DocumentComposer.Composer> documentComposer = Optional.empty();
@@ -26,6 +23,11 @@ public class PayloadComposer extends ComposerBase<Payload> {
 
     public Composer(Payload payload) {
       this.payload = payload;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withFileDrop(DocumentComposer.Composer newDocumentComposer) {
@@ -61,14 +63,8 @@ public class PayloadComposer extends ComposerBase<Payload> {
       detectionRemediationComposers.forEach(
           DetectionRemediationComposer.Composer::persistSecurityPlatformDependency);
       payload.setId(null);
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
-      if (payload.getTenant() == null) {
-        payload.setTenant(new Tenant(TenantContext.getCurrentTenant()));
-      }
+      resolveTenant();
       payloadRepository.save(payload);
-      // Saved directly, not through PayloadVersionService: point its identity to it.
-      payloadVersionService.refreshLatest(payload.getIdentity());
       return this;
     }
 

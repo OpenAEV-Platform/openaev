@@ -39,7 +39,7 @@ public class InjectExpectationResultUtils {
    * Computes expectation results grouped by type from a list of expectations.
    *
    * <p>Uses the provided score extraction function to calculate normalized scores for each
-   * expectation type category (Prevention, Detection, Vulnerability, Human Response).
+   * expectation type category (Prevention, Detection, Logging, Vulnerability, Human Response).
    *
    * @param <T> the type of expectation objects (BaseInjectExpectation or
    *     RawInjectExpectationIndexing)
@@ -68,6 +68,12 @@ public class InjectExpectationResultUtils {
         result,
         List.of(EXPECTATION_TYPE.DETECTION),
         ExpectationType.DETECTION,
+        expectations,
+        scoreExtractor);
+    addIfScoresPresent(
+        result,
+        List.of(EXPECTATION_TYPE.LOGGING),
+        ExpectationType.LOGGING,
         expectations,
         scoreExtractor);
     addIfScoresPresent(
@@ -163,21 +169,22 @@ public class InjectExpectationResultUtils {
         .filter(e -> types.contains(e.getType()))
         .map(
             injectExpectation -> {
-              if (injectExpectation.getScore() == null) {
+              Double score = injectExpectation.getVisibleScore();
+              if (score == null) {
                 return null;
               }
               if (injectExpectation instanceof TableTopInjectExpectation tableTopExpectation
                   && tableTopExpectation.getTeam() != null) {
-                if (injectExpectation.getScore() >= injectExpectation.getExpectedScore()) {
+                if (score >= injectExpectation.getExpectedScore()) {
                   return 1.0;
                 } else {
                   return 0.0;
                 }
               } else {
-                if (injectExpectation.getScore() >= injectExpectation.getExpectedScore()) {
+                if (score >= injectExpectation.getExpectedScore()) {
                   return 1.0;
                 }
-                if (injectExpectation.getScore() == 0) {
+                if (score == 0) {
                   return 0.0;
                 }
                 return 0.5;

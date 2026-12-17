@@ -120,6 +120,19 @@ public class InjectExecutionService {
     ExecutionTrace trace =
         injectStatusService.updateInjectStatus(inject, agent, input, resolvedStructured);
     addEndDateInjectExpectationTimeSignatureIfNeeded(inject, agent, input, trace);
+    rescoreUntestedVulnerabilityLeavesIfNeeded(inject, trace);
+  }
+
+  /**
+   * A SUCCESS trace that arrives after the expiration is the proof an untested vulnerability
+   * expectation waited for: its leaves are re-scored (untested is never final).
+   */
+  @VisibleForTesting
+  public void rescoreUntestedVulnerabilityLeavesIfNeeded(Inject inject, ExecutionTrace trace) {
+    if (trace == null || trace.getStatus() == null || !trace.getStatus().isSuccess()) {
+      return;
+    }
+    injectExpectationService.rescoreUntestedVulnerabilityLeaves(inject.getId());
   }
 
   /**

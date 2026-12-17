@@ -11,7 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.AssetRepository;
 import io.openaev.database.repository.AttackPatternRepository;
@@ -21,9 +22,12 @@ import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFacto
 import io.openaev.integration.impl.injectors.manual.ManualInjectorIntegrationFactory;
 import io.openaev.rest.inject.form.InjectAssistantInput;
 import io.openaev.rest.inject.form.InjectInput;
+import io.openaev.rest.inject.service.InjectAssistantService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.service.vulnerability.InstalledVersionCheckScripts;
+import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.fixtures.composers.AttackPatternComposer;
@@ -35,6 +39,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.servlet.ServletException;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Supplier;
 import org.json.JSONArray;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +65,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private AttackPatternComposer attackPatternComposer;
+  @Autowired private VulnerabilityComposer vulnerabilityComposer;
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private PayloadComposer payloadComposer;
   @Autowired private DomainComposer domainComposer;
@@ -68,6 +74,9 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @Autowired private AssetRepository assetRepository;
   @Autowired private EntityManager entityManager;
   @Autowired private InjectRepository injectRepository;
+  @Autowired private TenantScopedTransaction tenantTx;
+  @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private InjectAssistantService injectAssistantService;
   @Autowired private AssetGroupService assetGroupService;
   @Autowired private EndpointService endpointService;
   @Autowired private ScenarioService scenarioService;
@@ -86,15 +95,14 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @BeforeAll
   void beforeAll() throws Exception {
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        manualInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        manualInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     Scenario scenario = new Scenario();
     scenario.setName("Scenario name");
-    scenario.setFrom("test@test.com");
     scenario.setReplyTos(List.of("test@test.com"));
-    // @BeforeAll runs before the per-test mock-user listener sets an ambient tenant, so this
-    // class-wide fixture names the default tenant explicitly rather than relying on it.
+    // @BeforeAll runs before the per-test mock-user listener, so this class-wide fixture names the
+    // default tenant explicitly.
     scenario.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     SCENARIO = scenarioService.createScenario(scenario);
 
@@ -125,6 +133,11 @@ class ScenarioInjectApiTest extends IntegrationTest {
             Tenant.DEFAULT_TENANT_UUID);
   }
 
+  /** Reads in the default tenant, where this class's fixtures live: injects is an active table. */
+  private <T> T inDefaultTenant(Supplier<T> read) {
+    return tenantTx.execute(TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), read);
+  }
+
   @AfterAll
   void afterAll() {
     attackPatternRepository.delete(ATTACKPATTERN);
@@ -133,7 +146,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @DisplayName("Add an inject for scenario")
   @Test
   @Order(1)
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void addInjectForScenarioTest() throws Exception {
     // -- PREPARE --
     InjectInput input = new InjectInput();
@@ -172,7 +185,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @DisplayName("Retrieve injects for scenario")
   @Test
   @Order(2)
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void retrieveInjectsForScenarioTest() throws Exception {
     // -- EXECUTE --
     String response =
@@ -193,7 +206,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @DisplayName("Retrieve inject for scenario")
   @Test
   @Order(3)
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void retrieveInjectForScenarioTest() throws Exception {
     // -- EXECUTE --
     String response =
@@ -214,10 +227,11 @@ class ScenarioInjectApiTest extends IntegrationTest {
   @DisplayName("Update inject for scenario")
   @Test
   @Order(4)
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void updateInjectForScenarioTest() throws Exception {
     // -- PREPARE --
-    Inject inject = injectRepository.findById(SCENARIO_INJECT_ID).orElseThrow();
+    Inject inject =
+        inDefaultTenant(() -> injectRepository.findById(SCENARIO_INJECT_ID).orElseThrow());
     InjectInput input = new InjectInput();
     String injectTitle = "A new title";
     input.setTitle(injectTitle);
@@ -241,12 +255,16 @@ class ScenarioInjectApiTest extends IntegrationTest {
     // -- ASSERT --
     assertNotNull(response);
     assertEquals(injectTitle, JsonPath.read(response, "$.inject_title"));
+    assertTrue(
+        Instant.parse(JsonPath.read(response, "$.inject_updated_at"))
+            .isAfter(inject.getUpdatedAt()),
+        "the page follows the inject changes by this date");
   }
 
   @DisplayName("Delete inject for scenario")
   @Test
   @Order(5)
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void deleteInjectForScenarioTest() throws Exception {
     // -- EXECUTE 1 ASSERT --
     mvc.perform(
@@ -254,7 +272,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
                 .with(csrf()))
         .andExpect(status().is2xxSuccessful());
 
-    assertFalse(injectRepository.existsById(SCENARIO_INJECT_ID));
+    assertFalse(inDefaultTenant(() -> injectRepository.existsById(SCENARIO_INJECT_ID)));
   }
 
   @Nested
@@ -294,6 +312,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     @DisplayName("Given unchanged assets, should not rewrite the inject assets")
     @Test
     @Transactional
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_unchangedAssets_should_notRewriteInjectAssets() throws Exception {
       // -- PREPARE --
       EndpointComposer.Composer endpointWrapper =
@@ -324,6 +343,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     @DisplayName("Given changed assets, should replace the inject assets")
     @Test
     @Transactional
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_changedAssets_should_replaceInjectAssets() throws Exception {
       // -- PREPARE --
       EndpointComposer.Composer removedEndpointWrapper =
@@ -385,8 +405,275 @@ class ScenarioInjectApiTest extends IntegrationTest {
       return newInjectorContractComposer.get();
     }
 
+    @DisplayName(
+        "Given a scenario in another tenant, should create a technical inject rather than a manual"
+            + " placeholder")
+    @Test
+    void given_scenarioInAnotherTenant_should_selectTechnicalContractInThatTenant()
+        throws Exception {
+      // Arrange: tenant B, with its own attack pattern, well-known injector and technical
+      // contract, none of it in the default tenant. Calls InjectAssistantService directly with
+      // tenant B's scenario, so the candidate-contract tenant is what the test exercises.
+      Tenant tenantB = tenantHelper.createTenantWithCurrentUser("inject-assistant-header-b");
+      builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenantB.getId());
+
+      AttackPattern attackPatternB = AttackPatternFixture.createDefaultAttackPattern();
+      attackPatternB.setTenant(new Tenant(tenantB.getId()));
+      attackPatternB = attackPatternRepository.save(attackPatternB);
+
+      Scenario scenarioB = new Scenario();
+      scenarioB.setName("Header route scenario B");
+      scenarioB.setTenant(new Tenant(tenantB.getId()));
+      scenarioB = scenarioService.createScenario(scenarioB);
+
+      // The "all platform/arch combinations" search (buildInjectsForAllPlatformAndArchCombinations)
+      // requires every PLATFORM_TYPE, not just the three common ones: it is reached unconditionally
+      // first, even for an attack pattern with no assets or asset groups (both empty below).
+      Endpoint.PLATFORM_TYPE[] allPlatforms = Endpoint.PLATFORM_TYPE.values();
+
+      Payload payloadB =
+          PayloadFixture.createDefaultCommandWithPlatformsAndArchitecture(
+              allPlatforms, Payload.PAYLOAD_EXECUTION_ARCH.ALL_ARCHITECTURES);
+      payloadB.setTenant(new Tenant(tenantB.getId()));
+
+      InjectorContract technicalContract =
+          InjectorContractFixture.createInjectorContractWithPlatforms(allPlatforms);
+      technicalContract.setTenant(new Tenant(tenantB.getId()));
+
+      Injector injectorB = injectorFixture.getWellKnownOaevImplantInjector(tenantB.getId());
+
+      InjectorContractComposer.Composer contractComposer =
+          injectorContractComposer
+              .forInjectorContract(technicalContract)
+              .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()).persist())
+              .withInjector(injectorB)
+              .withAttackPattern(attackPatternComposer.forAttackPattern(attackPatternB))
+              .withPayload(payloadComposer.forPayload(payloadB))
+              .persist();
+      injectorContractWrapperComposers.add(contractComposer);
+
+      InjectAssistantInput input = new InjectAssistantInput();
+      input.setAssetGroupIds(List.of());
+      input.setAssetIds(List.of());
+      input.setAttackPatternIds(List.of(attackPatternB.getId()));
+      input.setInjectByTTPNumber(1);
+
+      // Act
+      List<Inject> generated = injectAssistantService.generateInjectsForScenario(scenarioB, input);
+
+      // Assert: the technical contract in tenant B was selected, not the manual placeholder.
+      assertEquals(1, generated.size());
+      assertEquals(
+          technicalContract.getId(),
+          generated.getFirst().getInjectorContract().orElseThrow().getId());
+    }
+
+    @DisplayName(
+        "Given a scenario in another tenant, should create the injects of a vulnerability from"
+            + " that tenant's contract")
+    @Test
+    void given_scenarioInAnotherTenant_should_selectVulnerabilityContractInThatTenant()
+        throws Exception {
+      // Arrange: tenant B holds the vulnerability and the contract linked to it, nothing of it in
+      // the default tenant. The service is called directly, as in the sibling test above.
+      Tenant tenantB = tenantHelper.createTenantWithCurrentUser("inject-assistant-vuln-b");
+      builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenantB.getId());
+
+      Vulnerability vulnerabilityB = new Vulnerability();
+      vulnerabilityB.setExternalId(VulnerabilityFixture.getRandomExternalVulnerabilityId());
+      vulnerabilityB.setCvssV31(VulnerabilityFixture.VULNERABILITY_CVSS_V31);
+      vulnerabilityB.setTenant(new Tenant(tenantB.getId()));
+
+      Scenario scenarioB = new Scenario();
+      scenarioB.setName("Header route vulnerability scenario B");
+      scenarioB.setTenant(new Tenant(tenantB.getId()));
+      scenarioB = scenarioService.createScenario(scenarioB);
+
+      InjectorContract technicalContract = InjectorContractFixture.createDefaultInjectorContract();
+      technicalContract.setTenant(new Tenant(tenantB.getId()));
+
+      Injector injectorB = injectorFixture.getWellKnownOaevImplantInjector(tenantB.getId());
+
+      InjectorContractComposer.Composer contractComposer =
+          injectorContractComposer
+              .forInjectorContract(technicalContract)
+              .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()).persist())
+              .withInjector(injectorB)
+              .withVulnerability(vulnerabilityComposer.forVulnerability(vulnerabilityB))
+              .persist();
+      injectorContractWrapperComposers.add(contractComposer);
+
+      // The contract a placeholder inject would carry: a different row, so the two outcomes differ.
+      InjectorContract placeholderContract =
+          InjectorContractFixture.createDefaultInjectorContract();
+      placeholderContract.setTenant(new Tenant(tenantB.getId()));
+      injectorContractWrapperComposers.add(
+          injectorContractComposer
+              .forInjectorContract(placeholderContract)
+              .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()).persist())
+              .withInjector(injectorB)
+              .persist());
+
+      // Act
+      List<Inject> generated =
+          injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
+              scenarioB, Set.of(vulnerabilityB), Map.of(), 1, placeholderContract);
+
+      // Assert: the contract of tenant B linked to the vulnerability was selected, not the
+      // placeholder.
+      assertEquals(1, generated.size());
+      assertEquals(
+          technicalContract.getId(),
+          generated.getFirst().getInjectorContract().orElseThrow().getId());
+    }
+
+    private Tenant tenantWithPayloadInjector(String name) throws Exception {
+      Tenant tenant = tenantHelper.createTenantWithCurrentUser(name);
+      builtinConnectorRegistration.register(manualInjectorIntegrationFactory, tenant.getId());
+      injectorFixture.getWellKnownOaevImplantInjector(tenant.getId());
+      return tenant;
+    }
+
+    private List<Inject> generateForUnlinkedVulnerability(
+        Tenant tenant, List<VulnerabilityAffectedProduct> products) {
+      Vulnerability vulnerability = new Vulnerability();
+      vulnerability.setExternalId(VulnerabilityFixture.getRandomExternalVulnerabilityId());
+      vulnerability.setCvssV31(VulnerabilityFixture.VULNERABILITY_CVSS_V31);
+      vulnerability.setTenant(new Tenant(tenant.getId()));
+      vulnerability.setAffectedProducts(new ArrayList<>(products));
+
+      Scenario scenario = new Scenario();
+      scenario.setName("Installed version check scenario");
+      scenario.setTenant(new Tenant(tenant.getId()));
+      scenario = scenarioService.createScenario(scenario);
+
+      // The placeholder is linked to the injector of the same tenant: the default fixture's
+      // injector lives in the default tenant, and the link row must carry the contract's tenant.
+      Injector injector = injectorFixture.getWellKnownOaevImplantInjector(tenant.getId());
+
+      InjectorContract placeholderContract =
+          InjectorContractFixture.createDefaultInjectorContract();
+      placeholderContract.setTenant(new Tenant(tenant.getId()));
+      injectorContractWrapperComposers.add(
+          injectorContractComposer
+              .forInjectorContract(placeholderContract)
+              .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()).persist())
+              .withInjector(injector)
+              .persist());
+
+      return injectAssistantService.generateInjectsWithTargetsByVulnerabilities(
+          scenario, Set.of(vulnerability), Map.of(), 1, placeholderContract);
+    }
+
+    @DisplayName(
+        "Given a vulnerability with no contract and a curated affected product, should generate"
+            + " one enabled installed-version check per platform")
+    @Test
+    void given_curatedAffectedProduct_should_generateEnabledInstalledVersionChecks()
+        throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-curated");
+      VulnerabilityAffectedProduct chrome =
+          VulnerabilityAffectedProduct.builder()
+              .vendor("google")
+              .product("chrome")
+              .versionEndExcluding("120.0.6099.109")
+              .build();
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of(chrome));
+
+      assertEquals(3, generated.size());
+      generated.forEach(
+          inject -> {
+            assertTrue(inject.isEnabled());
+            InjectorContract contract = inject.getInjectorContract().orElseThrow();
+            assertNotNull(contract.getPayload());
+            assertEquals(Command.COMMAND_TYPE, contract.getPayload().getType());
+            assertTrue(
+                inject
+                    .getContent()
+                    .get(InstalledVersionCheckScripts.SPEC_KEY)
+                    .asText()
+                    .startsWith("A|google:chrome|"));
+          });
+
+      // A second generation reuses the same built-in contracts: no second payload per tenant.
+      List<Inject> again = generateForUnlinkedVulnerability(tenant, List.of(chrome));
+      assertEquals(contractIds(generated), contractIds(again), "the built-in check must be reused");
+    }
+
+    @DisplayName(
+        "Given a vulnerability with no contract and an unmapped affected product, should generate"
+            + " a name-search check that can only conclude inconclusive")
+    @Test
+    void given_unmappedAffectedProduct_should_generateNameSearchChecks() throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-unmapped");
+      VulnerabilityAffectedProduct widget =
+          VulnerabilityAffectedProduct.builder()
+              .vendor("acme")
+              .product("super_widget")
+              .versionEndExcluding("4.2")
+              .build();
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of(widget));
+
+      assertEquals(3, generated.size());
+      generated.forEach(
+          inject ->
+              assertEquals(
+                  "B|acme:super_widget|super widget",
+                  inject.getContent().get(InstalledVersionCheckScripts.SPEC_KEY).asText()));
+    }
+
+    @DisplayName(
+        "Given a vulnerability with no contract and no affected product, should keep the manual"
+            + " placeholder")
+    @Test
+    void given_noAffectedProduct_should_keepPlaceholder() throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-none");
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of());
+
+      assertEquals(1, generated.size());
+      assertFalse(generated.getFirst().isEnabled());
+      assertNull(generated.getFirst().getInjectorContract().orElseThrow().getPayload());
+      assertTrue(
+          generated
+              .getFirst()
+              .getDescription()
+              .endsWith(
+                  "no affected product or version range is stored for it"
+                      + " (the NVD collector sends them)."));
+    }
+
+    @DisplayName(
+        "Given a vulnerability whose products cannot be looked for on any platform, should say"
+            + " that no installed-version check applies")
+    @Test
+    void given_productsWithNoCheck_should_sayNoCheckApplies() throws Exception {
+      Tenant tenant = tenantWithPayloadInjector("installed-version-no-check");
+      VulnerabilityAffectedProduct noName =
+          VulnerabilityAffectedProduct.builder().vendor("acme").product("$$$").build();
+
+      List<Inject> generated = generateForUnlinkedVulnerability(tenant, List.of(noName));
+
+      assertEquals(1, generated.size());
+      assertFalse(generated.getFirst().isEnabled());
+      assertTrue(
+          generated
+              .getFirst()
+              .getDescription()
+              .endsWith("no contract is linked and no installed-version check applies."));
+    }
+
+    private static Set<String> contractIds(List<Inject> injects) {
+      Set<String> ids = new HashSet<>();
+      injects.forEach(inject -> ids.add(inject.getInjectorContract().orElseThrow().getId()));
+      return ids;
+    }
+
     @DisplayName("Given number of inject by ttp more than 5, should throw an exception")
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_injectByTTPNumberMoreThan5_should_throwAnException() {
       // --PREPARE--
       InjectAssistantInput input = new InjectAssistantInput();
@@ -417,6 +704,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     @DisplayName(
         "Given an injector contract matching all platforms, should create one inject with all assets and asset groups")
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void
         given_InjectorContractMatchingAllPlatforms_should_createOneInjectWithAllAssetsAndAssetGroup()
             throws Exception {
@@ -468,6 +756,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     @DisplayName(
         "Given injectorContract matching all Windows, should create one inject with all windows assets and with all windows group")
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_InjectorContractMatchingAllWindows_should_createOneInject() throws Exception {
       buildInjectorContract(
           ATTACKPATTERN,
@@ -511,6 +800,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     @DisplayName(
         "Given injectorContracts each matching Windows x86_64 and Windows arm64, should create two injects")
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_TwoInjectorContractWindows_should_createTwoInjects() throws Exception {
       buildInjectorContract(
           ATTACKPATTERN,
@@ -547,6 +837,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
 
     @DisplayName("Given injectorContracts that do not match Windows, should create manualInject")
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_NoInjectorContractMatching_should_createManualInject() throws Exception {
       buildInjectorContract(
           ATTACKPATTERN,
@@ -595,6 +886,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     // Test inject number per TTP
     @DisplayName("Given injectByTTPNumber to 2, should create 2 injects")
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_TwoInjectByTTPNumber_should_createTwoInjects() throws Exception {
       buildInjectorContract(
           ATTACKPATTERN,
@@ -632,7 +924,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     @DisplayName("Retrieve injects simple list for scenario with asset")
     @Test
     @Transactional
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void retrieveInjectSimpleForScenarioTestWithAsset() throws Exception {
       // -- PREPARE --
       ScenarioComposer.Composer composer =
@@ -661,6 +953,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       // -- ASSERT --
       assertNotNull(response);
       assertEquals(composer.get().getId(), JsonPath.read(response, "$[0].inject_scenario"));
+      assertNotNull(JsonPath.read(response, "$[0].inject_updated_at"));
 
       // -- CLEAN --
       composer.delete();
@@ -669,7 +962,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
     @DisplayName("Retrieve injects simple list for scenario with asset group")
     @Test
     @Transactional
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @Order(value = 13)
     void retrieveInjectSimpleForScenarioTestWithAssetGroup() throws Exception {
       // -- PREPARE --
@@ -715,7 +1008,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
         "createInjectForScenario: should return InjectOutput with inject_id and inject_ready")
     @Test
     @Order(1)
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void createInjectForScenario_shouldReturnInjectOutputWithChecks() throws Exception {
       // -- PREPARE --
       InjectInput input = new InjectInput();
@@ -749,7 +1042,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
         "createInjectForScenario: inject_ready should reflect missing content when contract is set")
     @Test
     @Order(2)
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void createInjectForScenario_shouldReturnChecksReflectingInjectState() throws Exception {
       // -- PREPARE --
       InjectInput input = new InjectInput();
@@ -780,10 +1073,11 @@ class ScenarioInjectApiTest extends IntegrationTest {
         "updateInjectForScenario: should return InjectOutput with updated title and inject_ready")
     @Test
     @Order(3)
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void updateInjectForScenario_shouldReturnInjectOutputWithChecks() throws Exception {
       // -- PREPARE --
-      Inject inject = injectRepository.findById(SCENARIO_INJECT_ID).orElseThrow();
+      Inject inject =
+          inDefaultTenant(() -> injectRepository.findById(SCENARIO_INJECT_ID).orElseThrow());
       InjectInput input = new InjectInput();
       String newTitle = "Updated inject title";
       input.setTitle(newTitle);
@@ -825,7 +1119,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
         "duplicateInjectForScenario: should return InjectOutput with new inject_id and inject_ready")
     @Test
     @Order(4)
-    @WithMockUser(isAdmin = true)
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void duplicateInjectForScenario_shouldReturnInjectOutputWithChecks() throws Exception {
       // -- EXECUTE --
       String response =
@@ -851,7 +1145,7 @@ class ScenarioInjectApiTest extends IntegrationTest {
       assertTrue(
           response.contains("inject_ready"), "The duplication response must include inject_ready.");
 
-      assertTrue(injectRepository.existsById(duplicatedInjectId));
+      assertTrue(inDefaultTenant(() -> injectRepository.existsById(duplicatedInjectId)));
       String duplicatedTitle = JsonPath.read(response, "$.inject_title");
       assertTrue(
           duplicatedTitle.contains("duplicate"),

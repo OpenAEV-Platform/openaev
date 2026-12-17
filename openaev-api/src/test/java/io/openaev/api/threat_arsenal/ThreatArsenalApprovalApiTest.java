@@ -20,14 +20,13 @@ import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalApproveInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRejectInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalReopenInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.DocumentRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.PayloadRepository;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
-import io.openaev.migration.V6_20261102100300000__Grant_approve_content_to_threat_arsenal_managers;
+import io.openaev.migration.V6_20261217100300000__Grant_approve_content_to_threat_arsenal_managers;
 import io.openaev.rest.payload.form.PayloadUpsertInput;
 import io.openaev.rest.payload.service.PayloadService;
 import io.openaev.rest.role.form.RoleInput;
@@ -57,6 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 @DisplayName("Threat Arsenal payload approval")
 class ThreatArsenalApprovalApiTest extends IntegrationTest {
 
+  @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
   @Autowired private MockMvc mvc;
   @Autowired private PayloadRepository payloadRepository;
   @Autowired private PayloadService payloadService;
@@ -73,7 +73,7 @@ class ThreatArsenalApprovalApiTest extends IntegrationTest {
   @Autowired private OpenaevInjectorIntegrationFactory openaevInjectorIntegrationFactory;
 
   @Autowired
-  private V6_20261102100300000__Grant_approve_content_to_threat_arsenal_managers
+  private V6_20261217100300000__Grant_approve_content_to_threat_arsenal_managers
       approveContentUpgrade;
 
   private Authentication author;
@@ -81,7 +81,8 @@ class ThreatArsenalApprovalApiTest extends IntegrationTest {
 
   @BeforeEach
   void beforeEach() throws Exception {
-    openaevInjectorIntegrationFactory.registerConnectorForTenant(TenantContext.getCurrentTenant());
+    builtinConnectorRegistration.register(
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     domainComposer.reset();
     injectorContractComposer.reset();
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);
@@ -515,7 +516,15 @@ class ThreatArsenalApprovalApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
       InjectorContract contract = injectorContractRepository.findById(actionId).orElseThrow();
-      return contract.getPayload().getIdentity().getLatestApprovedPayloadId();
+      // The newest approved version of the action's payload.
+      return payloadRepository
+          .findAllVersionsByTenantIdAndPayloadId(
+              Tenant.DEFAULT_TENANT_UUID, contract.getPayload().getId())
+          .stream()
+          .filter(v -> v.getApprovalStatus() == Payload.PAYLOAD_APPROVAL_STATUS.APPROVED)
+          .max(java.util.Comparator.comparing(Payload::getCreatedAt))
+          .map(Payload::getId)
+          .orElse(null);
     }
 
     private String payloadIdOf(String actionId) {

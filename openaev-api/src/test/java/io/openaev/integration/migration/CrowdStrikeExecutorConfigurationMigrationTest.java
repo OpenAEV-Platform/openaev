@@ -15,6 +15,7 @@ import io.openaev.service.connector_instances.EncryptionFactory;
 import io.openaev.utils.fixtures.CatalogConnectorFixture;
 import io.openaev.utils.fixtures.composers.CatalogConnectorComposer;
 import io.openaev.utils.mockConfig.executors.WithMockCrowdstrikeConfig;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import io.openaev.utilstest.RabbitMQTestListener;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -31,7 +32,7 @@ public class CrowdStrikeExecutorConfigurationMigrationTest {
   @SpringBootTest
   @Transactional
   @TestExecutionListeners(
-      value = {RabbitMQTestListener.class},
+      value = {DefaultTenantScopeTestListener.class, RabbitMQTestListener.class},
       mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
   @WithMockCrowdstrikeConfig(
       enable = true,
@@ -128,7 +129,7 @@ public class CrowdStrikeExecutorConfigurationMigrationTest {
   @SpringBootTest
   @Transactional
   @TestExecutionListeners(
-      value = {RabbitMQTestListener.class},
+      value = {DefaultTenantScopeTestListener.class, RabbitMQTestListener.class},
       mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
   @WithMockCrowdstrikeConfig(
       enable = false,

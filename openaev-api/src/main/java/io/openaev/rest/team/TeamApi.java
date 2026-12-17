@@ -2,7 +2,6 @@ package io.openaev.rest.team;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.database.specification.TeamSpecification.*;
-import static io.openaev.helper.DatabaseHelper.updateRelation;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
 import static java.lang.Boolean.FALSE;
@@ -13,7 +12,6 @@ import static org.springframework.util.StringUtils.hasText;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.UserRoleDescription;
-import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -31,9 +29,11 @@ import io.openaev.rest.team.form.TeamUpdateInput;
 import io.openaev.rest.team.form.UpdateUsersTeamInput;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.InjectSearchService;
+import io.openaev.service.TeamContextRightService;
 import io.openaev.service.TeamService;
 import io.openaev.service.UserService;
 import io.openaev.service.account.ReservedKeyValidator;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.InputFilterOptions;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -53,8 +53,6 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.hibernate.TransientObjectException;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Propagation;
@@ -71,12 +69,13 @@ import org.springframework.web.bind.annotation.*;
     externalDocs =
         @ExternalDocumentation(
             description = "Documentation about teams",
-            url =
-                "https://docs.openaev.io/latest/usage/teams_and_players_and_organizations/#teams"))
+            url = "https://filigran.io/docs/openaev/use/targets/people/#group-them-in-teams"))
 public class TeamApi extends RestBehavior {
 
   public static final String TEAM_URI = "/api/teams";
-  static final String TENANT_TEAM_URI = TENANT_PREFIX + "/teams";
+  public static final String TENANT_TEAM_URI = TENANT_PREFIX + "/teams";
+  static final String TEAM_UPSERT_URI = TEAM_URI + "/upsert";
+  static final String TENANT_TEAM_UPSERT_URI = TENANT_TEAM_URI + "/upsert";
 
   private final ExerciseRepository exerciseRepository;
   private final ScenarioRepository scenarioRepository;
@@ -86,8 +85,10 @@ public class TeamApi extends RestBehavior {
   private final TagRepository tagRepository;
   private final TeamService teamService;
   private final UserService userService;
+  private final TenantUserService tenantUserService;
   private final InjectSearchService injectSearchService;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final TeamContextRightService teamContextRightService;
 
   @LogExecutionTime
   @GetMapping({TEAM_URI, TENANT_TEAM_URI})
@@ -158,7 +159,7 @@ public class TeamApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable @NotBlank final String teamId,
       @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
-    return injectSearchService.getPageOfInjectResultsForTeam(teamId, searchPaginationInput);
+    return injectSearchService.getPageOfInjectResultsForTeam(ctx, teamId, searchPaginationInput);
   }
 
   @GetMapping({"/api/teams/{teamId}", TENANT_TEAM_URI + "/{teamId}"})
@@ -171,7 +172,7 @@ public class TeamApi extends RestBehavior {
   @Transactional
   public Team getTeam(
       TxCtx ctx, @PathVariable @Schema(description = "ID of the team") String teamId) {
-    return teamService.teamInScopeWithTags(ctx, teamId);
+    return teamService.teamInScopeWithCollections(ctx, teamId);
   }
 
   @GetMapping({"/api/teams/{teamId}/players", TENANT_TEAM_URI + "/{teamId}/players"})
@@ -193,57 +194,67 @@ public class TeamApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "The created team")})
   @Operation(description = "Create a new team", summary = "Create team")
-  public Team createTeam(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody TeamCreateInput input) {
+  public Team createTeam(TxCtx ctx, @Valid @RequestBody TeamCreateInput input) {
     String writeTenant = writeScopeResolver.tenantForWrite(ctx, null);
+    Team team = newTeamLinkedToContexts(writeTenant, input);
     isTeamAlreadyExists(writeTenant, input);
-    Team team = new Team();
-    team.setTenant(new Tenant(writeTenant));
-    team.setUpdateAttributes(input);
-    team.setOrganization(
-        updateRelation(input.getOrganizationId(), team.getOrganization(), organizationRepository));
-    team.setTags(iterableToSet(tagRepository.findAllById(input.getTagIds())));
-    team.setExercises(iterableToSet(exerciseRepository.findAllById(input.getExerciseIds())));
-    team.setScenarios(iterableToSet(scenarioRepository.findAllById(input.getScenarioIds())));
-    return teamRepository.save(team);
+    return saveNewTeam(team, writeTenant, input);
   }
 
-  @PostMapping({"/api/teams/upsert", TENANT_TEAM_URI + "/upsert"})
+  @PostMapping({TEAM_UPSERT_URI, TENANT_TEAM_UPSERT_URI})
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.TEAM)
   @Transactional(rollbackFor = Exception.class)
   @ApiResponses(
       value = {@ApiResponse(responseCode = "200", description = "The created/updated team")})
   @Operation(description = "Create a new team or update an existing team", summary = "Upsert team")
-  public Team upsertTeam(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody TeamCreateInput input) {
+  public Team upsertTeam(TxCtx ctx, @Valid @RequestBody TeamCreateInput input) {
     if (input.getContextual() && input.getExerciseIds().toArray().length > 1) {
-      throw new UnsupportedOperationException(
-          "Contextual team can only be associated to one exercise");
+      throw new BadRequestException("Contextual team can only be associated to one exercise");
     }
     String writeTenant = writeScopeResolver.tenantForWrite(ctx, null);
     Optional<Team> team =
         teamRepository.findByNameAndTenantIdIn(input.getName(), Set.of(writeTenant));
     if (team.isPresent()) {
       Team existingTeam = team.get();
-      existingTeam.setUpdateAttributes(input);
+      // The contextual status of an existing team is not taken from the input.
+      existingTeam.setName(input.getName());
+      existingTeam.setDescription(input.getDescription());
       existingTeam.setUpdatedAt(now());
-      existingTeam.setTags(iterableToSet(tagRepository.findAllById(input.getTagIds())));
-      existingTeam.setOrganization(
-          updateRelation(
-              input.getOrganizationId(), existingTeam.getOrganization(), organizationRepository));
-      return teamRepository.save(existingTeam);
+      existingTeam.setTags(
+          iterableToSet(tagRepository.findAllByIdInTenant(input.getTagIds(), writeTenant)));
+      existingTeam.setOrganization(organizationInTenant(input.getOrganizationId(), writeTenant));
+      return teamService.withResponseCollections(teamRepository.save(existingTeam));
     } else {
-      Team newTeam = new Team();
-      newTeam.setTenant(new Tenant(writeTenant));
-      newTeam.setUpdateAttributes(input);
-      newTeam.setOrganization(
-          updateRelation(
-              input.getOrganizationId(), newTeam.getOrganization(), organizationRepository));
-      newTeam.setTags(iterableToSet(tagRepository.findAllById(input.getTagIds())));
-      newTeam.setExercises(iterableToSet(exerciseRepository.findAllById(input.getExerciseIds())));
-      newTeam.setScenarios(iterableToSet(scenarioRepository.findAllById(input.getScenarioIds())));
-      return teamRepository.save(newTeam);
+      return saveNewTeam(newTeamLinkedToContexts(writeTenant, input), writeTenant, input);
     }
+  }
+
+  /**
+   * A new team of {@code writeTenant}, linked to the simulations and scenarios of the input that
+   * belong to that tenant; an id of another tenant is dropped.
+   *
+   * @throws io.openaev.rest.exception.ForbiddenException when the caller lacks the update right on
+   *     one of them
+   */
+  private Team newTeamLinkedToContexts(String writeTenant, TeamCreateInput input) {
+    Set<Exercise> exercises =
+        iterableToSet(exerciseRepository.findAllByIdInTenant(input.getExerciseIds(), writeTenant));
+    Set<Scenario> scenarios =
+        iterableToSet(scenarioRepository.findAllByIdInTenant(input.getScenarioIds(), writeTenant));
+    teamContextRightService.requireUpdateRight(
+        writeTenant, userService.currentUser(), exercises, scenarios);
+    Team team = new Team();
+    team.setExercises(exercises);
+    team.setScenarios(scenarios);
+    return team;
+  }
+
+  private Team saveNewTeam(Team team, String writeTenant, TeamCreateInput input) {
+    team.setTenant(new Tenant(writeTenant));
+    team.setUpdateAttributes(input);
+    team.setOrganization(organizationInTenant(input.getOrganizationId(), writeTenant));
+    team.setTags(iterableToSet(tagRepository.findAllByIdInTenant(input.getTagIds(), writeTenant)));
+    return teamService.withResponseCollections(teamRepository.save(team));
   }
 
   @DeleteMapping({"/api/teams/{teamId}", TENANT_TEAM_URI + "/{teamId}"})
@@ -257,14 +268,7 @@ public class TeamApi extends RestBehavior {
   public void deleteTeam(
       TxCtx ctx, @PathVariable @Schema(description = "ID of the team") String teamId)
       throws ResourceInUseException {
-    Team team = teamService.teamInScope(ctx, teamId);
-    try {
-      teamService.deleteAllDetachingInjects(List.of(team));
-    } catch (InvalidDataAccessApiUsageException | TransientObjectException ex) {
-      throw new ResourceInUseException(
-          "Cannot delete this team because it is still in use. Please remove its dependencies first.",
-          ex);
-    }
+    teamService.deleteTeam(ctx, userService.currentUser(), teamId);
   }
 
   @LogExecutionTime
@@ -297,10 +301,11 @@ public class TeamApi extends RestBehavior {
     Team team = teamService.teamInScope(ctx, teamId);
     team.setUpdateAttributes(input);
     team.setUpdatedAt(now());
-    team.setTags(iterableToSet(tagRepository.findAllById(input.getTagIds())));
-    team.setOrganization(
-        updateRelation(input.getOrganizationId(), team.getOrganization(), organizationRepository));
-    return teamRepository.save(team);
+    team.setTags(
+        iterableToSet(
+            tagRepository.findAllByIdInTenant(input.getTagIds(), team.getTenant().getId())));
+    team.setOrganization(organizationInTenant(input.getOrganizationId(), team.getTenant().getId()));
+    return teamService.withResponseCollections(teamRepository.save(team));
   }
 
   @PutMapping({"/api/teams/{teamId}/players", TENANT_TEAM_URI + "/{teamId}/players"})
@@ -320,7 +325,8 @@ public class TeamApi extends RestBehavior {
     Team team = teamService.teamInScope(ctx, teamId);
     List<String> nextUserIds =
         input.getUserIds() == null ? Collections.emptyList() : input.getUserIds();
-    Iterable<User> teamUsers = userRepository.findAllById(nextUserIds);
+    // Players of a team are members of the team's tenant: other ids are ignored.
+    List<User> teamUsers = tenantUserService.findMembers(team.getTenant().getId(), nextUserIds);
     // Reserved service/connector accounts are system users, never players: silently drop them so
     // team membership stays consistent with the player lists that hide them.
     List<User> nextTeamUsers = ReservedKeyValidator.excludeReservedUsers(teamUsers);
@@ -338,7 +344,7 @@ public class TeamApi extends RestBehavior {
     // re-insert the audience rows just deleted. Reload it so the entity matches the database.
     Team refreshedTeam = removedUserIds.isEmpty() ? team : teamService.teamInScope(ctx, teamId);
     refreshedTeam.setUsers(nextTeamUsers);
-    return teamRepository.save(refreshedTeam);
+    return teamService.withResponseCollections(teamRepository.save(refreshedTeam));
   }
 
   // -- OPTION --
@@ -416,6 +422,18 @@ public class TeamApi extends RestBehavior {
   }
 
   // -- PRIVATE --
+
+  /** An organization of another tenant is treated like an unknown id: the team links none. */
+  private Organization organizationInTenant(final String organizationId, final String tenantId) {
+    if (StringUtils.isEmpty(organizationId)) {
+      return null;
+    }
+    return organizationRepository
+        .findAllByIdInAndTenantId(List.of(organizationId), tenantId)
+        .stream()
+        .findFirst()
+        .orElse(null);
+  }
 
   /**
    * Uniqueness is per tenant, so the pre-check runs in the tenant the row is about to be written

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { eventLinkState, eventUrl, operationLabel } from '../../../../../admin/components/profile/notifications/notificationUtils';
+import { eventUrl, operationLabel } from '../../../../../admin/components/profile/notifications/notificationUtils';
 
 describe('notificationUtils, payload approval', () => {
   it('given a payload trigger alert should open the action of that version in the Threat Arsenal', () => {
@@ -13,8 +13,7 @@ describe('notificationUtils, payload approval', () => {
     };
 
     // Act / Assert
-    expect(eventUrl(event)).toBe('/admin/threat-arsenal');
-    expect(eventLinkState(event)).toEqual({ openPayloadId: 'payload-1' });
+    expect(eventUrl(event)).toBe('/admin/threat-arsenal?payload=payload-1');
   });
 
   it('given a scenario alert about a rejected payload should open the scenario', () => {

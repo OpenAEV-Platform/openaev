@@ -9,10 +9,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
- * {@code marking_definitions} is tenant-isolated on v2, which means there is no {@code
- * TenantBaseListener} to stamp {@code tenant_id} on persist — yet the column is {@code NOT NULL}. A
- * caller MUST therefore pin a tenant via {@link Composer#withTenantId} (or {@link
- * Composer#withTenant}) before {@link Composer#persist()}, otherwise the insert fails on the FK.
+ * {@code marking_definitions} is tenant-isolated on v2, which means nothing stamps {@code
+ * tenant_id} on persist, and the column is {@code NOT NULL}. A caller MUST therefore pin a tenant
+ * via {@link Composer#withTenantId} (or {@link Composer#withTenant}) before {@link
+ * Composer#persist()}, otherwise the insert fails on the FK.
  */
 @Component
 public class MarkingDefinitionComposer extends ComposerBase<MarkingDefinition> {

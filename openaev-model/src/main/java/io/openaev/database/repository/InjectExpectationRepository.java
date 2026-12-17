@@ -7,6 +7,7 @@ import io.openaev.database.raw.RawInjectExpectationIndexing;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -20,6 +21,10 @@ import org.springframework.stereotype.Repository;
 public interface InjectExpectationRepository
     extends CrudRepository<BaseInjectExpectation, String>,
         JpaSpecificationExecutor<BaseInjectExpectation> {
+
+  // Native queries that return the entity must also return its formula column.
+  String SELECT_EXPECTATIONS_E =
+      "SELECT e.*, e.inject_expectation_score AS visibleScore FROM injects_expectations e ";
 
   // JSON predicates over inject_expectation_results: a result "fills" the expectation when its
   // result text is non-empty. Keys are the Java property names serialized by JsonType (camelCase).
@@ -44,8 +49,40 @@ public interface InjectExpectationRepository
         AND ier.inject_expectation_result_inject_expectation_id = e.inject_expectation_id)
       """;
 
+  // A pending row of the source: seeded at creation for each collector expected to answer an agent
+  // leaf, and filled by the collector's verdict or by the expiration.
+  String RESULTS_HAS_PENDING_RESULT_FOR_SOURCE =
+      """
+      EXISTS (SELECT 1 FROM inject_expectation_results ier
+      WHERE (ier.inject_expectation_result_result IS NULL
+          OR ier.inject_expectation_result_result = '')
+        AND ier.inject_expectation_result_source_id = :sourceId
+        AND ier.inject_expectation_result_inject_expectation_id = e.inject_expectation_id)
+      """;
+  String EXPECTATION_NOT_EXPIRED =
+      """
+      e.inject_expectation_created_at + (e.inject_expiration_time * interval '1 second') >= now()
+      """;
+
   @NotNull
   Optional<BaseInjectExpectation> findById(@NotNull String id);
+
+  // An expectation has no tenant column: the join on its inject, a gated table, limits the result
+  // to the
+  // expectations of an inject in the scope of the transaction.
+  @Query("SELECT e FROM InjectExpectation e JOIN e.inject i WHERE e.id = :id")
+  Optional<BaseInjectExpectation> findByIdOfInjectInScope(@Param("id") String id);
+
+  @Query("SELECT e FROM InjectExpectation e JOIN e.inject i WHERE e.id IN :ids")
+  List<BaseInjectExpectation> findAllByIdOfInjectInScope(@Param("ids") Collection<String> ids);
+
+  // The same join, for a check that needs only the ids: the expectation and its collections are
+  // not loaded.
+  @Query("SELECT e.id FROM InjectExpectation e JOIN e.inject i WHERE e.id = :id")
+  Optional<String> findIdOfInjectInScope(@Param("id") String id);
+
+  @Query("SELECT e.id FROM InjectExpectation e JOIN e.inject i WHERE e.id IN :ids")
+  Set<String> findIdsOfInjectInScope(@Param("ids") Collection<String> ids);
 
   // -- COLLECTOR-POLLED "NOT FILLED" QUERIES --
   // These used to load the entire expectation table for a type and filter in Java; the
@@ -53,7 +90,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -70,7 +107,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -84,7 +121,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -103,7 +140,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -122,7 +159,7 @@ public interface InjectExpectationRepository
   // A pending expectation is an expectation without score.
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -152,7 +189,7 @@ public interface InjectExpectationRepository
   //    security platform matches one of those types receive it (empty/null means any platform).
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -181,10 +218,74 @@ public interface InjectExpectationRepository
       @Param("sourceId") String sourceId,
       @Param("limit") int limit);
 
+  // Logging agent leaves still awaited from the source. Unlike the Detection feed, the source must
+  // hold a pending row: the leaf was seeded for it at creation (it declared LOGGING and matches the
+  // expected security platforms), and that row is filled once it answers or the leaf expires.
+  // Native: correlated EXISTS and interval arithmetic; read-only, so no session side effect is
+  // lost.
+  @Query(
+      value =
+          SELECT_EXPECTATIONS_E
+              + "JOIN injects i ON i.inject_id = e.inject_id "
+              + "WHERE i.tenant_id = :tenantId "
+              + "AND e.inject_expectation_type = 'LOGGING' "
+              + "AND e.agent_id IS NOT NULL "
+              + "AND "
+              + EXPECTATION_NOT_EXPIRED
+              + "AND "
+              + RESULTS_HAS_PENDING_RESULT_FOR_SOURCE
+              + "ORDER BY e.inject_expectation_created_at ASC LIMIT :limit",
+      nativeQuery = true)
+  List<BaseInjectExpectation> findLoggingAgentExpectationsPendingForSource(
+      @Param("tenantId") String tenantId,
+      @Param("sourceId") String sourceId,
+      @Param("limit") int limit);
+
+  // Logging agentless leaves not answered by the source. Agentless leaves carry no pending row, so
+  // the eligibility is checked here: the source declared LOGGING and matches the expected security
+  // platforms, and the leaf has not expired (the expiration answers it under another source).
+  // Native: correlated EXISTS, array and jsonb operators, interval arithmetic; read-only, so no
+  // session side effect is lost.
+  @Query(
+      value =
+          SELECT_EXPECTATIONS_E
+              + "JOIN injects i ON i.inject_id = e.inject_id "
+              + "WHERE i.tenant_id = :tenantId "
+              + "AND e.inject_expectation_type = 'LOGGING' "
+              + "AND e.agent_id IS NULL "
+              + "AND e.asset_id IS NOT NULL "
+              + "AND NOT EXISTS (SELECT 1 FROM injects_expectations child "
+              + "  WHERE child.inject_id = e.inject_id "
+              + "  AND child.asset_id = e.asset_id "
+              + "  AND child.inject_expectation_type = e.inject_expectation_type "
+              + "  AND child.agent_id IS NOT NULL) "
+              + "AND EXISTS (SELECT 1 FROM collectors c "
+              + "  WHERE c.collector_id = :sourceId "
+              + "  AND c.tenant_id = :tenantId "
+              + "  AND 'LOGGING' = ANY(c.collector_supported_expectation_types)) "
+              + "AND (e.inject_expectation_expected_security_platforms IS NULL "
+              + "  OR jsonb_typeof(e.inject_expectation_expected_security_platforms::jsonb) <> 'array' "
+              + "  OR jsonb_array_length(e.inject_expectation_expected_security_platforms::jsonb) = 0 "
+              + "  OR EXISTS (SELECT 1 FROM collectors c "
+              + "    JOIN assets sp ON sp.asset_id = c.collector_security_platform "
+              + "    WHERE c.collector_id = :sourceId "
+              + "    AND sp.security_platform_type IS NOT NULL "
+              + "    AND jsonb_exists(e.inject_expectation_expected_security_platforms::jsonb, sp.security_platform_type))) "
+              + "AND "
+              + EXPECTATION_NOT_EXPIRED
+              + "AND "
+              + RESULTS_HAS_NO_RESULT_FOR_SOURCE
+              + "ORDER BY e.inject_expectation_created_at ASC LIMIT :limit",
+      nativeQuery = true)
+  List<BaseInjectExpectation> findLoggingAgentlessExpectationsNotFilledForSource(
+      @Param("tenantId") String tenantId,
+      @Param("sourceId") String sourceId,
+      @Param("limit") int limit);
+
   // A pending expectation is an expectation without score (see findExpectationsNotFilledForSource)
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_type = :type "
@@ -216,11 +317,29 @@ public interface InjectExpectationRepository
   // session side effect is lost.
   @Query(
       value =
-          "SELECT e.* FROM injects_expectations e "
+          SELECT_EXPECTATIONS_E
               + "JOIN injects i ON i.inject_id = e.inject_id "
               + "WHERE i.tenant_id = :tenantId "
               + "AND e.inject_expectation_score IS NULL "
               + "AND e.inject_expectation_created_at + (e.inject_expiration_time * interval '1 second') < now() "
+              // Already closed as untested (BaseInjectExpectation.UNTESTED_RESULT_PREFIX): its null
+              // score is an unknown outcome, not a pending one. A later proof re-scores it from
+              // the trace-ingestion path (findUntestedLeavesByInjectId)
+              + "AND NOT EXISTS (SELECT 1 FROM inject_expectation_results r "
+              + "  WHERE r.inject_expectation_result_inject_expectation_id = e.inject_expectation_id "
+              + "  AND r.inject_expectation_result_result LIKE 'Untested%') "
+              // A vulnerability expectation never expires while its execution on the target can
+              // still end: the inject is in progress and the target has no COMPLETE trace yet (the
+              // timeout reaper closes it at the execution timeout)
+              + "AND NOT (e.inject_expectation_type = 'VULNERABILITY' "
+              + "  AND EXISTS (SELECT 1 FROM injects_statuses s "
+              + "    WHERE s.status_inject = e.inject_id "
+              + "    AND s.status_name IN ('QUEUING', 'EXECUTING', 'PENDING') "
+              + "    AND (e.agent_id IS NULL OR NOT EXISTS (SELECT 1 FROM execution_traces t "
+              + "      WHERE t.execution_inject_status_id = s.status_id "
+              + "      AND t.tenant_id = :tenantId "
+              + "      AND t.execution_agent_id = e.agent_id "
+              + "      AND t.execution_action = 'COMPLETE')))) "
               + "AND NOT (e.asset_group_id IS NOT NULL "
               + "  AND e.asset_id IS NULL AND e.agent_id IS NULL) "
               + "AND NOT (e.asset_id IS NOT NULL AND e.agent_id IS NULL "
@@ -259,8 +378,22 @@ public interface InjectExpectationRepository
    */
   @Query(
       "SELECT COUNT(i) FROM InjectExpectation i WHERE i.exercise.id = :exerciseId "
-          + "AND i.score IS NULL")
+          + "AND i.score IS NULL "
+          // An untested expectation (BaseInjectExpectation.UNTESTED_RESULT_PREFIX) is closed
+          + "AND NOT EXISTS (SELECT r FROM InjectExpectationResult r "
+          + "  WHERE r.injectExpectation = i AND r.result LIKE 'Untested%')")
   long countOpenByExerciseId(@Param("exerciseId") String exerciseId);
+
+  /**
+   * The expectations of an inject closed as untested (no score, an untested result line, see
+   * BaseInjectExpectation.UNTESTED_RESULT_PREFIX): the candidates for a re-score when a proof that
+   * the test completed (a SUCCESS execution trace) arrives after the expiration.
+   */
+  @Query(
+      "SELECT DISTINCT i FROM InjectExpectation i JOIN i.results r "
+          + "WHERE i.inject.id = :injectId AND i.score IS NULL "
+          + "AND r.result LIKE 'Untested%'")
+  List<BaseInjectExpectation> findUntestedLeavesByInjectId(@Param("injectId") String injectId);
 
   @Query(value = "select i from InjectExpectation i where i.inject.id = :injectId")
   List<BaseInjectExpectation> findAllByInjectId(@Param("injectId") @NotBlank final String injectId);
@@ -284,8 +417,7 @@ public interface InjectExpectationRepository
 
   @Query(
       value =
-          "SELECT i.* FROM injects_expectations i "
-              + "WHERE i.exercise_id = :exerciseId AND i.inject_id = :injectId",
+          SELECT_EXPECTATIONS_E + "WHERE e.exercise_id = :exerciseId AND e.inject_id = :injectId",
       nativeQuery = true)
   List<BaseInjectExpectation> findAllForExerciseAndInject(
       @Param("exerciseId") @NotBlank final String exerciseId,
@@ -407,28 +539,19 @@ public interface InjectExpectationRepository
       @Param("assetGroupId") @NotBlank final String assetGroupId);
 
   @Query(
-      value =
-          "SELECT "
-              + "i.inject_expectation_id AS inject_expectation_id, "
-              + "i.inject_id AS inject_id, "
-              + "i.exercise_id AS exercise_id, "
-              + "i.team_id AS team_id, "
-              + "i.agent_id AS agent_id, "
-              + "i.asset_id AS asset_id, "
-              + "i.asset_group_id AS asset_group_id, "
-              + "i.inject_expectation_type AS inject_expectation_type, "
-              + "i.user_id AS user_id, "
-              + "i.inject_expectation_score AS inject_expectation_score, "
-              + "'[]'::jsonb AS inject_expectation_results, "
-              + "i.inject_expectation_expected_score AS inject_expectation_expected_score, "
-              + "i.inject_expectation_group AS inject_expectation_group "
-              + "FROM injects_expectations i "
-              + "WHERE i.inject_id IN (:injectIds) "
-              + "AND i.user_id is null "
-              + "AND i.agent_id is null "
-              + "AND (i.asset_id IS NULL OR i.asset_group_id IS NULL "
-              + "  OR i.asset_id IN (SELECT ia.asset_id FROM injects_assets ia WHERE ia.inject_id = i.inject_id)) ;",
-      nativeQuery = true)
+      """
+      SELECT i.id AS inject_expectation_id, inj.id AS inject_id, ex.id AS exercise_id,
+        t.id AS team_id, ag.id AS agent_id, a.id AS asset_id, g.id AS asset_group_id,
+        cast(i.type AS String) AS inject_expectation_type, u.id AS user_id,
+        i.visibleScore AS inject_expectation_score,
+        i.expectedScore AS inject_expectation_expected_score,
+        i.expectationGroup AS inject_expectation_group
+      FROM InjectExpectation i JOIN i.inject inj LEFT JOIN i.exercise ex LEFT JOIN i.team t
+        LEFT JOIN i.agent ag LEFT JOIN i.asset a LEFT JOIN i.assetGroup g LEFT JOIN i.user u
+      WHERE inj.id IN :injectIds
+        AND u IS NULL AND ag IS NULL
+        AND (a IS NULL OR g IS NULL OR a MEMBER OF inj.assets)
+      """)
   // Global score aggregates primary (target-level) expectations only: team rows, asset-group
   // parent rows and directly-targeted asset rows. Player and agent rows are excluded, and so are
   // the per-asset children of a targeted asset group (asset_id and asset_group_id both set,
@@ -452,27 +575,19 @@ public interface InjectExpectationRepository
       @Param("injectIds") @NotBlank final Set<String> injectIds);
 
   @Query(
-      value =
-          "SELECT "
-              + "i.inject_expectation_id AS inject_expectation_id, "
-              + "i.inject_id AS inject_id, "
-              + "i.exercise_id AS exercise_id, "
-              + "i.team_id AS team_id, "
-              + "i.agent_id AS agent_id, "
-              + "i.asset_id AS asset_id, "
-              + "i.asset_group_id AS asset_group_id, "
-              + "i.inject_expectation_type AS inject_expectation_type, "
-              + "i.user_id AS user_id, "
-              + "i.inject_expectation_score AS inject_expectation_score, "
-              + "i.inject_expectation_expected_score AS inject_expectation_expected_score, "
-              + "i.inject_expectation_group AS inject_expectation_group "
-              + "FROM injects_expectations i "
-              + "WHERE i.exercise_id IN (:exerciseIds) "
-              + "AND i.user_id is null "
-              + "AND i.agent_id is null "
-              + "AND (i.asset_id IS NULL OR i.asset_group_id IS NULL "
-              + "  OR i.asset_id IN (SELECT ia.asset_id FROM injects_assets ia WHERE ia.inject_id = i.inject_id)) ;",
-      nativeQuery = true)
+      """
+      SELECT i.id AS inject_expectation_id, inj.id AS inject_id, ex.id AS exercise_id,
+        t.id AS team_id, ag.id AS agent_id, a.id AS asset_id, g.id AS asset_group_id,
+        cast(i.type AS String) AS inject_expectation_type, u.id AS user_id,
+        i.visibleScore AS inject_expectation_score,
+        i.expectedScore AS inject_expectation_expected_score,
+        i.expectationGroup AS inject_expectation_group
+      FROM InjectExpectation i JOIN i.inject inj LEFT JOIN i.exercise ex LEFT JOIN i.team t
+        LEFT JOIN i.agent ag LEFT JOIN i.asset a LEFT JOIN i.assetGroup g LEFT JOIN i.user u
+      WHERE ex.id IN :exerciseIds
+        AND u IS NULL AND ag IS NULL
+        AND (a IS NULL OR g IS NULL OR a MEMBER OF inj.assets)
+      """)
   // Same primary-expectation filtering as rawForComputeGlobalByInjectIds (see comment there).
   List<RawInjectExpectationIndexing> rawForComputeGlobalByExerciseIds(
       @Param("exerciseIds") Set<String> exerciseIds);
@@ -520,6 +635,22 @@ public interface InjectExpectationRepository
               SELECT 1 FROM injects_expectations child_ie
               WHERE child_ie.inject_id = parent_ie.inject_id
                 AND child_ie.agent_id IS NOT NULL
+                AND child_ie.inject_expectation_updated_at > :from)
+        UNION
+        -- An asset-group expectation rolls up its asset-level children too (an agentless asset
+        -- is its own leaf, see agent_security_platforms below): reindex it when one of them
+        -- changed, not only when an agent-level child did.
+        SELECT parent_ie.inject_expectation_id
+          FROM injects_expectations parent_ie
+          WHERE parent_ie.agent_id IS NULL AND parent_ie.user_id IS NULL
+            AND parent_ie.asset_id IS NULL AND parent_ie.asset_group_id IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM injects_expectations child_ie
+              WHERE child_ie.inject_id = parent_ie.inject_id
+                AND child_ie.agent_id IS NULL AND child_ie.user_id IS NULL
+                AND child_ie.asset_id IS NOT NULL
+                AND child_ie.asset_group_id = parent_ie.asset_group_id
+                AND child_ie.inject_expectation_type = parent_ie.inject_expectation_type
                 AND child_ie.inject_expectation_updated_at > :from)
     ),
     ranked_expectations AS (
@@ -593,22 +724,36 @@ public interface InjectExpectationRepository
         GROUP BY b.inject_expectation_id
     ),
     agent_security_platforms AS (
-        -- Security platforms contributed by agent-level children, scoped to the SAME expectation
-        -- type and (when the parent is asset-level) the SAME asset - or (when the parent is
-        -- asset-group-level) the SAME asset group - as the parent doc. Keyed per parent
-        -- expectation: joining only on inject_id would attribute every platform that returned
-        -- any result for any expectation of the inject (e.g. blame a platform that detected for
-        -- a prevention miss on another asset, or on an asset of another targeted group).
+        -- Security platforms contributed by the LEAVES of the parent doc, scoped to the SAME
+        -- expectation type and (when the parent is asset-level) the SAME asset - or (when the
+        -- parent is asset-group-level) the SAME asset group - as the parent doc. The leaves are
+        -- those of ExpectationBehavior.getLeaves: the agent-level children, and for an
+        -- asset-group parent also each asset-level child whose asset has no agent-level
+        -- expectation (an agentless asset is its own leaf: its results sit on the asset row, and
+        -- the asset-group row carries only the rolled-up score). Keyed per parent expectation:
+        -- joining only on inject_id would attribute every platform that returned any result for
+        -- any expectation of the inject (e.g. blame a platform that detected for a prevention
+        -- miss on another asset, or on an asset of another targeted group).
         SELECT b.inject_expectation_id,
                COALESCE(array_agg(DISTINCT child_c.collector_security_platform::text) FILTER (WHERE child_c.collector_security_platform IS NOT NULL), ARRAY[]::text[])
                || COALESCE(array_agg(DISTINCT child_a.asset_id::text) FILTER (WHERE child_a.asset_id IS NOT NULL), ARRAY[]::text[]) AS security_platform_ids
         FROM base b
         JOIN injects_expectations child_ie
           ON child_ie.inject_id = b.inject_id
-         AND child_ie.agent_id IS NOT NULL
+         AND child_ie.user_id IS NULL
          AND child_ie.inject_expectation_type = b.inject_expectation_type
          AND (b.asset_id IS NULL OR child_ie.asset_id = b.asset_id)
          AND (b.asset_group_id IS NULL OR child_ie.asset_group_id = b.asset_group_id)
+         AND (
+           child_ie.agent_id IS NOT NULL
+           OR (b.asset_id IS NULL AND b.asset_group_id IS NOT NULL
+               AND child_ie.asset_id IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM injects_expectations agent_ie
+                 WHERE agent_ie.inject_id = child_ie.inject_id
+                   AND agent_ie.agent_id IS NOT NULL
+                   AND agent_ie.asset_id = child_ie.asset_id
+                   AND agent_ie.inject_expectation_type = child_ie.inject_expectation_type)))
         LEFT JOIN inject_expectation_results child_ier ON child_ie.inject_expectation_id = child_ier.inject_expectation_result_inject_expectation_id
         LEFT JOIN collectors child_c ON child_ier.inject_expectation_result_source_id = child_c.collector_id::text
                                     AND child_c.tenant_id = b.tenant_id

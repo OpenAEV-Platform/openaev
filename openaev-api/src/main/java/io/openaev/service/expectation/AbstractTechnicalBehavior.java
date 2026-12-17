@@ -4,8 +4,10 @@ import static io.openaev.service.InjectExpectationUtils.*;
 import static io.openaev.utils.AgentUtils.getActiveAgents;
 import static io.openaev.utils.ExpectationSignatureUtils.convertToInjectExpectationSignatures;
 import static io.openaev.utils.ExpectationUtils.*;
+import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.expireEmptyResults;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.setUpFromCollectors;
 
+import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectExpectationResultRepository;
@@ -16,9 +18,11 @@ import io.openaev.model.inject.form.Expectation;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.inject.service.AssetToExecute;
 import io.openaev.rest.inject.service.InjectService;
+import io.openaev.service.InjectExpectationService;
 import io.openaev.utils.ExpectationUtils;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.Resource;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,6 +95,9 @@ public abstract class AbstractTechnicalBehavior
     // take
     // this path (see requiresCollectorToInitialize).
     List<Collector> collectors = resolveCollectors(inject.getTenant().getId(), expectationTemplate);
+    if (collectors.isEmpty() && skipsCreationWithoutCollector()) {
+      return;
+    }
     boolean requiresCollectorToInitialize = computeCollectorMissingAtInit(collectors);
 
     List<TechnicalInjectExpectation> allExpectations = new ArrayList<>();
@@ -163,8 +170,8 @@ public abstract class AbstractTechnicalBehavior
               // leaf (AI target, endpoint scanned by an assessment injector such as Nuclei) is
               // answered by a single direct verdict written on the row itself: seeding placeholder
               // rows next to it means the first real verdict never completes the row
-              // (computeScore waits for every seeded source), while the expiration manager skips
-              // agentless rows that already carry a result - so the expectation stays pending
+              // (computeLeafScore waits for every seeded source), while the expiration manager
+              // skips agentless rows that already carry a result - so the expectation stays pending
               // forever. The expiration ordering guarantee still applies to an agentless leaf a
               // collector may answer: the expiration manager must stay a fallback that acts only
               // after the expected collectors had their poll cycles. Signatures are computed for
@@ -215,7 +222,10 @@ public abstract class AbstractTechnicalBehavior
   public void initializeResults(BaseInjectExpectation expectation) {
     initializeResults(
         expectation,
-        collectorService.securityPlatformCollectors(expectation.getInject().getTenant().getId()));
+        filterCollectorsSupportingType(
+            collectorService.securityPlatformCollectors(
+                expectation.getInject().getTenant().getId()),
+            expectation.getType()));
   }
 
   /** Batch-friendly variant reusing tenant collectors already loaded by the caller. */
@@ -228,7 +238,9 @@ public abstract class AbstractTechnicalBehavior
 
   private List<Collector> resolveCollectors(
       String tenantId, TechnicalInjectExpectation expectation) {
-    List<Collector> tenantCollectors = collectorService.securityPlatformCollectors(tenantId);
+    List<Collector> tenantCollectors =
+        filterCollectorsSupportingType(
+            collectorService.securityPlatformCollectors(tenantId), expectation.getType());
     return filterCollectorsForExpectation(
         tenantCollectors, expectation.getExpectedSecurityPlatforms());
   }
@@ -245,6 +257,14 @@ public abstract class AbstractTechnicalBehavior
    */
   protected boolean requiresCollectorToInitialize() {
     return true;
+  }
+
+  /**
+   * Whether no expectation is created when no collector can answer this template. Detection and
+   * prevention fail instead (see {@link #requiresCollectorToInitialize()}).
+   */
+  protected boolean skipsCreationWithoutCollector() {
+    return false;
   }
 
   /**
@@ -276,6 +296,46 @@ public abstract class AbstractTechnicalBehavior
   }
 
   // ----- END INITIALIZE
+
+  // -- EXPIRATION --
+
+  /**
+   * Whether a leaf is closed as untested at its expiration instead of receiving the expiration
+   * verdict: nothing tested it, so the silence of its sources is no outcome. None by default;
+   * detection, prevention and vulnerability read it from {@link TargetExecutionProof}.
+   */
+  protected boolean isUntestedAtExpiration(BaseInjectExpectation leaf) {
+    return false;
+  }
+
+  /**
+   * {@inheritDoc} A leaf {@link #isUntestedAtExpiration} names is closed as untested: no score,
+   * status UNKNOWN, a result line naming why, left out of the parent rollup. The other leaves
+   * receive the expiration verdict; one closed as untested earlier gets its untested lines back to
+   * pending first, so the verdict replaces them. Untested is never final: called again once a proof
+   * arrives, the leaf is scored.
+   */
+  @Override
+  public List<? extends BaseInjectExpectation> expireLeaves(
+      List<? extends BaseInjectExpectation> expectations, Collector collector) {
+    List<BaseInjectExpectation> tested = new ArrayList<>();
+    List<BaseInjectExpectation> untested = new ArrayList<>();
+    expectations.stream()
+        .filter(this::isLeaf)
+        .forEach(leaf -> (isUntestedAtExpiration(leaf) ? untested : tested).add(leaf));
+    tested.forEach(TargetExecutionProof::reopenUntestedResults);
+    List<BaseInjectExpectation> expired = new ArrayList<>(super.expireLeaves(tested, collector));
+    for (BaseInjectExpectation leaf : untested) {
+      String reason = TargetExecutionProof.untestedReason(leaf);
+      expireEmptyResults(leaf.getResults(), null, reason);
+      addResultToLeaf(leaf, ExpectationVerdict.fromCollector(collector, null), reason);
+      leaf.setScore(computeLeafScore(leaf));
+      expired.add(leaf);
+    }
+    return expired;
+  }
+
+  // -- END EXPIRATION
 
   /** {@inheritDoc} Rejects update on asset-group expectations level. */
   @Override
@@ -406,13 +466,39 @@ public abstract class AbstractTechnicalBehavior
     if (children.isEmpty()) {
       return Optional.empty();
     }
+    // An untested child (a vulnerability leaf closed without proof that a test completed on its
+    // target, or a detection or prevention leaf whose payload never ran) has no outcome:
+    // the rollup reads the tested children only, and a parent whose children are all untested is
+    // untested too, never "Not vulnerable" nor failed
+    List<TechnicalInjectExpectation> testedChildren =
+        children.stream().filter(child -> !child.isUntested()).toList();
+    parent
+        .getResults()
+        .removeIf(
+            r ->
+                ExpectationsExpirationManagerConfig.COLLECTOR_ID.equals(r.getSourceId())
+                    && BaseInjectExpectation.isUntestedResult(r.getResult()));
+    if (testedChildren.isEmpty()) {
+      parent.addResult(
+          InjectExpectationResult.builder()
+              .sourceId(ExpectationsExpirationManagerConfig.COLLECTOR_ID)
+              .sourceType(InjectExpectationService.COLLECTOR)
+              .sourceName(UNTESTED_SOURCE_NAME)
+              .result(BaseInjectExpectation.UNTESTED_NO_TARGET_TESTED)
+              .date(Instant.now())
+              .build());
+    }
     Double score =
-        computeChildrenScore(parent.isExpectationGroup(), parent.getExpectedScore(), children);
-    // A definitive direct VULNERABLE verdict written on the parent row (e.g. by an assessment
-    // injector such as Nuclei) must survive the children rollup.
+        computeChildrenScore(
+            parent.isExpectationGroup(), parent.getExpectedScore(), testedChildren);
+    // A direct VULNERABLE verdict on the parent row comes from legacy data only (assessment
+    // injectors such as Nuclei used to answer the asset / asset-group row itself): it must survive
+    // the children rollup.
     parent.setScore(reconcileWithDirectVulnerableVerdict(parent, score));
     return Optional.of(parent);
   }
+
+  private static final String UNTESTED_SOURCE_NAME = "Expectations Expiration Manager";
 
   // -- END RECOMPUTE PARENT SCORE
 

@@ -2,6 +2,8 @@ package io.openaev.service.expectation;
 
 import static io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig.COLLECTOR_ID;
 import static io.openaev.injectors.phishing.service.PhishingTrackingService.NO_INTERACTION_MESSAGE;
+import static io.openaev.utils.fixtures.ExecutionContextFixture.recipientOf;
+import static io.openaev.utils.fixtures.ExecutionContextFixture.recipientsOf;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.MEDIA_PRESSURE_SOURCE_ID;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.buildDefaultForPlayerManualValidation;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.buildForPlayerManualValidation;
@@ -11,15 +13,22 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.openaev.IntegrationTest;
-import io.openaev.collectors.expectations_expiration_manager.ExpectationsExpirationManagerJob;
+import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectExpectationRepository;
+import io.openaev.database.repository.TenantRepository;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.execution.ExecutionContext;
+import io.openaev.integration.ComponentRequestEngine;
+import io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegrationFactory;
+import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.exercise.form.InjectExpectationUpdateFromUIInput;
 import io.openaev.service.InjectExpectationService;
+import io.openaev.service.catalog_connectors.CatalogConnectorService;
+import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -49,9 +58,16 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
   @Autowired private InjectExpectationService injectExpectationService;
   @Autowired private InjectUtils injectUtils;
   @Autowired private InjectExpectationRepository injectExpectationRepository;
+  @Autowired private TenantRepository tenantRepository;
   @Autowired private ExpectationsExpirationManagerService expectationsExpirationManagerService;
-  @Autowired private ExpectationsExpirationManagerJob expectationsExpirationManagerJob;
   @Autowired private ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
+
+  @Autowired private ConnectorInstanceService connectorInstanceService;
+  @Autowired private CatalogConnectorService catalogConnectorService;
+  @Autowired private HttpClientFactory httpClientFactory;
+  @Autowired private ComponentRequestEngine componentRequestEngine;
+  @Autowired private CollectorService collectorService;
+  @Autowired private ExpirationManagerTenants expirationManagerTenants;
 
   @Autowired private ArticleComposer articleComposer;
   @Autowired private ChannelComposer channelComposer;
@@ -71,6 +87,17 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
     injectComposer.reset();
     exerciseComposer.reset();
     expectationComposer.reset();
+  }
+
+  private ExpirationManagerIntegrationFactory getExpirationManagerIntegrationFactory() {
+    return new ExpirationManagerIntegrationFactory(
+        connectorInstanceService,
+        catalogConnectorService,
+        httpClientFactory,
+        componentRequestEngine,
+        collectorService,
+        expectationsExpirationManagerConfig,
+        expirationManagerTenants);
   }
 
   @Nested
@@ -98,7 +125,14 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
 
       ExecutableInject executableInject =
           new ExecutableInject(
-              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              recipientsOf(List.of(team)));
       Article article =
           articleComposer
               .forArticle(ArticleFixture.getDefaultArticle())
@@ -168,7 +202,14 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
               .get();
       ExecutableInject executableInject =
           new ExecutableInject(
-              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              recipientsOf(List.of(team)));
 
       ArticleInjectExpectation template = new ArticleInjectExpectation();
       template.setInject(inject);
@@ -221,7 +262,7 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
               List.of(),
               List.of(),
               List.of(),
-              List.of());
+              recipientsOf(List.of(team1, team2)));
 
       ArticleInjectExpectation template = new ArticleInjectExpectation();
       template.setInject(inject);
@@ -255,7 +296,14 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
 
       ExecutableInject executableInject =
           new ExecutableInject(
-              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              recipientsOf(List.of(team)));
       Article article =
           articleComposer
               .forArticle(ArticleFixture.getDefaultArticle())
@@ -321,7 +369,14 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
 
       ExecutableInject executableInject =
           new ExecutableInject(
-              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              recipientsOf(List.of(team)));
       Article article =
           articleComposer
               .forArticle(ArticleFixture.getDefaultArticle())
@@ -389,6 +444,102 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
                           && expectation.getArticle().getId().equals(article2.getId()))
               .count();
       assertThat(article2PlayerExpectation).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("given an atomic testing team member who is not a recipient should skip them")
+    void given_atomicTestingMemberNotRecipient_should_notCreateTheirExpectation() {
+      // Arrange — the second member of the team does not receive the inject
+      Team team = persistTeamWithPlayers(2);
+      User recipient = team.getUsers().getFirst();
+      Inject inject = persistInjectForTeam(team);
+      ExecutableInject executableInject =
+          new ExecutableInject(
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              List.of(recipientOf(recipient, team)));
+
+      // Act
+      phishingBehavior.initializeAndSaveInjectExpectationsFromExecutableInject(
+          executableInject, buildTemplate(inject), null);
+      entityManager.flush();
+
+      // Assert
+      assertThat(injectExpectationRepository.findAllByInjectId(inject.getId())).hasSize(2);
+      assertThat(findPlayerExpectations(inject))
+          .singleElement()
+          .satisfies(player -> assertThat(player.getUser().getId()).isEqualTo(recipient.getId()));
+    }
+
+    @Test
+    @DisplayName(
+        "given an atomic testing team without any recipient should not create expectations")
+    void given_atomicTestingTeamWithoutRecipient_should_notCreateExpectations() {
+      // Arrange — the team has members, none of them receives the inject
+      Team team = persistTeamWithPlayers(2);
+      Inject inject = persistInjectForTeam(team);
+      ExecutableInject executableInject =
+          new ExecutableInject(
+              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+
+      // Act
+      phishingBehavior.initializeAndSaveInjectExpectationsFromExecutableInject(
+          executableInject, buildTemplate(inject), null);
+      entityManager.flush();
+
+      // Assert
+      assertThat(injectExpectationRepository.findAllByInjectId(inject.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given an enabled simulation player who is not a recipient should skip them")
+    void given_simulationPlayerNotRecipient_should_notCreateTheirExpectation() {
+      // Arrange — both members are enabled in the simulation, the second one does not receive it
+      Team team = persistTeamWithPlayers(2);
+      User recipient = team.getUsers().getFirst();
+      Inject inject =
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withInjectorContract(
+                  injectorContractComposer.forInjectorContract(
+                      InjectorContractFixture.createDefaultInjectorContract()))
+              .withTeam(teamComposer.forTeam(team))
+              .withExercise(
+                  exerciseComposer
+                      .forExercise(ExerciseFixture.createDefaultCrisisExercise())
+                      .withTeam(teamComposer.forTeam(team))
+                      .withTeamUsers())
+              .persist()
+              .get();
+      // The enabled players are saved from the simulation side: reload them on the team
+      entityManager.flush();
+      entityManager.refresh(team);
+      ExecutableInject executableInject =
+          new ExecutableInject(
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              List.of(recipientOf(recipient, team)));
+
+      // Act
+      phishingBehavior.initializeAndSaveInjectExpectationsFromExecutableInject(
+          executableInject, buildTemplate(inject), null);
+      entityManager.flush();
+
+      // Assert
+      assertThat(injectExpectationRepository.findAllByInjectId(inject.getId())).hasSize(2);
+      assertThat(findPlayerExpectations(inject))
+          .singleElement()
+          .satisfies(player -> assertThat(player.getUser().getId()).isEqualTo(recipient.getId()));
     }
   }
 
@@ -607,8 +758,11 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
     @DisplayName("given a chained inject without simulation should target every team member")
     void given_a_chained_inject_without_simulation_should_target_every_team_member() {
       // Arrange — no simulation: the chaining step resolves no recipients, as for an atomic testing
-      Team team = persistTeamWithPlayers(2);
-      Inject inject = persistInjectForTeam(team);
+      Team persistedTeam = persistTeamWithPlayers(2);
+      Inject persistedInject = persistInjectForTeam(persistedTeam);
+      attachToInjectTenant(persistedInject, persistedTeam.getUsers());
+      Team team = entityManager.find(Team.class, persistedTeam.getId());
+      Inject inject = entityManager.find(Inject.class, persistedInject.getId());
       ExecutableInject executableInject = chainedExecutableInject(inject, List.of(team), List.of());
 
       // Act
@@ -619,6 +773,37 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
       // Assert
       assertThat(injectExpectationRepository.findAllByInjectId(inject.getId())).hasSize(3);
       assertThat(findPlayerExpectations(inject)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName(
+        "given a chained inject without simulation should skip team members outside its tenant")
+    void given_a_chained_inject_without_simulation_should_skip_team_members_outside_its_tenant() {
+      // Arrange — the second member of the team is not a member of the inject's tenant
+      Team persistedTeam = persistTeamWithPlayers(2);
+      User member = persistedTeam.getUsers().getFirst();
+      Inject persistedInject = persistInjectForTeam(persistedTeam);
+      attachToInjectTenant(persistedInject, List.of(member));
+      Team team = entityManager.find(Team.class, persistedTeam.getId());
+      Inject inject = entityManager.find(Inject.class, persistedInject.getId());
+      ExecutableInject executableInject = chainedExecutableInject(inject, List.of(team), List.of());
+
+      // Act
+      phishingBehavior.initializeAndSaveInjectExpectationsFromExecutableInject(
+          executableInject, buildTemplate(inject), null);
+      entityManager.flush();
+
+      // Assert
+      assertThat(injectExpectationRepository.findAllByInjectId(inject.getId())).hasSize(2);
+      assertThat(findPlayerExpectations(inject))
+          .singleElement()
+          .satisfies(player -> assertThat(player.getUser().getId()).isEqualTo(member.getId()));
+    }
+
+    /** Clears the persistence context: reload the team and the inject afterwards. */
+    private void attachToInjectTenant(Inject inject, List<User> users) {
+      users.forEach(
+          user -> tenantRepository.addUserToTenant(user.getId(), inject.getTenant().getId()));
     }
 
     private Inject persistChainedInject(Team team, boolean allTeams) {
@@ -642,18 +827,6 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
         Inject inject, List<Team> teams, List<ExecutionContext> recipients) {
       return new ExecutableInject(
           true, true, inject, teams, List.of(), List.of(), List.of(), recipients, true);
-    }
-
-    private ExecutionContext recipientOf(User user, Team team) {
-      return new ExecutionContext(user, List.of(team.getName()));
-    }
-
-    private ManualInjectExpectation buildTemplate(Inject inject) {
-      ManualInjectExpectation template = new ManualInjectExpectation();
-      template.setInject(inject);
-      template.setExpectedScore(100.0);
-      template.setExpirationTime(21600L);
-      return template;
     }
   }
 
@@ -1386,7 +1559,14 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
 
       ExecutableInject executableInject =
           new ExecutableInject(
-              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              recipientsOf(List.of(team)));
       executableInject.cacheExpectationContext(List.of(article1, article2));
       ArticleInjectExpectation template = new ArticleInjectExpectation();
       template.setInject(inject);
@@ -1459,7 +1639,7 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
       String tenantId = inject.getTenant().getId();
-      expectationsExpirationManagerJob.registerForTenant(tenantId);
+      getExpirationManagerIntegrationFactory().registerForTenant(tenantId);
 
       // Act
       expectationsExpirationManagerService.computeExpectations(tenantId);
@@ -1761,7 +1941,7 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
 
     private void expireExpectations(Inject inject) throws Exception {
       String tenantId = inject.getTenant().getId();
-      expectationsExpirationManagerJob.registerForTenant(tenantId);
+      getExpirationManagerIntegrationFactory().registerForTenant(tenantId);
       expectationsExpirationManagerService.computeExpectations(tenantId);
       entityManager.flush();
       entityManager.clear();
@@ -1864,6 +2044,14 @@ class AbstractTableTopBehaviorTest extends IntegrationTest {
         .withTeam(teamComposer.forTeam(team))
         .persist()
         .get();
+  }
+
+  private ManualInjectExpectation buildTemplate(Inject inject) {
+    ManualInjectExpectation template = new ManualInjectExpectation();
+    template.setInject(inject);
+    template.setExpectedScore(100.0);
+    template.setExpirationTime(21600L);
+    return template;
   }
 
   private ManualInjectExpectation createPlayerExpectation(

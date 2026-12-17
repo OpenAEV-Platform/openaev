@@ -1,7 +1,7 @@
 import { Alert, Button, Dialog, DialogBody, DialogContent, DialogFooter, DialogTitle, Text } from '@filigran/design-system';
 import { type FunctionComponent, useEffect, useState } from 'react';
 
-import { fetchThreatArsenalVersions } from '../../../../actions/threat_arsenals/threatArsenal-version-actions';
+import { fetchThreatArsenalVersions } from '../../../../actions/threat_arsenals/threatArsenal-actions';
 import { useFormatter } from '../../../../components/i18n';
 import { type PayloadVersionOutput, type ThreatArsenalAction } from '../../../../utils/api-types';
 import PayloadVersionSelect from '../PayloadVersionSelect';

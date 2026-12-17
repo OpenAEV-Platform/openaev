@@ -16,7 +16,7 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-@DisplayName("TenantTables.fromEntities")
+@DisplayName("TenantTables: the entity model and the gated tables")
 class TenantTablesTest {
 
   @Test
@@ -58,51 +58,24 @@ class TenantTablesTest {
         IllegalStateException.class, () -> TenantTables.fromEntities(List.of(NoTableTenant.class)));
   }
 
-  // --- restrictTo: the activation allowlist --------------------------------
-
-  private static final TenantTables MODEL =
-      new TenantTables(Set.of("documents", "findings"), Set.of("groups"));
+  // --- withoutSelfIsolated: the tables the inspector gates ----------------
 
   @Test
-  @DisplayName("an empty allowlist leaves no table active")
-  void restrictToEmptyAllowlistActivatesNothing() {
-    TenantTables active = MODEL.restrictTo(Set.of());
-    assertTrue(active.strict().isEmpty());
-    assertTrue(active.dualScope().isEmpty());
-  }
+  @DisplayName("given strict and dual-scope tables, should gate every one, keeping its family")
+  void given_strictAndDualScopeTables_should_gateEveryOneKeepingItsFamily() {
+    // Arrange
+    TenantTables model = new TenantTables(Set.of("documents", "findings"), Set.of("groups"));
 
-  @Test
-  @DisplayName("only the allowlisted tables stay active, keeping their family")
-  void restrictToKeepsAllowlistedTablesAndFamily() {
-    TenantTables active = MODEL.restrictTo(Set.of("documents", "groups"));
-    assertEquals(Set.of("documents"), active.strict());
-    assertEquals(Set.of("groups"), active.dualScope());
-    assertEquals(TenantTables.Family.NONE, active.family("findings"));
-  }
+    // Act
+    TenantTables gated = model.withoutSelfIsolated();
 
-  @Test
-  @DisplayName("the allowlist is matched case-insensitively")
-  void restrictToIsCaseInsensitive() {
+    // Assert
+    assertEquals(Set.of("documents", "findings"), gated.strict());
     assertEquals(
-        TenantTables.Family.STRICT, MODEL.restrictTo(Set.of("DOCUMENTS")).family("documents"));
-  }
-
-  @Test
-  @DisplayName("an allowlist entry that is not a known tenant table fails fast")
-  void restrictToRejectsUnknownTable() {
-    assertThrows(
-        IllegalArgumentException.class, () -> MODEL.restrictTo(Set.of("not_a_tenant_table")));
-  }
-
-  @Test
-  @DisplayName("'*' activates every strict table and no dual-scope one")
-  void restrictToAllStrictActivatesStrictTablesOnly() {
-    TenantTables active = MODEL.restrictTo(Set.of(TenantTables.ALL_STRICT));
-    assertEquals(Set.of("documents", "findings"), active.strict());
-    assertTrue(
-        active.dualScope().isEmpty(),
-        "a platform row is written with no tenant, which this mechanism does not cover");
-    assertEquals(TenantTables.Family.NONE, active.family("groups"));
+        Set.of("groups"),
+        gated.dualScope(),
+        "a platform row is written under the platform-write marker, which the mechanism covers");
+    assertEquals(TenantTables.Family.DUAL, gated.family("groups"));
   }
 
   /**
@@ -115,40 +88,61 @@ class TenantTablesTest {
   }
 
   @Test
-  @DisplayName("'*' leaves out every self-isolated strict table")
-  void restrictToAllStrictSkipsSelfIsolatedTables() {
+  @DisplayName("given self-isolated strict tables, should leave every one out")
+  void given_selfIsolatedStrictTables_should_leaveEveryOneOut() {
+    // Arrange
     String graphVersion = tableOf(AttackPathGraphVersion.class);
     String tenants = tableOf(Tenant.class);
+    // A join table with no entity class, so its name cannot be read from a mapping.
+    String usersTenants = "users_tenants";
     TenantTables model =
-        new TenantTables(Set.of("documents", graphVersion, tenants), Set.of("groups"));
+        new TenantTables(
+            Set.of("documents", graphVersion, tenants, usersTenants), Set.of("groups"));
 
-    TenantTables active = model.restrictTo(Set.of(TenantTables.ALL_STRICT));
+    // Act
+    TenantTables gated = model.withoutSelfIsolated();
 
-    assertEquals(Set.of("documents"), active.strict());
+    // Assert
+    assertEquals(Set.of("documents"), gated.strict());
     assertEquals(
         TenantTables.Family.NONE,
-        active.family(graphVersion),
+        gated.family(graphVersion),
         "its upsert is a shape the inspector cannot rewrite; it isolates itself by explicit predicate");
     assertEquals(
         TenantTables.Family.NONE,
-        active.family(tenants),
+        gated.family(tenants),
         "the tenant registry is not tenant-scoped data; gating it stops the platform from bootstrapping");
+    assertEquals(
+        TenantTables.Family.NONE,
+        gated.family(usersTenants),
+        "the membership check that computes the scope reads it before any scope exists");
   }
 
   @Test
-  @DisplayName("the self-isolated set is the tenant registry and the self-predicated graph version")
+  @DisplayName("given a self-isolated table read as dual-scope, should leave it out")
+  void given_selfIsolatedTableReadAsDualScope_should_leaveItOut() {
+    // Arrange: the schema reads a table as dual-scope when its tenant_id is nullable
+    TenantTables model =
+        new TenantTables(
+            Set.of("documents"), Set.of("groups", tableOf(Tenant.class), "users_tenants"));
+
+    // Act
+    TenantTables gated = model.withoutSelfIsolated();
+
+    // Assert
+    assertEquals(Set.of("groups"), gated.dualScope());
+    assertEquals(TenantTables.Family.NONE, gated.family(tableOf(Tenant.class)));
+    assertEquals(TenantTables.Family.NONE, gated.family("users_tenants"));
+  }
+
+  @Test
+  @DisplayName(
+      "the self-isolated set is the tenant registry, the membership mapping and the"
+          + " self-predicated graph version")
   void selfIsolatedTablesAreExposedForDerivation() {
     assertEquals(
-        Set.of(tableOf(AttackPathGraphVersion.class), tableOf(Tenant.class)),
+        Set.of(tableOf(AttackPathGraphVersion.class), tableOf(Tenant.class), "users_tenants"),
         TenantTables.selfIsolatedTables());
-  }
-
-  @Test
-  @DisplayName("'*' alongside a table name fails fast rather than guessing which one wins")
-  void restrictToRejectsAllStrictMixedWithTableNames() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> MODEL.restrictTo(Set.of(TenantTables.ALL_STRICT, "documents")));
   }
 
   /** A tenant-aware entity missing its {@code @Table} mapping. */

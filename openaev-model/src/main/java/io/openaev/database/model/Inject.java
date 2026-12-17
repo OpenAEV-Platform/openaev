@@ -12,13 +12,13 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
-import io.openaev.database.audit.TenantBaseListener;
 import io.openaev.database.converter.ContentConverter;
 import io.openaev.helper.*;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -33,8 +33,10 @@ import org.hibernate.annotations.*;
 @Setter
 @Entity
 @Table(name = "injects")
-@EntityListeners({ModelBaseListener.class, TenantBaseListener.class})
-@Filter(name = "tenantFilter", condition = "tenant_id = :tenantId")
+@EntityListeners(ModelBaseListener.class)
+// injects is fully on v2 (statement inspector + can_access_tenant): every creator names the tenant
+// of the parent row it attaches the inject to, and a create path that names none fails on the
+// NOT NULL constraint of tenant_id.
 @Slf4j
 @Grantable(Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING)
 public class Inject implements GrantableBase, Injection, TenantBase {
@@ -63,19 +65,6 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @Column(name = "inject_description")
   @JsonProperty("inject_description")
   private String description;
-
-  // Stable across versions of a catalogue scenario; links an installed inject to its next version.
-  @Getter
-  @Column(name = "inject_catalog_id")
-  @JsonProperty("inject_catalog_id")
-  private String catalogId;
-
-  // Base value of each content block and argument, normalized (ADR-018): what an update merges.
-  @Getter
-  @Type(io.hypersistence.utils.hibernate.type.json.JsonType.class)
-  @Column(name = "inject_base_content", columnDefinition = "jsonb")
-  @JsonIgnore
-  private com.fasterxml.jackson.databind.JsonNode baseContent;
 
   @Getter
   @Column(name = "inject_country")
@@ -129,6 +118,12 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @Convert(converter = ContentConverter.class)
   @JsonProperty("inject_content")
   private ObjectNode content;
+
+  // The ID the inject has in its catalogue package, the same in every version of it.
+  @Getter
+  @Column(name = "inject_catalog_id")
+  @JsonIgnore
+  private String catalogId;
 
   @Getter
   @Column(name = "inject_created_at")
@@ -193,6 +188,20 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @Min(value = 0L, message = "The value must be positive")
   @Queryable(sortable = true)
   private Long dependsDuration;
+
+  // Per-inject execution threshold, in minutes: how long this inject, once sent, waits for its
+  // result before it is finalized in timeout. Null falls back to the injector contract's default,
+  // then to the platform setting inject_execution_threshold_minutes.
+  @Getter
+  @Column(name = "inject_execution_threshold_minutes")
+  @JsonProperty("inject_execution_threshold_minutes")
+  @Min(value = 1L, message = "The value must be between 1 and 1440")
+  @Max(value = 1440L, message = "The value must be between 1 and 1440")
+  @Schema(
+      description =
+          "Execution threshold of this inject in minutes (1 to 1440). Null uses the injector"
+              + " contract's default, then the platform setting")
+  private Integer executionThresholdMinutes;
 
   @ManyToOne(fetch = FetchType.EAGER)
   @JoinColumnsOrFormulas({
@@ -334,12 +343,15 @@ public class Inject implements GrantableBase, Injection, TenantBase {
 
   @Schema(implementation = String[].class)
   @Getter
+  // Batch fetching instead of @Fetch(SUBSELECT): same Hibernate SubselectFetch bug as on
+  // Inject.expectations, this time with Asset (a SINGLE_TABLE inheritance root) as the element
+  // type.
   @ManyToMany(fetch = FetchType.EAGER)
   @JoinTable(
       name = "injects_assets",
       joinColumns = @JoinColumn(name = "inject_id"),
       inverseJoinColumns = @JoinColumn(name = "asset_id"))
-  @Fetch(FetchMode.SUBSELECT)
+  @BatchSize(size = 1000)
   @JsonSerialize(using = MultiIdListSerializer.class)
   @JsonDeserialize(contentUsing = MonoIdDeserializerHelper.class)
   @JsonProperty("inject_assets")
@@ -374,8 +386,11 @@ public class Inject implements GrantableBase, Injection, TenantBase {
 
   @Schema(implementation = String[].class)
   @Getter
+  // Batch fetching instead of @Fetch(SUBSELECT): same Hibernate SubselectFetch bug as on
+  // Inject.expectations, this time with SecretReference (a SINGLE_TABLE inheritance root) as the
+  // element type.
   @ManyToMany(fetch = FetchType.EAGER)
-  @Fetch(FetchMode.SUBSELECT)
+  @BatchSize(size = 1000)
   @JoinTable(
       name = "injects_secret_references",
       joinColumns = @JoinColumn(name = "inject_id"),
@@ -422,6 +437,9 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   private List<Communication> communications = new ArrayList<>();
 
   // CascadeType.ALL is required here because expectations are embedded
+  // Batch fetching instead of @Fetch(SUBSELECT): subselect-fetching a collection of an inherited
+  // entity (BaseInjectExpectation is a SINGLE_TABLE root) throws a null-collection assertion in
+  // Hibernate's SubselectFetch on EntityManager.refresh(); no upstream ticket confirmed yet.
   @Schema(implementation = String[].class)
   @Getter
   @OneToMany(
@@ -429,16 +447,11 @@ public class Inject implements GrantableBase, Injection, TenantBase {
       fetch = FetchType.EAGER,
       cascade = CascadeType.ALL,
       orphanRemoval = true)
-  @Fetch(FetchMode.SUBSELECT)
+  @BatchSize(size = 1000)
   @JsonProperty("inject_expectations")
   @JsonSerialize(using = MultiModelSerializer.class)
   @JsonDeserialize(contentUsing = MonoIdDeserializerHelper.class)
   private List<BaseInjectExpectation> expectations = new ArrayList<>();
-
-  @JsonIgnore
-  @Getter
-  @OneToMany(mappedBy = "inject", cascade = CascadeType.ALL, orphanRemoval = true)
-  private List<Finding> findings = new ArrayList<>();
 
   @Getter
   @OneToOne(
@@ -504,11 +517,6 @@ public class Inject implements GrantableBase, Injection, TenantBase {
     this.communications.clear();
     this.expectations.clear();
     this.setTriggerNowDate(null);
-    if (this.findings == null) {
-      this.findings = new ArrayList<>();
-    } else {
-      this.findings.clear();
-    }
     this.setCollectExecutionStatus(COLLECTING);
   }
 
@@ -584,6 +592,22 @@ public class Inject implements GrantableBase, Injection, TenantBase {
 
   public Optional<InjectorContract> getInjectorContract() {
     return Optional.ofNullable(this.injectorContract);
+  }
+
+  /**
+   * The execution threshold in force for this inject, in minutes: its own override, else its
+   * injector contract's default, else the platform value.
+   *
+   * @param platformThresholdMinutes the platform setting inject_execution_threshold_minutes
+   */
+  @JsonIgnore
+  public int effectiveExecutionThresholdMinutes(int platformThresholdMinutes) {
+    if (this.executionThresholdMinutes != null) {
+      return this.executionThresholdMinutes;
+    }
+    return getInjectorContract()
+        .map(InjectorContract::getExecutionThresholdMinutes)
+        .orElse(platformThresholdMinutes);
   }
 
   public Optional<InjectStatus> getStatus() {
@@ -673,7 +697,7 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @JsonProperty("inject_contract_domains")
   @Queryable(
       filterable = true,
-      paths = {"injectorContract.domains.id"},
+      path = "injectorContract.domains.id",
       dynamicValues = true,
       clazz = String[].class)
   private Set<Domain> getDomains() {

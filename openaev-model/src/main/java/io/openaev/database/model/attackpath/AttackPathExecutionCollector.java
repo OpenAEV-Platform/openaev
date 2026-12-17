@@ -21,10 +21,9 @@ import org.hibernate.annotations.Type;
  * One row = one collector-result detail line for one attack-path execution. Snapshot-only data used
  * by execution detail views so collector rows remain stable over time.
  *
- * <p>This entity is fully switched to v2 tenant isolation (statement inspector + {@code
- * can_access_tenant}). Keep the v1 {@code @Filter} and {@code TenantBaseListener} removed to avoid
- * mixed isolation/write-attribution modes; every write stamps {@code tenant} explicitly from the
- * inject it snapshots (see {@code AttackPathExecutionIngestionService}).
+ * <p>This entity is scoped by the statement inspector ({@code can_access_tenant}); every write
+ * stamps {@code tenant} explicitly from the inject it snapshots (see {@code
+ * AttackPathExecutionIngestionService}).
  */
 @Getter
 @Setter

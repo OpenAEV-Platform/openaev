@@ -1,5 +1,6 @@
 package io.openaev.rest.payload;
 
+import static io.openaev.rest.payload.PayloadSaveResponse.savedPayloadId;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.Command;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Executable;
@@ -37,7 +39,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,8 +51,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Each test stays on a single tenant path so the per-request scope is set once: re-applying the
  * same scope inside the test transaction is tolerated, changing it would hit the nesting guard.
  */
+@CoversTenantIsolation("payloads")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=payloads,documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("payloads read and write isolation through the real HTTP endpoint")
 class PayloadHttpIsolationTest extends IntegrationTest {
@@ -165,18 +166,14 @@ class PayloadHttpIsolationTest extends IntegrationTest {
   void updateUnderTenantAUpdatesOwnPayload() throws Exception {
     PayloadUpdateInput input =
         PayloadInputFixture.getDefaultCommandPayloadUpdateInput(Collections.emptyList());
-    String response =
-        mvc.perform(
-                put(PAYLOAD_BY_ID, tenantA, payloadA)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(asJsonString(input))
-                    .with(csrf()))
-            .andExpect(status().isOk())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    // A save adds a version (ADR-018): the new row carries the change.
-    String saved = com.jayway.jsonpath.JsonPath.read(response, "$.payload_id");
+    String saved =
+        savedPayloadId(
+            mvc.perform(
+                    put(PAYLOAD_BY_ID, tenantA, payloadA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJsonString(input))
+                        .with(csrf()))
+                .andExpect(status().isOk()));
     assertEquals("Updated Command line payload", rawName(saved), "A's own payload must be updated");
   }
 

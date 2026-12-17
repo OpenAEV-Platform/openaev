@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.service.MinioService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -32,7 +32,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockPart;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,8 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
  * statement inspector never rewrites, so a leaked request scope cannot mask the assertion. Objects
  * written to real storage are a side effect and are removed in teardown.
  */
+@CoversTenantIsolation("documents")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("documents read and write isolation through the real HTTP endpoints, both routes")
 class DocumentHttpIsolationTest extends IntegrationTest {
@@ -93,7 +92,6 @@ class DocumentHttpIsolationTest extends IntegrationTest {
       }
     }
     uploadedObjects.clear();
-    TenantContext.clearCurrentTenant();
   }
 
   // -- READS BY ID, both routes --

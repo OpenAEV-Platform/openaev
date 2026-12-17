@@ -1,11 +1,11 @@
 package io.openaev.rest.challenge;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
-import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -78,13 +78,18 @@ public class ChallengeApi extends RestBehavior {
       resourceType = ResourceType.CHALLENGE)
   @Transactional(rollbackFor = Exception.class)
   public Challenge updateChallenge(
-      TxCtx ctx, @PathVariable String challengeId, @Valid @RequestBody ChallengeInput input)
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String challengeId,
+      @Valid @RequestBody ChallengeInput input)
       throws InputValidationException {
     challengeService.validateFlags(input.flags());
     Challenge challenge =
         challengeRepository.findById(challengeId).orElseThrow(ElementNotFoundException::new);
-    challenge.setTags(iterableToSet(tagRepository.findAllById(input.tagIds())));
-    challenge.setDocuments(fromIterable(documentRepository.findAllById(input.documentIds())));
+    challenge.setTags(
+        iterableToSet(
+            tagRepository.findAllByIdInTenant(input.tagIds(), challenge.getTenant().getId())));
+    challenge.setDocuments(
+        documentRepository.findAllByIdInTenant(input.documentIds(), challenge.getTenant().getId()));
     challenge.setUpdateAttributes(input);
     challenge.setUpdatedAt(Instant.now());
     // Clear all flags
@@ -116,8 +121,8 @@ public class ChallengeApi extends RestBehavior {
     Challenge challenge = new Challenge();
     challenge.setTenant(new Tenant(tenantId));
     challenge.setUpdateAttributes(input);
-    challenge.setTags(iterableToSet(tagRepository.findAllById(input.tagIds())));
-    challenge.setDocuments(fromIterable(documentRepository.findAllById(input.documentIds())));
+    challenge.setTags(iterableToSet(tagRepository.findAllByIdInTenant(input.tagIds(), tenantId)));
+    challenge.setDocuments(documentRepository.findAllByIdInTenant(input.documentIds(), tenantId));
     List<ChallengeFlag> challengeFlags =
         new ArrayList<>(
             input.flags().stream()
@@ -140,7 +145,8 @@ public class ChallengeApi extends RestBehavior {
       actionPerformed = Action.DELETE,
       resourceType = ResourceType.CHALLENGE)
   @Transactional(rollbackFor = Exception.class)
-  public void deleteChallenge(TxCtx ctx, @PathVariable String challengeId) {
+  public void deleteChallenge(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String challengeId) {
     Challenge challenge =
         challengeRepository.findById(challengeId).orElseThrow(ElementNotFoundException::new);
     challengeRepository.delete(challenge);

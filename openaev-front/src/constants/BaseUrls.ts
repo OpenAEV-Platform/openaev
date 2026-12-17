@@ -26,6 +26,7 @@ export const CHANNEL_BASE_URL = '/admin/components/channels';
 export const CHALLENGE_BASE_URL = '/admin/components/challenges';
 
 export const PAYLOAD_BASE_URL = '/admin/payloads';
+export const THREAT_ARSENAL_BASE_URL = '/admin/threat-arsenal';
 export const FINDING_BASE_URL = '/admin/findings';
 
 // Integrations
@@ -40,6 +41,10 @@ export const SECURITY_ORGANIZATION_BASE_URL = '/admin/settings/security/organiza
 export const ASSET_RULES_BASE_URL = '/admin/settings/customization/asset_rules';
 // Lessons learned templates live under Settings > Customization (right menu).
 export const LESSONS_TEMPLATES_BASE_URL = '/admin/settings/customization/lessons';
+
+// Standalone (chrome-less) report render route, a router-root route relative to the router basename.
+// It is embedded as the in-app report preview and captured headless for the PDF.
+export const REPORTING_RENDER_ROUTE = 'reporting/:reportingId/render';
 
 // Redirects
 export const REDIRECT_CONNECT_XTM_HUB_URL = '/redirect/connect-xtm-hub';

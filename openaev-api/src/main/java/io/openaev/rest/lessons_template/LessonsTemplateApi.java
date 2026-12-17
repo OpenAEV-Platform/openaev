@@ -6,6 +6,7 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
@@ -101,7 +102,9 @@ public class LessonsTemplateApi extends RestBehavior {
       resourceId = "#lessonsTemplateId",
       actionPerformed = Action.DELETE,
       resourceType = ResourceType.LESSON_LEARNED)
-  public void deleteLessonsTemplate(TxCtx ctx, @PathVariable String lessonsTemplateId) {
+  public void deleteLessonsTemplate(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String lessonsTemplateId) {
     lessonsTemplateRepository.deleteById(lessonsTemplateId);
   }
 
@@ -119,13 +122,10 @@ public class LessonsTemplateApi extends RestBehavior {
       resourceType = ResourceType.LESSON_LEARNED)
   @Transactional(rollbackFor = Exception.class)
   public LessonsTemplateCategory createLessonsTemplateCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String lessonsTemplateId,
       @Valid @RequestBody LessonsTemplateCategoryInput input) {
-    LessonsTemplate lessonsTemplate =
-        lessonsTemplateRepository
-            .findById(lessonsTemplateId)
-            .orElseThrow(ElementNotFoundException::new);
+    LessonsTemplate lessonsTemplate = templateInScope(lessonsTemplateId);
     LessonsTemplateCategory lessonsTemplateCategory = new LessonsTemplateCategory();
     lessonsTemplateCategory.setUpdateAttributes(input);
     lessonsTemplateCategory.setTemplate(lessonsTemplate);
@@ -140,6 +140,7 @@ public class LessonsTemplateApi extends RestBehavior {
       resourceType = ResourceType.LESSON_LEARNED)
   public Iterable<LessonsTemplateCategory> lessonsTemplateCategories(
       TxCtx ctx, @PathVariable String lessonsTemplateId) {
+    templateInScope(lessonsTemplateId);
     return lessonsTemplateCategoryRepository.findAll(
         LessonsTemplateCategorySpecification.fromTemplate(lessonsTemplateId));
   }
@@ -154,14 +155,12 @@ public class LessonsTemplateApi extends RestBehavior {
       resourceType = ResourceType.LESSON_LEARNED)
   @Transactional(rollbackFor = Exception.class)
   public LessonsTemplateCategory updateLessonsTemplateCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String lessonsTemplateId,
       @PathVariable String lessonsTemplateCategoryId,
       @Valid @RequestBody LessonsTemplateCategoryInput input) {
     LessonsTemplateCategory lessonsTemplateCategory =
-        lessonsTemplateCategoryRepository
-            .findById(lessonsTemplateCategoryId)
-            .orElseThrow(ElementNotFoundException::new);
+        categoryOfTemplate(lessonsTemplateId, lessonsTemplateCategoryId);
     lessonsTemplateCategory.setUpdateAttributes(input);
     lessonsTemplateCategory.setUpdated(now());
     return lessonsTemplateCategoryRepository.save(lessonsTemplateCategory);
@@ -177,10 +176,11 @@ public class LessonsTemplateApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.LESSON_LEARNED)
   public void deleteLessonsTemplateCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String lessonsTemplateId,
       @PathVariable String lessonsTemplateCategoryId) {
-    lessonsTemplateCategoryRepository.deleteById(lessonsTemplateCategoryId);
+    lessonsTemplateCategoryRepository.delete(
+        categoryOfTemplate(lessonsTemplateId, lessonsTemplateCategoryId));
   }
 
   // -- LESSONS TEMPLATES QUESTIONS --
@@ -196,6 +196,7 @@ public class LessonsTemplateApi extends RestBehavior {
       resourceType = ResourceType.LESSON_LEARNED)
   public Iterable<LessonsTemplateQuestion> lessonsTemplateQuestions(
       TxCtx ctx, @PathVariable String lessonsTemplateId) {
+    templateInScope(lessonsTemplateId);
     return lessonsTemplateCategoryRepository
         .findAll(LessonsTemplateCategorySpecification.fromTemplate(lessonsTemplateId))
         .stream()
@@ -221,14 +222,12 @@ public class LessonsTemplateApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.LESSON_LEARNED)
   public LessonsTemplateQuestion createLessonsTemplateQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String lessonsTemplateId,
       @PathVariable String lessonsTemplateCategoryId,
       @Valid @RequestBody LessonsTemplateQuestionInput input) {
     LessonsTemplateCategory lessonsTemplateCategory =
-        lessonsTemplateCategoryRepository
-            .findById(lessonsTemplateCategoryId)
-            .orElseThrow(ElementNotFoundException::new);
+        categoryOfTemplate(lessonsTemplateId, lessonsTemplateCategoryId);
     LessonsTemplateQuestion lessonsTemplateQuestion = new LessonsTemplateQuestion();
     lessonsTemplateQuestion.setUpdateAttributes(input);
     lessonsTemplateQuestion.setCategory(lessonsTemplateCategory);
@@ -245,8 +244,10 @@ public class LessonsTemplateApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable String lessonsTemplateId,
       @PathVariable String lessonsTemplateCategoryId) {
+    LessonsTemplateCategory lessonsTemplateCategory =
+        categoryOfTemplate(lessonsTemplateId, lessonsTemplateCategoryId);
     return lessonsTemplateQuestionRepository.findAll(
-        LessonsTemplateQuestionSpecification.fromCategory(lessonsTemplateCategoryId));
+        LessonsTemplateQuestionSpecification.fromCategory(lessonsTemplateCategory.getId()));
   }
 
   @PutMapping({
@@ -259,15 +260,13 @@ public class LessonsTemplateApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.LESSON_LEARNED)
   public LessonsTemplateQuestion updateLessonsTemplateQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String lessonsTemplateId,
       @PathVariable String lessonsTemplateCategoryId,
       @PathVariable String lessonsTemplateQuestionId,
       @Valid @RequestBody LessonsTemplateQuestionInput input) {
     LessonsTemplateQuestion lessonsTemplateQuestion =
-        lessonsTemplateQuestionRepository
-            .findById(lessonsTemplateQuestionId)
-            .orElseThrow(ElementNotFoundException::new);
+        questionOfCategory(lessonsTemplateId, lessonsTemplateCategoryId, lessonsTemplateQuestionId);
     lessonsTemplateQuestion.setUpdateAttributes(input);
     lessonsTemplateQuestion.setUpdated(now());
     return lessonsTemplateQuestionRepository.save(lessonsTemplateQuestion);
@@ -283,10 +282,39 @@ public class LessonsTemplateApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.LESSON_LEARNED)
   public void deleteLessonsTemplateQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String lessonsTemplateId,
       @PathVariable String lessonsTemplateCategoryId,
       @PathVariable String lessonsTemplateQuestionId) {
-    lessonsTemplateQuestionRepository.deleteById(lessonsTemplateQuestionId);
+    lessonsTemplateQuestionRepository.delete(
+        questionOfCategory(
+            lessonsTemplateId, lessonsTemplateCategoryId, lessonsTemplateQuestionId));
+  }
+
+  private LessonsTemplate templateInScope(String lessonsTemplateId) {
+    return lessonsTemplateRepository
+        .findById(lessonsTemplateId)
+        .orElseThrow(ElementNotFoundException::new);
+  }
+
+  /** The category, only when it belongs to a template of the request's scope. */
+  private LessonsTemplateCategory categoryOfTemplate(
+      String lessonsTemplateId, String lessonsTemplateCategoryId) {
+    templateInScope(lessonsTemplateId);
+    return lessonsTemplateCategoryRepository
+        .findByIdAndTemplateId(lessonsTemplateCategoryId, lessonsTemplateId)
+        .orElseThrow(ElementNotFoundException::new);
+  }
+
+  /** The question, only when it belongs to the category of the path, itself in the template. */
+  private LessonsTemplateQuestion questionOfCategory(
+      String lessonsTemplateId,
+      String lessonsTemplateCategoryId,
+      String lessonsTemplateQuestionId) {
+    templateInScope(lessonsTemplateId);
+    return lessonsTemplateQuestionRepository
+        .findByIdAndCategoryIdAndTemplateId(
+            lessonsTemplateQuestionId, lessonsTemplateCategoryId, lessonsTemplateId)
+        .orElseThrow(ElementNotFoundException::new);
   }
 }

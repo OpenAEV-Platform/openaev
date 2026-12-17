@@ -54,6 +54,39 @@ class InjectorContractTest {
   }
 
   @Nested
+  @DisplayName("The tenant of an injector link")
+  class LinkTenant {
+
+    @Test
+    @DisplayName("given an injector with no tenant should link in the tenant of the contract")
+    void given_anInjectorWithNoTenant_should_linkInTheTenantOfTheContract() {
+      // ARRANGE
+      InjectorContract contract = contractInTenant("tenant-B");
+
+      // ACT
+      contract.addInjector(injector("email", "email", null));
+
+      // ASSERT
+      assertThat(contract.getInjectorLinks())
+          .extracting(InjectorInjectorContract::getTenantId)
+          .containsExactly("tenant-B");
+    }
+
+    @Test
+    @DisplayName("given neither an injector nor a contract tenant should refuse the link")
+    void given_neitherAnInjectorNorAContractTenant_should_refuseTheLink() {
+      // ARRANGE
+      InjectorContract contract = new InjectorContract();
+
+      // ACT & ASSERT
+      assertThatThrownBy(() -> contract.addInjector(injector("email", "email", null)))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("InjectorInjectorContract");
+      assertThat(contract.getInjectorLinks()).isEmpty();
+    }
+  }
+
+  @Nested
   @DisplayName(
       "updatedAt sync bumps only happen on real association changes, so no-op collector upserts"
           + " do not force an UPDATE and an SSE restream (#6778)")

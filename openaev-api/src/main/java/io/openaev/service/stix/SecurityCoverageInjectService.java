@@ -14,6 +14,7 @@ import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.injectors.manual.ManualContract;
 import io.openaev.rest.attack_pattern.service.AttackPatternService;
 import io.openaev.rest.document.DocumentService;
+import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectAssistantService;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.injector_contract.InjectorContractService;
@@ -23,6 +24,7 @@ import io.openaev.rest.vulnerability.service.VulnerabilityService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.payload_approval.PayloadApprovalGate;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.utils.InjectUtils;
 import io.openaev.utils.SecurityCoverageUtils;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -52,12 +54,12 @@ public class SecurityCoverageInjectService {
   private final AttackPatternService attackPatternService;
   private final VulnerabilityService vulnerabilityService;
   private final AssetGroupService assetGroupService;
-  private final InjectorContractService injectorContractService;
   private final PayloadService payloadService;
   private final DocumentService documentService;
 
   private final InjectRepository injectRepository;
   private final InjectorContractRepository injectorContractRepository;
+  private final InjectorContractService injectorContractService;
   private final PayloadApprovalGate payloadApprovalGate;
   private final TagService tagService;
 
@@ -85,8 +87,9 @@ public class SecurityCoverageInjectService {
   public Set<Inject> createdInjectsForScenarioAndSecurityCoverage(
       TxCtx ctx, Scenario scenario, SecurityCoverage securityCoverage) {
 
-    // 1. Remove all inject placeholders
+    // 1. Remove all inject placeholders and installed-version checks, generated again below
     cleanInjectPlaceholders(scenario.getId());
+    cleanInstalledVersionChecks(scenario);
 
     // 2. Fetch asset groups via tag rules
     Set<AssetGroup> assetGroups = assetGroupService.fetchAssetGroupsFromScenarioTagRules(scenario);
@@ -95,9 +98,16 @@ public class SecurityCoverageInjectService {
     Map<AssetGroup, List<Endpoint>> requiredAssetGroupMap =
         assetGroupService.assetsFromAssetGroupMap(new ArrayList<>(assetGroups));
 
-    // 4. Fetch InjectorContract to use for inject placeholder
+    // 4. Fetch InjectorContract to use for inject placeholder. injectors_contracts is tenant-active
+    // and the manual built-in id repeats across tenants (#8485): the general, id-only lookup is
+    // ambiguous once the scope spans more than one tenant, so resolve it in the scenario's own
+    // tenant, the tenant the injects being created here are written into, rather than the ambient
+    // one (the default tenant on the non-prefixed route).
     InjectorContract contractForInjectPlaceholders =
-        injectorContractService.injectorContract(ManualContract.MANUAL_DEFAULT);
+        injectorContractService
+            .injectorContractByIdInTenant(
+                ManualContract.MANUAL_DEFAULT, scenario.getTenant().getId())
+            .orElseThrow(() -> new ElementNotFoundException("Threat arsenal item not found"));
 
     // 5. Build injects from Vulnerabilities
     createInjectsByVulnerabilities(
@@ -134,6 +144,26 @@ public class SecurityCoverageInjectService {
             ManualContract.MANUAL_DEFAULT, scenarioId);
     injectRepository.deleteAllByScenarioIdAndInjectorContract(
         ManualContract.MANUAL_DEFAULT, scenarioId);
+    notifyEngineOfDeletedInjects(deletedIds);
+  }
+
+  /**
+   * Removes the installed-version checks of the scenario. Like a placeholder, a check stands in for
+   * a contract the vulnerability does not have, and its contract links no vulnerability: the
+   * covered-vulnerability map cannot see it, so it is regenerated at each synchronisation instead
+   * of being matched, and a synchronisation never adds a second one.
+   */
+  private void cleanInstalledVersionChecks(Scenario scenario) {
+    List<String> deletedIds = new ArrayList<>();
+    for (String contractId :
+        payloadService.existingInstalledVersionCheckContractIds(scenario.getTenant().getId())) {
+      deletedIds.addAll(
+          injectRepository.findInjectIdsByScenarioIdAndInjectorContract(
+              contractId, scenario.getId()));
+      injectRepository.deleteAllByScenarioIdAndInjectorContract(contractId, scenario.getId());
+    }
+    // Same as the placeholders: the scenario's in-memory list is left as it is, the covered
+    // vulnerability map never counts a check since its contract links no vulnerability.
     notifyEngineOfDeletedInjects(deletedIds);
   }
 
@@ -223,7 +253,7 @@ public class SecurityCoverageInjectService {
                               null,
                               null,
                               FileDrop.FILE_DROP_TYPE);
-                      inject.setScenario(scenario);
+                      InjectUtils.attachToScenario(inject, scenario);
                       this.injectRepository.save(inject);
                       return;
                     }
@@ -301,7 +331,7 @@ public class SecurityCoverageInjectService {
     Inject inject =
         injectService.buildInject(injectorContract, injectName, injectDescription, true);
     inject.setTags(tags);
-    inject.setScenario(scenario);
+    InjectUtils.attachToScenario(inject, scenario);
     inject.setAssetGroups(assetGroups);
     return inject;
   }
@@ -439,9 +469,11 @@ public class SecurityCoverageInjectService {
             .flatMap(
                 vulnerabilityId ->
                     Stream.of(
-                        injectAssistantService.buildManualInject(
-                            contractForPlaceholder, vulnerabilityId, null, null, null)))
-            .peek(inject -> inject.setScenario(scenario))
+                        injectAssistantService.buildVulnerabilityPlaceholder(
+                            contractForPlaceholder,
+                            vulnerabilityId,
+                            InjectAssistantService.VulnerabilityPlaceholderReason.UNKNOWN)))
+            .peek(inject -> InjectUtils.attachToScenario(inject, scenario))
             .toList();
     injectService.saveAll(placeholdersInject);
 
@@ -562,7 +594,7 @@ public class SecurityCoverageInjectService {
                     Stream.of(
                         injectAssistantService.buildManualInject(
                             contractForPlaceholder, attackPatternId, null, null, null)))
-            .peek(inject -> inject.setScenario(scenario))
+            .peek(inject -> InjectUtils.attachToScenario(inject, scenario))
             .toList();
     injectService.saveAll(placeholdersInject);
 
@@ -682,30 +714,28 @@ public class SecurityCoverageInjectService {
     // 8. Delete injects
     removeInjectsNoLongerNecessary(injectCoverageMap, requiredCombinations);
 
-    // 9. Compute missing combinations
-    // 10. Filter AttackPatterns that are still missing
-    // 11. Filter AssetGroups based on missing (Platform × Arch)
-    MissingCombinations missingCombinations =
-        getMissingCombinations(requiredCombinations, coveredCombinations, assetsFromGroupMap);
+    // 9. Compute, for each AttackPattern, the endpoints of the asset groups it is still missing on
+    Map<String, Map<AssetGroup, List<Endpoint>>> missingAssetsByAttackPattern =
+        getMissingAssetsByAttackPattern(
+            requiredCombinations, coveredCombinations, assetsFromGroupMap);
 
-    // 12. Generate missing injects only for missing AttackPatterns and relevant asset groups
-    if (!missingCombinations.filteredAttackPatterns().isEmpty()) {
-      Set<AttackPattern> missingAttacks =
-          missingCombinations.filteredAttackPatterns().stream()
-              .map(attackPatterns::get)
-              .filter(Objects::nonNull)
-              .collect(Collectors.toSet());
-
-      injectService.saveAll(
-          injectAssistantService
-              .generateInjectsByAttackPatternsWithAssetGroups(
-                  scenario,
-                  missingAttacks,
-                  TARGET_NUMBER_OF_INJECTS,
-                  missingCombinations.filteredAssetsFromGroupMap(),
-                  contractForPlaceholder)
-              .stream()
-              .toList());
+    // 10. Generate each AttackPattern only where it is missing, never again where it is covered
+    List<Inject> injectsToCreate = new ArrayList<>();
+    missingAssetsByAttackPattern.forEach(
+        (attackPatternId, missingAssetsFromGroupMap) -> {
+          AttackPattern attackPattern = attackPatterns.get(attackPatternId);
+          if (attackPattern != null) {
+            injectsToCreate.addAll(
+                injectAssistantService.generateInjectsByAttackPatternsWithAssetGroups(
+                    scenario,
+                    Set.of(attackPattern),
+                    TARGET_NUMBER_OF_INJECTS,
+                    missingAssetsFromGroupMap,
+                    contractForPlaceholder));
+          }
+        });
+    if (!injectsToCreate.isEmpty()) {
+      injectService.saveAll(injectsToCreate);
     }
   }
 
@@ -756,16 +786,18 @@ public class SecurityCoverageInjectService {
   }
 
   /**
-   * Computes the missing combinations by comparing required vs. covered combinations. Filters the
-   * missing AttackPatterns and identifies the relevant asset groups.
+   * For each AttackPattern with a missing (Platform × Arch) combination, keeps only the endpoints
+   * of the asset groups that are missing it. An AttackPattern is never generated again for a group
+   * whose endpoints it already covers, even when another AttackPattern is missing on that group.
+   * Injects target the whole group, so a group mixing covered and missing endpoints is still
+   * targeted as a whole.
    *
    * @param requiredCombinations expected combinations to be covered
    * @param coveredCombinations currently covered combinations
    * @param assetsFromGroupMap map of asset groups to endpoints
-   * @return a {@link MissingCombinations} object containing uncovered AttackPatterns and relevant
-   *     assets
+   * @return the endpoints still to cover, by asset group, for each AttackPattern that misses some
    */
-  private MissingCombinations getMissingCombinations(
+  private Map<String, Map<AssetGroup, List<Endpoint>>> getMissingAssetsByAttackPattern(
       Set<Triple<String, Endpoint.PLATFORM_TYPE, String>> requiredCombinations,
       Set<Triple<String, Endpoint.PLATFORM_TYPE, String>> coveredCombinations,
       Map<AssetGroup, List<Endpoint>> assetsFromGroupMap) {
@@ -773,57 +805,49 @@ public class SecurityCoverageInjectService {
         new HashSet<>(requiredCombinations);
     missingCombinations.removeAll(coveredCombinations);
 
-    // 10. Filter AttackPatterns that are still missing
-    Set<String> filteredAttackPatterns =
-        missingCombinations.stream().map(Triple::getLeft).collect(Collectors.toSet());
-
-    // 11. Filter AssetGroups based on missing (Platform × Arch)
-    Map<AssetGroup, List<Endpoint>> filteredAssetsFromGroupMap =
-        computeMissingAssetGroups(missingCombinations, assetsFromGroupMap);
-
-    return new MissingCombinations(filteredAttackPatterns, filteredAssetsFromGroupMap);
-  }
-
-  /**
-   * Filters and returns asset groups whose endpoints match any of the missing platform-architecture
-   * combinations.
-   *
-   * @param missingCombinations set of missing AttackPattern-platform-architecture triples
-   * @param assetsFromGroupMap all asset groups and their endpoints
-   * @return filtered map of asset groups relevant to the missing combinations
-   */
-  private Map<AssetGroup, List<Endpoint>> computeMissingAssetGroups(
-      Set<Triple<String, Endpoint.PLATFORM_TYPE, String>> missingCombinations,
-      Map<AssetGroup, List<Endpoint>> assetsFromGroupMap) {
-    Set<Pair<Endpoint.PLATFORM_TYPE, String>> missingPlatformArchs =
+    Map<String, Set<Pair<Endpoint.PLATFORM_TYPE, String>>> missingPlatformArchsByAttackPattern =
         missingCombinations.stream()
-            .map(triple -> Pair.of(triple.getMiddle(), triple.getRight()))
-            .collect(Collectors.toSet());
+            .collect(
+                Collectors.groupingBy(
+                    Triple::getLeft,
+                    Collectors.mapping(
+                        triple -> Pair.of(triple.getMiddle(), triple.getRight()),
+                        Collectors.toSet())));
 
-    List<AssetGroup> filteredAssetGroups =
-        assetsFromGroupMap.entrySet().stream()
-            .filter(
-                entry ->
-                    extractPlatformArchPairs(entry.getValue()).stream()
-                        .anyMatch(missingPlatformArchs::contains))
-            .map(Map.Entry::getKey)
-            .toList();
-
-    return assetsFromGroupMap.entrySet().stream()
-        .filter(entry -> filteredAssetGroups.contains(entry.getKey()))
-        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+    Map<String, Map<AssetGroup, List<Endpoint>>> missingAssetsByAttackPattern = new HashMap<>();
+    missingPlatformArchsByAttackPattern.forEach(
+        (attackPatternId, missingPlatformArchs) -> {
+          Map<AssetGroup, List<Endpoint>> missingAssetsFromGroupMap =
+              filterGroupsMissing(assetsFromGroupMap, missingPlatformArchs);
+          if (!missingAssetsFromGroupMap.isEmpty()) {
+            missingAssetsByAttackPattern.put(attackPatternId, missingAssetsFromGroupMap);
+          }
+        });
+    return missingAssetsByAttackPattern;
   }
 
-  /**
-   * Record representing the result of a missing combination analysis, containing uncovered
-   * AttackPatterns and the filtered asset groups relevant to them.
-   *
-   * @param filteredAttackPatterns set of uncovered AttackPatterns
-   * @param filteredAssetsFromGroupMap map of relevant asset groups with their endpoints
-   */
-  private record MissingCombinations(
-      Set<String> filteredAttackPatterns,
-      Map<AssetGroup, List<Endpoint>> filteredAssetsFromGroupMap) {}
+  private Map<AssetGroup, List<Endpoint>> filterGroupsMissing(
+      Map<AssetGroup, List<Endpoint>> assetsFromGroupMap,
+      Set<Pair<Endpoint.PLATFORM_TYPE, String>> missingPlatformArchs) {
+    Map<AssetGroup, List<Endpoint>> missingAssetsFromGroupMap = new HashMap<>();
+    assetsFromGroupMap.forEach(
+        (assetGroup, endpoints) -> {
+          List<Endpoint> missingEndpoints =
+              endpoints.stream()
+                  .filter(endpoint -> isMissingOn(endpoint, missingPlatformArchs))
+                  .toList();
+          if (!missingEndpoints.isEmpty()) {
+            missingAssetsFromGroupMap.put(assetGroup, missingEndpoints);
+          }
+        });
+    return missingAssetsFromGroupMap;
+  }
+
+  private boolean isMissingOn(
+      Endpoint endpoint, Set<Pair<Endpoint.PLATFORM_TYPE, String>> missingPlatformArchs) {
+    return extractPlatformArchPairs(List.of(endpoint)).stream()
+        .anyMatch(missingPlatformArchs::contains);
+  }
 
   /**
    * Retrieve an existing inject on the given scenario by Document id
@@ -967,7 +991,7 @@ public class SecurityCoverageInjectService {
         injectService.buildInject(
             injectorContract, "Resolve DNS " + hostname, "Resolve Domain Name " + hostname, true);
     inject.setTags(tags);
-    inject.setScenario(scenario);
+    InjectUtils.attachToScenario(inject, scenario);
     inject.setAssetGroups(assetGroups);
     // Add hostname in arguments of the inject to be set and used at execution on payload
     inject.setContent(inject.getContent().put(DYNAMIC_DNS_RESOLUTION_HOSTNAME_KEY, hostname));

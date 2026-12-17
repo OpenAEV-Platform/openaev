@@ -20,6 +20,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,26 +54,20 @@ import org.hibernate.annotations.UuidGenerator;
 @DiscriminatorColumn(name = "asset_type", discriminatorType = STRING)
 @DiscriminatorValue(AssetType.Values.ASSET_TYPE)
 @EntityListeners(ModelBaseListener.class)
-public class Asset implements TenantBase {
+public class Asset implements TenantBase, Marked {
 
   // assets is on multi-tenancy v2 (#6438 / #6422).
   //
-  // The v1 @Filter is GONE and must not come back: reads are scoped by TenantStatementInspector
-  // from app.current_tenants, and re-adding the filter would AND a thread-local predicate onto the
-  // rewritten one, silently emptying every result reached without TenantContext.
+  // No Hibernate @Filter is declared: reads are scoped by TenantStatementInspector from
+  // app.current_tenants, and a filter would add a second tenant predicate to the rewritten query.
   //
-  // TenantBaseListener is GONE, as it is on asset_groups. It stamped tenant_id from the v1
-  // thread-local on any insert that left the tenant null, and TenantContext.getCurrentTenant()
-  // never returns null: it falls back to DEFAULT_TENANT_UUID. An unattributed asset insert
-  // therefore landed silently in the default tenant instead of failing. Without the listener it is
-  // a NOT NULL violation on assets.tenant_id, which is what we want.
+  // No entity listener stamps the tenant, as on asset_groups. An unattributed asset insert is a
+  // NOT NULL violation on assets.tenant_id.
   //
-  // Nothing relies on it: every production create path resolves the tenant explicitly.
+  // Every production create path resolves the tenant explicitly:
   // EndpointService.createEndpoint takes it as a required parameter, the security platform and AI
   // target endpoints resolve it through TenantWriteScopeResolver, and background callers pass the
-  // tenant their own scope was opened for. The fixtures and composers stamp it too. The removal
-  // cost four test files where an Endpoint or a SecurityPlatform was built by hand and persisted
-  // straight through a repository.
+  // tenant their own scope was opened for. The fixtures and composers stamp it too.
   //
   // The table is SINGLE_TABLE with three discriminators (Endpoint, SecurityPlatform, and the bare
   // Asset an AI target is), so anything reasoning about "assets" has to cover all three.
@@ -127,6 +122,12 @@ public class Asset implements TenantBase {
     INACTIVE,
     @JsonProperty("AGENTLESS")
     AGENTLESS,
+    /**
+     * Unseen for longer than the tenant's {@code asset_stale_after_days} (never when the setting is
+     * 0, the default): wins over the agent-derived values.
+     */
+    @JsonProperty("STALE")
+    STALE,
   }
 
   @Id
@@ -149,7 +150,7 @@ public class Asset implements TenantBase {
   @NotBlank
   private String name;
 
-  @Queryable(sortable = true)
+  @Queryable(filterable = true, sortable = true)
   @Column(name = "asset_description")
   @JsonProperty("asset_description")
   private String description;
@@ -183,6 +184,52 @@ public class Asset implements TenantBase {
   @Column(name = "asset_internet_facing")
   @JsonProperty("asset_internet_facing")
   private Boolean internetFacing;
+
+  // -- FRESHNESS --
+  // When the asset was last observed and by what. Stamped by the observers (an agent registering
+  // or beating, ...) at most once per SEEN_THROTTLE so a heartbeat does not restream the asset
+  // every minute. Staleness is not stored: it is the STALE value of asset_status, read from
+  // asset_last_seen and the tenant's asset_stale_after_days; the freshness job only raises the
+  // transition event.
+
+  /** Minimum interval between two stamps of the same source on the same asset. */
+  public static final Duration SEEN_THROTTLE = Duration.ofHours(1);
+
+  @Queryable(filterable = true, sortable = true)
+  @Column(name = "asset_last_seen")
+  @JsonProperty("asset_last_seen")
+  @AuditStateIgnore
+  private Instant lastSeen;
+
+  @Queryable(filterable = true, sortable = true)
+  @Column(name = "asset_last_seen_source")
+  @JsonProperty("asset_last_seen_source")
+  @AuditStateIgnore
+  private String lastSeenSource;
+
+  /**
+   * Records an observation of this asset. The stamp moves only forward, and at most once per {@link
+   * #SEEN_THROTTLE} for the same source. A stale asset seen again leaves STALE at once, since the
+   * status is read from the stamp.
+   *
+   * @return true when a field changed (the caller saves the asset), false for a no-op
+   */
+  public boolean markSeen(Instant seenAt, String source) {
+    if (seenAt == null) {
+      return false;
+    }
+    boolean changed = false;
+    boolean newer = this.lastSeen == null || seenAt.isAfter(this.lastSeen);
+    boolean sameSource = Objects.equals(this.lastSeenSource, source);
+    boolean throttled =
+        this.lastSeen != null && sameSource && seenAt.isBefore(this.lastSeen.plus(SEEN_THROTTLE));
+    if (newer && !throttled) {
+      this.lastSeen = seenAt;
+      this.lastSeenSource = source;
+      changed = true;
+    }
+    return changed;
+  }
 
   // -- CLOUD (CLOUD_RESOURCE assets) --
 
@@ -246,6 +293,7 @@ public class Asset implements TenantBase {
   @JsonProperty("asset_url")
   private String url;
 
+  @Queryable(filterable = true)
   @Type(StringArrayType.class)
   @Column(name = "asset_mac_addresses")
   @JsonProperty("asset_mac_addresses")
@@ -348,10 +396,20 @@ public class Asset implements TenantBase {
   // Read-only activity status derived from the agents linked to this asset (agents live on the
   // Endpoint subclass, but the correlated subquery works on the base assets table for every
   // category - non-agent assets simply resolve to AGENTLESS). Filterable so the inventory can
-  // filter by status.
+  // filter by status. STALE comes first: an asset last seen before the tenant's
+  // asset_stale_after_days (a positive tenant row of parameters; none or 0 keeps it off).
+  // Mirrored by EndpointRepository.ACTIVITY_STATUS_SELECT for native queries.
   @Queryable(filterable = true, sortable = true, refEnumClazz = ASSET_ACTIVITY_STATUS.class)
   @Formula(
       "(CASE"
+          + " WHEN asset_last_seen IS NOT NULL AND EXISTS (SELECT 1 FROM parameters p"
+          + " WHERE p.tenant_id = tenant_id AND p.parameter_key = 'asset_stale_after_days'"
+          + " AND (CASE WHEN p.parameter_value ~ '^[0-9]+$'"
+          + " THEN to_number(p.parameter_value, '99999') ELSE 0 END) > 0"
+          + " AND date_part('epoch', now() - asset_last_seen) > (CASE WHEN"
+          + " p.parameter_value ~ '^[0-9]+$' THEN to_number(p.parameter_value, '99999')"
+          + " ELSE 0 END) * 86400)"
+          + " THEN 'STALE'"
           + " WHEN NOT EXISTS (SELECT 1 FROM agents ag WHERE ag.agent_asset = asset_id)"
           + " THEN 'AGENTLESS'"
           + " WHEN EXISTS (SELECT 1 FROM agents ag WHERE ag.agent_asset = asset_id"
@@ -359,7 +417,10 @@ public class Asset implements TenantBase {
           + " ELSE 'INACTIVE' END)")
   @Enumerated(EnumType.STRING)
   @JsonProperty("asset_status")
-  @Schema(description = "Activity status derived from agents (ACTIVE / INACTIVE / AGENTLESS)")
+  @Schema(
+      description =
+          "Activity status: STALE when unseen past the tenant threshold, else derived from agents"
+              + " (ACTIVE / INACTIVE / AGENTLESS)")
   @AuditLogIgnore
   private ASSET_ACTIVITY_STATUS activityStatus;
 
@@ -423,6 +484,12 @@ public class Asset implements TenantBase {
   @Override
   public int hashCode() {
     return Objects.hash(id);
+  }
+
+  @Override
+  @JsonIgnore
+  public String getStreamSchema() {
+    return category == AssetCategory.AI_TARGET ? "aitargets" : null;
   }
 
   public Asset() {}

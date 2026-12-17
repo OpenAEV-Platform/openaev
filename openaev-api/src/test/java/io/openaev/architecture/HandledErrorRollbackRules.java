@@ -82,14 +82,13 @@ final class HandledErrorRollbackRules {
    */
   static final Map<String, String> REVIEWED_SITES =
       Map.ofEntries(
-          // --- Reads that only throw when the payload row is gone; the run then fails whole. ---
-          entry(
-              "InjectExecutionStep#run -> PayloadRevocationService.revocationMessage",
-              "read-only revocation check; a missing payload fails the step, no success is returned"),
-          entry(
-              "SimulationInjectApi#executeInject -> PayloadRevocationService.revocationMessage",
-              "read-only revocation check; a missing payload fails the request, no success is returned"),
           // --- Rethrows: the exception leaves the handler, so the rollback is honoured. ---
+          entry(
+              "CatalogSyncService#sync -> CatalogService.apply",
+              "rethrows after asking for the refusal alert, sent once the rollback is done"),
+          entry(
+              "CustomDashboardService#restoreStarterPackDashboards -> TenantSettingsService.setSettingIfBlank",
+              "rethrows the IOException as IllegalStateException, so the restore fails whole"),
           entry(
               "AutonomousRunService#convertToManual -> WorkflowService.copyScenarioChainingWorkflowAsManual",
               "rethrows as ResponseStatusException(400)"),
@@ -118,40 +117,55 @@ final class HandledErrorRollbackRules {
               "ConnectorInstanceService#deleteById -> ManagerCreator.createManager",
               "rethrows as ConnectorStatusException"),
           entry(
+              "ExecutorApi#getExecutor -> ManagerCreator.createManager",
+              "the manager creation failure is caught in ConnectorInstanceService"),
+          entry(
               "InjectExecutionStep#run -> AssetGroupService.assetsFromAssetGroup",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
           entry(
               "InjectExecutionStep#run -> ConditionService.findAllConditionsByStepIds",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
-                  + " while the transaction is not rollback-only"),
-          entry(
-              "InjectExecutionStep#run -> ConnectorInstanceService.findByExecutorId",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
           entry(
               "InjectExecutionStep#run -> ConnectorInstanceService.hasStartedConnectorInstanceForInjector",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
           entry(
               "InjectExecutionStep#run -> InjectStatusService.initializeInjectStatus",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
           entry(
               "InjectExecutionStep#run -> InjectStatusService.saveAndStreamInject",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
+          entry(
+              "InjectExecutionStep#run -> InjectStatusService.persistErrorStatusInTransaction",
+              "reached only through Executor.execute's no-transaction-active publish-failure"
+                  + " branch (#6968): InjectExecutionStep#run is itself @Transactional, so in"
+                  + " practice execute() always takes the other branch (publish deferred to"
+                  + " afterCommit, no synchronous call here) for this caller, but the bytecode call"
+                  + " graph does not see that runtime distinction. Were it ever reached, it catches"
+                  + " IOException/TimeoutException, never UnexecutableInjectException, and rethrows"
+                  + " the original exception after recording it; the general catch (Exception e)"
+                  + " then rethrows as ChainingException, so the UnexecutableInjectException catch"
+                  + " never sees this call"),
           entry(
               "InjectExecutionStep#run -> ManagerCreator.createManager",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
           entry(
-              "InjectExecutionStep#run -> AgentServiceAccountPrivilegeService.getTokenUserServiceAccountByTenant",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
+              "InjectExecutionStep#run -> TenantUserService.findMembers",
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
+          entry(
+              "InjectExecutionStep#run -> AgentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant",
+              "rethrows as ChainingException; a missing token is returned as empty, so only a"
+                  + " technical failure reaches the catch, and the UnexecutableInjectException catch"
+                  + " returns empty only while the transaction is not rollback-only"),
           entry(
               "InjectExecutionStep#run -> UrlAccessTokenService.generateTokenUrl",
-              "rethrows as ChainingException; the ExecutionExecutorException catch returns empty only"
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
           entry(
               "ManagerCreator#createManager -> IntegrationFactory.findRelatedInstances",
@@ -159,6 +173,13 @@ final class HandledErrorRollbackRules {
           entry(
               "ManagerCreator#createManager -> IntegrationFactory.sync",
               "rethrows as RuntimeException"),
+          entry(
+              "PhishingTrackingService#captureCredentials -> MarkingDefinitionService.findAllByIds",
+              "reached only through the deferred copy of AttackPathFindingIngestionService"
+                  + "#copyFindingAfterCommit, which runs in afterCommit (or, with no synchronization,"
+                  + " in a transaction of its own) and catches its own failures: the read never runs"
+                  + " in the caller's transaction, so it cannot mark it rollback-only. The bytecode"
+                  + " call graph follows the lambda body, not that runtime distinction"),
 
           // --- Known defects: the catch returns a success and the commit then fails. ---
           entry(
@@ -166,9 +187,6 @@ final class HandledErrorRollbackRules {
               "known defect #8102, fix in progress on the inner boundary"),
           entry(
               "SimulationInjectApi#executeInject -> AssetGroupService.assetsFromAssetGroup",
-              "known defect, reported by the #8102 sweep"),
-          entry(
-              "SimulationInjectApi#executeInject -> ConnectorInstanceService.findByExecutorId",
               "known defect, reported by the #8102 sweep"),
           entry(
               "SimulationInjectApi#executeInject -> ConnectorInstanceService.hasStartedConnectorInstanceForInjector",
@@ -183,8 +201,9 @@ final class HandledErrorRollbackRules {
               "SimulationInjectApi#executeInject -> ManagerCreator.createManager",
               "known defect, reported by the #8102 sweep"),
           entry(
-              "SimulationInjectApi#executeInject -> AgentServiceAccountPrivilegeService.getTokenUserServiceAccountByTenant",
-              "known defect, reported by the #8102 sweep"),
+              "SimulationInjectApi#executeInject -> AgentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant",
+              "known defect, same catch of the executor launch as the entries above, reported by the"
+                  + " #8102 sweep"),
           entry(
               "BatchingInjectStatusService#processTenantCallbacks -> InjectRepository.updateUpdatedAt",
               "known defect, reported by the #8102 sweep; queue ack semantics are the inject team's call"),
@@ -204,7 +223,7 @@ final class HandledErrorRollbackRules {
               "WorkflowService#deleteAllScenarioSteps -> ConditionService.deleteAllConditionsByWorkflowId",
               "known defect, reported by the #8102 sweep"),
           entry(
-              "PhishingTrackingService#captureCredentials -> FindingService.createFindings",
+              "PhishingTrackingService#captureCredentials -> FindingService.recordFindingsByInject",
               "known defect, reported by the #8102 sweep; the victim's tracking write is lost with it"),
           entry(
               "XtmOneService#autoRegister -> TenantSettingsService.resolveSettingValue",

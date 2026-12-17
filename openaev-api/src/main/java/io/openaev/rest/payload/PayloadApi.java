@@ -1,19 +1,22 @@
 package io.openaev.rest.payload;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
-import static io.openaev.utils.mapper.PayloadMapper.toPayloadOutput;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.api.asset.dto.SecurityPlatformSimpleOutput;
+import io.openaev.config.RequireTenantSelector;
+import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.rest.payload.contract_output_element.ContractOutputElementInitializer;
 import io.openaev.rest.payload.form.*;
 import io.openaev.rest.payload.output.PayloadOutput;
 import io.openaev.rest.payload.service.*;
 import io.openaev.service.detection_remediation.DetectionRemediationService;
+import io.openaev.utils.mapper.PayloadMapper;
 import io.openaev.utils.mapper.SecurityPlatformMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,13 +45,17 @@ public class PayloadApi extends RestBehavior {
   private final PayloadUpsertService payloadUpsertService;
   private final DocumentService documentService;
   private final DetectionRemediationService detectionRemediationService;
+  private final PayloadMapper payloadMapper;
+  private final TenantWriteScopeResolver writeScopeResolver;
 
   @PostMapping({PAYLOAD_URI + "/search", TENANT_PAYLOAD_URI + "/search"})
   @Transactional
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.PAYLOAD)
   public Page<Payload> payloads(
       TxCtx ctx, @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
-    return this.payloadService.searchPayloads(searchPaginationInput);
+    Page<Payload> payloads = this.payloadService.searchPayloads(ctx, searchPaginationInput);
+    ContractOutputElementInitializer.initializeFromPayloads(payloads);
+    return payloads;
   }
 
   @GetMapping({PAYLOAD_URI + "/{payloadId}", TENANT_PAYLOAD_URI + "/{payloadId}"})
@@ -60,7 +67,8 @@ public class PayloadApi extends RestBehavior {
   public PayloadOutput payload(TxCtx ctx, @PathVariable String payloadId) {
     PayloadService.PayloadWithRelatedEntities payloadWithRelatedEntities =
         payloadService.findPayloadWithRelatedEntities(payloadId);
-    return toPayloadOutput(
+    ContractOutputElementInitializer.initializeFromPayload(payloadWithRelatedEntities.payload());
+    return payloadMapper.toPayloadOutput(
         payloadWithRelatedEntities.payload(),
         payloadWithRelatedEntities.attackPatternIds(),
         payloadWithRelatedEntities.domainIds(),
@@ -74,10 +82,12 @@ public class PayloadApi extends RestBehavior {
       // resolves the tenant the new payload is attributed to, and signals the transaction
       // aspect so the read of the v2-scoped `injectors` table inside
       // PayloadService#synchroniseInjectorContractBasedOnPayload (via
-      // InjectorRepository#findAllByPayloads) resolves the caller's tenant scope.
+      // InjectorRepository#findAllByPayloads) resolves the caller's tenant scope. A caller of
+      // several tenants names the tenant to write in.
       TxCtx ctx, @Valid @RequestBody PayloadCreateInput input) {
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadCreationService.createPayload(ctx, input);
+    ContractOutputElementInitializer.initializeFromPayload(result.payload());
     return payloadService.convertPayloadInjectorContractCreationToPayloadOutput(result);
   }
 
@@ -93,9 +103,12 @@ public class PayloadApi extends RestBehavior {
       @NotBlank @PathVariable final String payloadId,
       @Valid @RequestBody PayloadUpdateInput input) {
     PayloadUpdateService.PayloadSaveResult result =
-        this.payloadUpdateService.updatePayload(payloadId, input);
+        this.payloadUpdateService.saveVersion(payloadId, input);
+    ContractOutputElementInitializer.initializeFromPayload(result.payload());
     PayloadOutput output =
         payloadService.convertPayloadInjectorContractCreationToPayloadOutput(result.creation());
+    // Payload approval: the approved version the new one replaces, so the saver can move its
+    // injects.
     if (result.newVersion()) {
       output.setPreviousVersionId(result.previous().getId());
       output.setPreviousVersionUsages(result.previousUsages());
@@ -112,19 +125,25 @@ public class PayloadApi extends RestBehavior {
       actionPerformed = Action.DUPLICATE,
       resourceType = ResourceType.PAYLOAD)
   @Transactional(rollbackFor = Exception.class)
-  public PayloadOutput duplicatePayload(
-      // unused directly: same reason as createPayload.
-      TxCtx ctx, @NotBlank @PathVariable final String payloadId) {
+  public PayloadOutput duplicatePayload(TxCtx ctx, @NotBlank @PathVariable final String payloadId) {
+    // The copy takes the tenant of its origin, read in the request scope. The resolver refuses a
+    // scope of several tenants, so a copy never lands in a tenant the caller did not choose.
+    writeScopeResolver.tenantForWrite(ctx, null);
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadService.duplicate(payloadId);
+    ContractOutputElementInitializer.initializeFromPayload(result.payload());
     return payloadService.convertPayloadInjectorContractCreationToPayloadOutput(result);
   }
 
   @PostMapping({PAYLOAD_URI + "/upsert", TENANT_PAYLOAD_URI + "/upsert"})
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.PAYLOAD)
   @Transactional(rollbackFor = Exception.class)
-  public Payload upsertPayload(TxCtx ctx, @Valid @RequestBody PayloadUpsertInput input) {
-    return this.payloadUpsertService.upsertPayload(ctx, input);
+  public Payload upsertPayload(
+      // the caller's single tenant; a caller of several tenants names one
+      TxCtx ctx, @Valid @RequestBody PayloadUpsertInput input) {
+    Payload payload = this.payloadUpsertService.upsertPayload(ctx, input);
+    ContractOutputElementInitializer.initializeFromPayload(payload);
+    return payload;
   }
 
   @DeleteMapping({PAYLOAD_URI + "/{payloadId}", TENANT_PAYLOAD_URI + "/{payloadId}"})
@@ -137,13 +156,15 @@ public class PayloadApi extends RestBehavior {
     payloadService.delete(payloadId);
   }
 
+  // Without a selector, the caller's single tenant, or the default tenant for a caller of several
+  // tenants that include it.
   @PostMapping({PAYLOAD_URI + "/deprecate", TENANT_PAYLOAD_URI + "/deprecate"})
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.PAYLOAD)
   @Transactional(rollbackFor = Exception.class)
   public void deprecateNonProcessedPayloadsByCollector(
-      TxCtx ctx, @Valid @RequestBody PayloadsDeprecateInput input) {
+      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody PayloadsDeprecateInput input) {
     this.payloadService.deprecateNonProcessedPayloadsByCollector(
-        input.collectorId(), input.processedPayloadExternalIds());
+        ctx, input.collectorId(), input.processedPayloadExternalIds());
   }
 
   @GetMapping({

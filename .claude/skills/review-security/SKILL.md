@@ -18,12 +18,13 @@ description: >-
 
 ### Step 2 — Check tenant isolation
 
-- All `TenantBase` entities must have `@Filter(name = "tenantFilter")`
-- Search for any native `@Query` — they bypass the filter:
+- No entity declares a Hibernate `@Filter`: a tenant table is scoped by the statement inspector, and `TenantFilterRemovedArchTest` fails the build on a filter
+- An entrypoint that reaches a gated tenant table declares a `TxCtx`: [multi-tenancy › Read Isolation](../../../.github/instructions/multi-tenancy.instructions.md#read-isolation-the-statement-inspector)
+- Search for any native `@Query`:
   ```bash
   grep -rn "nativeQuery = true" openaev-model/ openaev-api/
   ```
-- Each native query MUST include `WHERE tenant_id = :tenantId` or join via tenant
+- Each one follows [multi-tenancy › Critical Rules](../../../.github/instructions/multi-tenancy.instructions.md#critical-rules) 1 and 2
 - Tenant relation must be `@JsonIgnore` — never in API output
 
 ### Step 3 — Check data exposure
@@ -38,6 +39,7 @@ description: >-
 
 - Protected endpoints require valid session (Spring Security)
 - Admin-only operations: `ResourceType.UNKNOWN` or explicit admin check
+- Tenant capability or grant decisions go through `PermissionService`: [security › Permission Decisions](../../../.github/instructions/security.instructions.md#permission-decisions)
 - Grant-managed resources: verify they're in `RESOURCES_MANAGED_BY_GRANTS`
 - `isUserHasAccess()` returns meaningful logic, not just `return true`
 

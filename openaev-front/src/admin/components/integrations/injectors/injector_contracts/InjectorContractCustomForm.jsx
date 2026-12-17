@@ -1,9 +1,8 @@
-import { Button } from '@filigran/design-system';
+import { Button, Switch } from '@filigran/design-system';
 import { RichTextEditor } from '@filigran/rich-text-editor';
-import { Grid, Switch, Typography } from '@mui/material';
+import { Grid, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { useState } from 'react';
 import { Field, Form } from 'react-final-form';
 
@@ -13,6 +12,7 @@ import TextFieldFds from '../../../../../components/fields/TextFieldFds';
 import { useFormatter } from '../../../../../components/i18n';
 import OldAttackPatternField from '../../../../../components/OldAttackPatternField';
 import { useHelper } from '../../../../../store';
+import { isValidExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
 
 const InjectorContractForm = (props) => {
   const { onSubmit, initialValues, editing, handleClose, contractTemplate } = props;
@@ -30,6 +30,10 @@ const InjectorContractForm = (props) => {
       errors.injector_contract_domains = t('This field is required.');
     }
 
+    if (!isValidExecutionThresholdMinutes(values.injector_contract_execution_threshold_minutes)) {
+      errors.injector_contract_execution_threshold_minutes = t('The value must be between 1 and 1440');
+    }
+
     return errors;
   };
 
@@ -45,7 +49,7 @@ const InjectorContractForm = (props) => {
           ? (
               <RichTextEditor
                 variant="outlined"
-                data={(!R.isNil(fields[field.key]?.defaultValue) ? fields[field.key].defaultValue : field.defaultValue) ?? ''}
+                data={fields[field.key]?.defaultValue ?? field.defaultValue ?? ''}
                 onChange={(_, editor) => {
                   setFields({
                     ...fields,
@@ -59,7 +63,7 @@ const InjectorContractForm = (props) => {
                 multiline={true}
                 rows={10}
                 style={{ marginTop: 5 }}
-                value={!R.isNil(fields[field.key]?.defaultValue) ? fields[field.key].defaultValue : field.defaultValue}
+                value={fields[field.key]?.defaultValue ?? field.defaultValue}
                 onChange={event => setFields({
                   ...fields,
                   [field.key]: { defaultValue: event.target.value },
@@ -71,7 +75,7 @@ const InjectorContractForm = (props) => {
           <TextFieldFds
             type="number"
             style={{ marginTop: 5 }}
-            value={!R.isNil(fields[field.key]?.defaultValue) ? fields[field.key].defaultValue : field.defaultValue}
+            value={fields[field.key]?.defaultValue ?? field.defaultValue}
             onChange={event => setFields({
               ...fields,
               [field.key]: { defaultValue: event.target.value },
@@ -82,7 +86,7 @@ const InjectorContractForm = (props) => {
         return (
           <TextFieldFds
             style={{ marginTop: 5 }}
-            value={!R.isNil(fields[field.key]?.defaultValue) ? fields[field.key].defaultValue : field.defaultValue}
+            value={fields[field.key]?.defaultValue ?? field.defaultValue}
             onChange={event => setFields({
               ...fields,
               [field.key]: { defaultValue: event.target.value },
@@ -127,6 +131,14 @@ const InjectorContractForm = (props) => {
               />
             )}
           </Field>
+          <OldTextField
+            name="injector_contract_execution_threshold_minutes"
+            label={t('Default execution threshold (minutes)')}
+            type="number"
+            placeholder={t('Default')}
+            helperText={t('Time the injects of this contract wait for their result before they end in error, from 1 to 1440 minutes. An inject can override it. Leave empty to use the platform setting.')}
+            style={{ marginTop: theme.spacing(2) }}
+          />
 
           {contract.fields.map((field) => {
             return (
@@ -165,12 +177,12 @@ const InjectorContractForm = (props) => {
                     </Typography>
 
                     <Switch
-                      size="small"
-                      checked={!R.isNil(fields[field.key]?.readOnly) ? fields[field.key].readOnly : field.readOnly}
-                      onChange={event => setFields({
+                      checked={fields[field.key]?.readOnly ?? field.readOnly}
+                      onCheckedChange={checked => setFields({
                         ...fields,
-                        [field.key]: { readOnly: event.target.checked },
+                        [field.key]: { readOnly: checked === true },
                       })}
+                      aria-label={`${field.label}: ${t('Read only')}`}
                     />
                   </Grid>
                 </Grid>

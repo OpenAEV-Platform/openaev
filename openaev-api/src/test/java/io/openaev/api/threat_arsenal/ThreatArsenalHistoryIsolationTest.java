@@ -6,7 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.Command;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -22,8 +22,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,20 +33,14 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code payload_approvals} scope on its own. Everything is seeded natively, and ground truth is
  * read in raw JDBC, which the statement inspector never rewrites.
  */
+@CoversTenantIsolation("payload_approvals")
 @Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Approval decisions in the History are isolated per tenant")
 class ThreatArsenalHistoryIsolationTest extends IntegrationTest {
 
-  // The production list, as other round-trip scope tests arm it: one shared cached context.
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
-
   private static final String TENANT_HISTORY =
-      "/api/tenants/{tenantId}/threat_arsenals/{actionId}/history";
+      "/api/tenants/{tenantId}/threat_arsenals/{actionId}/approvals";
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -91,9 +83,7 @@ class ThreatArsenalHistoryIsolationTest extends IntegrationTest {
 
       // Assert
       List<String> reasons =
-          JsonPath.read(
-              response,
-              "$[?(@.content_history_action == 'REJECT')].content_history_details.reason");
+          JsonPath.read(response, "$[?(@.approval_origin == 'REJECT')].approval_comment");
       assertThat(reasons).containsExactly("Reason of a");
       assertThat(response).doesNotContain(plantedDecisionB, "Planted by b", "Reason of b");
       // Ground truth: B's decision on A's payload exists, the scope hid it.

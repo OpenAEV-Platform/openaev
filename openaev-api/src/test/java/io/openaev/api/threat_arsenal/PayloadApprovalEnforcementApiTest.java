@@ -14,7 +14,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Payload.PAYLOAD_APPROVAL_STATUS;
@@ -39,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 @DisplayName("Payload approval enforcement: picker, inject creation and launch")
 class PayloadApprovalEnforcementApiTest extends IntegrationTest {
 
+  @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
   @Autowired private MockMvc mvc;
   @Autowired private DomainComposer domainComposer;
   @Autowired private PayloadComposer payloadComposer;
@@ -50,7 +50,8 @@ class PayloadApprovalEnforcementApiTest extends IntegrationTest {
 
   @BeforeEach
   void beforeEach() throws Exception {
-    openaevInjectorIntegrationFactory.registerConnectorForTenant(TenantContext.getCurrentTenant());
+    builtinConnectorRegistration.register(
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     domainComposer.reset();
     payloadComposer.reset();
     injectorContractComposer.reset();

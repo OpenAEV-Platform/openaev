@@ -1,110 +1,72 @@
-import { Button, Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type MouseEvent } from 'react';
-import { Link } from 'react-router';
+import { Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { type FunctionComponent } from 'react';
 
-import MarketplaceCard from '../../../../components/common/marketplace/MarketplaceCard';
+import MarketplaceCard from '../../../../components/common/marketplace/card/MarketplaceCard';
+import MarketplaceCardMeta from '../../../../components/common/marketplace/card/MarketplaceCardMeta';
 import { useFormatter } from '../../../../components/i18n';
-import { type CatalogItemOutput } from '../../../../utils/api-types';
-import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED, ScenarioTypeIcon } from '../scenario/ScenarioType';
+import { type CatalogScenarioOutput } from '../../../../utils/api-types';
+import { ScenarioTypeIcon } from '../scenario/ScenarioType';
+import CatalogScenarioAction from './CatalogScenarioAction';
+import { catalogScenarioType } from './catalogScenarioType';
+import useMissingRequirementsLabel from './useMissingRequirementsLabel';
 
 interface Props {
-  item: CatalogItemOutput;
+  scenario: CatalogScenarioOutput;
   canInstall: boolean;
-  canLaunch: boolean;
-  onOpen: () => void;
   onInstall: () => void;
-  onLaunch: () => void;
+  // Installs the scenario, then launches it; left out when the user may not launch.
+  onLaunch?: () => void;
+  onOpen: () => void;
+  // Updates the installed scenario to this version, when it has one that can be applied.
+  onUpdate?: () => void;
 }
 
-// Links and buttons on the card do their own thing, not open the drawer.
-const stop = (event: MouseEvent) => event.stopPropagation();
-
-const ScenarioCatalogCard: FunctionComponent<Props> = ({ item, canInstall, canLaunch, onOpen, onInstall, onLaunch }) => {
+const ScenarioCatalogCard: FunctionComponent<Props> = ({ scenario, canInstall, onInstall, onLaunch, onOpen, onUpdate }) => {
   const { t, nsd } = useFormatter();
-  const theme = useTheme();
-  // The newest installed version: one instance per scenario.
-  const installed = (item.catalog_item_installed_scenarios ?? [])[0];
-  const missing = item.catalog_item_missing_requirements ?? [];
-
-  const footer = (
-    <div style={{
-      display: 'flex',
-      alignItems: 'center',
-      gap: 8,
-    }}
-    >
-      {installed && <Chip label={t('Installed')} severity="low" />}
-      {!installed && missing.length > 0 && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="inline-flex">
-              <Chip label={t('Requirements missing')} severity="high" />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>{missing.join(', ')}</TooltipContent>
-        </Tooltip>
-      )}
-    </div>
-  );
+  const missing = scenario.catalog_scenario_missing_requirements.length > 0;
+  const installed = !!scenario.catalog_scenario_installed_scenario_id;
+  const needs = useMissingRequirementsLabel(scenario.catalog_scenario_missing_requirements);
 
   return (
     <MarketplaceCard
-      accent={theme.palette.primary.main}
       testId="scenario-catalog-card"
-      icon={<ScenarioTypeIcon type={item.catalog_item_scenario_type === 'chained' ? SCENARIO_TYPE_CHAINED : SCENARIO_TYPE_TIME_BASED} />}
-      title={item.catalog_item_name ?? item.catalog_item_external_id}
-      subtitle={item.catalog_item_author ? `${t('by')} ${item.catalog_item_author}` : undefined}
-      description={item.catalog_item_description ?? undefined}
-      chips={null}
-      platforms={item.catalog_item_platforms ?? []}
+      icon={<ScenarioTypeIcon type={catalogScenarioType(scenario)} />}
+      title={scenario.catalog_scenario_name ?? scenario.catalog_scenario_external_id}
+      subtitle={scenario.catalog_scenario_author ? `${t('by')} ${scenario.catalog_scenario_author}` : undefined}
+      description={scenario.catalog_scenario_description}
       onClick={onOpen}
-      footerRight={footer}
-      action={(
-        <div style={{
-          display: 'flex',
-          gap: 8,
-        }}
-        >
-          {installed
-            ? (
-                <Button asChild size="sm" priority="secondary">
-                  <Link to={`/admin/scenarios/${installed.scenario_id}`} onClick={stop}>{t('Open')}</Link>
-                </Button>
-              )
-            : (
-                <Button
-                  size="sm"
-                  priority="secondary"
-                  onClick={(event) => {
-                    stop(event);
-                    onInstall();
-                  }}
-                  disabled={!canInstall}
-                >
-                  {t('Install')}
-                </Button>
-              )}
-          {canLaunch && (
-            // A scenario not installed yet is installed first.
-            <Button
-              size="sm"
-              onClick={(event) => {
-                stop(event);
-                onLaunch();
-              }}
-              disabled={!installed && !canInstall}
-            >
-              {t('Launch')}
-            </Button>
-          )}
-        </div>
+      info={[
+        {
+          label: t('Version'),
+          value: `v${scenario.catalog_scenario_version}`,
+        },
+        ...(scenario.catalog_scenario_injects_count != null
+          ? [{
+              label: t('Injects'),
+              value: String(scenario.catalog_scenario_injects_count),
+            }]
+          : []),
+        {
+          label: t('Published'),
+          value: scenario.catalog_scenario_published_at ? nsd(scenario.catalog_scenario_published_at) : '–',
+        },
+      ]}
+      footerStart={(
+        <MarketplaceCardMeta
+          status={installed
+            ? <Chip label={t(onUpdate ? 'Update available' : 'Installed')} severity={onUpdate ? 'info' : 'low'} />
+            : missing && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Chip label={needs.label} severity="high" style={{ maxWidth: '100%' }} />
+                </TooltipTrigger>
+                <TooltipContent>{needs.names}</TooltipContent>
+              </Tooltip>
+            )}
+          platforms={scenario.catalog_scenario_platforms}
+        />
       )}
-      caption={[
-        `v${item.catalog_item_version}`,
-        item.catalog_item_injects_count != null ? `${item.catalog_item_injects_count} ${t('injects')}` : null,
-        item.catalog_item_published_at ? `${t('Published')} ${nsd(item.catalog_item_published_at)}` : null,
-      ].filter(Boolean).join(' · ')}
+      action={<CatalogScenarioAction scenario={scenario} canInstall={canInstall} onInstall={onInstall} onLaunch={onLaunch} onUpdate={onUpdate} size="sm" />}
     />
   );
 };

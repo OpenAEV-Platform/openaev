@@ -2,10 +2,12 @@ package io.openaev.database.repository;
 
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingStatus;
 import io.openaev.database.raw.RawFindingIndexing;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -21,109 +23,68 @@ public interface FindingRepository
 
   Optional<Finding> findByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
 
+  Optional<Finding> findByIdAndTenantIdIn(
+      @NotNull String id, @NotNull Collection<String> tenantIds);
+
   boolean existsByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
 
-  // -- GROUP-WIDE SUMMARY (findings deduplicated by (type, displayed value) within a tenant) --
-  //
-  // Grouped on the displayed value like the distinct list, so the summary of a row counts the same
-  // occurrences as the row itself, and never tells two secrets displayed alike apart (ADR-017).
+  List<Finding> findAllByIdInAndTenantId(@NotNull Collection<String> ids, @NotNull String tenantId);
+
+  List<Finding> findAllByIdInAndTenantIdIn(
+      @NotNull Collection<String> ids, @NotNull Collection<String> tenantIds);
+
+  /** The findings whose pending re-test is the given inject. */
+  List<Finding> findAllByRetestInjectIdAndTenantId(
+      @NotNull String retestInjectId, @NotNull String tenantId);
 
   /**
-   * First/last seen and occurrence count for a (type, value) finding group. A single {@code
-   * Finding} row is one occurrence per inject, so the true "first seen" is the MIN of the group's
-   * creation dates and "last seen" the MAX of the group's update dates - not the dates of an
-   * arbitrary representative row.
+   * The findings of a tenant in a status, of the given types, located on one of the given assets:
+   * the candidates a recurring scan settles on the assets it observed.
    */
   @Query(
-      "SELECT MIN(f.creationDate) AS firstSeen, MAX(f.updateDate) AS lastSeen,"
-          + " COUNT(f) AS occurrences FROM Finding f"
-          + " WHERE f.type = :type AND f.valueDisplay = :displayValue AND f.tenant.id = :tenantId")
-  FindingSeenAggregate findSeenAggregate(
-      @Param("type") ContractOutputType type,
-      @Param("displayValue") String displayValue,
-      @Param("tenantId") String tenantId);
-
-  @Query(
-      "SELECT COUNT(DISTINCT a.id) FROM Finding f JOIN f.assets a"
-          + " WHERE f.type = :type AND f.valueDisplay = :displayValue AND f.tenant.id = :tenantId")
-  long countDistinctAssets(
-      @Param("type") ContractOutputType type,
-      @Param("displayValue") String displayValue,
-      @Param("tenantId") String tenantId);
-
-  @Query(
-      "SELECT COUNT(DISTINCT t.id) FROM Finding f JOIN f.teams t"
-          + " WHERE f.type = :type AND f.valueDisplay = :displayValue AND f.tenant.id = :tenantId")
-  long countDistinctTeams(
-      @Param("type") ContractOutputType type,
-      @Param("displayValue") String displayValue,
-      @Param("tenantId") String tenantId);
-
-  @Query(
-      "SELECT COUNT(DISTINCT u.id) FROM Finding f JOIN f.users u"
-          + " WHERE f.type = :type AND f.valueDisplay = :displayValue AND f.tenant.id = :tenantId")
-  long countDistinctUsers(
-      @Param("type") ContractOutputType type,
-      @Param("displayValue") String displayValue,
-      @Param("tenantId") String tenantId);
-
-  @Query(
-      "SELECT COUNT(DISTINCT ag.id) FROM Finding f JOIN f.inject i JOIN i.assetGroups ag"
-          + " WHERE f.type = :type AND f.valueDisplay = :displayValue AND f.tenant.id = :tenantId")
-  long countDistinctAssetGroups(
-      @Param("type") ContractOutputType type,
-      @Param("displayValue") String displayValue,
-      @Param("tenantId") String tenantId);
-
-  /** Projection for {@link #findSeenAggregate}. */
-  interface FindingSeenAggregate {
-    Instant getFirstSeen();
-
-    Instant getLastSeen();
-
-    long getOccurrences();
-  }
+      "SELECT f FROM Finding f JOIN f.location l"
+          + " WHERE f.tenant.id = :tenantId AND f.status = :status AND f.type IN :types"
+          + " AND l.asset.id IN :assetIds")
+  List<Finding> findAllByStatusAndTypeInAndAssetIdInAndTenantId(
+      @NotNull @Param("status") FindingStatus status,
+      @NotNull @Param("types") Collection<ContractOutputType> types,
+      @NotNull @Param("assetIds") Collection<String> assetIds,
+      @NotNull @Param("tenantId") String tenantId);
 
   // For testing purposes only
-  List<Finding> findAllByInjectId(@NotNull final String injectId);
+  @Query(
+      "SELECT f FROM Finding f WHERE EXISTS"
+          + " (SELECT 1 FROM FindingOccurrence o WHERE o.finding = f AND o.inject.id = :injectId)")
+  List<Finding> findAllByInjectId(@NotNull @Param("injectId") final String injectId);
 
   /**
-   * An inject's findings, scoped explicitly to a tenant, with their assets fetch-joined. Used off
+   * An inject's findings, scoped explicitly to a tenant, with their location fetch-joined. Used off
    * the request thread (the attack-path findings copy): the scope is a query predicate rather than
-   * the incidental uniqueness of the inject id (the ambient {@code @Filter tenantFilter} is not
-   * enabled there), and the fetch-join preloads {@code assets} so the copy's per-finding {@code
-   * getAssets()} does not trigger an N+1 read on a large run. {@code DISTINCT} collapses the join
-   * fan-out.
+   * the incidental uniqueness of the inject id, and the fetch-join preloads the location so the
+   * copy's per-finding {@code getAsset().getId()} reads the id from the asset proxy, with no N+1
+   * read on a large run.
    */
   @Query(
-      "SELECT DISTINCT f FROM Finding f LEFT JOIN FETCH f.assets"
-          + " WHERE f.inject.id = :injectId AND f.tenant.id = :tenantId")
+      "SELECT f FROM Finding f LEFT JOIN FETCH f.location"
+          + " WHERE f.tenant.id = :tenantId"
+          + " AND EXISTS (SELECT 1 FROM FindingOccurrence o WHERE o.finding = f AND o.inject.id = :injectId)")
   List<Finding> findAllByInjectIdAndTenantId(
       @NotBlank @Param("injectId") String injectId, @NotBlank @Param("tenantId") String tenantId);
 
   /**
-   * One of an inject's findings, scoped explicitly to a tenant, with its assets fetch-joined. Same
-   * shape as {@link #findAllByInjectIdAndTenantId} for the attack-path copy of a single finding (a
-   * phishing credentials submission): the inject and tenant predicates keep the scope explicit off
-   * the request thread, and the fetch-join preloads {@code assets} read by the copy.
+   * One of an inject's findings, scoped explicitly to a tenant, with its location fetch-joined.
+   * Same shape as {@link #findAllByInjectIdAndTenantId} for the attack-path copy of a single
+   * finding (a phishing credentials submission): the inject and tenant predicates keep the scope
+   * explicit off the request thread.
    */
   @Query(
-      "SELECT DISTINCT f FROM Finding f LEFT JOIN FETCH f.assets"
-          + " WHERE f.id = :findingId AND f.inject.id = :injectId AND f.tenant.id = :tenantId")
+      "SELECT f FROM Finding f LEFT JOIN FETCH f.location"
+          + " WHERE f.id = :findingId AND f.tenant.id = :tenantId"
+          + " AND EXISTS (SELECT 1 FROM FindingOccurrence o WHERE o.finding = f AND o.inject.id = :injectId)")
   Optional<Finding> findByIdAndInjectIdAndTenantId(
       @NotBlank @Param("findingId") String findingId,
       @NotBlank @Param("injectId") String injectId,
       @NotBlank @Param("tenantId") String tenantId);
-
-  // For testing purposes only
-  @Query(
-      value =
-          "SELECT f FROM Finding f WHERE f.inject.id = :injectId AND f.value = :value AND f.type = :type AND f.field = :key")
-  Optional<Finding> findByInjectIdAndValueAndTypeAndKey(
-      @NotBlank @Param("injectId") String injectId,
-      @NotBlank @Param("value") String value,
-      @NotNull @Param("type") ContractOutputType type,
-      @NotBlank @Param("key") String key);
 
   // -- DISPLAYED VALUE CATCH-UP --
   //
@@ -164,112 +125,77 @@ public interface FindingRepository
     String getValue();
   }
 
-  // -- INDEXING --
-
-  // One row PER FINDING: assets are aggregated. The previous per-(finding, asset) rows shared the
-  // same base_id, so multi-asset findings kept only one arbitrary asset in the search index (each
-  // bulk upsert overwrote the previous row) and the LIMIT applied to joined rows, not findings.
+  // One row PER FINDING: the injects, simulations, scenarios and fields of its occurrences are
+  // aggregated. The page CTE takes the batch off the cursor index first, so the joins and the
+  // GROUP BY only run on those findings: with the LIMIT after the GROUP BY, every batch of a
+  // re-feed from epoch joined and aggregated every finding after the cursor.
+  // Native: a CTE and array_agg. Read only, no side effect.
   @Query(
       value =
-          "SELECT f.finding_id, f.finding_value, f.finding_value_display, f.finding_type,"
-              + " f.finding_field,"
-              + " f.finding_inject_id, i.inject_exercise, MAX(se.scenario_id) AS scenario_id,"
-              + " array_agg(DISTINCT fa.asset_id) FILTER ( WHERE fa.asset_id IS NOT NULL ) AS asset_ids,"
-              + " f.finding_created_at, f.finding_updated_at, f.tenant_id "
+          "WITH page AS ("
+              + "SELECT f.finding_id, f.finding_value, f.finding_value_display, f.finding_type,"
+              + " f.finding_location_id, f.finding_created_at, f.finding_updated_at, f.tenant_id "
               + "FROM findings f "
-              + "LEFT JOIN injects i ON i.inject_id = f.finding_inject_id "
-              + "LEFT JOIN scenarios_exercises se ON i.inject_exercise = se.exercise_id "
-              + "LEFT JOIN findings_assets fa ON f.finding_id = fa.finding_id "
               // Keyset resume on (updated_at, id): a batch whose LIMIT falls inside a group of
               // findings sharing one timestamp - an upsert stamps a whole transaction with now() -
               // resumes after its last id instead of skipping the rest of the group. A null id
               // (first round, grace-window cap) re-serves the boundary group, idempotently.
               + "WHERE (f.finding_updated_at > :from OR (f.finding_updated_at = :from"
               + " AND (CAST(:fromId AS text) IS NULL OR f.finding_id > CAST(:fromId AS text)))) "
-              // Every non-aggregated projected column, not just the id. Grouping on the id
-              // alone relies on PostgreSQL's functional-dependency rule, which only applies to
-              // BASE TABLES. Once findings is v2-active the tenant statement inspector rewrites
-              // "FROM findings f" into a derived table, the dependency can no longer be inferred,
-              // and this query stops being valid SQL: search indexing then fails outright instead
-              // of degrading. MAX(...) and array_agg(...) stay out, being aggregates.
-              + "GROUP BY f.finding_id, f.finding_value, f.finding_value_display, f.finding_type,"
-              + " f.finding_field,"
-              + " f.finding_inject_id, i.inject_exercise, f.finding_created_at,"
-              + " f.finding_updated_at, f.tenant_id "
-              + "ORDER BY f.finding_updated_at, f.finding_id LIMIT :limit;",
+              + "ORDER BY f.finding_updated_at, f.finding_id LIMIT :limit) "
+              + "SELECT p.finding_id, p.finding_value, p.finding_value_display, p.finding_type,"
+              + " array_agg(DISTINCT fo.finding_occurrence_field)"
+              + " FILTER ( WHERE fo.finding_occurrence_field IS NOT NULL ) AS finding_fields,"
+              + " array_agg(DISTINCT fo.finding_occurrence_inject_id)"
+              + " FILTER ( WHERE fo.finding_occurrence_inject_id IS NOT NULL ) AS inject_ids,"
+              + " array_agg(DISTINCT i.inject_exercise)"
+              + " FILTER ( WHERE i.inject_exercise IS NOT NULL ) AS simulation_ids,"
+              + " array_agg(DISTINCT se.scenario_id)"
+              + " FILTER ( WHERE se.scenario_id IS NOT NULL ) AS scenario_ids,"
+              + " fl.finding_location_asset_id, fl.finding_location_user_id,"
+              + " p.finding_created_at, p.finding_updated_at, p.tenant_id "
+              + "FROM page p "
+              + "LEFT JOIN finding_occurrences fo ON fo.finding_occurrence_finding_id = p.finding_id "
+              + "LEFT JOIN injects i ON i.inject_id = fo.finding_occurrence_inject_id "
+              + "LEFT JOIN scenarios_exercises se ON i.inject_exercise = se.exercise_id "
+              + "LEFT JOIN finding_locations fl ON fl.finding_location_id = p.finding_location_id "
+              // Every non-aggregated projected column, not just the id: page is a CTE, not a base
+              // table, so PostgreSQL cannot infer that the other columns depend on the id.
+              + "GROUP BY p.finding_id, p.finding_value, p.finding_value_display, p.finding_type,"
+              + " fl.finding_location_asset_id, fl.finding_location_user_id,"
+              + " p.finding_created_at, p.finding_updated_at, p.tenant_id "
+              + "ORDER BY p.finding_updated_at, p.finding_id;",
       nativeQuery = true)
   List<RawFindingIndexing> findForIndexing(
       @Param("from") Instant from, @Param("fromId") String fromId, @Param("limit") int limit);
 
-  // The finding upsert, its asset link and its tag links used to be one modifying CTE
-  // (WITH ... INSERT ... RETURNING), which JSQLParser cannot parse, so the tenant inspector would
-  // fail-close on it. They are split into three parseable statements run together in one
-  // transaction by FindingWriter (REQUIRES_NEW). The transaction boundary lives in the API layer,
-  // not here.
-  //
-  // The conflict branch MUST bump finding_updated_at: search indexing is driven by an updated_at
-  // cursor (findForIndexing), so a re-detected finding (same natural key, possibly a new asset
-  // link added right after by insertFindingAsset) would otherwise never be re-indexed and its
-  // ES document would keep a stale asset list forever.
-  //
-  // This native write skips the JPA callbacks of Finding, so the caller passes the displayed value
-  // computed by SensitiveValueMaskingUtils.maskIfNeededFailClosed. The conflict branch writes it
-  // again, so a row written before the column existed gets it the next time the finding is
-  // detected.
-  //
-  // Being native, the upsert and the asset link skip ModelBaseListener: FindingWriter publishes
-  // the lifecycle event itself, which notification triggers and the stream depend on. "inserted"
-  // tells a create from an update: xmax is 0 only on a row version this statement inserted, the
-  // conflict branch stamps it with its own transaction id. insertFindingAsset returns 0 when the
-  // link already existed, which tells a new asset from a repeated report.
+  // -- COUNTERPART FACTS (the key facts another XTM product shows next to its pivot) --
 
-  /** Projection for {@link #upsertFinding}. */
-  interface UpsertedFinding {
-    String getId();
+  /** Findings recorded on each of the given assets, one row per asset holding at least one. */
+  @Query(
+      "SELECT a.id AS objectKey, COUNT(f.id) AS findings, 0L AS assets"
+          + " FROM Finding f JOIN f.location.asset a WHERE a.id IN :assetIds GROUP BY a.id")
+  List<FindingCountRow> countFindingsByAssetIdIn(@Param("assetIds") Collection<String> assetIds);
 
-    boolean getInserted();
+  /**
+   * CVE findings whose displayed value is one of the given upper-case CVE ids, with the number of
+   * assets they were found on; one row per id found. The identity of a CVE finding is its
+   * upper-cased id and its location, so an asset holds at most one finding per id. Reads the
+   * displayed value, never the cleartext one (ADR-017): a CVE id is displayed as stored.
+   */
+  @Query(
+      "SELECT UPPER(f.valueDisplay) AS objectKey, COUNT(f.id) AS findings,"
+          + " COUNT(l.asset.id) AS assets FROM Finding f LEFT JOIN f.location l"
+          + " WHERE f.type = io.openaev.database.model.ContractOutputType.CVE"
+          + " AND UPPER(f.valueDisplay) IN :cveIds"
+          + " GROUP BY UPPER(f.valueDisplay)")
+  List<FindingCountRow> countCveFindingsByIdIn(@Param("cveIds") Collection<String> cveIds);
+
+  interface FindingCountRow {
+    String getObjectKey();
+
+    long getFindings();
+
+    long getAssets();
   }
-
-  @Query(
-      value =
-          """
-        INSERT INTO findings
-          (finding_id, finding_field, finding_type, finding_value, finding_value_display,
-           finding_labels, finding_inject_id, finding_name, tenant_id)
-        VALUES
-          (gen_random_uuid(), :findingField, :findingType, :findingValue, :findingValueDisplay,
-           :findingLabels, :findingInjectId, :findingName, :tenantId)
-        ON CONFLICT (finding_inject_id, finding_field, finding_type, finding_value)
-        DO UPDATE SET finding_name = EXCLUDED.finding_name,
-          finding_value_display = EXCLUDED.finding_value_display,
-          finding_updated_at = now()
-        RETURNING finding_id AS id, (xmax = 0) AS inserted
-        """,
-      nativeQuery = true)
-  UpsertedFinding upsertFinding(
-      @Param("findingField") String findingField,
-      @Param("findingType") String findingType,
-      @Param("findingValue") String findingValue,
-      @Param("findingValueDisplay") String findingValueDisplay,
-      @Param("findingLabels") String[] findingLabels,
-      @Param("findingInjectId") String injectId,
-      @Param("findingName") String name,
-      @Param("tenantId") String tenantId);
-
-  @Modifying
-  @Query(
-      value =
-          "INSERT INTO findings_assets (finding_id, asset_id) VALUES (:findingId, :assetId)"
-              + " ON CONFLICT DO NOTHING",
-      nativeQuery = true)
-  int insertFindingAsset(@Param("findingId") String findingId, @Param("assetId") String assetId);
-
-  @Modifying
-  @Query(
-      value =
-          "INSERT INTO findings_tags (finding_id, tag_id)"
-              + " SELECT :findingId, tag_id FROM unnest(CAST(:tagIds AS varchar[])) AS tag_id"
-              + " ON CONFLICT DO NOTHING",
-      nativeQuery = true)
-  void insertFindingTags(@Param("findingId") String findingId, @Param("tagIds") String[] tagIds);
 }

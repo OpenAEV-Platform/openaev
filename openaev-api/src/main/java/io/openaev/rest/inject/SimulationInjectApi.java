@@ -2,16 +2,17 @@ package io.openaev.rest.inject;
 
 import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.database.specification.InjectSpecification.fromSimulation;
-import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.comparator.InjectExecutionComparator;
-import io.openaev.context.TenantContext;
+import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.execution.ExecutableInject;
@@ -20,6 +21,7 @@ import io.openaev.execution.ExecutionContextService;
 import io.openaev.executors.Executor;
 import io.openaev.rest.atomic_testing.form.InjectResultOutput;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.inject.form.*;
 import io.openaev.rest.inject.output.InjectOutput;
@@ -27,13 +29,18 @@ import io.openaev.rest.inject.service.InjectDuplicateService;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.rest.inject.service.SimulationInjectService;
+import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.rest.kill_chain_phase.KillChainPhaseInitializer;
 import io.openaev.service.BulkInjectService;
+import io.openaev.service.FaithfulCopyTransaction;
 import io.openaev.service.InjectSearchService;
+import io.openaev.service.UserService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.mapper.InjectMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -64,9 +71,10 @@ public class SimulationInjectApi extends RestBehavior {
 
   private final InjectSearchService injectSearchService;
   private final Executor executor;
-  private final InjectorContractRepository injectorContractRepository;
-  private final ExerciseRepository exerciseRepository;
-  private final UserRepository userRepository;
+  private final InjectorContractService injectorContractService;
+  private final ExerciseService exerciseService;
+  private final UserService userService;
+  private final TenantUserService tenantUserService;
   private final InjectRepository injectRepository;
   private final ExecutionContextService executionContextService;
   private final InjectService injectService;
@@ -76,6 +84,8 @@ public class SimulationInjectApi extends RestBehavior {
   private final InjectMapper injectMapper;
   private final InjectUtils injectUtils;
   private final BulkInjectService bulkInjectService;
+  private final FaithfulCopyTransaction faithfulCopy;
+  private final TenantWriteScopeResolver writeScopeResolver;
 
   // -- READ --
 
@@ -133,6 +143,13 @@ public class SimulationInjectApi extends RestBehavior {
         joinMap);
   }
 
+  @Operation(summary = "Retrieved injects for an exercise, with the status their reader sees")
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(
+              mediaType = "application/json",
+              array = @ArraySchema(schema = @Schema(implementation = Inject.class))))
   @LogExecutionTime
   @Transactional
   @GetMapping({
@@ -143,7 +160,7 @@ public class SimulationInjectApi extends RestBehavior {
       resourceId = "#exerciseId",
       actionPerformed = Action.READ,
       resourceType = ResourceType.SIMULATION)
-  public Iterable<Inject> exerciseInjects(
+  public List<ObjectNode> exerciseInjects(
       TxCtx ctx, @PathVariable @NotBlank final String exerciseId) {
     List<Inject> injects =
         injectRepository.findByExerciseId(exerciseId).stream()
@@ -151,7 +168,7 @@ public class SimulationInjectApi extends RestBehavior {
             .toList();
     KillChainPhaseInitializer.initializeFromInjects(injects);
     InjectLinksInitializer.initialize(injects);
-    return injects;
+    return injects.stream().map(injectMapper::toJsonWithVisibleStatus).toList();
   }
 
   @LogExecutionTime
@@ -214,6 +231,7 @@ public class SimulationInjectApi extends RestBehavior {
       resourceType = ResourceType.INJECT)
   public Iterable<Team> exerciseInjectTeams(
       TxCtx ctx, @PathVariable String exerciseId, @PathVariable String injectId) {
+    simulationInjectService.requireInjectInSimulation(ctx, exerciseId, injectId);
     return simulationInjectService.findInjectTeamsForSimulation(exerciseId, injectId);
   }
 
@@ -228,6 +246,7 @@ public class SimulationInjectApi extends RestBehavior {
       resourceType = ResourceType.INJECT)
   public Iterable<Communication> exerciseInjectCommunications(
       TxCtx ctx, @PathVariable String exerciseId, @PathVariable String injectId) {
+    simulationInjectService.requireInjectInSimulation(ctx, exerciseId, injectId);
     return simulationInjectService.findAndAckCommunicationsForSimulation(exerciseId, injectId);
   }
 
@@ -243,14 +262,10 @@ public class SimulationInjectApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public InjectOutput createInjectForExercise(
-      // The TxCtx parameter is not used directly; it signals the transaction aspect to set
-      // the tenant scope in the DB session so the v2 inspector can resolve can_access_tenant.
       TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody InjectInput input) {
     Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
-    Inject persistedInject = this.injectService.createAndSaveInject(exercise, null, input);
+        exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
+    Inject persistedInject = this.injectService.createAndSaveInject(ctx, exercise, null, input);
     return injectMapper.toInjectOutput(persistedInject, injectService.runChecks(persistedInject));
   }
 
@@ -266,10 +281,8 @@ public class SimulationInjectApi extends RestBehavior {
   public List<Inject> createInjectsForExercise(
       TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody List<InjectInput> inputs) {
     Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
-    List<Inject> created = this.injectService.createAndSaveInjectList(exercise, null, inputs);
+        exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
+    List<Inject> created = this.injectService.createAndSaveInjectList(ctx, exercise, null, inputs);
     KillChainPhaseInitializer.initializeFromInjects(created);
     return created;
   }
@@ -284,14 +297,29 @@ public class SimulationInjectApi extends RestBehavior {
       actionPerformed = Action.CREATE,
       resourceType = ResourceType.INJECT)
   public InjectOutput duplicateInjectForExercise(
-      // The TxCtx parameter is not used directly; it signals the transaction aspect to set
-      // the tenant scope in the DB session so the v2 inspector can resolve can_access_tenant.
       TxCtx ctx,
       @PathVariable @NotBlank final String exerciseId,
       @PathVariable @NotBlank final String injectId) {
-    Inject persistedInject =
-        injectDuplicateService.duplicateInjectForExerciseWithDuplicateWordInTitle(
-            exerciseId, injectId);
+    // The exercise and the inject are resolved in the request scope first so an id outside it
+    // answers not found before any work. A faithful copy keeps the targets the user is not cleared
+    // for; the response is read back under their clearance. The copy starts from a cleared
+    // persistence context, so the exercise is reloaded by id inside it rather than reusing the
+    // entity resolved above.
+    exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
+    simulationInjectService.requireInjectInSimulation(ctx, exerciseId, injectId);
+    String duplicateId =
+        faithfulCopy.execute(
+            ctx,
+            () -> {
+              Exercise exercise =
+                  exerciseService
+                      .findInScope(ctx, exerciseId)
+                      .orElseThrow(ElementNotFoundException::new);
+              return injectDuplicateService
+                  .duplicateInjectForExerciseWithDuplicateWordInTitle(exercise, injectId)
+                  .getId();
+            });
+    Inject persistedInject = injectService.inject(duplicateId);
     return injectMapper.toInjectOutput(persistedInject, injectService.runChecks(persistedInject));
   }
 
@@ -303,32 +331,44 @@ public class SimulationInjectApi extends RestBehavior {
       actionPerformed = Action.LAUNCH,
       resourceType = ResourceType.SIMULATION)
   public InjectStatus executeInject(
-      // Unused by the handler body; TenantScopeTransactionAspect reads it to set the tenant scope
-      // for the transaction (resolveInjector and executor.directExecute resolve the injector
-      // through the v2 tenant-scoped injectors table).
+      // TenantScopeTransactionAspect reads it to set the tenant scope for the transaction
+      // (resolveInjector and executor.directExecute resolve the injector through the v2
+      // tenant-scoped injectors table); the handler resolves the simulation in the same scope.
       TxCtx ctx,
       @PathVariable @NotBlank final String exerciseId,
       @Valid @RequestPart("input") DirectInjectInput input,
       @RequestPart("file") Optional<MultipartFile> file) {
+    Exercise exercise =
+        this.exerciseService
+            .findByIdInScope(ctx, exerciseId)
+            .orElseThrow(() -> new ElementNotFoundException("Exercise not found"));
+    List<User> users =
+        this.tenantUserService.findMembersOrThrow(exercise.getTenant().getId(), input.getUserIds());
+    // The execution belongs to the simulation: its tenant decides where the inject and the agent
+    // jobs of the dispatch are written, and which tenant's injector the contract resolves to. The
+    // simulation is resolved by primary key inside the request's read scope, which holds several
+    // tenants on the non-prefixed route. The write tenant is checked against that same read scope,
+    // so a tenant the lookup admitted is never refused by the write and a tenant outside it is
+    // never written to.
+    String writeTenant = this.writeScopeResolver.tenantForWrite(ctx, exercise.getTenant().getId());
+    // The status and the expectations of the dispatch have no tenant column: their events take the
+    // tenant of the simulation even when the request scope holds several.
+    BaseEvent.attributeRequestEventsTo(writeTenant, Base.class);
+    // Resolved in the simulation's own tenant, not the request's read scope: a built-in contract
+    // id repeats across tenants (#8485), and the read scope the simulation was found in can
+    // legitimately span several.
     InjectorContract injectorContract =
-        this.injectorContractRepository
-            .findById(input.getInjectorContract())
+        this.injectorContractService
+            .injectorContractByIdInTenant(input.getInjectorContract(), exercise.getTenant().getId())
             .orElseThrow(() -> new ElementNotFoundException("Threat arsenal item not found"));
     Injector injector = injectUtils.resolveInjector(input.getInjectorId(), injectorContract);
-    Inject inject = input.toInject(injectorContract, injector);
-    inject.setUser(
-        this.userRepository
-            .findById(currentUser().getId())
-            .orElseThrow(() -> new ElementNotFoundException("Current user not found")));
-    inject.setExercise(
-        this.exerciseRepository
-            .findById(exerciseId)
-            .orElseThrow(() -> new ElementNotFoundException("Exercise not found")));
+    Inject inject = input.toInject(exercise.getTenant(), injectorContract, injector);
+    inject.setUser(this.userService.user(currentUser().getId()));
+    InjectUtils.attachToExercise(inject, exercise);
     inject.setDependsDuration(0L);
-    Inject savedInject = this.injectRepository.save(inject);
-    Iterable<User> users = this.userRepository.findAllById(input.getUserIds());
+    Inject savedInject = this.injectService.createInject(inject);
     List<ExecutionContext> userInjectContexts =
-        fromIterable(users).stream()
+        users.stream()
             .map(
                 user ->
                     this.executionContextService.executionContext(
@@ -364,12 +404,17 @@ public class SimulationInjectApi extends RestBehavior {
       resourceId = "#injectId",
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.INJECT)
-  public Inject updateInjectActivationForExercise(
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(mediaType = "application/json", schema = @Schema(implementation = Inject.class)))
+  public ObjectNode updateInjectActivationForExercise(
       TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String injectId,
       @Valid @RequestBody InjectUpdateActivationInput input) {
-    return hydrateKillChainPhases(
+    simulationInjectService.requireInjectInSimulation(ctx, exerciseId, injectId);
+    return hydrateForResponse(
         simulationInjectService.updateInjectActivationForSimulation(exerciseId, injectId, input));
   }
 
@@ -382,9 +427,14 @@ public class SimulationInjectApi extends RestBehavior {
       resourceId = "#injectId",
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.INJECT)
-  public Inject updateInjectTrigger(
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(mediaType = "application/json", schema = @Schema(implementation = Inject.class)))
+  public ObjectNode updateInjectTrigger(
       TxCtx ctx, @PathVariable String exerciseId, @PathVariable String injectId) {
-    return hydrateKillChainPhases(
+    simulationInjectService.requireInjectInSimulation(ctx, exerciseId, injectId);
+    return hydrateForResponse(
         simulationInjectService.triggerInjectForSimulation(exerciseId, injectId));
   }
 
@@ -397,12 +447,17 @@ public class SimulationInjectApi extends RestBehavior {
       resourceId = "#injectId",
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.INJECT)
-  public Inject setInjectStatus(
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(mediaType = "application/json", schema = @Schema(implementation = Inject.class)))
+  public ObjectNode setInjectStatus(
       TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String injectId,
       @Valid @RequestBody InjectUpdateStatusInput input) {
-    return hydrateKillChainPhases(
+    simulationInjectService.requireInjectInSimulation(ctx, exerciseId, injectId);
+    return hydrateForResponse(
         simulationInjectService.setInjectStatusForSimulation(exerciseId, injectId, input));
   }
 
@@ -415,12 +470,17 @@ public class SimulationInjectApi extends RestBehavior {
       resourceId = "#injectId",
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.INJECT)
-  public Inject updateInjectTeams(
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(mediaType = "application/json", schema = @Schema(implementation = Inject.class)))
+  public ObjectNode updateInjectTeams(
       TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String injectId,
       @Valid @RequestBody InjectTeamsInput input) {
-    return hydrateKillChainPhases(
+    simulationInjectService.requireInjectInSimulation(ctx, exerciseId, injectId);
+    return hydrateForResponse(
         simulationInjectService.updateInjectTeamsForSimulation(exerciseId, injectId, input));
   }
 
@@ -489,12 +549,16 @@ public class SimulationInjectApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   public void deleteInject(
       TxCtx ctx, @PathVariable String exerciseId, @PathVariable String injectId) {
-    this.simulationInjectService.deleteInject(exerciseId, injectId);
+    this.simulationInjectService.deleteInject(ctx, exerciseId, injectId);
   }
 
-  /** See {@link KillChainPhaseInitializer}: hydrate before open-in-view rendering. */
-  private static Inject hydrateKillChainPhases(Inject inject) {
+  /**
+   * See {@link KillChainPhaseInitializer} and {@link InjectLinksInitializer}: hydrate before
+   * open-in-view rendering.
+   */
+  private ObjectNode hydrateForResponse(Inject inject) {
     KillChainPhaseInitializer.initializeFromInjects(List.of(inject));
-    return inject;
+    InjectLinksInitializer.initialize(List.of(inject));
+    return injectMapper.toJsonWithVisibleStatus(inject);
   }
 }

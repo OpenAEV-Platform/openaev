@@ -18,11 +18,17 @@ public class TenantGroupComposer extends ComposerBase<Group> {
   public class Composer extends InnerComposerBase<Group> {
 
     private final Group group;
+    private String tenantId = Tenant.DEFAULT_TENANT_UUID;
     private final List<TenantRoleComposer.Composer> roleComposers = new ArrayList<>();
     private final List<GrantComposer.Composer> grantComposers = new ArrayList<>();
 
     public Composer(Group group) {
       this.group = group;
+    }
+
+    public TenantGroupComposer.Composer withTenant(Tenant tenant) {
+      this.tenantId = tenant.getId();
+      return this;
     }
 
     public TenantGroupComposer.Composer withRole(TenantRoleComposer.Composer roleComposer) {
@@ -40,9 +46,9 @@ public class TenantGroupComposer extends ComposerBase<Group> {
 
     @Override
     public TenantGroupComposer.Composer persist() {
-      group.setTenant(
-          entityManager.getReference(
-              Tenant.class, io.openaev.context.TenantContext.getCurrentTenant()));
+      group.setTenant(entityManager.getReference(Tenant.class, tenantId));
+      Tenant tenant = new Tenant(tenantId);
+      roleComposers.forEach(composer -> composer.inheritTenant(tenant));
       roleComposers.forEach(TenantRoleComposer.Composer::persist);
       groupRepository.save(group);
       grantComposers.forEach(GrantComposer.Composer::persist);

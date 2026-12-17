@@ -1,84 +1,69 @@
-import { Text } from '@filigran/design-system';
-import { type FunctionComponent, useEffect, useState } from 'react';
+import { Select, SelectContent, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@filigran/design-system';
+import { type FunctionComponent, useState } from 'react';
 
-import { fetchCatalogPayloadVersions, installCatalogPayload } from '../../../../actions/catalog/payload-catalog-actions';
-import Drawer from '../../../../components/common/Drawer';
+import MarketplaceItemDrawer from '../../../../components/common/marketplace/drawer/MarketplaceItemDrawer';
 import { useFormatter } from '../../../../components/i18n';
-import { type CatalogItemOutput } from '../../../../utils/api-types';
-import PayloadVersionSelect from '../PayloadVersionSelect';
+import { type AvailablePayloadActionOutput } from '../../../../utils/api-types';
+import CatalogPayloadInstallAction from './CatalogPayloadInstallAction';
 import CatalogPayloadVersionPreview from './CatalogPayloadVersionPreview';
+import useCatalogPayloadVersions from './useCatalogPayloadVersions';
 
 interface Props {
-  item: CatalogItemOutput | null;
+  action: AvailablePayloadActionOutput;
+  name: string;
+  installed: boolean;
+  installing: boolean;
   canInstall: boolean;
   onClose: () => void;
-  onInstalled: (version: string) => void;
+  onInstall: (version: string) => void;
 }
 
-// A payload of the Available tab: its latest version first, any other version on demand.
-const ThreatArsenalCatalogDrawer: FunctionComponent<Props> = ({ item, canInstall, onClose, onInstalled }) => {
+// A payload of the Available tab: its latest version first, any other offered version on demand.
+const ThreatArsenalCatalogDrawer: FunctionComponent<Props> = ({ action, name, installed, installing, canInstall, onClose, onInstall }) => {
   const { t } = useFormatter();
-  const [versions, setVersions] = useState<CatalogItemOutput[]>([]);
-  const [shownVersion, setShownVersion] = useState('');
-  const [installing, setInstalling] = useState(false);
-  const [versionsLoading, setVersionsLoading] = useState(false);
-
-  useEffect(() => {
-    setVersions(item ? [item] : []);
-    setShownVersion(item?.catalog_item_version ?? '');
-    if (item) {
-      setVersionsLoading(true);
-      fetchCatalogPayloadVersions(item.catalog_item_external_id)
-        .then(setVersions)
-        .finally(() => setVersionsLoading(false));
-    }
-  }, [item]);
-
-  const shown = versions.find(version => version.catalog_item_version === shownVersion);
-
-  const install = () => {
-    if (!item || !shownVersion) return;
-    setInstalling(true);
-    installCatalogPayload(item.catalog_item_external_id, shownVersion)
-      .then(() => {
-        onInstalled(shownVersion);
-        onClose();
-      })
-      .finally(() => setInstalling(false));
-  };
+  const versions = useCatalogPayloadVersions(action.action_id);
+  const [shownVersion, setShownVersion] = useState(action.action_payload_version);
+  const shown = versions.find(version => version.catalog_payload_version === shownVersion);
 
   return (
-    <Drawer open={item !== null} handleClose={onClose} title={t('Action information')}>
-      {item === null ? <></> : (
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 16,
-        }}
-        >
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-          }}
-          >
-            <Text variant="title-sm" as="h2" style={{ margin: 0 }}>{shown?.catalog_item_name ?? item.catalog_item_name}</Text>
-            <PayloadVersionSelect
-              value={shownVersion}
-              options={versions.map((version, index) => ({
-                version: version.catalog_item_version,
-                latest: index === 0,
-                installed: (version.catalog_item_installed_versions ?? []).includes(version.catalog_item_version),
-              }))}
-              onChange={setShownVersion}
-              loading={versionsLoading}
-            />
-          </div>
-          {shown && <CatalogPayloadVersionPreview item={shown} canInstall={canInstall} installing={installing} onInstall={install} />}
-        </div>
+    <MarketplaceItemDrawer
+      title={name}
+      onClose={onClose}
+      actions={shown && (
+        <CatalogPayloadInstallAction
+          installed={installed}
+          installing={installing}
+          canInstall={canInstall}
+          onInstall={() => onInstall(shown.catalog_payload_version)}
+          label={t('Install this version')}
+        />
       )}
-    </Drawer>
+    >
+      <div style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 4,
+        maxWidth: 240,
+      }}
+      >
+        <Select value={shownVersion} onValueChange={setShownVersion}>
+          <SelectLabel>{t('Version')}</SelectLabel>
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {versions.map((version, index) => (
+              <SelectItem key={version.catalog_payload_version} value={version.catalog_payload_version}>
+                {index === 0
+                  ? `v${version.catalog_payload_version} (${t('latest')})`
+                  : `v${version.catalog_payload_version}`}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {shown && <CatalogPayloadVersionPreview version={shown} />}
+    </MarketplaceItemDrawer>
   );
 };
 

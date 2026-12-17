@@ -40,6 +40,18 @@ public class InjectStatusFixture {
     return createInjectStatus(ExecutionStatus.PENDING);
   }
 
+  public static InjectStatus createPendingInjectStatusSentAt(Instant sentAt) {
+    InjectStatus injectStatus = createInjectStatus(ExecutionStatus.PENDING);
+    injectStatus.setTrackingSentDate(sentAt);
+    return injectStatus;
+  }
+
+  public static InjectStatus createExecutingInjectStatusSentAt(Instant sentAt) {
+    InjectStatus injectStatus = createInjectStatus(ExecutionStatus.EXECUTING);
+    injectStatus.setTrackingSentDate(sentAt);
+    return injectStatus;
+  }
+
   public static InjectStatus createDraftInjectStatus() {
     return createInjectStatus(ExecutionStatus.DRAFT);
   }
@@ -50,5 +62,9 @@ public class InjectStatusFixture {
 
   public static InjectStatus createSuccessStatus() {
     return createInjectStatus(ExecutionStatus.EXECUTED);
+  }
+
+  public static InjectStatus createPartialInjectStatus() {
+    return createInjectStatus(ExecutionStatus.PARTIAL);
   }
 }

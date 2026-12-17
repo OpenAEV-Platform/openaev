@@ -2,7 +2,6 @@ import { Button, IconButton } from '@filigran/design-system';
 import { MoreVert } from '@mui/icons-material';
 import { Dialog, DialogActions, DialogContent, DialogContentText, Menu, MenuItem } from '@mui/material';
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 
@@ -11,6 +10,7 @@ import { storeHelper } from '../../../../../actions/Schema';
 import Drawer from '../../../../../components/common/Drawer';
 import Transition from '../../../../../components/common/Transition';
 import inject18n from '../../../../../components/i18n';
+import { pick } from '../../../../../utils/object';
 import { tagOptions } from '../../../../../utils/Option';
 import LogForm from './LogForm';
 
@@ -43,9 +43,10 @@ class LogPopoverComponent extends Component {
   }
 
   onSubmitEdit(data) {
-    const inputValues = R.pipe(
-      R.assoc('log_tags', R.pluck('id', data.log_tags)),
-    )(data);
+    const inputValues = {
+      ...data,
+      log_tags: data.log_tags.map(item => item.id),
+    };
     return this.props
       .updateLog(this.props.exerciseId, this.props.log.log_id, inputValues)
       .then(() => this.handleCloseEdit());
@@ -68,10 +69,10 @@ class LogPopoverComponent extends Component {
   render() {
     const { t, log, tagsMap } = this.props;
     const logTags = tagOptions(log.log_tags, tagsMap);
-    const initialValues = R.pipe(
-      R.assoc('log_tags', logTags),
-      R.pick(['log_title', 'log_content', 'log_tags']),
-    )(log);
+    const initialValues = pick({
+      ...log,
+      log_tags: logTags,
+    }, ['log_title', 'log_content', 'log_tags']);
 
     return (
       <div>
@@ -151,12 +152,9 @@ const select = (state, ownProps) => {
   };
 };
 
-const LogPopover = R.compose(
-  connect(select, {
-    updateLog,
-    deleteLog,
-  }),
-  inject18n,
-)(LogPopoverComponent);
+const LogPopover = connect(select, {
+  updateLog,
+  deleteLog,
+})(inject18n(LogPopoverComponent));
 
 export default LogPopover;

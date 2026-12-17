@@ -1,6 +1,7 @@
 package io.openaev.rest.scenario;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -23,13 +24,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=lessons_templates")
 @WithMockUser(isAdmin = true)
 @DisplayName("ScenarioLessonsApi scopes the template lookup to the caller's tenants")
 class ScenarioLessonsApiTenantIsolationTest extends IntegrationTest {
@@ -55,7 +54,7 @@ class ScenarioLessonsApiTenantIsolationTest extends IntegrationTest {
     templateA = seedTemplate(tenantA, "scenario-template-a");
     templateB = seedTemplate(tenantB, "scenario-template-b");
 
-    when(scenarioRepository.findByIdAndTenantId(anyString(), anyString()))
+    when(scenarioRepository.findByIdAndTenantIdIn(anyString(), anyCollection()))
         .thenReturn(Optional.of(new Scenario()));
     when(lessonsCategoryRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
     when(lessonsCategoryRepository.findAll(any(Specification.class)))

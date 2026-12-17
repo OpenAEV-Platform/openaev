@@ -5,7 +5,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
 import io.openaev.database.model.Step;
@@ -24,7 +23,10 @@ import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,11 +39,13 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A chaining event carries the tenant of the row it names, whatever the run's owner is. The
- * thread-local is set to a third tenant throughout, so neither it nor the consumer's default-tenant
- * fallback can pass for the right answer. Runs and steps are saved without an explicit flush, as
- * the chaining services do, so the stamp must see rows still pending in the session. The broker is
- * replaced by a captor for each test and restored after it.
+ * A chaining event carries the tenant of the row it names, whatever the run's owner is, never one
+ * taken from the transaction's tenant scope. The consumer's default-tenant fallback cannot pass for
+ * the right answer either. Each event that names a row is published in a scope of three tenants
+ * with the run's tenant in the middle: the row stays readable, and neither the whole scope nor its
+ * first or last entry can match the run's tenant. Runs and steps are saved without an explicit
+ * flush, as the chaining services do, so the stamp must see rows pending in the session. The broker
+ * is replaced by a captor for each test and restored after it.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -62,6 +66,7 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
   private BatchQueueService<ExternalUpdateEvent> originalUpdateQueue;
   private Tenant simulationTenant;
   private Tenant scenarioTenant;
+  private Tenant bystanderTenant;
   private Exercise simulation;
   private Scenario scenario;
 
@@ -83,19 +88,17 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
     scenarioComposer.reset();
     simulationTenant = persistTenant("stamp-simulation");
     scenarioTenant = persistTenant("stamp-scenario");
-    Tenant threadTenant = persistTenant("stamp-thread");
+    bystanderTenant = persistTenant("stamp-bystander");
     simulation = ExerciseFixture.createDefaultExercise();
     simulation.setTenant(simulationTenant);
     exerciseComposer.forExercise(simulation).persist();
     scenario = ScenarioFixture.getScenario();
     scenario.setTenant(scenarioTenant);
     scenarioComposer.forScenario(scenario).persist();
-    TenantContext.setCurrentTenant(threadTenant.getId());
   }
 
   @AfterEach
   void restore() {
-    TenantContext.clearCurrentTenant();
     queueChainingService.setReadyQueueService(originalReadyQueue);
     queueChainingService.setUpdateQueueService(originalUpdateQueue);
   }
@@ -108,11 +111,12 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
     @DisplayName("A run attached to a scenario stamps the scenario's tenant")
     void given_scenarioRun_should_stampReadyEventWithScenarioTenant() throws Exception {
       // Arrange
+      inScopeAround(scenarioTenant);
       Workflow run = run(null, scenario);
       Step step = persistStep(run);
 
       // Act
-      queueChainingService.readyStep(step, run);
+      queueChainingService.publishReadyEvent(queueChainingService.newReadyEvent(step, run));
 
       // Assert
       assertThat(publishedReadyEvent().getTenantId()).isEqualTo(scenarioTenant.getId());
@@ -122,11 +126,12 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
     @DisplayName("A run attached to a simulation stamps the simulation's tenant")
     void given_simulationRun_should_stampReadyEventWithSimulationTenant() throws Exception {
       // Arrange
+      inScopeAround(simulationTenant);
       Workflow run = run(simulation, null);
       Step step = persistStep(run);
 
       // Act
-      queueChainingService.readyStep(step, run);
+      queueChainingService.publishReadyEvent(queueChainingService.newReadyEvent(step, run));
 
       // Assert
       assertThat(publishedReadyEvent().getTenantId()).isEqualTo(simulationTenant.getId());
@@ -141,6 +146,7 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
     @DisplayName("A step of a run attached to a scenario stamps the scenario's tenant")
     void given_stepOfScenarioRun_should_stampUpdateEventWithScenarioTenant() throws Exception {
       // Arrange
+      inScopeAround(scenarioTenant);
       Step step = persistStep(run(null, scenario));
 
       // Act
@@ -154,6 +160,7 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
     @DisplayName("A step of a run attached to a simulation stamps the simulation's tenant")
     void given_stepOfSimulationRun_should_stampUpdateEventWithSimulationTenant() throws Exception {
       // Arrange
+      inScopeAround(simulationTenant);
       Step step = persistStep(run(simulation, null));
 
       // Act
@@ -175,6 +182,20 @@ class QueueChainingServiceTenantStampTest extends IntegrationTest {
   }
 
   // -- helpers --
+
+  /**
+   * Narrows the test transaction to the other fixture tenant, the run's tenant and the bystander,
+   * in that order: the run's rows stay readable, but the scope never names the run's tenant alone,
+   * first or last.
+   */
+  private void inScopeAround(Tenant owner) {
+    Tenant other = owner == simulationTenant ? scenarioTenant : simulationTenant;
+    DefaultTenantScopeTestListener.setAmbientScope(
+        entityManager,
+        Stream.of(other, owner, bystanderTenant)
+            .map(Tenant::getId)
+            .collect(Collectors.joining(",")));
+  }
 
   private Tenant persistTenant(String name) {
     return tenantRepository.save(

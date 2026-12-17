@@ -43,11 +43,21 @@ Every REST endpoint must have `@AccessControl`. See the annotation in `io.openae
 
 ## Tenant Isolation
 
-- Every `TenantBase` entity must have `@Filter(name = "tenantFilter")`
-- Native `@Query` bypasses the Hibernate filter — always add `WHERE tenant_id = :tenantId`
+- No entity declares a Hibernate `@Filter` (`TenantFilterRemovedArchTest`); every tenant table except the self-isolated ones of `TenantTables` is scoped by the statement inspector, and the entrypoints that reach one carry a `TxCtx`
+- Native queries and `tenant_id`: [multi-tenancy › Critical Rules](multi-tenancy.instructions.md#critical-rules) 1 and 2
 - Never return `tenant_id` in API responses — use `@JsonIgnore` on the tenant relation
 - Never assign platform-only capabilities to tenant roles or vice versa
 - **Dual-scope entities** (Settings, User, Role, Group): `PlatformXxxApi` must require platform-admin capabilities; `TenantXxxApi` must require tenant-scoped capabilities — never share `@AccessControl` between the two
+
+## Permission Decisions
+
+- A capability or grant decision taken in a tenant goes through `PermissionService`: when a second place needs the same decision, add one method there and call it, never write the same calls again
+
+## Admin Flag (`user_admin`)
+
+- `User.admin` bypasses every RBAC check and is reserved to the root user (`User.ADMIN_UUID`)
+- Only `UserRepository.createSuperAdmin` sets it, once, when `InitAdminCommandLineRunner` creates the root user at the first boot
+- Never call `setAdmin(true)` or write `user_admin = true` anywhere else, whatever the code path: grant a role holding `BYPASS`, or add the user to an admin group, instead
 
 ## Never Do
 
@@ -55,5 +65,4 @@ Every REST endpoint must have `@AccessControl`. See the annotation in `io.openae
 - Never send raw error messages/stack traces to clients
 - Never bypass `@AccessControl` without explicit `skipRBAC = true` and a comment explaining why
 - Never return `tenant_id` in API responses
-- Never use native `@Query` without `WHERE tenant_id = ...`
 - Never assign platform-only capabilities to tenant roles or vice versa

@@ -20,9 +20,9 @@ git diff --stat HEAD~1
 ## Step 2 — Check PR metadata
 
 Verify:
-- ☐ PR title follows conventional commits (`type(scope?): description (#issue)` — NO `[context]` prefix; `[context]` is for commit messages only)
+- ☐ PR title follows conventional commits (`type(scope?): description (#issue)` — NO `[context]` prefix; `[context]` is for commit messages only); omit `(#issue)` when the related issue is in a private repository
 - ☐ PR description explains WHAT and WHY
-- ☐ Linked issue/ticket exists
+- ☐ A public issue/ticket is linked, or the PR is tracked from its related private issue without exposing that issue in the PR
 
 ## Step 3 — Check build
 
@@ -91,8 +91,8 @@ grep -rn "AccessControl\|@Filter\|Capability\|Permission\|nativeQuery" --include
 # Performance signals
 grep -rn "OneToMany\|ManyToMany\|FetchType\|findAll\|Pageable" --include="*.java" $(git diff --name-only HEAD~1) 2>/dev/null | head -10
 
-# Tenancy signals (v1 @Filter + v2 TxCtx/active-tables)
-grep -rn "TenantBase\|tenant_id\|TenantContext\|TxCtx\|active-tables\|TenantScopedTransaction\|RequireTenantSelector\|can_access_tenant" --include="*.java" $(git diff --name-only HEAD~1) 2>/dev/null | head -10
+# Tenancy signals
+grep -rn "TenantBase\|tenant_id\|TxCtx\|TenantScopedTransaction\|RequireTenantSelector\|can_access_tenant" --include="*.java" $(git diff --name-only HEAD~1) 2>/dev/null | head -10
 
 # Frontend signals
 git diff --name-only HEAD~1 | grep -E "\.tsx$|\.ts$" | head -10
@@ -112,4 +112,3 @@ Apply these checks based on past review feedback:
 
 Generate the Code Review Summary following the output format
 defined in `code-reviewer.agent.md`.
-

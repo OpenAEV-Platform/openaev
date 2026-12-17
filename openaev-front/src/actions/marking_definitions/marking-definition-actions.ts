@@ -1,10 +1,12 @@
 import type { Dispatch } from 'redux';
 
-import { delReferential, postReferential, putReferential, simpleCall, simplePostCall } from '../../utils/Action';
+import { delReferential, getReferential, postReferential, putReferential, simpleCall, simplePostCall } from '../../utils/Action';
 import {
+  type ImportReport,
   type MarkingDefinitionInput,
   type SearchPaginationInput,
 } from '../../utils/api-types';
+import postImportFile from '../import/import-actions';
 import * as schema from '../Schema';
 
 const MARKING_DEFINITIONS_URI = '/api/marking_definitions';
@@ -15,10 +17,17 @@ export const searchMarkingDefinitions = (searchPaginationInput: SearchPagination
 
 // The tenant's marking definitions narrowed server-side to the current user's own clearance
 // (cumulative per type, same rule enforced when a marking is actually assigned) - for populating
-// an assignment picker with only the options a submission would actually be allowed to include.
+// an assignment picker with only the options a submission would actually be allowed to include,
+// and the marking filter's value pickers (a marking above the clearance could only match rows the
+// user cannot see).
 // Unlike searchMarkingDefinitions, this returns a plain array, not a paginated {content: [...]}.
 export const fetchAssignableMarkingDefinitions = () => {
   return simpleCall(`${MARKING_DEFINITIONS_URI}/assignable`);
+};
+
+// Loaded once into the store, like tags: every marking a visible row carries is within this set.
+export const fetchMarkingDefinitions = () => (dispatch: Dispatch) => {
+  return getReferential(schema.arrayOfMarkingDefinitions, `${MARKING_DEFINITIONS_URI}/assignable`)(dispatch);
 };
 
 // Whether any entity currently carries this marking definition - checked before a delete, which
@@ -42,13 +51,23 @@ export const deleteMarkingDefinition = (markingDefinitionId: string) => (dispatc
   return delReferential(`${MARKING_DEFINITIONS_URI}/${markingDefinitionId}`, 'marking_definitions', markingDefinitionId)(dispatch);
 };
 
-// -- OPTIONS --
+// -- EXPORT / IMPORT --
 
-export const searchMarkingDefinitionAsOption = (searchText: string = '') => {
-  const params = { searchText };
-  return simpleCall(`${MARKING_DEFINITIONS_URI}/options`, { params });
+// Exports what the list currently shows: the search input of the list, without its paging.
+export const exportMarkingDefinitions = (searchPaginationInput: SearchPaginationInput | undefined): Promise<{
+  data: string;
+  filename: string;
+}> => {
+  return simplePostCall(`${MARKING_DEFINITIONS_URI}/export/csv`, searchPaginationInput).then((response) => {
+    return {
+      data: response.data,
+      filename: response.headers['content-disposition']?.split('filename=')[1] ?? 'MarkingDefinitions.csv',
+    };
+  });
 };
 
-export const searchMarkingDefinitionByIdAsOption = (ids: string[]) => {
-  return simplePostCall(`${MARKING_DEFINITIONS_URI}/options`, ids);
+export const importMarkingDefinitions = (file: File) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return postImportFile<ImportReport>(`${MARKING_DEFINITIONS_URI}/import/csv`, formData);
 };

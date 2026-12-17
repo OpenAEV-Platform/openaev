@@ -1,5 +1,6 @@
 package io.openaev.api.stix_process;
 
+import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAsset;
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAssetGroup;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
@@ -96,6 +97,7 @@ class StixApiTest extends IntegrationTest {
   @Autowired private ConnectorInstanceComposer connectorInstanceComposer;
   @Autowired private ConnectorInstanceConfigurationComposer connectorInstanceConfigurationComposer;
   @Autowired private CatalogConnectorComposer catalogConnectorComposer;
+  @Autowired private UserComposer userComposer;
 
   @Autowired private InjectorFixture injectorFixture;
   @Autowired private InjectorContractFixture injectorContractFixture;
@@ -146,6 +148,7 @@ class StixApiTest extends IntegrationTest {
     payloadComposer.reset();
     injectorContractComposer.reset();
     tagComposer.reset();
+    userComposer.reset();
 
     stixSecurityCoverage =
         loadJsonWithStixObjects("src/test/resources/stix-bundles/security-coverage.json");
@@ -418,6 +421,77 @@ class StixApiTest extends IntegrationTest {
               Tag.SECURITY_COVERAGE_LINUX_TAG_NAME,
               Tag.SECURITY_COVERAGE_MACOS_TAG_NAME,
               Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME);
+    }
+
+    @Test
+    @DisplayName("Should record the caller as scheduler of the scenario it schedules")
+    void given_scheduledCoverage_should_recordCallerAsScheduler() throws Exception {
+      // Arrange
+      String callerId = currentUser().getId();
+
+      // Act
+      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
+
+      // Assert
+      Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      assertThat(createdScenario.getScheduledBy()).extracting(User::getId).isEqualTo(callerId);
+    }
+
+    @Test
+    @DisplayName("Should keep the scheduler of a scenario already scheduled")
+    void given_alreadyScheduledScenario_should_keepItsScheduler() throws Exception {
+      // Arrange
+      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
+      User scheduler = userComposer.forUser(UserFixture.getUser()).persist().get();
+      Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      scenario.setScheduledBy(scheduler);
+      scenarioRepository.save(scenario);
+      entityManager.flush();
+      entityManager.clear();
+      JsonNode newerCoverage =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Act
+      getScenarioIdResponse(mapper.writeValueAsString(newerCoverage));
+
+      // Assert
+      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      assertThat(updatedScenario.getScheduledBy())
+          .extracting(User::getId)
+          .isEqualTo(scheduler.getId());
+    }
+
+    @Test
+    @DisplayName("Should record the caller as scheduler of a scheduled scenario that has none")
+    void given_scheduledScenarioWithoutScheduler_should_recordCallerAsScheduler() throws Exception {
+      // Arrange
+      String callerId = currentUser().getId();
+      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(stixSecurityCoverage));
+      Scenario scenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      scenario.setScheduledBy(null);
+      scenarioRepository.save(scenario);
+      entityManager.flush();
+      entityManager.clear();
+      JsonNode newerCoverage =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Act
+      getScenarioIdResponse(mapper.writeValueAsString(newerCoverage));
+
+      // Assert
+      Scenario updatedScenario = scenarioRepository.findById(scenarioId).orElseThrow();
+      assertThat(updatedScenario.getRecurrence()).isNotNull();
+      assertThat(updatedScenario.getScheduledBy()).extracting(User::getId).isEqualTo(callerId);
     }
 
     @Test
@@ -732,8 +806,9 @@ class StixApiTest extends IntegrationTest {
           inject
               .getDescription()
               .contains(
-                  "This placeholder is disabled because the Vulnerability CVE-2023-48788 is currently not covered. "
-                      + "Please add the contracts related to this vulnerability."));
+                  "This placeholder is disabled because the Vulnerability CVE-2023-48788 is"
+                      + " currently not covered: no affected product or version range is stored"
+                      + " for it (the NVD collector sends them)."));
     }
 
     @Test
@@ -1076,6 +1151,56 @@ class StixApiTest extends IntegrationTest {
       Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
       assertThat(injects).hasSize(1);
       assertEquals(injects.iterator().next().getTitle(), "[artifact-file-test2.txt] Placeholder");
+    }
+
+    @Test
+    @DisplayName(
+        "Should build nothing and acknowledge the work when the coverage is in an OpenCTI draft")
+    void shouldBuildNothingWhenSecurityCoverageIsInOpenCtiDraft() throws Exception {
+      // PREPARE
+      JsonNode draftEvent = stixSecurityCoverage.deepCopy();
+      ObjectNode internal = (ObjectNode) draftEvent.path("internal");
+      internal.put("draft_id", "8f1c1b52-0a3c-4c6f-9a55-2d0f3f1f7a10");
+      internal.put("trigger", "create");
+      long scenariosBefore = scenarioRepository.count();
+      long coveragesBefore = securityCoverageRepository.count();
+      long injectsBefore = injectRepository.count();
+
+      // EXECUTE
+      String response =
+          mvc.perform(processBundleRequest(mapper.writeValueAsString(draftEvent)))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // VERIFY
+      JsonNode report = mapper.readTree(response);
+      assertThat(report.path("scenarioId").isNull() || report.path("scenarioId").isMissingNode())
+          .isTrue();
+      assertThat(report.path("importSummary").asText()).isEqualTo(StixApi.DRAFT_SKIPPED_MESSAGE);
+      entityManager.flush();
+      entityManager.clear();
+      assertThat(scenarioRepository.count()).isEqualTo(scenariosBefore);
+      assertThat(securityCoverageRepository.count()).isEqualTo(coveragesBefore);
+      assertThat(injectRepository.count()).isEqualTo(injectsBefore);
+    }
+
+    @Test
+    @DisplayName("Should build the scenario when the draft id is blank (live graph)")
+    void shouldBuildScenarioWhenDraftIdIsBlank() throws Exception {
+      // PREPARE
+      JsonNode liveEvent = stixSecurityCoverage.deepCopy();
+      ObjectNode internal = (ObjectNode) liveEvent.path("internal");
+      internal.put("draft_id", "");
+      internal.put("trigger", "create");
+
+      // EXECUTE
+      String scenarioId = getScenarioIdResponse(mapper.writeValueAsString(liveEvent));
+
+      // VERIFY
+      assertThat(scenarioRepository.findById(scenarioId)).isPresent();
+      assertThat(injectRepository.findByScenarioId(scenarioId)).isNotEmpty();
     }
   }
 

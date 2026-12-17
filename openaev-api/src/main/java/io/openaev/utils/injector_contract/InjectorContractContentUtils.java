@@ -7,12 +7,16 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.*;
+import io.openaev.expectation.ExpectationPropertiesConfig;
+import io.openaev.helper.InjectModelHelper;
 import io.openaev.injector_contract.fields.ContractFieldType;
 import io.openaev.injector_contract.outputs.InjectorContractContentOutputElement;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +28,7 @@ import org.springframework.stereotype.Component;
 public class InjectorContractContentUtils {
 
   private final ObjectMapper mapper;
+  private final ExpectationPropertiesConfig expectationPropertiesConfig;
 
   public static final String OUTPUTS = "outputs";
   public static final String FIELDS = "fields";
@@ -170,7 +175,11 @@ public class InjectorContractContentUtils {
    * @return list of predefined expectation JSON nodes (never null)
    */
   public List<JsonNode> getPredefinedExpectationNodes(InjectorContract injectorContract) {
-    ObjectNode convertedContent = injectorContract.getConvertedContent();
+    return getPredefinedExpectationNodes(injectorContract.getConvertedContent());
+  }
+
+  /** The same nodes, read from an already parsed contract content. */
+  public List<JsonNode> getPredefinedExpectationNodes(JsonNode convertedContent) {
     if (convertedContent == null
         || !convertedContent.has(FIELDS)
         || !convertedContent.get(FIELDS).isArray()) {
@@ -178,7 +187,7 @@ public class InjectorContractContentUtils {
     }
 
     for (JsonNode field : convertedContent.get(FIELDS)) {
-      String key = field.get(CONTRACT_ELEMENT_CONTENT_KEY).asText();
+      String key = field.path(CONTRACT_ELEMENT_CONTENT_KEY).asText();
       if (CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS.equals(key)) {
         JsonNode available = field.get(AVAILABLE_EXPECTATIONS);
         if (available != null && available.isArray()) {
@@ -192,6 +201,50 @@ public class InjectorContractContentUtils {
       }
     }
     return List.of();
+  }
+
+  public void resetExpirationTimesInContractContent(InjectorContract contract) {
+    ObjectNode convertedContent = contract.getConvertedContent();
+    if (convertedContent == null
+        || !convertedContent.has(FIELDS)
+        || !convertedContent.get(FIELDS).isArray()) {
+      return;
+    }
+
+    for (JsonNode field : convertedContent.get(FIELDS)) {
+      String key = field.get(CONTRACT_ELEMENT_CONTENT_KEY).asText();
+      if (CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS.equals(key)) {
+        JsonNode available = field.get(AVAILABLE_EXPECTATIONS);
+        if (available != null && available.isArray()) {
+          StreamSupport.stream(available.spliterator(), false)
+              .filter(
+                  exp ->
+                      exp.has(IS_PREDEFINED_EXPECTATION)
+                          && exp.get(IS_PREDEFINED_EXPECTATION).asBoolean())
+              .forEach(exp -> overrideExpirationTimes(exp));
+        }
+      }
+    }
+  }
+
+  private JsonNode overrideExpirationTimes(JsonNode exp) {
+    if (exp.isObject()) {
+      ObjectNode objExp = (ObjectNode) exp;
+      JsonNode expTypeNode = objExp.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS_TYPE);
+      if (!(expTypeNode instanceof NullNode)) {
+        String expTypeString = expTypeNode.asText();
+        try {
+          BaseInjectExpectation.EXPECTATION_TYPE expType =
+              BaseInjectExpectation.EXPECTATION_TYPE.valueOf(expTypeString);
+          objExp.put(
+              CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS_EXPIRATION_TIME,
+              expectationPropertiesConfig.getExpirationTimeByType(expType));
+        } catch (IllegalArgumentException e) {
+          log.debug("Expectation type '{}' is not valid", expTypeString, e);
+        }
+      }
+    }
+    return exp;
   }
 
   public BaseInjectExpectation.EXPECTATION_TYPE[] getPredefinedExpectations(
@@ -251,39 +304,219 @@ public class InjectorContractContentUtils {
    * @return true if field is found, false if not
    */
   public boolean hasField(InjectorContract injectorContract, String field) {
-    if (injectorContract == null || injectorContract.getContent() == null) {
-      return false;
+    return fields(injectorContract).containsKey(field);
+  }
+
+  /**
+   * The keys of the fields an inject must fill, by group: any one field of a group fills it. A
+   * mandatory field is a group of its own; a field mandatory on a condition counts when the inject
+   * meets it.
+   */
+  public Set<Set<String>> mandatoryFieldGroups(Inject inject) {
+    return mandatoryFieldGroups(
+        fields(inject.getInjectorContract().orElse(null)),
+        field ->
+            InjectModelHelper.getFieldValue(
+                inject.getTeams().stream().map(Team::getId).toList(),
+                inject.getAssets().stream().map(Asset::getId).toList(),
+                inject.getAssetGroups().stream().map(AssetGroup::getId).toList(),
+                field,
+                inject.getContent()));
+  }
+
+  /** The same groups among these contract fields, reading the inject's values with valuesOf. */
+  public static Set<Set<String>> mandatoryFieldGroups(
+      Map<String, JsonNode> fields, Function<JsonNode, List<String>> valuesOf) {
+    Set<Set<String>> groups = new LinkedHashSet<>();
+    fields.forEach(
+        (key, field) -> {
+          if (field.path(CONTRACT_ELEMENT_CONTENT_MANDATORY).asBoolean()
+              || isMandatoryOnCondition(field, fields, valuesOf)) {
+            groups.add(Set.of(key));
+          }
+          Set<String> group = new LinkedHashSet<>();
+          field
+              .path(CONTRACT_ELEMENT_CONTENT_MANDATORY_GROUPS)
+              .forEach(member -> group.add(member.asText()));
+          if (!group.isEmpty()) {
+            groups.add(group);
+          }
+        });
+    return groups;
+  }
+
+  private static boolean isMandatoryOnCondition(
+      JsonNode field, Map<String, JsonNode> fields, Function<JsonNode, List<String>> valuesOf) {
+    JsonNode values = field.path(CONTRACT_ELEMENT_CONTENT_MANDATORY_CONDITIONAL_VALUES);
+    return StreamSupport.stream(
+            field.path(CONTRACT_ELEMENT_CONTENT_MANDATORY_CONDITIONAL_FIELDS).spliterator(), false)
+        .map(JsonNode::asText)
+        .filter(fields::containsKey)
+        .anyMatch(
+            key ->
+                !values.has(key)
+                    || isConditionMet(values.get(key), valuesOf.apply(fields.get(key))));
+  }
+
+  private static boolean isConditionMet(JsonNode expected, List<String> actualValues) {
+    List<String> expectedValues = new ArrayList<>();
+    if (expected.isArray()) {
+      expected.forEach(value -> expectedValues.add(value.asText()));
+    } else {
+      expectedValues.add(expected.asText());
     }
+    return actualValues.stream().anyMatch(expectedValues::contains);
+  }
 
+  /** The contract's fields by key, empty when its content cannot be read. */
+  public Map<String, JsonNode> fields(InjectorContract injectorContract) {
+    return fields(injectorContract == null ? null : readContent(injectorContract.getContent()));
+  }
+
+  /** The fields by key of an already parsed contract content, empty when there is none. */
+  public Map<String, JsonNode> fields(JsonNode content) {
+    Map<String, JsonNode> fields = new LinkedHashMap<>();
+    if (content == null) {
+      return fields;
+    }
+    content
+        .path(FIELDS)
+        .forEach(
+            field -> {
+              if (field.has(CONTRACT_ELEMENT_CONTENT_KEY)) {
+                fields.put(field.get(CONTRACT_ELEMENT_CONTENT_KEY).asText(), field);
+              }
+            });
+    return fields;
+  }
+
+  /** A raw contract content parsed, null when it is absent or cannot be read. */
+  public JsonNode readContent(String content) {
+    if (content == null) {
+      return null;
+    }
     try {
-      ObjectNode objectNode = (ObjectNode) mapper.readTree(injectorContract.getContent());
-
-      return objectNode.get("fields") != null
-          && objectNode.get("fields").isArray()
-          && StreamSupport.stream(
-                  Spliterators.spliteratorUnknownSize(objectNode.get("fields").iterator(), 0),
-                  false)
-              .anyMatch(node -> node.has("key") && field.equals(node.get("key").asText()));
+      return mapper.readTree(content);
     } catch (JsonProcessingException e) {
-      return false;
+      return null;
+    }
+  }
+
+  /** The keys of the contract's fields of the given type, in contract order. */
+  public List<String> fieldKeysOfType(InjectorContract injectorContract, ContractFieldType type) {
+    List<String> keys = new ArrayList<>();
+    fields(injectorContract)
+        .forEach(
+            (key, field) -> {
+              if (type.label.equals(field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText())) {
+                keys.add(key);
+              }
+            });
+    return keys;
+  }
+
+  /**
+   * Stores the value of each single choice field (a select or a choice of cardinality 1) as a
+   * scalar: the contract carries every default as a list, so a client that copies the default as it
+   * is writes {@code ["plain-text"]} where the executors read {@code "plain-text"}. A one-element
+   * array is replaced by its element in place; an empty or longer array and any other field are
+   * left as they are.
+   */
+  public void unwrapSingleChoiceValues(InjectorContract injectorContract, ObjectNode content) {
+    if (content == null) {
+      return;
+    }
+    fields(injectorContract)
+        .forEach(
+            (key, field) -> {
+              String type = field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText();
+              String cardinality = field.path(CONTRACT_ELEMENT_CONTENT_CARDINALITY).asText();
+              boolean singleChoice =
+                  (ContractFieldType.Select.label.equals(type)
+                          || ContractFieldType.Choice.label.equals(type))
+                      && !MULTIPLE.equals(cardinality);
+              JsonNode value = content.get(key);
+              if (singleChoice
+                  && value != null
+                  && value.isArray()
+                  && value.size() == 1
+                  && value.get(0).isValueNode()) {
+                content.set(key, value.get(0));
+              }
+            });
+  }
+
+  /**
+   * The ids an inject content holds under a field key: one id for a cardinality 1 field, the list
+   * for a cardinality n one; blank values are left out.
+   */
+  public static List<String> idsOf(JsonNode content, String key) {
+    List<String> ids = new ArrayList<>();
+    if (content == null) {
+      return ids;
+    }
+    JsonNode value = content.get(key);
+    if (value == null || value.isNull()) {
+      return ids;
+    }
+    if (value.isArray()) {
+      value.forEach(
+          item -> {
+            if (item.isTextual() && !item.asText().isBlank()) {
+              ids.add(item.asText());
+            }
+          });
+    } else if (value.isTextual() && !value.asText().isBlank()) {
+      ids.add(value.asText());
+    }
+    return ids;
+  }
+
+  /**
+   * Rewrites the reference fields of an imported inject content in place: a tags field keeps the
+   * ids of the imported tags, given by importedTagId (an id with no imported tag is dropped), and
+   * an asset group reference field is cleared, since asset groups are not part of the export and an
+   * id of another platform names nothing here; the form's required rule then asks for it again.
+   */
+  public void remapImportedReferenceFields(
+      InjectorContract injectorContract,
+      ObjectNode content,
+      Function<String, Optional<String>> importedTagId) {
+    if (content == null) {
+      return;
+    }
+    for (String key : fieldKeysOfType(injectorContract, ContractFieldType.Tags)) {
+      if (!content.has(key)) {
+        continue;
+      }
+      ArrayNode remapped = mapper.createArrayNode();
+      idsOf(content, key).stream()
+          .map(importedTagId)
+          .flatMap(Optional::stream)
+          .forEach(remapped::add);
+      content.set(key, remapped);
+    }
+    for (String key : fieldKeysOfType(injectorContract, ContractFieldType.AssetGroupReference)) {
+      content.remove(key);
     }
   }
 
   /**
    * Ensures the inject content has expectations populated.
    *
-   * <p>If the content does not already contain expectations, this method reads the injector
-   * contract's predefined expectations and injects them into the content with a default score of
-   * 100. If expectations are already present, the content is returned unchanged.
+   * <p>If the content has no expectations field, or a {@code null} one, this method reads the
+   * injector contract's predefined expectations and injects them into the content with a default
+   * score of 100. Otherwise the content is returned unchanged: an empty array means the user
+   * removed every expectation, and it stays empty.
    *
    * @param injectorContract the contract defining the available predefined expectations
    * @param finalContent the inject content node to populate; may be {@code null}
-   * @return the updated content node with expectations set, or the original if already populated
+   * @return the updated content node with expectations set, or the original if already set
    */
   public ObjectNode setExpectations(InjectorContract injectorContract, ObjectNode finalContent) {
-    if (finalContent == null
-        || finalContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS) == null
-        || finalContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS).isEmpty()) {
+    JsonNode expectations =
+        finalContent == null ? null : finalContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS);
+    if (expectations == null || expectations.isNull()) {
       try {
         JsonNode jsonNode = mapper.readTree(injectorContract.getContent());
         List<JsonNode> contractElements =
@@ -312,14 +545,7 @@ public class InjectorContractContentUtils {
                       newExpectation.put("expectation_score", 100);
                       predefinedExpectations.add(newExpectation);
                     });
-            // We need the remove in case there are empty expectations because put is deprecated and
-            // putifabsent doesn't replace empty expectations
-            if (finalContent.has(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS)
-                && finalContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS).isEmpty()) {
-              finalContent.remove(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS);
-            }
-            finalContent.putIfAbsent(
-                CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS, predefinedExpectations);
+            finalContent.set(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS, predefinedExpectations);
           }
         }
       } catch (JsonProcessingException e) {

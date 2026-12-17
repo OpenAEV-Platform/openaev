@@ -4,13 +4,16 @@ import static io.openaev.config.SessionHelper.currentUser;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.helper.StreamHelper.fromIterable;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.lock.Lock;
 import io.openaev.aop.lock.LockResourceType;
 import io.openaev.comparator.InjectExecutionComparator;
-import io.openaev.context.TenantContext;
+import io.openaev.config.InjectTenantScope;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawDocument;
 import io.openaev.database.repository.ExerciseRepository;
@@ -18,17 +21,19 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.database.specification.InjectSpecification;
 import io.openaev.database.specification.SpecificationUtils;
-import io.openaev.execution.PayloadNotApprovedException;
-import io.openaev.execution.PayloadRevokedException;
 import io.openaev.rest.atomic_testing.form.ExecutionTraceOutput;
 import io.openaev.rest.atomic_testing.form.InjectStatusOutput;
+import io.openaev.rest.document.DocumentDownloadResponse;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exercise.exports.ExportOptions;
+import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.helper.ValidationErrorBag;
 import io.openaev.rest.inject.form.*;
+import io.openaev.rest.inject.output.InjectHostnameMatchOutput;
 import io.openaev.rest.inject.output.InjectOutput;
 import io.openaev.rest.inject.service.ExecutableInjectService;
 import io.openaev.rest.inject.service.InjectExecutionCallbackService;
@@ -37,11 +42,13 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.kill_chain_phase.KillChainPhaseInitializer;
 import io.openaev.rest.payload.form.DetectionRemediationOutput;
 import io.openaev.secrets.provider.SecretResolvedValue;
+import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
 import io.openaev.service.credential.CredentialService;
 import io.openaev.service.targets.TargetService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.TargetType;
+import io.openaev.utils.command.CommandBindingException;
 import io.openaev.utils.mapper.InjectMapper;
 import io.openaev.utils.mapper.PayloadMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -55,6 +62,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,10 +71,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.bind.annotation.*;
@@ -78,12 +89,13 @@ import org.springframework.web.bind.annotation.*;
 public class InjectApi extends RestBehavior {
 
   public static final String INJECT_URI = "/api/injects";
-  static final String TENANT_INJECT_URI = TENANT_PREFIX + "/injects";
+  public static final String TENANT_INJECT_URI = TENANT_PREFIX + "/injects";
 
   private static final int MAX_NEXT_INJECTS = 6;
 
   private final ExecutableInjectService executableInjectService;
   private final ExerciseRepository exerciseRepository;
+  private final ExerciseService exerciseService;
   private final InjectRepository injectRepository;
   private final InjectService injectService;
   private final InjectExecutionCallbackService injectExecutionCallbackService;
@@ -93,11 +105,39 @@ public class InjectApi extends RestBehavior {
   private final UserRepository userRepository;
   private final PayloadMapper payloadMapper;
   private final UserService userService;
+  private final PermissionService permissionService;
   private final DocumentService documentService;
 
   private final InjectMapper injectMapper;
 
   // -- INJECTS --
+
+  /** Resolves the inject inside the request's tenant scope, or answers not found. */
+  private void requireInjectInScope(final TxCtx ctx, final String injectId) {
+    injectService.existsInScope(ctx, injectId);
+  }
+
+  /**
+   * The rows a callback writes under a scope of several tenants (an expectation and its results)
+   * have no tenant column: their events take the tenant of the inject they belong to.
+   */
+  private static void attributeEventsToTheTenantOfTheInject(final String injectTenantId) {
+    BaseEvent.attributeRequestEventsTo(injectTenantId, Base.class);
+  }
+
+  /**
+   * Checks that the inject belongs to the given exercise, or answers not found. Loads the inject by
+   * primary key inside the request's tenant scope, the shape {@link InjectService#findInScope}
+   * uses.
+   */
+  private void requireInjectBelongsToExercise(
+      final TxCtx ctx, final String exerciseId, final String injectId) {
+    Inject inject = injectService.inject(ctx, injectId);
+    if (!exerciseId.equals(inject.getExercise() == null ? null : inject.getExercise().getId())) {
+      throw new ElementNotFoundException(
+          "Inject not found with id: " + injectId + " in simulation: " + exerciseId);
+    }
+  }
 
   @GetMapping({INJECT_URI + "/{injectId}", TENANT_INJECT_URI + "/{injectId}"})
   @Transactional
@@ -105,12 +145,15 @@ public class InjectApi extends RestBehavior {
       resourceId = "#injectId",
       actionPerformed = Action.READ,
       resourceType = ResourceType.INJECT)
-  public Inject inject(TxCtx ctx, @PathVariable @NotBlank final String injectId) {
-    Inject inject =
-        this.injectRepository.findById(injectId).orElseThrow(ElementNotFoundException::new);
+  @ApiResponse(
+      responseCode = "200",
+      content =
+          @Content(mediaType = "application/json", schema = @Schema(implementation = Inject.class)))
+  public ObjectNode inject(TxCtx ctx, @PathVariable @NotBlank final String injectId) {
+    Inject inject = this.injectService.inject(ctx, injectId);
     KillChainPhaseInitializer.initializeFromInjects(List.of(inject));
     InjectLinksInitializer.initialize(List.of(inject));
-    return inject;
+    return injectMapper.toJsonWithVisibleStatus(inject);
   }
 
   @LogExecutionTime
@@ -155,11 +198,18 @@ public class InjectApi extends RestBehavior {
             Specification.<Inject>unrestricted()
                 .and(SpecificationUtils.hasIdIn(targetIds))
                 .and(
-                    SpecificationUtils.hasGrantAccess(
-                        currentUser.getId(),
-                        currentUser.isAdminOrBypass(),
-                        currentUser.getCapabilities().contains(Capability.ACCESS_ASSESSMENT),
-                        Grant.GRANT_TYPE.OBSERVER)));
+                    permissionService.filterInEachTenant(
+                        ctx,
+                        currentUser,
+                        caller ->
+                            caller.isAdminOrBypass()
+                                || caller.getCapabilities().contains(Capability.ACCESS_ASSESSMENT),
+                        accessRight ->
+                            SpecificationUtils.hasGrantAccess(
+                                currentUser.getId(),
+                                false,
+                                accessRight,
+                                Grant.GRANT_TYPE.OBSERVER))));
     List<String> foundIds = injects.stream().map(Inject::getId).toList();
     List<String> missedIds =
         new ArrayList<>(targetIds.stream().filter(id -> !foundIds.contains(id)).toList());
@@ -199,7 +249,7 @@ public class InjectApi extends RestBehavior {
       HttpServletResponse response)
       throws IOException {
 
-    Inject inject = injectRepository.findById(injectId).orElseThrow(ElementNotFoundException::new);
+    Inject inject = injectService.inject(ctx, injectId);
     int exportOptionsMask =
         ExportOptions.mask(
             injectIndividualExportRequestInput.getExportOptions().isWithPlayers(),
@@ -262,7 +312,7 @@ public class InjectApi extends RestBehavior {
       throw new BadRequestException(String.format("Invalid target type %s", targetType));
     }
 
-    Inject inject = injectService.inject(injectId);
+    Inject inject = injectService.inject(ctx, injectId);
 
     return targetService.searchTargets(injectTargetTypeEnum, inject, input);
   }
@@ -307,7 +357,7 @@ public class InjectApi extends RestBehavior {
       throw new BadRequestException(String.format("Invalid target type %s", targetType));
     }
 
-    Inject inject = injectService.inject(injectId);
+    Inject inject = injectService.inject(ctx, injectId);
 
     return targetService.getTargetOptions(
         injectTargetTypeEnum, inject, StringUtils.trimToEmpty(searchText));
@@ -358,11 +408,12 @@ public class InjectApi extends RestBehavior {
       resourceType = ResourceType.INJECT)
   public Inject injectExecutionReception(
       TxCtx ctx, @PathVariable String injectId, @Valid @RequestBody InjectReceptionInput input) {
-    Inject inject = injectRepository.findById(injectId).orElseThrow(ElementNotFoundException::new);
+    Inject inject = injectService.inject(ctx, injectId);
     InjectStatus injectStatus = inject.getStatus().orElseThrow(ElementNotFoundException::new);
     injectStatus.setName(ExecutionStatus.PENDING);
     Inject saved = injectRepository.save(inject);
     KillChainPhaseInitializer.initializeFromInjects(List.of(saved));
+    InjectLinksInitializer.initialize(List.of(saved));
     return saved;
   }
 
@@ -381,7 +432,56 @@ public class InjectApi extends RestBehavior {
   public void injectExecutionCallback(
       TxCtx ctx, @PathVariable String injectId, @Valid @RequestBody InjectExecutionInput input)
       throws IOException {
+    String injectTenant = injectService.inject(ctx, injectId).getTenant().getId();
+    attributeEventsToTheTenantOfTheInject(injectTenant);
     injectExecutionCallbackService.injectExecutionCallback(null, injectId, input);
+  }
+
+  @PostMapping({
+    INJECT_URI + "/{injectId}/assets/hostname-match",
+    TENANT_INJECT_URI + "/{injectId}/assets/hostname-match"
+  })
+  @Transactional(readOnly = true)
+  @AccessControl(
+      resourceId = "#injectId",
+      actionPerformed = Action.WRITE,
+      resourceType = ResourceType.INJECT)
+  @Operation(
+      summary = "Match host names to the assets the launcher of an inject can see",
+      description =
+          "For an injector that scanned host names for an inject: the assets of the inject's"
+              + " tenant whose hostname is exactly one of the given names, kept only when the"
+              + " person who launched the inject may see them. A host name with no such asset is"
+              + " absent from the answer and stays a manual target.")
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "200", description = "The matched assets"),
+        @ApiResponse(
+            responseCode = "403",
+            description = "The caller may not search the assets of the inject's tenant"),
+        @ApiResponse(responseCode = "404", description = "The inject was not found")
+      })
+  public List<InjectHostnameMatchOutput> injectHostnameMatch(
+      // No selector: the inject's own tenant when the caller belongs to it (#10371)
+      @InjectTenantScope @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String injectId,
+      @Valid @RequestBody InjectHostnameMatchInput input) {
+    Inject inject = injectService.inject(ctx, injectId);
+    // The answer names assets: the caller needs the asset search right the generic asset search
+    // asked before, in the tenant of the inject, on top of WRITE on the inject.
+    if (!permissionService.holdsInTenant(
+        inject.getTenant().getId(),
+        userService.currentUser(),
+        caller ->
+            permissionService.hasPermission(
+                caller, Optional.empty(), null, ResourceType.ASSET, Action.SEARCH))) {
+      throw new ForbiddenException("The caller may not search the assets of this tenant");
+    }
+    return injectService.matchHostnamesForLauncher(inject, input.getHostnames()).stream()
+        .map(
+            asset ->
+                new InjectHostnameMatchOutput(asset.getHostname(), asset.getId(), asset.getName()))
+        .toList();
   }
 
   @PostMapping({
@@ -423,6 +523,7 @@ public class InjectApi extends RestBehavior {
       @PathVariable String injectId,
       @Valid @RequestBody InjectExecutionInput input)
       throws IOException {
+    attributeEventsToTheTenantOfTheInject(injectService.requireInScopeForAgent(ctx, injectId));
     injectExecutionCallbackService.injectExecutionCallback(agentId, injectId, input);
   }
 
@@ -438,12 +539,13 @@ public class InjectApi extends RestBehavior {
       summary = "Get the payload ready to be executed",
       description =
           "This endpoint is invoked by implants to retrieve a payload command that's pre-configured and ready for execution.")
-  @Transactional(noRollbackFor = {PayloadRevokedException.class, PayloadNotApprovedException.class})
+  @Transactional(noRollbackFor = CommandBindingException.class)
   public Payload getExecutablePayloadInject(
       TxCtx ctx,
       @PathVariable @NotBlank final String injectId,
       @PathVariable @NotBlank final String agentId)
       throws Exception {
+    injectService.requireInScopeForAgent(ctx, injectId);
     return executableInjectService.getExecutablePayloadAndUpdateInjectStatus(injectId, agentId);
   }
 
@@ -466,16 +568,13 @@ public class InjectApi extends RestBehavior {
               mediaType = "application/json",
               schema = @Schema(implementation = ValidationErrorBag.class)))
   public InjectOutput updateInject(
-      // The TxCtx parameter is not used directly; it signals the transaction aspect to set
-      // the tenant scope in the DB session so the v2 inspector can resolve can_access_tenant.
       TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String injectId,
       @Valid @RequestBody InjectInput input) {
     Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
+        exerciseService.findByIdInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
+    requireInjectBelongsToExercise(ctx, exerciseId, injectId);
     Inject inject = injectService.updateInject(injectId, input);
 
     // It should not be possible to add a EE executor on inject when the exercise is already
@@ -522,6 +621,7 @@ public class InjectApi extends RestBehavior {
             // Collect the result
             .toList();
     KillChainPhaseInitializer.initializeFromInjects(next);
+    InjectLinksInitializer.initialize(next);
     return next;
   }
 
@@ -587,6 +687,13 @@ public class InjectApi extends RestBehavior {
       @RequestParam String injectId,
       @RequestParam String targetId,
       @RequestParam TargetType targetType) {
+    // Target-type validation runs first, so an unsupported type still 400s regardless of whether
+    // injectId exists (InjectApiTest#shouldReturn400WhenTargetTypeIsUnsupported pins that
+    // precedence with a nonexistent injectId), then the inject's own scope is checked explicitly:
+    // the admin and BYPASS callers this @AccessControl gate lets through with no parent load of
+    // their own still need it.
+    injectService.requireSupportedExecutionTraceTargetType(targetType);
+    requireInjectInScope(ctx, injectId);
     return this.injectService.getInjectTracesOutputFromInjectAndTarget(
         injectId, targetId, targetType);
   }
@@ -601,6 +708,7 @@ public class InjectApi extends RestBehavior {
   @LogExecutionTime
   public InjectStatusOutput getInjectStatusWithGlobalExecutionTraces(
       TxCtx ctx, @RequestParam String injectId) {
+    requireInjectInScope(ctx, injectId);
     return this.injectService.getInjectStatusWithGlobalExecutionTraces(injectId);
   }
 
@@ -617,6 +725,7 @@ public class InjectApi extends RestBehavior {
   @LogExecutionTime
   public InjectStatusOutput getInjectStatusWithAllExecutionTraces(
       TxCtx ctx, @RequestParam String injectId) {
+    requireInjectInScope(ctx, injectId);
     return this.injectService.getInjectStatusWithAllExecutionTraces(injectId);
   }
 
@@ -632,6 +741,7 @@ public class InjectApi extends RestBehavior {
       resourceType = ResourceType.INJECT)
   public List<DetectionRemediationOutput> getPayloadDetectionRemediations(
       TxCtx ctx, @PathVariable String injectId) {
+    requireInjectInScope(ctx, injectId);
     return payloadMapper.toDetectionRemediationOutputs(
         injectService.fetchDetectionRemediationsByInjectId(injectId));
   }
@@ -648,6 +758,7 @@ public class InjectApi extends RestBehavior {
       resourceType = ResourceType.INJECT)
   public List<RawDocument> getPayloadDocumentsByInjectIdAndPayloadId(
       TxCtx ctx, @PathVariable String injectId, @PathVariable String payloadId) {
+    requireInjectInScope(ctx, injectId);
     Payload payload = injectService.getPayloadByInjectId(injectId);
 
     if (!payloadId.equals(payload.getId())) {
@@ -671,7 +782,30 @@ public class InjectApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable @NotBlank String injectId,
       @RequestBody @Valid InjectAttachmentInput input) {
+    requireInjectInScope(ctx, injectId);
     return credentialService.resolveCredentialSecret(
         injectService.getSecretReferenceOrThrow(injectId, input));
+  }
+
+  @Operation(summary = "Download an inject document")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The document file"),
+    @ApiResponse(responseCode = "403", description = "Invalid document or invalid authorisation"),
+    @ApiResponse(responseCode = "404", description = "Document not found")
+  })
+  @PostMapping(TENANT_INJECT_URI + "/{injectId}/attachment/document")
+  @Transactional(propagation = Propagation.SUPPORTS)
+  @AccessControl(
+      resourceId = "#injectId",
+      actionPerformed = Action.RESOLVE,
+      resourceType = ResourceType.INJECT_DOCUMENT)
+  public ResponseEntity<InputStreamResource> resolveInjectAttachmentDocument(
+      TxCtx ctx,
+      @PathVariable @NotBlank String injectId,
+      @RequestBody @Valid InjectAttachmentInput input) {
+    requireInjectInScope(ctx, injectId);
+    Document document = injectService.getInjectDocumentOrThrow(ctx, injectId, input);
+    InputStream file = documentService.openFile(document, document.getTenant().getId());
+    return DocumentDownloadResponse.of(document, file);
   }
 }

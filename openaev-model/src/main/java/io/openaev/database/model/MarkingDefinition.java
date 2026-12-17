@@ -30,12 +30,15 @@ import lombok.Setter;
 @Entity
 @Table(name = "marking_definitions")
 @EntityListeners({ModelBaseListener.class, AuditableListener.class})
-// marking_definitions is a tenant-v2 active table (inspector + can_access_tenant), so no v1
-// @Filter.
+// marking_definitions is scoped by the statement inspector (can_access_tenant).
 public class MarkingDefinition implements TenantBase, Auditable {
 
   public static final String TYPE_TLP = "TLP";
   public static final String TYPE_PAP = "PAP";
+
+  // The width of the type and definition columns.
+  public static final int TYPE_MAX_LENGTH = 255;
+  public static final int DEFINITION_MAX_LENGTH = 255;
 
   @Id
   @ControlledUuidGeneration
@@ -45,18 +48,18 @@ public class MarkingDefinition implements TenantBase, Auditable {
   private String id;
 
   @Queryable(filterable = true, searchable = true, sortable = true)
-  @Column(name = "marking_definition_type", nullable = false)
+  @Column(name = "marking_definition_type", nullable = false, length = TYPE_MAX_LENGTH)
   @JsonProperty("marking_definition_type")
   @NotBlank
   private String type;
 
   @Queryable(filterable = true, searchable = true, sortable = true)
-  @Column(name = "marking_definition_definition", nullable = false)
+  @Column(name = "marking_definition_definition", nullable = false, length = DEFINITION_MAX_LENGTH)
   @JsonProperty("marking_definition_definition")
   @NotBlank
   private String definition;
 
-  @Queryable(filterable = true, sortable = true)
+  @Queryable(filterable = true, searchable = true, sortable = true)
   @Column(name = "marking_definition_color", nullable = false)
   @JsonProperty("marking_definition_color")
   @NotBlank
@@ -68,6 +71,18 @@ public class MarkingDefinition implements TenantBase, Auditable {
   @NotNull
   @Min(0)
   private Integer order = 0;
+
+  /**
+   * The STIX {@code standard_id} OpenCTI gives this marking, the name every product of the platform
+   * shares for it ({@link MarkingDefinitionStixIds}). Derived from type and definition when the row
+   * is created, kept as given when the marking is imported from OpenCTI; null when another
+   * definition of the tenant already carries it. Rows keep their local id: {@code marking_ids} and
+   * every clearance check still read {@link #id}.
+   */
+  @Queryable(filterable = true, searchable = true)
+  @Column(name = "marking_definition_stix_id")
+  @JsonProperty("marking_definition_stix_id")
+  private String stixId;
 
   @Column(name = "marking_definition_protected", nullable = false)
   @JsonProperty("marking_definition_protected")

@@ -17,6 +17,14 @@ public class RegexGroupInputFixture {
     return regexGroupInput;
   }
 
+  public static RegexGroupInput createRegexGroupInput(String id, String field, String indexValues) {
+    RegexGroupInput regexGroupInput = new RegexGroupInput();
+    regexGroupInput.setId(id);
+    regexGroupInput.setField(field);
+    regexGroupInput.setIndexValues(indexValues);
+    return regexGroupInput;
+  }
+
   public static RegexGroupInput createDefaultRegexGroupInputCredentials() {
     RegexGroupInput regexGroupInput = new RegexGroupInput();
     regexGroupInput.setField(CREDENTIALS_USERNAME);

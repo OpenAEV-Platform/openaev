@@ -1,13 +1,12 @@
 package io.openaev.database.model.attackpath;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.openaev.annotation.ControlledUuidGeneration;
-import io.openaev.database.audit.TenantBaseListener;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EntityListeners;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -15,6 +14,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.Type;
 
 /**
  * One row = one (endpoint, type, value) finding for a simulation (issue 6647). {@code simulationId}
@@ -26,7 +26,6 @@ import lombok.Setter;
 @Setter
 @Entity
 @Table(name = "attackpath_finding")
-@EntityListeners(TenantBaseListener.class)
 public class AttackPathFinding implements TenantBase {
 
   @Id
@@ -79,4 +78,14 @@ public class AttackPathFinding implements TenantBase {
    */
   @Column(name = "attackpath_finding_row_version", nullable = false)
   private long rowVersion;
+
+  /**
+   * The marking the step inherited from the data it consumed, frozen as {@code TYPE:ORDER} levels
+   * (e.g. {@code TLP:4}) when the step runs, so deleting a marking definition never rewrites the
+   * row. The statement inspector filters the table by these levels once it is on {@code
+   * openaev.marking.active-tables}. Null = unmarked = visible.
+   */
+  @Type(StringArrayType.class)
+  @Column(name = "marking_levels", columnDefinition = "text[]")
+  private String[] markingLevels;
 }

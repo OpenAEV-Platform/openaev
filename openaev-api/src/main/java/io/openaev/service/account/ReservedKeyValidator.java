@@ -1,6 +1,5 @@
 package io.openaev.service.account;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.User;
 import io.openaev.rest.exception.BadRequestException;
 import java.util.ArrayList;
@@ -44,13 +43,11 @@ public final class ReservedKeyValidator {
     return Pattern.compile("^" + quoted + "$", Pattern.CASE_INSENSITIVE);
   }
 
-  /** Throws BadRequestException if the group id is reserved for system use. */
-  public static void validateGroupId(String uuid) {
+  /** Throws BadRequestException if the group id is reserved for system use in this tenant. */
+  public static void validateGroupId(String uuid, String tenantId) {
     List<String> idsReserved =
         RESERVED_GROUP_ID.stream()
-            .map(
-                id ->
-                    AbstractPrivilegeService.getUUIDFromName(id, TenantContext.getCurrentTenant()))
+            .map(id -> AbstractPrivilegeService.getUUIDFromName(id, tenantId))
             .toList();
 
     if (uuid != null && idsReserved.contains(uuid)) {
@@ -58,13 +55,11 @@ public final class ReservedKeyValidator {
     }
   }
 
-  /** Throws BadRequestException if the group id is reserved for system use. */
-  public static void validateRoleId(String uuid) {
+  /** Throws BadRequestException if the role id is reserved for system use in this tenant. */
+  public static void validateRoleId(String uuid, String tenantId) {
     List<String> idsReserved =
         RESERVED_ROLE_ID.stream()
-            .map(
-                id ->
-                    AbstractPrivilegeService.getUUIDFromName(id, TenantContext.getCurrentTenant()))
+            .map(id -> AbstractPrivilegeService.getUUIDFromName(id, tenantId))
             .toList();
 
     if (uuid != null && idsReserved.contains(uuid)) {

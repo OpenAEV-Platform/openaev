@@ -18,11 +18,11 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.PayloadRepository;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.payload.form.PayloadUpsertInput;
+import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.fixtures.DomainFixture;
 import io.openaev.utils.fixtures.PayloadInputFixture;
 import io.openaev.utils.fixtures.ThreatArsenalInputFixture;
@@ -53,6 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 @DisplayName("Threat Arsenal action: last modified by")
 class ThreatArsenalLastModifiedByTest extends IntegrationTest {
 
+  @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
   @Autowired private MockMvc mvc;
   @Autowired private PayloadRepository payloadRepository;
   @Autowired private DomainComposer domainComposer;
@@ -61,7 +62,8 @@ class ThreatArsenalLastModifiedByTest extends IntegrationTest {
 
   @BeforeEach
   void beforeEach() throws Exception {
-    openaevInjectorIntegrationFactory.registerConnectorForTenant(TenantContext.getCurrentTenant());
+    builtinConnectorRegistration.register(
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     domainComposer.reset();
     // The write endpoints resolve the write tenant from the user's memberships.
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);

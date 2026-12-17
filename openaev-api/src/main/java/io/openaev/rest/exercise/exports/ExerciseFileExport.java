@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.database.model.*;
 import io.openaev.export.FileExportBase;
 import io.openaev.service.ArticleService;
@@ -63,6 +64,7 @@ public class ExerciseFileExport extends FileExportBase {
           ? this.exercise.getTeams().stream()
               .flatMap(team -> team.getUsers().stream())
               .distinct()
+              .map(user -> UserMapper.toResponseView(user, this.exercise.getTenant().getId()))
               .toList()
           : new ArrayList<>();
     }

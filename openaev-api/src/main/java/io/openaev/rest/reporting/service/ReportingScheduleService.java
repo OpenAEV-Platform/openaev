@@ -3,7 +3,6 @@ package io.openaev.rest.reporting.service;
 import static org.springframework.util.StringUtils.hasText;
 
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.DataAttachment;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.Execution;
@@ -16,11 +15,13 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.ReportingGenerationRepository;
 import io.openaev.execution.ExecutionContext;
 import io.openaev.injectors.email.service.EmailService;
+import io.openaev.injectors.email.service.PlatformMailSender;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
 import io.openaev.service.UserService;
+import io.openaev.service.tenants.TenantUserService;
 import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,6 +33,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -63,9 +67,11 @@ public class ReportingScheduleService {
   private final ReportingGenerationRepository reportingGenerationRepository;
   private final UserService userService;
   private final EmailService emailService;
+  private final PlatformMailSender platformMailSender;
   private final FileService fileService;
   private final OpenAEVConfig openAEVConfig;
   private final TenantScopedJobRunner tenantScopedJobRunner;
+  private final TenantUserService tenantUserService;
 
   /**
    * Fires every enabled schedule due at the current minute. Each schedule is guarded against
@@ -115,13 +121,9 @@ public class ReportingScheduleService {
   private void executeSchedule(ReportingSchedule schedule, Instant dueMinute) {
     String tenantId = schedule.getTenant().getId();
     try {
-      // Generations run under the owner's identity so RBAC and tenant checks apply as if the
-      // owner had requested the report manually. This ambient tenant is unrelated to the v2
-      // primitive below: RBAC/session lookups still read it, while every read or write of the
-      // now-active reporting_schedules/reportings/reporting_generations tables carries its own
-      // scope through TenantScopedJobRunner, which a table read via findByIdAndTenantId's own
-      // predicate needs in addition to (not instead of) that explicit predicate.
-      TenantContext.setCurrentTenant(tenantId);
+      // Generations run under the owner's identity so RBAC applies as if the owner had requested
+      // the report manually; the subject check reads the owner's rights in the reporting's tenant.
+      // Every read and write runs in a transaction scoped to the schedule's tenant.
       userService.createUserSession(schedule.getOwner());
       tenantScopedJobRunner.runInTenant(
           tenantId, () -> reportingScheduleLoader.markLastRun(schedule.getId(), dueMinute));
@@ -148,7 +150,6 @@ public class ReportingScheduleService {
       log.error("Reporting schedule {} execution failed", schedule.getId(), e);
     } finally {
       SecurityContextHolder.clearContext();
-      TenantContext.clearCurrentTenant();
     }
   }
 
@@ -279,8 +280,18 @@ public class ReportingScheduleService {
    */
   private List<ExecutionContext> buildRecipients(ReportingSchedule schedule) {
     Map<String, ExecutionContext> byEmail = new LinkedHashMap<>();
+    // Only members of the schedule's tenant are mailed: one membership query per send.
+    String tenantId = schedule.getTenant().getId();
+    List<String> recipientIds =
+        schedule.getRecipientUsers().stream().filter(Objects::nonNull).map(User::getId).toList();
+    Set<String> memberIds =
+        tenantScopedJobRunner
+            .supplyInTenant(tenantId, () -> tenantUserService.findMembers(tenantId, recipientIds))
+            .stream()
+            .map(User::getId)
+            .collect(Collectors.toSet());
     for (User user : schedule.getRecipientUsers()) {
-      if (user != null && hasText(user.getEmail())) {
+      if (user != null && memberIds.contains(user.getId()) && hasText(user.getEmail())) {
         byEmail.putIfAbsent(
             user.getEmail().toLowerCase(Locale.ROOT), new ExecutionContext(user, List.of()));
       }
@@ -307,8 +318,8 @@ public class ReportingScheduleService {
     emailService.sendEmail(
         new Execution(false),
         recipients,
-        openAEVConfig.getDefaultMailer(),
-        openAEVConfig.getDefaultMailerName(),
+        platformMailSender.getEmail(),
+        platformMailSender.getName(),
         resolveReplyTos(),
         null,
         subject,
@@ -318,9 +329,9 @@ public class ReportingScheduleService {
 
   private List<String> resolveReplyTos() {
     String replyTo =
-        hasText(openAEVConfig.getDefaultReplyTo())
-            ? openAEVConfig.getDefaultReplyTo()
-            : openAEVConfig.getDefaultMailer();
+        hasText(platformMailSender.getReplyTo())
+            ? platformMailSender.getReplyTo()
+            : platformMailSender.getEmail();
     return replyTo != null ? List.of(replyTo) : List.of();
   }
 

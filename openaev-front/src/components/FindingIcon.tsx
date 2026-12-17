@@ -15,6 +15,7 @@ import {
   KeyOutline,
   MidiPort,
   Numeric,
+  ShieldAlertOutline,
   ShieldLockOutline,
   TagSearchOutline,
 } from 'mdi-material-ui';
@@ -46,6 +47,8 @@ const renderIcon = (findingType: string) => {
     case 'cve':
     case 'vulnerability':
       return <BugReportOutlined color="primary" />;
+    case 'weakness':
+      return <ShieldAlertOutline color="primary" />;
     case 'username':
     case 'admin_username':
       return <AccountOutline color="primary" />;

@@ -43,12 +43,11 @@ public interface ConnectorInstanceConfigurationRepository
 
   /**
    * Tenant-scoped variant of {@link #findInstanceAndCatalogIdsByKeyValue}. {@code
-   * connector_instances} is now on v2 isolation (activated #6408), so the plain variant is
-   * automatically scoped to the caller's {@code TxCtx} by the inspector - but this variant still
-   * carries {@code tenantId} explicitly on purpose, not as a leftover v1 workaround: some callers
-   * (e.g. {@code CalderaSettingsService} iterating executors across a possibly wider ambient scope,
-   * then resolving each executor's OWN tenant) need one specific tenant's row regardless of what
-   * the ambient scope covers. Keep this variant for those callers; do not remove {@code tenantId}.
+   * connector_instances} are scoped by the inspector, so the plain variant is automatically scoped
+   * to the caller's {@code TxCtx}. This variant carries {@code tenantId} explicitly on purpose:
+   * some callers (e.g. {@code CalderaSettingsService} iterating executors across a possibly wider
+   * scope, then resolving each executor's OWN tenant) need one specific tenant's row regardless of
+   * what the scope covers.
    */
   @Query(
       value =

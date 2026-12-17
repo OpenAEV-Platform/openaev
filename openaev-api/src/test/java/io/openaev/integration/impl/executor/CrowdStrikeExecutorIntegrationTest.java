@@ -7,11 +7,9 @@ import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.CatalogConnectorRepository;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorContextService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.crowdstrike.client.CrowdStrikeExecutorClient;
@@ -34,6 +32,7 @@ import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.service.connector_instances.EncryptionFactory;
 import io.openaev.utils.mockConfig.executors.WithMockCrowdstrikeConfig;
 import io.openaev.utils.reflection.FieldUtils;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import io.openaev.utilstest.RabbitMQTestListener;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,7 +48,7 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest
 @Transactional
 @TestExecutionListeners(
-    value = {RabbitMQTestListener.class},
+    value = {DefaultTenantScopeTestListener.class, RabbitMQTestListener.class},
     mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
 // The legacy properties migration only seeds an instance when the legacy config is enabled;
 // these tests exercise the factory around that migrated instance.
@@ -63,13 +62,12 @@ import org.springframework.transaction.annotation.Transactional;
     unixScriptName = "cs_unix_script_name",
     windowsScriptName = "cs_windows_script_name")
 public class CrowdStrikeExecutorIntegrationTest {
+
   @Autowired private CrowdStrikeExecutorClient client;
   @Autowired private EndpointService endpointService;
   @Autowired private AgentService agentService;
   @Autowired private AssetGroupService assetGroupService;
   @Autowired private ExecutorService executorService;
-  @Autowired private EnterpriseEditionService enterpriseEditionService;
-  @Autowired private LicenseCacheManager licenseCacheManager;
   @Autowired private ComponentRequestEngine componentRequestEngine;
   @Autowired private ThreadPoolTaskScheduler taskScheduler;
   @Autowired private CatalogConnectorService catalogConnectorService;
@@ -95,8 +93,6 @@ public class CrowdStrikeExecutorIntegrationTest {
         agentService,
         assetGroupService,
         executorService,
-        enterpriseEditionService,
-        licenseCacheManager,
         componentRequestEngine,
         taskScheduler,
         crowdStrikeExecutorConfigurationMigration,
@@ -135,7 +131,8 @@ public class CrowdStrikeExecutorIntegrationTest {
     // so the sync exercises the stopped path instead of attempting a real start.
     instances.getFirst().setRequestedStatus(ConnectorInstance.REQUESTED_STATUS_TYPE.stopping);
     connectorInstanceService.save(instances.getFirst());
-    List<Integration> syncedIntegrations = integrationFactory.sync(new ArrayList<>(instances));
+    List<Integration> syncedIntegrations =
+        integrationFactory.sync(new ArrayList<>(instances), Tenant.DEFAULT_TENANT_UUID);
 
     assertThat(syncedIntegrations).hasSize(1);
     assertThat(syncedIntegrations).first().isInstanceOf(CrowdStrikeExecutorIntegration.class);
@@ -162,7 +159,8 @@ public class CrowdStrikeExecutorIntegrationTest {
     // so the sync exercises the stopped path instead of attempting a real start.
     instances.getFirst().setRequestedStatus(ConnectorInstance.REQUESTED_STATUS_TYPE.stopping);
     connectorInstanceService.save(instances.getFirst());
-    List<Integration> syncedIntegrations = integrationFactory.sync(new ArrayList<>(instances));
+    List<Integration> syncedIntegrations =
+        integrationFactory.sync(new ArrayList<>(instances), Tenant.DEFAULT_TENANT_UUID);
 
     assertThat(syncedIntegrations).hasSize(1);
     assertThat(syncedIntegrations).first().isInstanceOf(CrowdStrikeExecutorIntegration.class);
@@ -214,7 +212,8 @@ public class CrowdStrikeExecutorIntegrationTest {
 
     integrationFactory.initialise(Tenant.DEFAULT_TENANT_UUID);
 
-    Integration integration = integrationFactory.spawn(new ConnectorInstanceInMemory());
+    Integration integration =
+        integrationFactory.spawn(new ConnectorInstanceInMemory(), Tenant.DEFAULT_TENANT_UUID);
     AssertionsForClassTypes.assertThat(
             FieldUtils.computeAllFieldValues(integration).get("encryptionService"))
         .isNull();
@@ -238,12 +237,11 @@ public class CrowdStrikeExecutorIntegrationTest {
                 new CrowdStrikeExecutorIntegration(
                     instance,
                     connectorInstanceService,
+                    Tenant.DEFAULT_TENANT_UUID,
                     endpointService,
                     agentService,
                     assetGroupService,
                     executorService,
-                    enterpriseEditionService,
-                    licenseCacheManager,
                     componentRequestEngine,
                     taskScheduler,
                     null,
@@ -272,7 +270,7 @@ public class CrowdStrikeExecutorIntegrationTest {
     connectorInstanceService.save(instance);
 
     // Spawn creates integration in stopped state
-    Integration integration = integrationFactory.spawn(instance);
+    Integration integration = integrationFactory.spawn(instance, Tenant.DEFAULT_TENANT_UUID);
     assertThat(integration.getCurrentStatus())
         .isEqualTo(ConnectorInstance.CURRENT_STATUS_TYPE.stopped);
 
@@ -299,7 +297,7 @@ public class CrowdStrikeExecutorIntegrationTest {
     instance.setRequestedStatus(ConnectorInstance.REQUESTED_STATUS_TYPE.starting);
     connectorInstanceService.save(instance);
 
-    Integration integration = integrationFactory.spawn(instance);
+    Integration integration = integrationFactory.spawn(instance, Tenant.DEFAULT_TENANT_UUID);
     integration.initialise();
     assertThat(integration.getCurrentStatus())
         .isEqualTo(ConnectorInstance.CURRENT_STATUS_TYPE.started);

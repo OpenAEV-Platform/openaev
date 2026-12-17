@@ -7,7 +7,9 @@ import static io.openaev.utils.fixtures.CatalogConnectorFixture.createDefaultCat
 import static io.openaev.utils.fixtures.ConnectorInstanceFixture.createConnectorInstanceConfiguration;
 import static io.openaev.utils.fixtures.ConnectorInstanceFixture.createDefaultConnectorInstance;
 import static io.openaev.utils.fixtures.InjectorFixture.createDefaultInjector;
+import static io.openaev.utils.fixtures.InjectorFixture.createDefaultInjectorContractInput;
 import static io.openaev.utils.fixtures.InjectorFixture.createDefaultInjectorCreateInput;
+import static io.openaev.utils.fixtures.InjectorFixture.createInjectorCreateInput;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
@@ -15,27 +17,36 @@ import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.jayway.jsonpath.JsonPath;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.ConnectionFactory;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.CatalogConnectorRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.injector.form.InjectorCreateInput;
+import io.openaev.rest.injector.form.InjectorUpdateInput;
+import io.openaev.rest.injector_contract.form.InjectorContractDomainDTO;
 import io.openaev.rest.injector_contract.form.InjectorContractInput;
 import io.openaev.service.FileService;
 import io.openaev.service.InjectorService;
+import io.openaev.service.RabbitmqService;
 import io.openaev.utils.AgentUtils;
 import io.openaev.utils.HashUtils;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.fixtures.composers.CatalogConnectorComposer;
@@ -43,21 +54,29 @@ import io.openaev.utils.fixtures.composers.ConnectorInstanceComposer;
 import io.openaev.utils.fixtures.composers.ConnectorInstanceConfigurationComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(PER_CLASS)
@@ -74,8 +93,12 @@ public class InjectorApiTest extends IntegrationTest {
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private FileService fileService;
   @Autowired private InjectorService injectorService;
+  @Autowired private RabbitmqService rabbitmqService;
+  @Autowired private ConnectionFactory connectionFactory;
+  @Autowired private CatalogConnectorRepository catalogConnectorRepository;
 
   @Autowired private InjectComposer injectComposer;
+  @Autowired private InjectStatusComposer injectStatusComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private AgentComposer agentComposer;
   @Autowired private CatalogConnectorComposer catalogConnectorComposer;
@@ -123,6 +146,9 @@ public class InjectorApiTest extends IntegrationTest {
   @DisplayName("Retrieve injectors")
   class GetInjectors {
     @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
     @DisplayName("Should retrieve all injectors")
     void shouldRetrieveAllInjectors() throws Exception {
       Injector injector = getInjector("nuclei");
@@ -160,6 +186,9 @@ public class InjectorApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
     @DisplayName(
         "Given queryParams include_next to true should retrieve all injectors and and pending injectors")
     void givenQueryParamsIncludeNextToTrue_shouldRetrieveAllInjectorsAndPendingInjectors()
@@ -201,15 +230,45 @@ public class InjectorApiTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("Retrieve one injector")
+  class GetInjector {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
+    @DisplayName("Given an injector, should return whether it allows custom contracts")
+    void given_injector_should_returnCustomContracts(boolean customContracts) throws Exception {
+      // Arrange
+      Injector injector = createDefaultInjector("custom-contracts-injector");
+      injector.setCustomContracts(customContracts);
+      injector = injectorRepository.save(injector);
+
+      // Act
+      String response =
+          mvc.perform(
+                  get(INJECT0R_URI + "/" + injector.getId())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThatJson(response).inPath("injector_custom_contracts").isEqualTo(customContracts);
+    }
+  }
+
+  @Nested
   @DisplayName("Related injectors ids")
   class GetRelatedInjectorIds {
 
     @BeforeEach
     void grantCurrentUserDefaultTenant() {
-      // Fixture injectors are created under the ambient default tenant (TenantContext falls back
-      // to it); the related-ids endpoint now requires a single-tenant scope to safely look up
-      // connector_instance_configurations (still v1, native query), so the mock user needs real
-      // membership in that tenant.
+      // Fixture injectors are created in the default tenant; the related-ids endpoint requires a
+      // single-tenant scope to safely look up connector_instance_configurations (native query), so
+      // the mock user needs real membership in that tenant.
       tenantHelper.grantCapabilitiesInTenant(
           Tenant.DEFAULT_TENANT_UUID, Set.of(Capability.ACCESS_TENANT_SETTINGS));
     }
@@ -291,9 +350,9 @@ public class InjectorApiTest extends IntegrationTest {
 
     @BeforeEach
     void grantCurrentUserATenant() throws Exception {
-      // The mock user's default group carries no explicit tenant membership, so a create under
-      // the ambient default tenant path is refused (TenantAccessDeniedException). Grant real
-      // membership in a fresh tenant instead, same pattern as TenantIsolationApi below.
+      // The mock user's default group carries no explicit tenant membership, so a create on the
+      // default tenant path is refused (TenantAccessDeniedException). Grant real membership in a
+      // fresh tenant, same pattern as TenantIsolationApi below.
       tenantId =
           tenantHelper
               .createTenantWithCapabilities(
@@ -454,6 +513,142 @@ public class InjectorApiTest extends IntegrationTest {
       assertThat(persisted.get().isExternal()).isTrue();
     }
 
+    private void registerWithStart(String injectorId, Instant startedAt) throws Exception {
+      InjectorCreateInput input = new InjectorCreateInput();
+      input.setId(injectorId);
+      input.setName("Restarting Injector");
+      input.setType("openaev_restarting");
+      input.setContracts(List.of(buildContractInput("restarting-contract")));
+      input.setStartedAt(startedAt);
+      mvc.perform(
+              multipart("/api/tenants/" + tenantId + "/injectors")
+                  .file(buildInputPart(input))
+                  .file(buildEmptyIconPart())
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+    }
+
+    private Inject persistInjectOfInjector(String injectorId, InjectStatus status) {
+      Injector injector =
+          injectorRepository.findByIdAndTenantId(injectorId, tenantId).orElseThrow();
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setInjector(injector);
+      injectComposer
+          .forInject(inject)
+          .withTenant(new Tenant(tenantId))
+          .withInjectStatus(injectStatusComposer.forInjectStatus(status))
+          .persist();
+      em.flush();
+      return inject;
+    }
+
+    private InjectStatus reloadStatus(Inject inject) {
+      em.flush();
+      em.clear();
+      return injectRepository.findById(inject.getId()).orElseThrow().getStatus().orElseThrow();
+    }
+
+    @Test
+    @DisplayName(
+        "Given an injector restart, the injects its previous process received fail with a restart trace")
+    void given_injectorRestart_should_failInjectsReceivedByThePreviousProcess() throws Exception {
+      // -- ARRANGE --
+      String injectorId = "restarting-injector-lost";
+      Instant firstStart = Instant.now().minus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+      registerWithStart(injectorId, firstStart);
+      Inject lost =
+          persistInjectOfInjector(
+              injectorId,
+              InjectStatusFixture.createPendingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(10))));
+      Instant restart = Instant.now().minus(Duration.ofMinutes(1)).truncatedTo(ChronoUnit.SECONDS);
+
+      // -- ACT --
+      registerWithStart(injectorId, restart);
+
+      // -- ASSERT --
+      InjectStatus status = reloadStatus(lost);
+      assertThat(status.getName()).isEqualTo(ExecutionStatus.ERROR);
+      assertThat(status.getTrackingEndDate()).isNotNull();
+      assertThat(status.getTraces())
+          .anySatisfy(
+              trace -> {
+                assertThat(trace.getStatus()).isEqualTo(ExecutionTraceStatus.ERROR);
+                assertThat(trace.getMessage()).contains("restarted at " + restart);
+              });
+      assertThat(injectorRepository.findByIdAndTenantId(injectorId, tenantId).orElseThrow())
+          .extracting(Injector::getStartedAt)
+          .isEqualTo(restart);
+    }
+
+    @Test
+    @DisplayName(
+        "Given the same process pinging again, the injects it is executing stay in execution")
+    void given_samePingStart_should_keepInjectsInExecution() throws Exception {
+      // -- ARRANGE --
+      String injectorId = "restarting-injector-same";
+      Instant start = Instant.now().minus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS);
+      registerWithStart(injectorId, start);
+      Inject running =
+          persistInjectOfInjector(
+              injectorId,
+              InjectStatusFixture.createPendingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(10))));
+
+      // -- ACT --
+      registerWithStart(injectorId, start);
+
+      // -- ASSERT --
+      assertThat(reloadStatus(running).getName()).isEqualTo(ExecutionStatus.PENDING);
+    }
+
+    @Test
+    @DisplayName(
+        "Given a restart, an inject sent after the restart or not received yet stays in execution")
+    void given_restart_should_keepInjectsSentAfterItOrNotReceived() throws Exception {
+      // -- ARRANGE --
+      String injectorId = "restarting-injector-after";
+      registerWithStart(injectorId, Instant.now().minus(Duration.ofHours(1)));
+      Instant restart = Instant.now().minus(Duration.ofMinutes(5)).truncatedTo(ChronoUnit.SECONDS);
+      Inject sentAfter =
+          persistInjectOfInjector(
+              injectorId,
+              InjectStatusFixture.createPendingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(1))));
+      Inject notReceived =
+          persistInjectOfInjector(
+              injectorId,
+              InjectStatusFixture.createExecutingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(10))));
+
+      // -- ACT --
+      registerWithStart(injectorId, restart);
+
+      // -- ASSERT --
+      assertThat(reloadStatus(sentAfter).getName()).isEqualTo(ExecutionStatus.PENDING);
+      assertThat(reloadStatus(notReceived).getName()).isEqualTo(ExecutionStatus.EXECUTING);
+    }
+
+    @Test
+    @DisplayName("Given an injector that sends no start time, its injects stay in execution")
+    void given_noStartTime_should_keepInjectsInExecution() throws Exception {
+      // -- ARRANGE --
+      String injectorId = "restarting-injector-legacy";
+      registerWithStart(injectorId, null);
+      Inject running =
+          persistInjectOfInjector(
+              injectorId,
+              InjectStatusFixture.createPendingInjectStatusSentAt(
+                  Instant.now().minus(Duration.ofMinutes(10))));
+
+      // -- ACT --
+      registerWithStart(injectorId, null);
+
+      // -- ASSERT --
+      assertThat(reloadStatus(running).getName()).isEqualTo(ExecutionStatus.PENDING);
+    }
+
     @Test
     @DisplayName(
         "Should register an external injector without executor commands when none are provided")
@@ -490,8 +685,10 @@ public class InjectorApiTest extends IntegrationTest {
         "Should adopt an injector-less contract (starter-pack import) on injector registration")
     void shouldAdoptInjectorlessContractOnRegistration() throws Exception {
       // -- ARRANGE --
-      // Simulate a starter-pack import: the contract exists without any injector link
+      // Simulate a starter-pack import: the contract exists in the registering tenant without any
+      // injector link
       InjectorContract orphanContract = InjectorContractFixture.createDefaultInjectorContract();
+      orphanContract.setTenant(new Tenant(tenantId));
       orphanContract.clearInjectors();
       em.persist(orphanContract);
       injectorContractRepository.save(orphanContract);
@@ -521,8 +718,11 @@ public class InjectorApiTest extends IntegrationTest {
       assertThat(realInjector).isPresent();
       assertThat(realInjector.get().isExternal()).isTrue();
 
+      // The orphan was seeded in tenantId, the tenant the registration writes to: a built-in-shaped
+      // id repeats across tenants (#8485), so the assertion reads that tenant's row, not a bare id
+      // lookup.
       Optional<InjectorContract> adoptedContract =
-          injectorContractRepository.findById(orphanContractId);
+          injectorContractRepository.findByContractIdAndTenant(orphanContractId, tenantId);
       assertThat(adoptedContract).isPresent();
       assertThat(adoptedContract.get().getInjectors())
           .extracting(Injector::getId)
@@ -578,6 +778,452 @@ public class InjectorApiTest extends IntegrationTest {
       assertThatJson(secondResponse).inPath("listen").isString().contains("_injector_instance-2");
 
       assertThat(firstResponse).isNotEqualTo(secondResponse);
+    }
+
+    @Nested
+    @DisplayName("When an injector sends the same registration again")
+    class WhenAnInjectorSendsTheSameRegistrationAgain {
+
+      private static final String INJECTOR_ID = "heartbeat-injector-id";
+
+      private InjectorContractInput contract(String contractId, String label) {
+        InjectorContractInput contract = createDefaultInjectorContractInput(contractId);
+        contract.setLabels(Map.of("en", label));
+        contract.setAttackPatternsExternalIds(List.of("T1059", "T1082"));
+        contract.setDomains(Set.of(domain("Endpoint"), domain("Network"), domain("Cloud")));
+        return contract;
+      }
+
+      private InjectorContractDomainDTO domain(String name) {
+        InjectorContractDomainDTO domain = new InjectorContractDomainDTO();
+        domain.setId(name.toLowerCase());
+        domain.setName(name);
+        domain.setColor("#123456");
+        return domain;
+      }
+
+      // The author is declared: renaming the injector keeps the author of its contracts.
+      private InjectorCreateInput registration(String name, InjectorContractInput... contracts) {
+        return registration(INJECTOR_ID, name, contracts);
+      }
+
+      private InjectorCreateInput registration(
+          String injectorId, String name, InjectorContractInput... contracts) {
+        return createInjectorCreateInput(
+            injectorId,
+            name,
+            "openaev_heartbeat_type",
+            "Heartbeat publisher",
+            "commit-" + name,
+            new ArrayList<>(List.of(contracts)));
+      }
+
+      private MvcResult register(InjectorCreateInput input) throws Exception {
+        MvcResult result =
+            mvc.perform(
+                    multipart("/api/tenants/" + tenantId + "/injectors")
+                        .file(buildInputPart(input))
+                        .file(buildEmptyIconPart())
+                        .accept(MediaType.APPLICATION_JSON)
+                        .with(csrf()))
+                .andExpect(status().is2xxSuccessful())
+                .andReturn();
+        em.flush();
+        em.clear();
+        return result;
+      }
+
+      // The request attribute AuditLogContext.setEnabled writes.
+      private boolean auditEnabled(MvcResult result) {
+        return !Boolean.FALSE.equals(result.getRequest().getAttribute("openaev.audit.enabled"));
+      }
+
+      private void moveLastContactBack(Duration age) {
+        Injector injector =
+            injectorRepository.findByIdAndTenantId(INJECTOR_ID, tenantId).orElseThrow();
+        injector.setUpdatedAt(Instant.now().minus(age));
+        em.flush();
+        em.clear();
+      }
+
+      private Duration pastTheFullSyncInterval() {
+        return InjectorService.fullSyncInterval(INJECTOR_ID).plusMinutes(1);
+      }
+
+      private Injector reloadInjector() {
+        Injector injector =
+            injectorRepository.findByIdAndTenantId(INJECTOR_ID, tenantId).orElseThrow();
+        em.detach(injector);
+        return injector;
+      }
+
+      private List<String> contractIds() {
+        Injector injector =
+            injectorRepository.findByIdAndTenantId(INJECTOR_ID, tenantId).orElseThrow();
+        List<String> ids =
+            injectorContractRepository.findByInjectorsContaining(injector).stream()
+                .map(InjectorContract::getId)
+                .sorted()
+                .toList();
+        em.clear();
+        return ids;
+      }
+
+      private void deleteContractByHand(String contractId) {
+        injectorContractRepository.deleteAllByIdAndTenantId(new String[] {contractId}, tenantId);
+        em.flush();
+        em.clear();
+      }
+
+      private void moveLastFullSyncBack(Duration age) {
+        Injector injector =
+            injectorRepository.findByIdAndTenantId(INJECTOR_ID, tenantId).orElseThrow();
+        injector.setContractsSyncedAt(Instant.now().minus(age));
+        em.flush();
+        em.clear();
+      }
+
+      private Statistics enabledStatistics() {
+        Statistics statistics =
+            em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        return statistics;
+      }
+
+      @Test
+      @DisplayName(
+          "Given the same contracts, should not read any contract and still update the injector")
+      void given_sameContracts_should_notReadAnyContractAndStillUpdateTheInjector()
+          throws Exception {
+        // -- ARRANGE --
+        register(registration("first", contract("hb-1", "One"), contract("hb-2", "Two")));
+        Statistics statistics = enabledStatistics();
+
+        // -- ACT --
+        try {
+          register(registration("second", contract("hb-2", "Two"), contract("hb-1", "One")));
+
+          // -- ASSERT --
+          assertThat(
+                  statistics.getEntityStatistics(InjectorContract.class.getName()).getLoadCount())
+              .isZero();
+          assertThat(
+                  statistics
+                      .getEntityStatistics(InjectorInjectorContract.class.getName())
+                      .getLoadCount())
+              .isZero();
+        } finally {
+          statistics.setStatisticsEnabled(false);
+        }
+        Injector injector = reloadInjector();
+        assertThat(injector.getName()).isEqualTo("second");
+        assertThat(injector.getCommit()).isEqualTo("commit-second");
+      }
+
+      @Test
+      @DisplayName(
+          "Given the very same registration, should only record the contact, without audit event")
+      void given_theVerySameRegistration_should_onlyRecordTheContactWithoutAuditEvent()
+          throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input =
+            registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
+        register(input);
+        moveLastContactBack(Duration.ofHours(1));
+        Statistics statistics = enabledStatistics();
+
+        // -- ACT --
+        MvcResult result;
+        try {
+          result = register(input);
+
+          // -- ASSERT --
+          assertThat(
+                  statistics.getEntityStatistics(InjectorContract.class.getName()).getLoadCount())
+              .isZero();
+          assertThat(statistics.getEntityStatistics(Injector.class.getName()).getUpdateCount())
+              .isEqualTo(1);
+        } finally {
+          statistics.setStatisticsEnabled(false);
+        }
+        assertThat(reloadInjector().getUpdatedAt())
+            .isAfter(Instant.now().minus(Duration.ofMinutes(1)));
+        assertThat(auditEnabled(result)).isFalse();
+      }
+
+      @Test
+      @DisplayName("Given a renamed injector with the same contracts, should keep the audit event")
+      void given_renamedInjectorWithSameContracts_should_keepTheAuditEvent() throws Exception {
+        // -- ARRANGE --
+        register(registration("first", contract("hb-1", "One")));
+
+        // -- ACT --
+        MvcResult result = register(registration("renamed", contract("hb-1", "One")));
+
+        // -- ASSERT --
+        assertThat(contractIds()).containsExactly("hb-1");
+        assertThat(auditEnabled(result)).isTrue();
+      }
+
+      @Test
+      @DisplayName(
+          "Given changed contracts and the same injector fields, should keep the audit event")
+      void given_changedContractsAndSameInjectorFields_should_keepTheAuditEvent() throws Exception {
+        // -- ARRANGE --
+        register(registration("first", contract("hb-1", "One")));
+
+        // -- ACT --
+        MvcResult result =
+            register(registration("first", contract("hb-1", "One"), contract("hb-2", "Two")));
+
+        // -- ASSERT --
+        assertThat(contractIds()).containsExactly("hb-1", "hb-2");
+        assertThat(auditEnabled(result)).isTrue();
+      }
+
+      @Test
+      @DisplayName(
+          "Given a periodic full sync that brings nothing new, should drop the audit event")
+      void given_periodicFullSyncThatBringsNothingNew_should_dropTheAuditEvent() throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input = registration("first", contract("hb-1", "One"));
+        register(input);
+        moveLastFullSyncBack(pastTheFullSyncInterval());
+
+        // -- ACT --
+        MvcResult result = register(input);
+
+        // -- ASSERT --
+        assertThat(reloadInjector().getContractsSyncedAt())
+            .isAfter(Instant.now().minus(Duration.ofMinutes(1)));
+        assertThat(auditEnabled(result)).isFalse();
+      }
+
+      @Test
+      @DisplayName("Given a contract removed from the registration, should unlink it")
+      void given_contractRemovedFromTheRegistration_should_unlinkIt() throws Exception {
+        // -- ARRANGE --
+        register(registration("first", contract("hb-1", "One"), contract("hb-2", "Two")));
+
+        // -- ACT --
+        register(registration("first", contract("hb-1", "One")));
+
+        // -- ASSERT --
+        assertThat(contractIds()).containsExactly("hb-1");
+      }
+
+      @Test
+      @DisplayName("Given a changed contract list, should sync the contracts")
+      void given_changedContractList_should_syncTheContracts() throws Exception {
+        // -- ARRANGE --
+        register(registration("first", contract("hb-1", "One")));
+
+        // -- ACT --
+        register(registration("first", contract("hb-1", "One"), contract("hb-2", "Two")));
+
+        // -- ASSERT --
+        assertThat(contractIds()).containsExactly("hb-1", "hb-2");
+      }
+
+      @Test
+      @DisplayName("Given a changed contract, should apply the change")
+      void given_changedContract_should_applyTheChange() throws Exception {
+        // -- ARRANGE --
+        register(registration("first", contract("hb-1", "One")));
+
+        // -- ACT --
+        register(registration("first", contract("hb-1", "Renamed")));
+
+        // -- ASSERT --
+        Injector injector =
+            injectorRepository.findByIdAndTenantId(INJECTOR_ID, tenantId).orElseThrow();
+        assertThat(injectorContractRepository.findByInjectorsContaining(injector))
+            .singleElement()
+            .satisfies(contract -> assertThat(contract.getLabels()).containsEntry("en", "Renamed"));
+      }
+
+      @Test
+      @DisplayName(
+          "Given a recent full sync, should leave a contract deleted by hand until the next one")
+      void given_recentFullSync_should_leaveAContractDeletedByHandUntilTheNextOne()
+          throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input =
+            registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
+        register(input);
+        deleteContractByHand("hb-2");
+
+        // -- ACT --
+        register(input);
+
+        // -- ASSERT --
+        assertThat(contractIds()).containsExactly("hb-1");
+      }
+
+      @Test
+      @DisplayName("Given a full sync 14 minutes old, should still skip the sync")
+      void given_fullSync14MinutesOld_should_stillSkipTheSync() throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input =
+            registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
+        register(input);
+        deleteContractByHand("hb-2");
+        moveLastFullSyncBack(Duration.ofMinutes(14));
+
+        // -- ACT --
+        register(input);
+
+        // -- ASSERT --
+        assertThat(contractIds()).containsExactly("hb-1");
+      }
+
+      @Test
+      @DisplayName(
+          "Given a full sync older than its interval, should restore a contract deleted by hand")
+      void given_fullSyncOlderThanItsInterval_should_restoreAContractDeletedByHand()
+          throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input =
+            registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
+        register(input);
+        deleteContractByHand("hb-2");
+        moveLastFullSyncBack(pastTheFullSyncInterval());
+
+        // -- ACT --
+        register(input);
+
+        // -- ASSERT --
+        assertThat(contractIds()).containsExactly("hb-1", "hb-2");
+        assertThat(reloadInjector().getContractsSyncedAt())
+            .isAfter(Instant.now().minus(Duration.ofMinutes(1)));
+      }
+
+      @Test
+      @DisplayName(
+          "Given a manual edit of the injector, should run a full sync at the next registration")
+      void given_manualEditOfTheInjector_should_runAFullSyncAtTheNextRegistration()
+          throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input =
+            registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
+        register(input);
+        InjectorUpdateInput manualEdit = new InjectorUpdateInput();
+        manualEdit.setName("edited by hand");
+        manualEdit.setContracts(List.of(contract("hb-1", "Edited"), contract("hb-2", "Two")));
+        manualEdit.setCustomContracts(false);
+        manualEdit.setPayloads(false);
+        mvc.perform(
+                put("/api/tenants/" + tenantId + "/injectors/" + INJECTOR_ID)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(manualEdit))
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful());
+        em.flush();
+        em.clear();
+        assertThat(contractLabel("hb-1")).isEqualTo("Edited");
+
+        // -- ACT --
+        register(input);
+
+        // -- ASSERT --
+        assertThat(contractLabel("hb-1")).isEqualTo("One");
+      }
+
+      private String contractLabel(String contractId) {
+        String label =
+            injectorContractRepository
+                .findByIdOrExternalId(contractId, contractId)
+                .orElseThrow()
+                .getLabels()
+                .get("en");
+        em.clear();
+        return label;
+      }
+
+      @Test
+      @DisplayName("Given an injector without fingerprint, should run a full sync and store one")
+      void given_injectorWithoutFingerprint_should_runAFullSyncAndStoreOne() throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input =
+            registration("first", contract("hb-1", "One"), contract("hb-2", "Two"));
+        register(input);
+        Injector injector =
+            injectorRepository.findByIdAndTenantId(INJECTOR_ID, tenantId).orElseThrow();
+        injector.setContractsHash(null);
+        injector.setContractsSyncedAt(null);
+        em.flush();
+        em.clear();
+        deleteContractByHand("hb-2");
+
+        // -- ACT --
+        MvcResult result = register(input);
+
+        // -- ASSERT --
+        assertThat(contractIds()).containsExactly("hb-1", "hb-2");
+        Injector synced = reloadInjector();
+        assertThat(synced.getContractsHash()).isNotBlank();
+        assertThat(synced.getContractsSyncedAt()).isNotNull();
+        assertThat(auditEnabled(result))
+            .as("no known fingerprint, as after the migration: no audit event for the same fields")
+            .isFalse();
+      }
+
+      @Test
+      @DisplayName("Given a registration without contracts, should register the injector")
+      void given_registrationWithoutContracts_should_registerTheInjector() throws Exception {
+        // -- ARRANGE --
+        InjectorCreateInput input = registration("first");
+        input.setContracts(null);
+
+        // -- ACT --
+        register(input);
+
+        // -- ASSERT --
+        assertThat(contractIds()).isEmpty();
+        assertThat(reloadInjector().getContractsHash()).isNotBlank();
+      }
+
+      @Test
+      @DisplayName(
+          "Given another injector linked to a contract this one drops, should sync it at its next"
+              + " registration")
+      void given_anotherInjectorLinkedToADroppedContract_should_syncItAtItsNextRegistration()
+          throws Exception {
+        // -- ARRANGE --
+        String otherInjectorId = "heartbeat-injector-other";
+        InjectorCreateInput other =
+            registration(
+                otherInjectorId, "other", contract("hb-1", "One"), contract("hb-2", "Two"));
+        register(other);
+        register(registration("first", contract("hb-1", "One"), contract("hb-2", "Two")));
+        // A registration moves a contract to the last injector that syncs it: share it by hand.
+        injectorRepository
+            .findByIdAndTenantId(otherInjectorId, tenantId)
+            .orElseThrow()
+            .linkContract(
+                injectorContractRepository.findByIdOrExternalId("hb-2", "hb-2").orElseThrow());
+        em.flush();
+        em.clear();
+
+        // -- ACT --
+        register(registration("first", contract("hb-1", "One")));
+
+        // -- ASSERT --
+        Injector otherInjector =
+            injectorRepository.findByIdAndTenantId(otherInjectorId, tenantId).orElseThrow();
+        assertThat(otherInjector.getContractsHash()).isNull();
+        em.clear();
+        register(other);
+        Injector synced =
+            injectorRepository.findByIdAndTenantId(otherInjectorId, tenantId).orElseThrow();
+        assertThat(
+                injectorContractRepository.findByInjectorsContaining(synced).stream()
+                    .map(InjectorContract::getId)
+                    .sorted()
+                    .toList())
+            .containsExactly("hb-1", "hb-2");
+      }
     }
   }
 
@@ -677,9 +1323,8 @@ public class InjectorApiTest extends IntegrationTest {
         "Given same injector type in two tenants, loading inject should reference correct tenant injector")
     void givenSameInjectorInTwoTenants_injectShouldReferenceCorrectInjector() throws Exception {
       // -- Arrange --
-      String tenantA = TenantContext.getCurrentTenant();
+      String tenantA = Tenant.DEFAULT_TENANT_UUID;
 
-      // TenantBaseListener auto-sets tenant from TenantContext
       Injector injectorA = getInjector("Email Injector");
 
       Inject injectA = InjectFixture.getDefaultInject();
@@ -691,13 +1336,14 @@ public class InjectorApiTest extends IntegrationTest {
 
       // Create tenant B with same injector type
       Tenant tenantB = tenantHelper.createTenantWithCurrentUser("TenantB-Injector");
-      tenantHelper.switchToTenant(tenantB.getId(), em);
 
-      // TenantBaseListener auto-sets tenant B from TenantContext
-      getInjector("Email Injector");
+      Injector injectorB = createDefaultInjector("Email Injector");
+      injectorB.setTenantId(tenantB.getId());
+      injectorRepository.save(injectorB);
 
-      // Switch back to tenant A and reload the inject
-      tenantHelper.switchToTenant(tenantA, em);
+      // Reload the inject of tenant A
+      em.flush();
+      em.clear();
 
       Inject reloadedInject = injectRepository.findById(injectA.getId()).orElseThrow();
 
@@ -772,11 +1418,15 @@ public class InjectorApiTest extends IntegrationTest {
   @DisplayName("Injector image")
   class InjectorImage {
     @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
     @DisplayName("Given existing injector image should return image")
     void given_existingInjectorImage_should_returnImage() throws Exception {
       // -- Arrange --
       String injectorType = "test-injector-type";
       fileService.uploadStream(
+          Tenant.DEFAULT_TENANT_UUID,
           FileService.INJECTORS_IMAGES_BASE_PATH,
           injectorType + FileService.EXT_PNG,
           new java.io.ByteArrayInputStream(new byte[] {1, 2, 3}));
@@ -786,6 +1436,9 @@ public class InjectorApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+        autoJoinDefaultTenant = true)
     @DisplayName("Given missing injector image should return 404")
     void given_missingInjectorImage_should_return404() throws Exception {
       // -- Act / Assert --
@@ -797,11 +1450,66 @@ public class InjectorApiTest extends IntegrationTest {
   @DisplayName("Deleting a managed injector")
   class DeleteManagedInjector {
 
+    private final List<String> declaredQueues = new ArrayList<>();
+    private final List<String> pendingCatalogConnectorIds = new ArrayList<>();
+    private final List<String> committedCatalogConnectorIds = new ArrayList<>();
+
+    @AfterEach
+    void cleanUp() {
+      declaredQueues.forEach(rabbitmqService::safeDeleteQueue);
+      declaredQueues.clear();
+      // Rows of a test that failed before committing are rolled back with its transaction.
+      pendingCatalogConnectorIds.clear();
+      if (!committedCatalogConnectorIds.isEmpty()) {
+        catalogConnectorRepository.deleteAllById(committedCatalogConnectorIds);
+        committedCatalogConnectorIds.clear();
+        commitTestTransaction();
+      }
+    }
+
+    /** The queue is only deleted once the injector deletion commits. */
+    private void commitTestTransaction() {
+      TestTransaction.flagForCommit();
+      TestTransaction.end();
+      TestTransaction.start();
+      committedCatalogConnectorIds.addAll(pendingCatalogConnectorIds);
+      pendingCatalogConnectorIds.clear();
+    }
+
+    private void rollbackTestTransaction() {
+      TestTransaction.end();
+      TestTransaction.start();
+      pendingCatalogConnectorIds.clear();
+    }
+
+    private void persistInstance(Injector injector) throws Exception {
+      ConnectorInstancePersisted instance =
+          getInjectorInstance(injector.getId(), injector.getName());
+      pendingCatalogConnectorIds.add(instance.getCatalogConnector().getId());
+    }
+
     private Injector persistExternalInjector(String name, Instant lastHeartbeat) {
       Injector injector = createDefaultInjector(name);
       injector.setExternal(true);
       injector.setUpdatedAt(lastHeartbeat);
       return injectorRepository.save(injector);
+    }
+
+    private String registerQueue(Injector injector) throws Exception {
+      String queueName = rabbitmqService.registerQueue(injector.getId());
+      declaredQueues.add(queueName);
+      return queueName;
+    }
+
+    /** A passive declare fails with a 404 channel error when the queue does not exist. */
+    private boolean queueExists(String queueName) throws Exception {
+      try (Connection connection = connectionFactory.newConnection();
+          Channel channel = connection.createChannel()) {
+        channel.queueDeclarePassive(queueName);
+        return true;
+      } catch (IOException e) {
+        return false;
+      }
     }
 
     @Test
@@ -817,24 +1525,87 @@ public class InjectorApiTest extends IntegrationTest {
           .hasMessageContaining("still running");
 
       assertThat(
-              injectorRepository.findByIdAndTenantId(
-                  injector.getId(), TenantContext.getCurrentTenant()))
+              injectorRepository.findByIdAndTenantId(injector.getId(), Tenant.DEFAULT_TENANT_UUID))
           .isPresent();
     }
 
     @Test
-    @DisplayName("Goes through once the container has stopped pinging")
-    void givenSilentInjector_should_deleteIt() throws Exception {
+    @DisplayName("Goes through once the container has stopped pinging, with its pending injects")
+    void givenSilentInjector_should_deleteItAndItsQueue() throws Exception {
+      // Arrange
       Injector injector =
           persistExternalInjector("nmap-silent", Instant.now().minus(Duration.ofHours(1)));
-      getInjectorInstance(injector.getId(), injector.getName());
+      persistInstance(injector);
+      String queueName = registerQueue(injector);
+      rabbitmqService.publish(injector.getId(), "{\"inject\":\"stale\"}");
 
+      // Act
       injectorService.deleteInjector(injector.getId());
+      commitTestTransaction();
 
+      // Assert
       assertThat(
-              injectorRepository.findByIdAndTenantId(
-                  injector.getId(), TenantContext.getCurrentTenant()))
+              injectorRepository.findByIdAndTenantId(injector.getId(), Tenant.DEFAULT_TENANT_UUID))
           .isEmpty();
+      assertThat(queueExists(queueName)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Keeps the queue when the deletion is rolled back")
+    void givenDeletionRolledBack_should_keepQueue() throws Exception {
+      // Arrange
+      Injector injector =
+          persistExternalInjector("nmap-rollback", Instant.now().minus(Duration.ofHours(1)));
+      persistInstance(injector);
+      String queueName = registerQueue(injector);
+
+      // Act
+      injectorService.deleteInjector(injector.getId());
+      rollbackTestTransaction();
+
+      // Assert
+      assertThat(queueExists(queueName)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Keeps the queue while another deployment with the same id still reads it")
+    void givenQueueStillConsumed_should_deleteInjectorAndKeepQueue() throws Exception {
+      // Arrange
+      Injector injector =
+          persistExternalInjector("nmap-shared", Instant.now().minus(Duration.ofHours(1)));
+      persistInstance(injector);
+      String queueName = registerQueue(injector);
+      try (Connection connection = connectionFactory.newConnection();
+          Channel consumer = connection.createChannel()) {
+        consumer.basicConsume(queueName, true, (tag, delivery) -> {}, tag -> {});
+
+        // Act
+        injectorService.deleteInjector(injector.getId());
+        commitTestTransaction();
+
+        // Assert
+        assertThat(
+                injectorRepository.findByIdAndTenantId(
+                    injector.getId(), Tenant.DEFAULT_TENANT_UUID))
+            .isEmpty();
+        assertThat(queueExists(queueName)).isTrue();
+      }
+    }
+
+    @Test
+    @DisplayName("Deletes the queue of an injector not deployed by the Integration Manager")
+    void givenUnmanagedInjector_should_deleteItsQueue() throws Exception {
+      // Arrange
+      Injector injector =
+          persistExternalInjector("nmap-unmanaged", Instant.now().minus(Duration.ofHours(1)));
+      String queueName = registerQueue(injector);
+
+      // Act
+      injectorService.deleteInjector(injector.getId());
+      commitTestTransaction();
+
+      // Assert
+      assertThat(queueExists(queueName)).isFalse();
     }
   }
 }

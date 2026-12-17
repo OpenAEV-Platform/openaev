@@ -1,7 +1,6 @@
 package io.openaev.config;
 
 import static io.openaev.config.MarkedTable.linkedTo;
-import static io.openaev.config.MarkedTable.throughLinkRows;
 
 import java.util.List;
 import java.util.stream.Stream;
@@ -21,6 +20,10 @@ import java.util.stream.Stream;
  * <p>Each entry spells out the columns of one hop, because the predicate is generated SQL and must
  * name them; a chain (a table derived from a derived table) resolves hop by hop down to the marked
  * table. The columns are checked against the schema by {@code MarkingLinkedTablesRowsTest}.
+ *
+ * <p>The stream reads its rules from these entries and the JPA mapping ({@link
+ * io.openaev.service.stream.StreamMarkingRules}): an entry added here is filtered on the stream
+ * too.
  */
 public final class MarkingDerivedTables {
 
@@ -34,7 +37,11 @@ public final class MarkingDerivedTables {
   public static final List<MarkedTable> LINKS_TO_ASSETS =
       List.of(
           linkedTo("injects_assets", "asset_id", "assets", "asset_id"),
-          linkedTo("asset_groups_assets", "asset_id", "assets", "asset_id"));
+          linkedTo("asset_groups_assets", "asset_id", "assets", "asset_id"),
+          // A typed link between two assets (#9447) follows the asset it was added from; the
+          // graph and the asset page also join the other end, which the inspector filters, so a
+          // link is shown only when both of its assets are.
+          linkedTo("assets_links", "asset_id", "assets", "asset_id"));
 
   /**
    * The objects a run produces on an asset: what an execution on a restricted asset leaves behind
@@ -42,18 +49,28 @@ public final class MarkingDerivedTables {
    */
   public static final List<MarkedTable> FROM_ASSETS =
       List.of(
-          // A link between a finding and an asset is visible when the asset is, for the same
-          // reasons as LINKS_TO_ASSETS.
-          linkedTo("findings_assets", "asset_id", "assets", "asset_id"),
-          // A finding is visible when it has no asset, or at least one visible asset.
-          throughLinkRows("findings", "finding_id", "findings_assets", "finding_id"),
+          // A location is visible when its asset is; a user or unknown location has no asset.
+          linkedTo("finding_locations", "finding_location_asset_id", "assets", "asset_id"),
+          // A finding is visible when its location is, and an occurrence when its finding is.
+          linkedTo("findings", "finding_location_id", "finding_locations", "finding_location_id"),
+          linkedTo(
+              "finding_occurrences", "finding_occurrence_finding_id", "findings", "finding_id"),
           // Asset and agent expectations both carry the asset; team, player and asset group
           // expectations have no asset_id, so they stay visible.
           linkedTo("injects_expectations", "asset_id", "assets", "asset_id"),
           // An agent belongs to its asset, and a trace (the agent's output) to its agent.
-          // Traces with no agent are the inject's global traces and stay visible.
+          // A trace with no agent follows the assets it names (agentless scans).
           linkedTo("agents", "agent_asset", "assets", "asset_id"),
-          linkedTo("execution_traces", "execution_agent_id", "agents", "agent_id"));
+          linkedTo("execution_traces", "execution_agent_id", "agents", "agent_id")
+              .alsoNamingAssets("execution_context_identifiers"));
+
+  /*
+   * attackpath_execution is deliberately NOT derived: it is a frozen run snapshot whose ingestion
+   * rewrites rows by simulation, so a derived predicate would let a rewrite skip rows the writer
+   * cannot see and leave them stale. It carries its own frozen marking (marking_levels), and its
+   * readers also join both asset ends (the graph slices and the landing ranking), which the
+   * inspector filters through assets.
+   */
 
   /** Every derived table, in no particular order: {@link MarkedTables} resolves the chains. */
   public static final List<MarkedTable> ALL =

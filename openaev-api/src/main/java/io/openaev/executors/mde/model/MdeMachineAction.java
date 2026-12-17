@@ -14,4 +14,6 @@ public class MdeMachineAction {
   private String type;
   private String status;
   private String creationDateTimeUtc;
+  private String requestor;
+  private String requestorComment;
 }

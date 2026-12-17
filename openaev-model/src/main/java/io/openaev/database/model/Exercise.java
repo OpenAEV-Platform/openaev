@@ -14,7 +14,6 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.openaev.annotation.Queryable;
 import io.openaev.comparator.InjectExecutionComparator;
 import io.openaev.database.audit.ModelBaseListener;
-import io.openaev.database.audit.TenantBaseListener;
 import io.openaev.database.model.Endpoint.PLATFORM_TYPE;
 import io.openaev.database.model.Scenario.SEVERITY;
 import io.openaev.helper.InjectStatisticsHelper;
@@ -26,7 +25,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Table;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -41,8 +39,9 @@ import org.hibernate.annotations.*;
 @Setter
 @Entity
 @Table(name = "exercises")
-@EntityListeners({ModelBaseListener.class, TenantBaseListener.class})
-@Filter(name = "tenantFilter", condition = "tenant_id = :tenantId")
+@EntityListeners(ModelBaseListener.class)
+// exercises is scoped by the statement inspector (can_access_tenant). A create path that forgets
+// to stamp the tenant fails loudly on the NOT NULL constraint of tenant_id.
 @Grantable(Grant.GRANT_RESOURCE_TYPE.SIMULATION)
 public class Exercise implements GrantableBase, TenantBase {
 
@@ -172,13 +171,6 @@ public class Exercise implements GrantableBase, TenantBase {
   @JsonProperty("exercise_message_footer")
   private String footer = "SIMULATION FOOTER";
 
-  @Getter
-  @Column(name = "exercise_mail_from")
-  @JsonProperty("exercise_mail_from")
-  @Email
-  @NotBlank
-  private String from;
-
   @Pattern(regexp = FROM_NAME_PATTERN, message = FROM_NAME_PATTERN_MESSAGE)
   @Size(max = FROM_NAME_MAX_LENGTH, message = FROM_NAME_SIZE_MESSAGE)
   @Column(name = "exercise_mail_from_name")
@@ -186,7 +178,7 @@ public class Exercise implements GrantableBase, TenantBase {
   private String fromName;
 
   public String getFromName() {
-    return resolveFromName(fromName, from);
+    return resolveFromName(fromName, null);
   }
 
   @Getter

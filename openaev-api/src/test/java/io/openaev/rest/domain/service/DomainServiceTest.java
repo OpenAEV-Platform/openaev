@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Domain;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.domain.DomainService;
@@ -30,15 +29,14 @@ public class DomainServiceTest extends IntegrationTest {
   @Test
   @DisplayName("Upsert DTOs with null parameter should not fail")
   void upsertWithNullShouldNotFail() {
-    Set<Domain> domains = this.domainService.upserts(null, TenantContext.getCurrentTenant());
+    Set<Domain> domains = this.domainService.upserts(null, Tenant.DEFAULT_TENANT_UUID);
     assertTrue(domains.isEmpty());
   }
 
   @Test
   @DisplayName("Upsert entities with null parameter should not fail")
   void upsertEntitiesWithNullShouldNotFail() {
-    Set<Domain> domains =
-        this.domainService.upsertDomainEntities(null, TenantContext.getCurrentTenant());
+    Set<Domain> domains = this.domainService.upsertDomainEntities(null, Tenant.DEFAULT_TENANT_UUID);
     assertTrue(domains.isEmpty());
   }
 
@@ -55,7 +53,7 @@ public class DomainServiceTest extends IntegrationTest {
     }
 
     Set<Domain> upserted =
-        this.domainService.upsertDomainEntities(domains, TenantContext.getCurrentTenant());
+        this.domainService.upsertDomainEntities(domains, Tenant.DEFAULT_TENANT_UUID);
 
     assertThat(upserted).hasSameElementsAs(domains);
   }
@@ -78,7 +76,7 @@ public class DomainServiceTest extends IntegrationTest {
             .collect(Collectors.toSet());
 
     Set<Domain> upserted =
-        this.domainService.upsertDomainEntities(modified, TenantContext.getCurrentTenant());
+        this.domainService.upsertDomainEntities(modified, Tenant.DEFAULT_TENANT_UUID);
 
     assertThat(upserted)
         .hasSameElementsAs(domains.values())
@@ -97,8 +95,7 @@ public class DomainServiceTest extends IntegrationTest {
     Set<Domain> domainsB = Set.of(PresetDomain.getEndpoint());
 
     Set<Domain> domains =
-        this.domainService.mergeDomains(
-            domainsA, domainsB, new Tenant(TenantContext.getCurrentTenant()));
+        this.domainService.mergeDomains(domainsA, domainsB, new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     assertThat(domains)
         .containsExactlyInAnyOrder(PresetDomain.getEndpoint(), PresetDomain.getCloud());
@@ -110,8 +107,7 @@ public class DomainServiceTest extends IntegrationTest {
     Set<Domain> domainsB = Set.of(PresetDomain.getEndpoint());
 
     Set<Domain> domains =
-        this.domainService.mergeDomains(
-            null, domainsB, new Tenant(TenantContext.getCurrentTenant()));
+        this.domainService.mergeDomains(null, domainsB, new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     assertThat(domains).containsExactly(PresetDomain.getEndpoint());
   }
@@ -122,8 +118,7 @@ public class DomainServiceTest extends IntegrationTest {
     Set<Domain> domainsB = Set.of(PresetDomain.getEndpoint());
 
     Set<Domain> domains =
-        this.domainService.mergeDomains(
-            Set.of(), domainsB, new Tenant(TenantContext.getCurrentTenant()));
+        this.domainService.mergeDomains(Set.of(), domainsB, new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     assertThat(domains).containsExactly(PresetDomain.getEndpoint());
   }
@@ -135,8 +130,7 @@ public class DomainServiceTest extends IntegrationTest {
     Set<Domain> domainsB = Set.of(PresetDomain.getEndpoint());
 
     Set<Domain> domains =
-        this.domainService.mergeDomains(
-            domainsA, domainsB, new Tenant(TenantContext.getCurrentTenant()));
+        this.domainService.mergeDomains(domainsA, domainsB, new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     assertThat(domains).containsExactly(PresetDomain.getEndpoint());
   }

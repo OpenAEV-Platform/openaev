@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * Verifies the delayed pass of {@link FindingValueDisplayBackfill}: the findings a pod of the
@@ -28,7 +27,6 @@ import org.springframework.test.context.TestPropertySource;
  * pass only, never to the assertions. {@code findings} is activated on v2 as in production, so the
  * pass's queries go through the inspector.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=findings")
 @DisplayName("Finding value display backfill")
 class FindingValueDisplayBackfillTest extends IntegrationTest {
 
@@ -90,21 +88,13 @@ class FindingValueDisplayBackfillTest extends IntegrationTest {
 
   /** Inserts a Credentials finding the way a pod of the previous version does: no display. */
   private String insertFindingWithoutDisplay(String tenantId, String value) {
-    String injectId = UUID.randomUUID().toString();
-    jdbc.update(
-        "INSERT INTO injects (inject_id, inject_title, inject_created_at, inject_updated_at,"
-            + " inject_depends_duration, inject_all_teams, inject_enabled, tenant_id)"
-            + " VALUES (?, 'backfill inject', now(), now(), 0, false, true, ?)",
-        injectId,
-        tenantId);
     String findingId = UUID.randomUUID().toString();
     jdbc.update(
-        "INSERT INTO findings (finding_id, finding_field, finding_type, finding_value,"
-            + " finding_inject_id, finding_created_at, finding_updated_at, tenant_id)"
-            + " VALUES (?, 'field', 'Credentials', ?, ?, now(), now(), ?)",
+        "INSERT INTO findings (finding_id, finding_type, finding_value, finding_created_at,"
+            + " finding_updated_at, tenant_id)"
+            + " VALUES (?, 'Credentials', ?, now(), now(), ?)",
         findingId,
         value,
-        injectId,
         tenantId);
     return findingId;
   }

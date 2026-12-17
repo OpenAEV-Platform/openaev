@@ -128,6 +128,14 @@
             datasourceTemplate: 'maven',
             versioningTemplate: 'maven',
         },
+        {
+            customType: 'regex',
+            managerFilePatterns: ['/^pom\.xml$/'],
+            matchStrings: ['<glassfish-jaxb\.version>(?<currentValue>.*?)</glassfish-jaxb\.version>'],
+            depNameTemplate: 'org.glassfish.jaxb:jaxb-core',
+            datasourceTemplate: 'maven',
+            versioningTemplate: 'maven',
+        },
         // eslint-plugin-react cannot detect the React version on ESLint 10, so eslint.config.js pins
         // it as major.minor. Tracking it as the react package keeps it in step with the installed
         // React: only major.minor releases are kept, and patches leave the pin unchanged.
@@ -168,12 +176,38 @@
             commitMessagePrefix: '[DANGER]', // patched dependencies: [DANGER] prefix to flag PRs that need manual patch verification
             commitMessageSuffix: '(react-apexcharts has a yarn patch)',
         },
+        // docker.elastic.co publishes no release timestamp, and with minimumReleaseAge set Renovate holds
+        // a release without one as pending for good (minimumReleaseAgeBehaviour: timestamp-required).
+        // No elasticsearch or kibana image PR was opened from 2026-06-03, when minimumReleaseAge came in,
+        // until this rule (#8899).
         {
-            description: 'selectolax >= 1.0.1 makes mkdocs-glightbox drop every doc image (#8602), until blueswen/mkdocs-glightbox#75 is released',
-            matchDepNames: [
-                'selectolax',
+            description: 'docker.elastic.co publishes no release timestamp, so minimumReleaseAge would hold every update as pending',
+            matchPackageNames: [
+                'docker.elastic.co/**',
             ],
-            allowedVersions: '<1.0.1',
+            minimumReleaseAge: null,
+        },
+        // Kibana refuses to start on an older Elasticsearch, so both images move in one PR.
+        // The 8.x Elasticsearch image is left out: it tests the 8 client and has no Kibana.
+        {
+            description: 'Elasticsearch 9 and Kibana images move together',
+            matchPackageNames: [
+                'docker.elastic.co/elasticsearch/elasticsearch',
+                'docker.elastic.co/kibana/kibana',
+            ],
+            matchCurrentVersion: '/^9\\./',
+            groupName: 'elastic stack',
+        },
+        {
+            description: 'openaev-es8-client holds the Elasticsearch 8 client next to the 9 one in openaev-es9-client, so it stays on 8.x (#8900)',
+            matchFileNames: [
+                'openaev-es8-client/pom.xml',
+            ],
+            matchPackageNames: [
+                'co.elastic.clients:elasticsearch-java',
+                'org.elasticsearch.client:elasticsearch-rest-client',
+            ],
+            allowedVersions: '<9',
         },
         // group non-major devDependencies once a week to avoid Renovate noise
         {
@@ -206,6 +240,22 @@
                 'major',
             ],
             dependencyDashboardApproval: true,
+        },
+        // react-final-form 7 needs final-form 5, and react-final-form-arrays 5 needs both, so these majors
+        // cannot land one at a time: on their own, #4565, #4567 and #5758 either failed CI or left the
+        // peer dependencies inconsistent (#8900). Minors still go to the front batch.
+        {
+            description: 'The final-form majors move in one PR',
+            matchDepNames: [
+                'final-form',
+                'final-form-arrays',
+                'react-final-form',
+                'react-final-form-arrays',
+            ],
+            matchUpdateTypes: [
+                'major',
+            ],
+            groupName: 'final-form',
         },
 
         // ── Weekly batches, continued ────────────────────────────────────────────────────────
@@ -412,6 +462,16 @@
                 'axios',
                 'ipaddr.js',
                 '@filigran/chatbot',
+            ],
+            groupName: null,
+        },
+        {
+            description: 'Front dependencies whose last update broke the front tests keep their own PR, so they do not hold the front batch',
+            matchDepNames: [
+                // 4.2.x fails to load in the front unit tests
+                '@uiw/react-md-editor',
+                // 7.92.0: the second Threat Arsenal argument never shows up in the E2E tests
+                'react-hook-form',
             ],
             groupName: null,
         },

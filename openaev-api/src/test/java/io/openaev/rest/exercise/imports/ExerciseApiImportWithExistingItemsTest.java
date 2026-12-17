@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.*;
@@ -87,9 +86,9 @@ public class ExerciseApiImportWithExistingItemsTest extends IntegrationTest {
     }
 
     builtinConnectorRegistration.register(
-        channelInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        channelInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        challengeInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        challengeInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     lessonsQuestionsComposer.reset();
     lessonsCategoryComposer.reset();
@@ -273,7 +272,10 @@ public class ExerciseApiImportWithExistingItemsTest extends IntegrationTest {
     List<Organization> dbOrgs =
         new java.util.ArrayList<>(
             findImportedExerciseFromDb(exerciseWrapper.get().getName()).getTeams().stream()
-                .flatMap(team -> team.getUsers().stream().map(User::getOrganization))
+                .flatMap(
+                    team ->
+                        team.getUsers().stream()
+                            .map(user -> user.organizationOfTenant(Tenant.DEFAULT_TENANT_UUID)))
                 .filter(Objects::nonNull)
                 .toList());
     dbOrgs.addAll(

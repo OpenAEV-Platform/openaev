@@ -176,6 +176,17 @@ public final class JpaUtils {
     return arrayAggOnId((HibernateCriteriaBuilder) cb, join);
   }
 
+  /**
+   * Ids of a collection of the root, read by a correlated subquery: unlike a join, it does not
+   * multiply the rows of the query, so it needs no GROUP BY and runs only for the rows returned.
+   */
+  public static <X> Expression<String[]> collectionIds(
+      CriteriaBuilder cb, CriteriaQuery<?> cq, Root<X> root, String collection) {
+    Subquery<String[]> ids = cq.subquery(String[].class);
+    Join<X, ?> item = ids.correlate(root).join(collection);
+    return ids.select(((HibernateCriteriaBuilder) cb).arrayAgg(null, item.<String>get("id")));
+  }
+
   public static <X, Y> Expression<String[]> createJoinArrayAggOnIdForJoin(
       CriteriaBuilder cb, From<?, ?> from, String attributeName) {
 

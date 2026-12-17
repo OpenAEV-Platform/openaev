@@ -1,5 +1,4 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { FormHelperText } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, useMemo } from 'react';
 import { FormProvider, type SubmitErrorHandler, type SubmitHandler, useForm } from 'react-hook-form';
@@ -14,7 +13,6 @@ import { useFormatter } from '../../../../components/i18n';
 import Loader from '../../../../components/Loader';
 import type { RoleInput } from '../../../../utils/api-types';
 import useCapabilities from '../../../../utils/hooks/useCapabilities';
-import useCapabilityGrants from '../../../../utils/hooks/useCapabilityGrants';
 import CapabilitiesTab from './CapabilitiesTab';
 import { useRoleScope } from './RoleScopeContext';
 
@@ -39,25 +37,15 @@ const RoleForm: FunctionComponent<Props> = ({
   const theme = useTheme();
   const { scope } = useRoleScope();
   const { capabilities, loading } = useCapabilities(scope);
-  const { missingCapabilities } = useCapabilityGrants(capabilities);
 
   const schema = useMemo(
     () =>
       z.object({
         role_name: z.string().min(1, { message: t('Should not be empty') }),
         role_description: z.string().optional(),
-        role_capabilities: z.string().array().superRefine((values, ctx) => {
-          const restricted = missingCapabilities(values);
-          if (restricted.length > 0) {
-            ctx.addIssue({
-              code: 'custom',
-              message: t('The current user must remove the restricted capabilities before saving: {capabilities}',
-                { capabilities: restricted.map(capability => t(capability)).join(', ') }),
-            });
-          }
-        }),
+        role_capabilities: z.string().array(),
       }),
-    [t, missingCapabilities],
+    [t],
   );
 
   type FormInput = z.infer<typeof schema>;
@@ -69,7 +57,7 @@ const RoleForm: FunctionComponent<Props> = ({
   });
 
   const {
-    formState: { errors, isDirty, isSubmitting },
+    formState: { isDirty, isSubmitting },
     handleSubmit,
   } = methods;
 
@@ -132,11 +120,6 @@ const RoleForm: FunctionComponent<Props> = ({
                     capabilities={capabilities}
                   />
                 ))}
-            {errors.role_capabilities && (
-              <FormHelperText error>
-                {errors.role_capabilities.message}
-              </FormHelperText>
-            )}
           </>
         )}
 

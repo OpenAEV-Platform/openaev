@@ -8,8 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.composers.InjectComposer;
@@ -26,7 +26,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -49,7 +48,6 @@ import org.springframework.test.web.servlet.MockMvc;
  * through auto-committed JDBC instead, the same pattern as {@code
  * TenantScopedTransactionIntegrationTest}.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=phishing_results")
 @DisplayName("Hosted public tracking endpoints, no authentication")
 class HostedPublicApiIsolationTest extends IntegrationTest {
 
@@ -88,17 +86,11 @@ class HostedPublicApiIsolationTest extends IntegrationTest {
   }
 
   private Inject persistInject(String tenantId) {
-    String previous = TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return injectComposer.forInject(InjectFixture.getDefaultInject()).persist().get();
-    } finally {
-      if (previous == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previous);
-      }
-    }
+    return injectComposer
+        .forInject(InjectFixture.getDefaultInject())
+        .withTenant(new Tenant(tenantId))
+        .persist()
+        .get();
   }
 
   @Nested
@@ -138,9 +130,9 @@ class HostedPublicApiIsolationTest extends IntegrationTest {
       String token = "tok-submit-" + UUID.randomUUID();
       seedPhishingResultWithLandingPage(tenantB, token, injectB.getId(), landingPageId);
 
-      // markSubmitted's scoped overload runs in its own REQUIRES_NEW transaction too; the returned
-      // result's lazy landingPage is dereferenced here (getRedirectUrl()) after that transaction
-      // has committed, the same detached-proxy shape as GET /page/{token}.
+      // The hosted route opens no transaction of its own: the lookups and markSubmitted's scoped
+      // overload each run in their own REQUIRES_NEW transaction, one after the other, and the
+      // landing page is read after those transactions have committed, as on GET /page/{token}.
       mvc.perform(
               post(HOSTED_URI + "/s/{token}", token)
                   .contentType(MediaType.APPLICATION_JSON)
@@ -158,21 +150,14 @@ class HostedPublicApiIsolationTest extends IntegrationTest {
   class Open {
 
     @Test
-    @DisplayName(
-        "given a valid token for tenant B, should attribute the open to that token's tenant")
-    void given_validTokenForTenantB_should_attributeTheOpenToThatTokensTenant() throws Exception {
-      // This is a write-attribution assertion, not an isolation one: the token is globally unique
-      // and the route recovers its owning tenant from the token before any scoped work, so it holds
-      // whether phishing_results is tenant-active or not. The isolation case, a scope naming a
-      // different tenant than the token's, is in PhishingResultTenantScopeTest.
+    @DisplayName("given a valid token, should return the pixel and not mark the email opened")
+    void given_validToken_should_returnPixelAndNotMarkOpened() throws Exception {
+      // A loaded image is not an open: mail scanners load it too. Only the landing page's
+      // interaction confirmation marks the email opened.
       mvc.perform(get(HOSTED_URI + "/o/{token}", tokenB)).andExpect(status().isOk());
 
-      assertThat(openedAt(tokenB))
-          .as("the tracking write must land on the token's own tenant row")
-          .isNotNull();
-      assertThat(openedAt(tokenA))
-          .as("an anonymous open on B's token must never mark A's row")
-          .isNull();
+      assertThat(openedAt(tokenB)).isNull();
+      assertThat(openedAt(tokenA)).isNull();
     }
 
     @Test
@@ -182,6 +167,33 @@ class HostedPublicApiIsolationTest extends IntegrationTest {
 
       assertThat(openedAt(tokenA)).isNull();
       assertThat(openedAt(tokenB)).isNull();
+    }
+  }
+
+  @Nested
+  @DisplayName("POST /api/hosted/confirm/{token}")
+  class Confirm {
+
+    @Test
+    @DisplayName(
+        "given a valid token for tenant B, should attribute the open to that token's tenant")
+    void given_validTokenForTenantB_should_attributeTheOpenToThatTokensTenant() throws Exception {
+      // This is a write-attribution assertion, not an isolation one: the token is globally unique
+      // and the route recovers its owning tenant from the token before any scoped work, so it holds
+      // whether phishing_results is tenant-active or not. The isolation case, a scope naming a
+      // different tenant than the token's, is in PhishingResultTenantScopeTest.
+      mvc.perform(
+              post(HOSTED_URI + "/confirm/{token}", tokenB)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"dwell_ms\":2300,\"webdriver\":false}"))
+          .andExpect(status().isNoContent());
+
+      assertThat(openedAt(tokenB))
+          .as("the tracking write must land on the token's own tenant row")
+          .isNotNull();
+      assertThat(openedAt(tokenA))
+          .as("an anonymous confirmation on B's token must never mark A's row")
+          .isNull();
     }
   }
 

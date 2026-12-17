@@ -26,11 +26,8 @@ import org.hibernate.annotations.UuidGenerator;
  * template). Built-in notifiers ("User interface", "Default mailer") are seeded per tenant and are
  * read-only.
  *
- * <p>Fully on v2 tenant isolation: reads are scoped by {@code TenantStatementInspector} and writes
- * are attributed explicitly through {@code TenantWriteScopeResolver}. The v1 {@code @Filter} and
- * {@code TenantBaseListener} must NOT come back - the filter would AND with the inspector's
- * predicate and hide rows, and the listener would silently re-attribute writes from the ambient
- * {@code TenantContext}, masking a missing scope instead of failing closed.
+ * <p>Reads are scoped by {@code TenantStatementInspector} and writes are attributed explicitly
+ * through {@code TenantWriteScopeResolver}.
  */
 @Entity
 @Getter

@@ -20,9 +20,8 @@ import org.hibernate.annotations.UuidGenerator;
  * subject/body, optional sender identity override and a tracking-pixel toggle. Sent through the
  * platform's global SMTP by the internal phishing injector.
  *
- * <p>This entity is fully switched to v2 tenant isolation (statement inspector + {@code
- * can_access_tenant}). Keep the v1 {@code @Filter} and {@code TenantBaseListener} removed to avoid
- * mixed isolation/write-attribution modes; every create path stamps {@code tenant} explicitly.
+ * <p>This entity is scoped by the statement inspector ({@code can_access_tenant}); every create
+ * path stamps {@code tenant} explicitly.
  */
 @Getter
 @Setter

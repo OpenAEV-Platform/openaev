@@ -1,6 +1,7 @@
 package io.openaev.utils.fixtures.composers;
 
 import io.openaev.database.model.Channel;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ChannelRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -9,11 +10,16 @@ import org.springframework.stereotype.Component;
 public class ChannelComposer extends ComposerBase<Channel> {
   @Autowired private ChannelRepository channelRepository;
 
-  public class Composer extends InnerComposerBase<Channel> {
+  public class Composer extends TenantInnerComposerBase<Channel> {
     private final Channel channel;
 
     public Composer(Channel channel) {
       this.channel = channel;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     @Override

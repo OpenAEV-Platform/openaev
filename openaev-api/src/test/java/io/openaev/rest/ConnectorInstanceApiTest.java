@@ -22,8 +22,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.database.repository.ConnectorInstanceLogRepository;
 import io.openaev.database.repository.ConnectorInstanceRepository;
@@ -61,7 +63,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,7 +70,6 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.tenant.active-tables=connector_instances")
 @DisplayName("Connector Instance API Integration Tests")
 public class ConnectorInstanceApiTest extends IntegrationTest {
 
@@ -87,6 +87,16 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
   @MockitoBean private CatalogConnectorPrivilegeService catalogConnectorPrivilegeService;
 
   @Autowired private PlatformSettingsService platformSettingsService;
+  @Autowired private TenantScopedTransaction tenantScopedTransaction;
+
+  /**
+   * The composer registration is a platform row, which only a platform-write transaction writes.
+   */
+  private void saveComposerSettings(Map<String, String> composerSettings) {
+    tenantScopedTransaction.setPlatformWriteOnCurrentTransaction();
+    platformSettingsService.saveSettings(composerSettings);
+  }
+
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
   @MockitoBean private XtmComposerEncryptionService xtmComposerEncryptionService;
 
@@ -117,9 +127,16 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
 
   private ConnectorInstancePersisted getConnectorInstance(
       CatalogConnector catalogConnector, Set<ConnectorInstanceConfiguration> configurationsValues) {
+    return getConnectorInstance(Tenant.DEFAULT_TENANT_UUID, catalogConnector, configurationsValues);
+  }
+
+  private ConnectorInstancePersisted getConnectorInstance(
+      String tenantId,
+      CatalogConnector catalogConnector,
+      Set<ConnectorInstanceConfiguration> configurationsValues) {
     ConnectorInstanceComposer.Composer builder =
         connectorInstanceComposer
-            .forConnectorInstance(createDefaultConnectorInstance())
+            .forConnectorInstance(createDefaultConnectorInstance(tenantId))
             .withCatalogConnector(catalogConnectorComposer.forCatalogConnector(catalogConnector));
     for (ConnectorInstanceConfiguration configValue : configurationsValues) {
       builder =
@@ -198,7 +215,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(
           XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(),
           Instant.now().minus(3, ChronoUnit.HOURS).toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
       mvc.perform(
               post(tenantUri(TENANT_CONNECTOR_INSTANCE_URI))
                   .content(asJsonString(input))
@@ -218,7 +235,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
     void givenExistingInstance_creatingAnotherInstance_shouldSucceed() throws Exception {
       when(enterpriseEditionService.isLicenseActive(any())).thenReturn(true);
       when(xtmComposerEncryptionService.encrypt(any())).thenReturn("fake-encrypted-value");
-      when(catalogConnectorPrivilegeService.getOrCreateToken(anyString()))
+      when(catalogConnectorPrivilegeService.getOrCreateToken(any(TxCtx.class), anyString()))
           .thenReturn("fake-token-value");
 
       CatalogConnectorConfiguration confDef1 =
@@ -235,7 +252,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(XTM_COMPOSER_ID.key(), "composer-id-test");
       composerSettings.put(XTM_COMPOSER_VERSION.key(), "composer-version-test");
       composerSettings.put(XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(), Instant.now().toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
 
       // -- Create first instance --
       CreateConnectorInstanceInput input1 = new CreateConnectorInstanceInput();
@@ -290,7 +307,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
         throws Exception {
       when(enterpriseEditionService.isLicenseActive(any())).thenReturn(true);
       when(xtmComposerEncryptionService.encrypt(any())).thenReturn("fake-encrypted-value");
-      when(catalogConnectorPrivilegeService.getOrCreateToken(anyString()))
+      when(catalogConnectorPrivilegeService.getOrCreateToken(any(TxCtx.class), anyString()))
           .thenReturn("fake-token-value");
 
       CatalogConnectorConfiguration confDef1 =
@@ -321,7 +338,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(XTM_COMPOSER_ID.key(), "composer-id-test");
       composerSettings.put(XTM_COMPOSER_VERSION.key(), "composer-version-test");
       composerSettings.put(XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(), Instant.now().toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
 
       CreateConnectorInstanceInput input = new CreateConnectorInstanceInput();
       input.setCatalogConnectorId(catalogConnector.getId());
@@ -390,7 +407,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(XTM_COMPOSER_ID.key(), "composer-id-test");
       composerSettings.put(XTM_COMPOSER_VERSION.key(), "composer-version-test");
       composerSettings.put(XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(), Instant.now().toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
 
       String fakeCollectorId = "non-existent-collector-id";
       CreateConnectorInstanceInput input = new CreateConnectorInstanceInput();
@@ -427,7 +444,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
     void should_successfullyCreateConnectorInstance() throws Exception {
       when(enterpriseEditionService.isLicenseActive(any())).thenReturn(true);
       when(xtmComposerEncryptionService.encrypt(any())).thenReturn("fake-encrypted-value");
-      when(catalogConnectorPrivilegeService.getOrCreateToken(anyString()))
+      when(catalogConnectorPrivilegeService.getOrCreateToken(any(TxCtx.class), anyString()))
           .thenReturn("fake-token-value");
 
       Set<String> enumList = Set.of("info", "debug", "warn");
@@ -462,7 +479,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(XTM_COMPOSER_ID.key(), "composer-id-test");
       composerSettings.put(XTM_COMPOSER_VERSION.key(), "composer-version-test");
       composerSettings.put(XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(), Instant.now().toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
 
       CreateConnectorInstanceInput input = new CreateConnectorInstanceInput();
       input.setCatalogConnectorId(catalogConnector.getId());
@@ -628,7 +645,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       executor.setType(catalogConnector.getSlug());
       executor.setCreatedAt(Instant.now());
       executor.setUpdatedAt(STOPPED_PINGING);
-      executor.setTenantId(TenantContext.getCurrentTenant());
+      executor.setTenantId(Tenant.DEFAULT_TENANT_UUID);
       executorComposer.forExecutor(executor).persist();
 
       ConnectorInstanceConfiguration executorIdConfig =
@@ -694,7 +711,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       assertFalse(connectorInstanceRepository.findById(connectorInstance.getId()).isPresent());
       assertFalse(
           injectorRepository
-              .findByIdAndTenantId(injector.getId(), TenantContext.getCurrentTenant())
+              .findByIdAndTenantId(injector.getId(), Tenant.DEFAULT_TENANT_UUID)
               .isPresent());
     }
 
@@ -796,7 +813,11 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
   void givenId_shouldRetrievedConnectorInstance() throws Exception {
     CatalogConnector catalogConnector = getCatalogConnector();
     getConnectorInstance(catalogConnector, new HashSet<>());
-    ConnectorInstance instance2 = getConnectorInstance(catalogConnector, new HashSet<>());
+    ConnectorInstancePersisted instance2 = getConnectorInstance(catalogConnector, new HashSet<>());
+    instance2.setStartedAt(Instant.now().truncatedTo(ChronoUnit.SECONDS));
+    instance2.setRestartCount(3);
+    instance2.setInRebootLoop(true);
+    connectorInstanceRepository.save(instance2);
     String response =
         mvc.perform(
                 get(CONNECTOR_INSTANCE_URI + "/" + instance2.getId())
@@ -814,6 +835,34 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
     assertThatJson(response)
         .inPath("$.connector_instance_requested_status")
         .isEqualTo(instance2.getRequestedStatus());
+    // The container state the composer reports, and the image it deploys, are part of the read
+    assertThatJson(response).inPath("$.connector_image").isEqualTo("openaev/new-collector:0.0.0");
+    assertThatJson(response).inPath("$.connector_instance_started_at").isPresent();
+    assertThatJson(response).inPath("$.connector_instance_restart_count").isEqualTo(3);
+    assertThatJson(response).inPath("$.connector_instance_is_in_reboot_loop").isEqualTo(true);
+    // No digest reported yet: the field is absent, not null
+    assertThatJson(response).inPath("$.connector_instance_image_digest").isAbsent();
+  }
+
+  @Test
+  @DisplayName("Given a reported image digest should expose it in the connector instance read")
+  void givenReportedImageDigest_shouldExposeItInTheRead() throws Exception {
+    CatalogConnector catalogConnector = getCatalogConnector();
+    ConnectorInstancePersisted instance = getConnectorInstance(catalogConnector, new HashSet<>());
+    String digest = "sha256:" + "b".repeat(64);
+    instance.setImageDigest(digest);
+    connectorInstanceRepository.save(instance);
+    String response =
+        mvc.perform(
+                get(CONNECTOR_INSTANCE_URI + "/" + instance.getId())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThatJson(response).inPath("$.connector_instance_image_digest").isEqualTo(digest);
   }
 
   @Test
@@ -970,7 +1019,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(
           XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(),
           Instant.now().minus(3, ChronoUnit.HOURS).toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
       mvc.perform(
               put(CONNECTOR_INSTANCE_URI + "/" + instance.getId() + "/configurations")
                   .content(asJsonString(input))
@@ -1019,7 +1068,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(XTM_COMPOSER_ID.key(), "composer-id-test");
       composerSettings.put(XTM_COMPOSER_VERSION.key(), "composer-version-test");
       composerSettings.put(XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(), Instant.now().toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
 
       CreateConnectorInstanceInput input = new CreateConnectorInstanceInput();
       input.setCatalogConnectorId(connectorInstance.getCatalogConnector().getId());
@@ -1156,7 +1205,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(
           XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(),
           Instant.now().minus(3, ChronoUnit.HOURS).toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
 
       mvc.perform(
               put(CONNECTOR_INSTANCE_URI + "/" + connectorInstance.getId() + "/requested-status")
@@ -1187,7 +1236,7 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
       composerSettings.put(XTM_COMPOSER_ID.key(), "composer-id-test");
       composerSettings.put(XTM_COMPOSER_VERSION.key(), "composer-version-test");
       composerSettings.put(XTM_COMPOSER_LAST_CONNECTIVITY_CHECK.key(), Instant.now().toString());
-      platformSettingsService.saveSettings(composerSettings);
+      saveComposerSettings(composerSettings);
 
       String response =
           mvc.perform(
@@ -1289,11 +1338,8 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
         .containsExactlyInAnyOrderElementsOf(List.of("log 3"));
   }
 
-  // The test classpath's application.properties ships an empty
-  // openaev.tenant.active-tables, so IntegrationTest-based API tests never exercise the v2
-  // inspector's rewrite by default. Activate connector_instances explicitly here so the
-  // Tenant Isolation nested tests' cross-tenant assertions actually go through
-  // TenantStatementInspector instead of silently passing on an unscoped read.
+  // connector_instances is gated like every tenant table, so the cross-tenant assertions below
+  // go through TenantStatementInspector.
   @Nested
   @DisplayName("Tenant Isolation")
   @WithMockUser
@@ -1311,10 +1357,9 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCapabilities(
               "Tenant Y", Set.of(Capability.ACCESS_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
-          getConnectorInstance(catalogConnector, new HashSet<>());
+          getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());
 
       entityManager.flush();
       entityManager.clear();
@@ -1340,10 +1385,9 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
               "Tenant X",
               Set.of(Capability.ACCESS_TENANT_SETTINGS, Capability.MANAGE_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
-          getConnectorInstance(catalogConnector, new HashSet<>());
+          getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());
 
       entityManager.flush();
       entityManager.clear();
@@ -1380,10 +1424,9 @@ public class ConnectorInstanceApiTest extends IntegrationTest {
           tenantIsolationHelper.createTenantWithCapabilities(
               "Tenant Y", Set.of(Capability.ACCESS_TENANT_SETTINGS));
 
-      tenantIsolationHelper.switchToTenant(tenantX.getId(), entityManager);
       CatalogConnector catalogConnector = getCatalogConnector();
       ConnectorInstancePersisted connectorInstance =
-          getConnectorInstance(catalogConnector, new HashSet<>());
+          getConnectorInstance(tenantX.getId(), catalogConnector, new HashSet<>());
 
       entityManager.flush();
       entityManager.clear();

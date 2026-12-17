@@ -1,213 +1,142 @@
 package io.openaev.service.payload;
 
-import static java.time.Instant.now;
-
-import io.openaev.database.model.ContentRevocation;
-import io.openaev.database.model.ContentType;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Payload;
-import io.openaev.database.repository.ContentRevocationRepository;
-import io.openaev.notification.content.ContentNotificationEvents.PayloadRevocationChanged;
+import io.openaev.database.model.payload.PayloadRevocation;
+import io.openaev.database.repository.PayloadRevocationRepository;
 import io.openaev.rest.exception.AlreadyExistingException;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.payload.service.PayloadService;
 import io.openaev.service.UserService;
-import io.openaev.service.content.ContentHistoryService;
+import io.openaev.service.catalog.payload.CatalogPayloadStatuses;
 import java.util.Collection;
-import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Payload revocations: the revocation list for every tenant, and tenant revocations (F34). */
+/** Payload versions revoked in a tenant, by a tenant admin or by the catalogue, and lifted. */
 @Service
 @RequiredArgsConstructor
-@Transactional(rollbackFor = Exception.class)
 public class PayloadRevocationService {
 
-  private final ContentRevocationRepository contentRevocationRepository;
-  private final PayloadVersionService payloadVersionService;
-  private final RevokedPayloadCache revokedPayloadCache;
-  private final ContentHistoryService contentHistoryService;
+  public static final String ALREADY_REVOKED = "This payload version is already revoked";
+  public static final String NOT_REVOKED = "This payload version is not revoked";
+  public static final String LIFT_REFUSED = "Revoked by Filigran: cannot be lifted";
+
+  private final PayloadService payloadService;
+  private final PayloadRevocationRepository payloadRevocationRepository;
   private final UserService userService;
-  private final ApplicationEventPublisher eventPublisher;
-
-  // -- LIST --
-
-  /** The only revocation check: execution, launch and pickers go through it. */
-  @Transactional(readOnly = true)
-  public boolean isRevoked(Payload payload) {
-    return revoked(payload);
-  }
-
-  private boolean revoked(Payload payload) {
-    return !payloadVersionService.revokedIds(List.of(payload)).isEmpty();
-  }
-
-  /** For health checks: may lag a revocation made on another server by up to 30 seconds. */
-  @Transactional(readOnly = true)
-  public boolean isRevokedCached(Payload payload) {
-    return revokedPayloadCache.isRevoked(
-        payload.getTenant().getId(), payload.getId(), () -> revoked(payload));
-  }
-
-  /** For health checks, in one query; the answers fill the cache for the per-inject checks. */
-  @Transactional(readOnly = true)
-  public boolean anyRevoked(Collection<Payload> payloads) {
-    Set<String> revoked = payloadVersionService.revokedIds(payloads);
-    payloads.forEach(
-        payload ->
-            revokedPayloadCache.put(
-                payload.getTenant().getId(), payload.getId(), revoked.contains(payload.getId())));
-    return !revoked.isEmpty();
-  }
-
-  /** Why the inject cannot run when its payload is revoked; empty when it may run. */
-  @Transactional(readOnly = true)
-  public Optional<String> revocationMessage(Inject inject) {
-    return inject
-        .getPayload()
-        .filter(this::revoked)
-        .map(
-            payload ->
-                "Payload revoked: "
-                    + activeRevocation(payload)
-                        .map(ContentRevocation::getReason)
-                        .orElse("no reason given"));
-  }
-
-  @Transactional(readOnly = true)
-  public Set<String> revokedIds(Collection<Payload> payloads) {
-    return payloadVersionService.revokedIds(payloads);
-  }
-
-  @Transactional(readOnly = true)
-  public Set<String> revokedIdsAmong(Collection<String> payloadIds) {
-    if (payloadIds.isEmpty()) {
-      return Set.of();
-    }
-    return payloadVersionService.revokedIds(payloadVersionService.findAllById(payloadIds));
-  }
-
-  /** Revoked by its tenant, so the tenant can lift it; a list's revocation is lifted by a list. */
-  @Transactional(readOnly = true)
-  public boolean isRevokedInTenant(Payload payload) {
-    return contentRevocationRepository
-        .findActiveByPayload(payload.getId(), payload.getTenant().getId())
-        .isPresent();
-  }
-
-  /** The active revocation of a payload: its tenant's first, else the revocation list's. */
-  @Transactional(readOnly = true)
-  public Optional<ContentRevocation> findActive(String payloadId) {
-    return activeRevocation(payload(payloadId));
-  }
-
-  private Optional<ContentRevocation> activeRevocation(Payload payload) {
-    Optional<ContentRevocation> own = payloadVersionService.findActiveRevocation(payload);
-    if (own.isPresent() || !payload.getIdentity().isVariant() || payload.getOriginId() == null) {
-      return own;
-    }
-    // A variant version that is revoked without a revocation of its own inherits its base's.
-    return revoked(payload)
-        ? payloadVersionService.findActiveRevocation(payload(payload.getOriginId()))
-        : Optional.empty();
-  }
+  private final CatalogPayloadStatuses catalogPayloadStatuses;
 
   // -- CREATE --
 
-  /** What a repository's revocation lists did to this payload, lifted entries included. */
-  @Transactional(readOnly = true)
-  public List<ContentRevocation> findRepositoryRevocations(String repository, String externalId) {
-    return contentRevocationRepository.findAllByTypeAndRepositoryAndExternalIdAndTenantIsNull(
-        ContentType.PAYLOAD, repository, externalId);
+  @Transactional(rollbackFor = Exception.class)
+  public void revoke(TxCtx ctx, String tenantId, String payloadId, String reason) {
+    Payload payload = payloadService.payload(tenantId, payloadId);
+    if (isRevoked(tenantId, payloadId)) {
+      throw new AlreadyExistingException(ALREADY_REVOKED);
+    }
+    payloadRevocationRepository.save(
+        PayloadRevocation.byAdmin(payload, reason, userService.currentUserOrNull()));
   }
 
-  /** Revokes a payload in its tenant; any payload, managed version or local one. */
-  public ContentRevocation revoke(String payloadId, String reason) {
-    Payload payload = payload(payloadId);
-    if (revoked(payload)) {
-      throw new AlreadyExistingException("Payload already revoked: " + payloadId);
-    }
-    ContentRevocation revocation = new ContentRevocation();
-    revocation.setType(ContentType.PAYLOAD);
-    revocation.setPayload(payload);
-    revocation.setReason(reason);
-    revocation.setRevokedBy(userService.currentUser());
-    revocation.setTenant(payload.getTenant());
-    revocation.setPayloadPreviousStatus(payload.getStatus());
-    revocation = contentRevocationRepository.save(revocation);
-    payloadVersionService.setStatus(payload, Payload.PAYLOAD_STATUS.REVOKED);
-    refreshLatestWithVariants(payload);
-    contentHistoryService.payloadRevoked(payload, reason);
-    eventPublisher.publishEvent(
-        new PayloadRevocationChanged(payload.getTenant().getId(), payload.getId(), true, reason));
-    return revocation;
+  // -- READ --
+
+  public PayloadRevocation revocation(String tenantId, String payloadId) {
+    return payloadRevocationRepository
+        .findByTenantIdAndPayloadId(tenantId, payloadId)
+        .orElseThrow(() -> new ElementNotFoundException(NOT_REVOKED));
+  }
+
+  public boolean isRevoked(String tenantId, String payloadId) {
+    return payloadRevocationRepository.existsByTenantIdAndPayloadId(tenantId, payloadId);
+  }
+
+  /** The revocations of these payload versions in the tenant, by payload id. */
+  public Map<String, PayloadRevocation> revocations(String tenantId, Collection<Payload> payloads) {
+    return payloadRevocationRepository
+        .findAllByTenantIdAndPayloadIdIn(tenantId, payloads.stream().map(Payload::getId).toList())
+        .stream()
+        .collect(Collectors.toMap(r -> r.getPayload().getId(), Function.identity()));
+  }
+
+  // -- EXECUTION --
+
+  /** Why the inject must not run: the payload version it runs is revoked in its tenant. */
+  public Optional<String> refusal(Inject inject) {
+    return inject
+        .getPayload()
+        .flatMap(
+            payload ->
+                payloadRevocationRepository.findByTenantIdAndPayloadId(
+                    payload.getTenant().getId(), payload.getId()))
+        .map(revocation -> "Payload revoked: " + revocation.getReason());
+  }
+
+  /** A disabled inject never runs, so only the enabled ones count. */
+  @Transactional(readOnly = true)
+  public boolean anyRevoked(Collection<Inject> injects) {
+    return injects.stream()
+        .filter(Inject::isEnabled)
+        .flatMap(inject -> inject.getPayload().stream())
+        .collect(
+            Collectors.groupingBy(
+                payload -> payload.getTenant().getId(),
+                Collectors.mapping(Payload::getId, Collectors.toSet())))
+        .entrySet()
+        .stream()
+        .anyMatch(
+            tenantPayloads ->
+                payloadRevocationRepository.existsByTenantIdAndPayloadIdIn(
+                    tenantPayloads.getKey(), tenantPayloads.getValue()));
   }
 
   /**
-   * Frees one variant version from the revocation it inherits from its base, with a reason. The
-   * lift is tied to that base revocation: a later revocation of the base applies again.
+   * Same answer as {@link #anyRevoked} for the injects of a simulation, without loading them: a
+   * disabled inject never runs, and a version counts as revoked in its own tenant.
    */
-  public ContentRevocation liftInherited(String variantPayloadId, String reason) {
-    Payload variant = payload(variantPayloadId);
-    if (!variant.getIdentity().isVariant() || variant.getOriginId() == null) {
-      throw new BadRequestException("Only a customized payload inherits a revocation");
-    }
-    ContentRevocation baseRevocation =
-        payloadVersionService
-            .findActiveRevocation(payload(variant.getOriginId()))
-            .orElseThrow(() -> new BadRequestException("Its catalogue base is not revoked"));
-    ContentRevocation lift = new ContentRevocation();
-    lift.setType(ContentType.PAYLOAD);
-    lift.setPayload(variant);
-    lift.setReason(reason);
-    lift.setRevokedBy(userService.currentUser());
-    lift.setTenant(variant.getTenant());
-    lift.setLiftsRevocationId(baseRevocation.getId());
-    lift = contentRevocationRepository.save(lift);
-    payloadVersionService.refreshLatest(variant);
-    contentHistoryService.payloadRevocationLifted(variant, reason);
-    eventPublisher.publishEvent(
-        new PayloadRevocationChanged(variant.getTenant().getId(), variant.getId(), false, reason));
-    return lift;
+  @Transactional(readOnly = true)
+  public boolean anyRevokedInSimulation(String simulationId) {
+    return payloadRevocationRepository.existsForEnabledInjectOfSimulation(simulationId);
   }
 
-  // Variants inherit the revocation of their base: their latest pointer moves with it.
-  private void refreshLatestWithVariants(Payload payload) {
-    payloadVersionService.refreshLatest(payload);
-    if (payload.isManaged()) {
-      payloadVersionService
-          .findVariantsOf(payload.getIdentity())
-          .forEach(payloadVersionService::refreshLatest);
+  // -- CATALOGUE --
+
+  /**
+   * Revokes the installed versions the catalogue revokes, and lifts its own once it clears them.
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void applyCatalogueRevocations(TxCtx ctx, String tenantId) {
+    CatalogPayloadStatuses.Snapshot catalogue = catalogPayloadStatuses.current();
+    Map<String, PayloadRevocation> revocations =
+        payloadRevocationRepository.findAllByTenantId(tenantId).stream()
+            .collect(Collectors.toMap(r -> r.getPayload().getId(), Function.identity()));
+    for (String externalId : catalogue.revokedExternalIds()) {
+      payloadService.versions(tenantId, externalId).stream()
+          .filter(catalogue::revokes)
+          .filter(payload -> !revocations.containsKey(payload.getId()))
+          .forEach(
+              payload -> payloadRevocationRepository.save(PayloadRevocation.byCatalogue(payload)));
     }
+    revocations.values().stream()
+        .filter(PayloadRevocation::isByCatalogue)
+        .filter(revocation -> catalogue.clears(revocation.getPayload()))
+        .forEach(payloadRevocationRepository::delete);
   }
 
   // -- DELETE --
 
-  /** Lifts the tenant's revocation; a revocation from the list is lifted by a newer list only. */
-  public void lift(String payloadId) {
-    Payload payload = payload(payloadId);
-    ContentRevocation revocation =
-        contentRevocationRepository
-            .findActiveByPayload(payload.getId(), payload.getTenant().getId())
-            .orElseThrow(() -> new ElementNotFoundException("No tenant revocation: " + payloadId));
-    revocation.setLiftedAt(now());
-    contentRevocationRepository.save(revocation);
-    payloadVersionService.setStatus(
-        payload,
-        Optional.ofNullable(revocation.getPayloadPreviousStatus())
-            .orElse(Payload.PAYLOAD_STATUS.UNVERIFIED));
-    refreshLatestWithVariants(payload);
-    contentHistoryService.payloadRevocationLifted(payload);
-    eventPublisher.publishEvent(
-        new PayloadRevocationChanged(payload.getTenant().getId(), payload.getId(), false, null));
-  }
-
-  private Payload payload(String payloadId) {
-    return payloadVersionService.findById(payloadId);
+  @Transactional(rollbackFor = Exception.class)
+  public void lift(TxCtx ctx, String tenantId, String payloadId) {
+    if (catalogPayloadStatuses.current().revokes(payloadService.payload(tenantId, payloadId))) {
+      throw new BadRequestException(LIFT_REFUSED);
+    }
+    payloadRevocationRepository.delete(revocation(tenantId, payloadId));
   }
 }

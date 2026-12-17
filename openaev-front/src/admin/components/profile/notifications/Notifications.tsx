@@ -29,7 +29,7 @@ import ToolBar from '../../common/ToolBar';
 import NotificationCenterTabs from '../NotificationCenterTabs';
 import DigestNotificationDialog from './DigestNotificationDialog';
 import NotificationOperationChip from './NotificationOperationChip';
-import { eventLinkState, eventsOf, eventUrl, getFirstOperation, operationIcon } from './notificationUtils';
+import { displayMessage, eventsOf, eventUrl, getFirstOperation, opensDetails, operationIcon } from './notificationUtils';
 
 const useStyles = makeStyles()(() => ({
   itemHead: { textTransform: 'uppercase' },
@@ -119,13 +119,6 @@ const Notifications = () => {
     });
   };
 
-  // Opening a notification reads it, as in OpenCTI.
-  const markRead = (notification: NotificationOutput) => {
-    if (!notification.notification_is_read) {
-      onToggleRead(notification);
-    }
-  };
-
   const onDelete = (notification: NotificationOutput) => {
     deleteNotification(notification.notification_id).then(() => {
       setNotifications(notifications.filter(existing => existing.notification_id !== notification.notification_id));
@@ -142,19 +135,25 @@ const Notifications = () => {
     });
   };
 
-  // Digests open the details dialog; single-event notifications are real
+  // Digests and sync alerts open the details dialog; other notifications are real
   // router links to the entity that triggered them (ctrl/cmd+click friendly),
   // deleted entities are not navigable.
   const rowUrl = (notification: NotificationOutput): string | null => {
-    if (notification.notification_type === 'DIGEST') {
+    if (opensDetails(notification)) {
       return null;
     }
     return eventUrl(eventsOf(notification).at(0)) ?? null;
   };
 
   const isRowClickable = (notification: NotificationOutput) => (
-    notification.notification_type === 'DIGEST' || rowUrl(notification) !== null
+    opensDetails(notification) || rowUrl(notification) !== null
   );
+
+  const markRead = (notification: NotificationOutput) => {
+    if (!notification.notification_is_read) {
+      onToggleRead(notification);
+    }
+  };
 
   // Headers
   const headers = [
@@ -175,7 +174,7 @@ const Notifications = () => {
         if (notification.notification_type === 'DIGEST') {
           return <em>{t('Digest with {count} events', { count: String(events.length) })}</em>;
         }
-        const message = events.at(0)?.message ?? '-';
+        const message = displayMessage(events.at(0)?.message).split('\n')[0];
         return (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -360,12 +359,11 @@ const Notifications = () => {
                       ? {
                           component: Link,
                           to: url,
-                          state: eventLinkState(eventsOf(notification).at(0)),
                           onClick: () => markRead(notification),
                         }
                       : {
                           onClick: () => {
-                            if (notification.notification_type === 'DIGEST') {
+                            if (opensDetails(notification)) {
                               markRead(notification);
                               setDigestToOpen(notification);
                             }

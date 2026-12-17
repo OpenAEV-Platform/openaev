@@ -6,12 +6,13 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type EsSeries } from '../../../utils/api-types';
+import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
 
-const { mockCan, mockDispatch, adHocSeriesMock, gridMountSpy } = vi.hoisted(() => ({
-  mockCan: vi.fn((_action: string, _subject: string) => true),
+const { mockDispatch, adHocSeriesMock, gridMountSpy, mockCan } = vi.hoisted(() => ({
   mockDispatch: vi.fn(),
   adHocSeriesMock: vi.fn(),
   gridMountSpy: vi.fn(),
+  mockCan: vi.fn(() => true),
 }));
 
 vi.mock('../../../components/i18n', () => ({
@@ -26,6 +27,12 @@ vi.mock('../../../components/i18n', () => ({
 vi.mock('usehooks-ts', () => ({ useLocalStorage: (_key: string, initialValue: unknown) => useState(initialValue) }));
 
 vi.mock('../../../utils/hooks', () => ({ useAppDispatch: () => mockDispatch }));
+
+// The feature flags are read from the store, which these tests do not mount.
+vi.mock(import('../../../utils/utils'), async importOriginal => ({
+  ...await importOriginal(),
+  useIsFeatureEnabled: () => false,
+}));
 
 vi.mock('../../../utils/hooks/useDataLoader', () => ({
   default: (loader: () => void) => {
@@ -84,8 +91,6 @@ const probeResponse = (value: number): { data: EsSeries[] } => ({
 describe('DefaultHomeDashboard first load (#7599)', () => {
   beforeEach(() => {
     mockDispatch.mockClear();
-    mockCan.mockReset();
-    mockCan.mockReturnValue(true);
     adHocSeriesMock.mockReset();
     gridMountSpy.mockClear();
   });
@@ -158,29 +163,33 @@ describe('DefaultHomeDashboard first load (#7599)', () => {
     expect(await screen.findByTestId('dashboard-grid')).toBeDefined();
     expect(gridMountSpy).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('does not fetch security platforms without "Access security platforms" (no "Access denied" toast)', async () => {
-    // Arrange
-    mockCan.mockImplementation((_action: string, subject: string) => subject !== 'SECURITY_PLATFORMS');
+describe('DefaultHomeDashboard security platforms loading (#9813)', () => {
+  beforeEach(() => {
+    mockDispatch.mockClear();
+    mockCan.mockClear();
+    adHocSeriesMock.mockReset();
     adHocSeriesMock.mockResolvedValue(probeResponse(0));
-
-    // Act
-    renderDashboard();
-    await act(async () => {});
-
-    // Assert
-    expect(mockDispatch).not.toHaveBeenCalledWith({ type: 'fetchSecurityPlatforms' });
   });
 
-  it('fetches security platforms with "Access security platforms"', async () => {
-    // Arrange
-    adHocSeriesMock.mockResolvedValue(probeResponse(0));
+  afterEach(() => {
+    cleanup();
+    mockCan.mockReturnValue(true);
+  });
 
-    // Act
-    renderDashboard();
-    await act(async () => {});
+  describe.each([true, false])('when the user can access security platforms: %s', (canAccess) => {
+    it('loads the security platforms only then', async () => {
+      // Arrange
+      mockCan.mockReturnValue(canAccess);
 
-    // Assert
-    expect(mockDispatch).toHaveBeenCalledWith({ type: 'fetchSecurityPlatforms' });
+      // Act
+      renderDashboard();
+      await act(async () => {});
+
+      // Assert
+      expect(mockCan).toHaveBeenCalledWith(ACTIONS.ACCESS, SUBJECTS.SECURITY_PLATFORMS);
+      expect(mockDispatch.mock.calls.some(([action]) => action?.type === 'fetchSecurityPlatforms')).toBe(canAccess);
+    });
   });
 });

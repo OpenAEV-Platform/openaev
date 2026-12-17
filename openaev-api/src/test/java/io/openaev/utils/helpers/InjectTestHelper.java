@@ -1,11 +1,11 @@
 package io.openaev.utils.helpers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
-import io.openaev.service.payload.PayloadVersionService;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -18,7 +18,6 @@ public class InjectTestHelper {
 
   private final InjectExpectationRepository injectExpectationRepository;
   private final PayloadRepository payloadRepository;
-  private final PayloadVersionService payloadVersionService;
   private final InjectorContractRepository injectorContractRepository;
   private final AgentRepository agentRepository;
   private final EndpointRepository endpointRepository;
@@ -27,6 +26,15 @@ public class InjectTestHelper {
   private final AssetRepository assetRepository;
   private final DomainRepository domainRepository;
   private final InjectorRepository injectorRepository;
+  private final EntityManager entityManager;
+
+  /**
+   * A {@code REQUIRES_NEW} transaction starts without the test's scope, so its reads and writes of
+   * an active table see no row: run it in the default tenant's scope, as a request would.
+   */
+  private void inDefaultScope() {
+    DefaultTenantScopeTestListener.setAmbientScope(entityManager, Tenant.DEFAULT_TENANT_UUID);
+  }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Inject getPendingInjectWithAssets(
@@ -35,6 +43,7 @@ public class InjectTestHelper {
       EndpointComposer endpointComposer,
       AgentComposer agentComposer,
       InjectStatusComposer injectStatusComposer) {
+    inDefaultScope();
     return injectComposer
         .forInject(InjectFixture.getDefaultInject())
         .withInjectorContract(
@@ -54,58 +63,69 @@ public class InjectTestHelper {
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public BaseInjectExpectation forceSaveInjectExpectation(BaseInjectExpectation expectation) {
+    inDefaultScope();
     return injectExpectationRepository.save(expectation);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Domain forceSaveDomain(Domain domain) {
+    inDefaultScope();
     return domainRepository.save(domain);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Payload forceSavePayload(Payload payload) {
-    // The listener no longer stamps an unattributed write; fall back to the ambient tenant when
-    // the caller left it unset, mirroring PayloadComposer.
+    inDefaultScope();
+    // A write names its tenant explicitly; fall back to the default tenant when the caller left
+    // it unset, mirroring PayloadComposer.
     if (payload.getTenant() == null) {
-      payload.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+      payload.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     }
-    Payload saved = payloadRepository.save(payload);
-    payloadVersionService.refreshLatest(saved.getIdentity());
-    return saved;
+    return payloadRepository.save(payload);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public InjectorContract forceSaveInjectorContract(InjectorContract injectorContract) {
+    inDefaultScope();
     return injectorContractRepository.save(injectorContract);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Inject forceSaveInject(Inject inject) {
+    inDefaultScope();
     return injectRepository.save(inject);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Agent forceSaveAgent(Agent agent) {
+    inDefaultScope();
     return agentRepository.save(agent);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Injector forceSaveInjector(Injector injector) {
+    inDefaultScope();
     return injectorRepository.save(injector);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Endpoint forceSaveEndpoint(Endpoint endpoint) {
+    inDefaultScope();
     return endpointRepository.save(endpoint);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Finding forceSaveFinding(Finding finding) {
+    inDefaultScope();
+    if (finding.getTenant() == null) {
+      finding.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+    }
     return findingRepository.save(finding);
   }
 
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public Asset forceSaveAsset(Asset asset) {
+    inDefaultScope();
     return assetRepository.save(asset);
   }
 
@@ -116,6 +136,7 @@ public class InjectTestHelper {
    */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public List<Finding> findFindingsByInjectId(String injectId) {
+    inDefaultScope();
     return findingRepository.findAllByInjectId(injectId);
   }
 }

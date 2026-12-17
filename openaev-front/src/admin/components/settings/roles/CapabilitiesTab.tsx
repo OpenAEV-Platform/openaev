@@ -73,8 +73,9 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
     return parents;
   };
 
+  // The API checks the capabilities granted and removed, so an unheld one can be neither.
   const toggle = (checked: boolean, cap: CapabilityOutput, allCapabilities: CapabilityOutput[]) => {
-    if (checked && !canGrantCapability(cap)) {
+    if (!canGrantCapability(cap)) {
       return selected;
     }
 
@@ -95,6 +96,9 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
       newSelected = newSelected.filter(v => v !== cap.capability_value);
 
       const children = getAllChildren(cap);
+      if (children.some(v => newSelected.includes(v) && !holdsCapability(v))) {
+        return selected;
+      }
       newSelected = newSelected.filter(v => !children.includes(v));
     }
 
@@ -106,11 +110,9 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
       (child.capability_checkable ? canGrantCapability(child) : hasGrantableDescendant(child)));
 
   const isSelected = capability.capability_value ? selected.includes(capability.capability_value) : false;
-  // The API validates the resulting set, so an unheld capability can be revoked but never granted.
   const isCapabilityRestricted = capability.capability_checkable
     ? !canGrantCapability(capability)
     : (capability.capability_children?.length ?? 0) > 0 && !hasGrantableDescendant(capability);
-  const isCapabilityDisabled = isCapabilityRestricted && !isSelected;
 
   return (
     <>
@@ -147,7 +149,9 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
                   }}
                 />
               </TooltipTrigger>
-              <TooltipContent>{t('The current user does not have this capability: it can only be removed, not granted')}</TooltipContent>
+              <TooltipContent>
+                {t('The current user does not have this capability: it cannot be granted or removed')}
+              </TooltipContent>
             </Tooltip>
           )}
         </Box>
@@ -162,7 +166,7 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
                   // <label> bound to the box, so the name is carried directly.
                   aria-label={t(capability.capability_value)}
                   checked={isSelected}
-                  disabled={isCapabilityDisabled}
+                  disabled={isCapabilityRestricted}
                   onCheckedChange={checked => field.onChange(toggle(checked === true, capability, capabilities))}
                 />
               )}

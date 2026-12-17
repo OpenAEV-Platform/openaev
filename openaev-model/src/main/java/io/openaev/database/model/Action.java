@@ -17,6 +17,7 @@ public enum Action {
   AGENT_DOCUMENT_READ,
   CREATE,
   DUPLICATE,
+  REVOKE,
   APPROVE,
 
   // Special actions for specific use cases

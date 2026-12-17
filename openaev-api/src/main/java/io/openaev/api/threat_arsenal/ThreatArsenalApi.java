@@ -18,6 +18,7 @@ import io.openaev.rest.injector_contract.output.InjectorContractDomainCountOutpu
 import io.openaev.schema.model.PropertySchemaDTO;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.SecurityPlatformMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -48,39 +49,31 @@ public class ThreatArsenalApi {
 
   // -- READ --
 
-  @GetMapping({
-    THREAT_ARSENAL_URL + "/name-available",
-    TENANT_THREAT_ARSENAL_URL + "/name-available"
-  })
-  @Transactional(readOnly = true)
-  @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.THREAT_ARSENAL)
-  @Operation(summary = "Whether no other payload of the tenant uses this name")
-  public boolean nameAvailable(
-      TxCtx ctx, @RequestParam String name, @RequestParam(required = false) String actionId) {
-    return threatArsenalService.isNameAvailable(name, actionId);
-  }
-
-  @GetMapping({THREAT_ARSENAL_URL + "/action-id", TENANT_THREAT_ARSENAL_URL + "/action-id"})
-  @Transactional(readOnly = true)
-  @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.THREAT_ARSENAL)
-  @Operation(
-      summary = "The action that runs a payload version, for links that only know the payload")
-  public ThreatArsenalActionIdOutput actionIdOfPayload(
-      TxCtx ctx, @RequestParam("payload_id") String payloadId) {
-    return new ThreatArsenalActionIdOutput(threatArsenalService.actionIdOfPayload(payloadId));
-  }
-
+  /**
+   * Retrieves a threat arsenal action by ID.
+   *
+   * <p>A request with no tenant selector is resolved by {@code @RequireTenantSelector}: a caller of
+   * a single tenant gets that tenant's row; a caller of several tenants that include the default
+   * one gets the default tenant's row, also when it meant another one; a caller of several tenants
+   * without the default one is refused with {@code TENANT_SELECTOR_REQUIRED}. Select the tenant
+   * with {@code X-Tenant-Ids} or the tenant-prefixed route. A selector naming several tenants, or a
+   * caller of no tenant, is refused with {@code TENANT_SINGLE_SCOPE_REQUIRED}.
+   *
+   * @param actionId the action ID or external ID
+   * @return the action
+   */
   @GetMapping({THREAT_ARSENAL_URL + "/{actionId}", TENANT_THREAT_ARSENAL_URL + "/{actionId}"})
   @Transactional
   @AccessControl(
       resourceId = "#actionId",
       actionPerformed = Action.READ,
       resourceType = ResourceType.THREAT_ARSENAL)
+  // ctx needs a single tenant: the lookup resolves the action's injector contract by id or
+  // external id, and a built-in contract id repeats across tenants (#8485), so a scope spanning
+  // several of them makes that lookup match more than one row and throw instead of resolving one.
   public ThreatArsenalActionFullOutput threatArsenal(
-      // Unused by the handler body; TenantScopeTransactionAspect reads it to set the tenant scope
-      // for the transaction (injector_contract_injector_type is resolved through the injectors
-      // table, which is v2 tenant-scoped).
-      TxCtx ctx, @PathVariable String actionId) {
+      @RequireTenantSelector TxCtx ctx, @PathVariable String actionId) {
+    TxCtxScopeUtils.requireOneTenantOfScope(ctx);
     return threatArsenalService.findById(actionId);
   }
 
@@ -220,7 +213,7 @@ public class ThreatArsenalApi {
   @Transactional
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.THREAT_ARSENAL)
   public ThreatArsenalAction createAction(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody ThreatArsenalActionCreateInput input) {
+      TxCtx ctx, @Valid @RequestBody ThreatArsenalActionCreateInput input) {
     return threatArsenalService.create(ctx, input);
   }
 
@@ -253,9 +246,8 @@ public class ThreatArsenalApi {
           "Counts of atomic testings, scenarios and simulations still to run using the payload,"
               + " with the first names of each for users who can read them.")
   public ThreatArsenalActionUsageOutput actionUsage(
-      // Unused by the handler body; sets the tenant scope of the transaction (payloads are v2
-      // tenant-scoped).
-      TxCtx ctx, @NotBlank @PathVariable final String actionId) {
+      @RequireTenantSelector TxCtx ctx, @NotBlank @PathVariable final String actionId) {
+    TxCtxScopeUtils.requireOneTenantOfScope(ctx);
     return ThreatArsenalActionUsageOutput.from(threatArsenalService.usage(actionId));
   }
 
@@ -284,7 +276,7 @@ public class ThreatArsenalApi {
         description = "The version is not pending, or the action has no payload")
   })
   public ThreatArsenalApprovalDecisionOutput approveAction(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @NotBlank @PathVariable final String actionId,
       @Valid @RequestBody ThreatArsenalApproveInput input) {
     writeScopeResolver.tenantForWrite(ctx, null);
@@ -313,7 +305,7 @@ public class ThreatArsenalApi {
             "The version is neither pending nor approved, the action has no payload, or no reason")
   })
   public ThreatArsenalApprovalDecisionOutput rejectAction(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @NotBlank @PathVariable final String actionId,
       @Valid @RequestBody ThreatArsenalRejectInput input) {
     writeScopeResolver.tenantForWrite(ctx, null);
@@ -342,7 +334,7 @@ public class ThreatArsenalApi {
         description = "The version is neither approved nor rejected, or the action has no payload")
   })
   public ThreatArsenalApprovalDecisionOutput reopenAction(
-      @RequireTenantSelector TxCtx ctx,
+      TxCtx ctx,
       @NotBlank @PathVariable final String actionId,
       @Valid @RequestBody ThreatArsenalReopenInput input) {
     writeScopeResolver.tenantForWrite(ctx, null);
@@ -360,9 +352,8 @@ public class ThreatArsenalApi {
       resourceType = ResourceType.THREAT_ARSENAL)
   @Operation(summary = "Approval history of the payload of an action, newest first")
   public List<PayloadApprovalOutput> actionApprovals(
-      // Unused by the handler body; sets the tenant scope of the transaction (payloads and
-      // payload_approvals are v2 tenant-scoped).
-      TxCtx ctx, @NotBlank @PathVariable final String actionId) {
+      @RequireTenantSelector TxCtx ctx, @NotBlank @PathVariable final String actionId) {
+    TxCtxScopeUtils.requireOneTenantOfScope(ctx);
     return threatArsenalService.approvals(actionId);
   }
 
@@ -376,7 +367,7 @@ public class ThreatArsenalApi {
       actionPerformed = Action.DUPLICATE,
       resourceType = ResourceType.THREAT_ARSENAL)
   public ThreatArsenalAction duplicateAction(
-      @RequireTenantSelector TxCtx ctx, @NotBlank @PathVariable final String actionId) {
+      TxCtx ctx, @NotBlank @PathVariable final String actionId) {
     writeScopeResolver.tenantForWrite(ctx, null);
     return threatArsenalService.duplicate(actionId);
   }
@@ -402,8 +393,10 @@ public class ThreatArsenalApi {
   @AccessControl(actionPerformed = Action.DELETE, resourceType = ResourceType.THREAT_ARSENAL)
   public ThreatArsenalBulkDeleteOutput bulkDeleteActions(
       // TxCtx is still declared so the resolver injects the request scope; there is no real
-      // transaction here to write the GUC into (SUPPORTS), so it is passed down manually into
-      // each short read/chunk transaction in ThreatArsenalService#bulkDelete.
+      // transaction here to write the GUC into (SUPPORTS), so ThreatArsenalService#bulkDelete
+      // resolves the write tenant from this scope and carries it into its own read/chunk
+      // transactions. No @RequireTenantSelector: a scope that names several tenants must be
+      // refused rather than silently narrowed to the default one, since the request deletes.
       TxCtx ctx, @RequestBody @Valid final InjectorContractSearchPaginationInput input) {
     return ThreatArsenalBulkDeleteOutput.of(threatArsenalService.bulkDelete(ctx, input));
   }

@@ -5,6 +5,16 @@ description: "Testing conventions: integration tests, unit tests, fixtures, comp
 
 # Testing Conventions
 
+## How Many Tests
+
+- **The fewest tests that cover all the new code**: one integration test per flow, parameterized tests
+  for the list of refusal or error cases
+- No test that restates configuration (one test per enum value, per mapping entry)
+- Test through the public API: no direct test of a private method, of framework behaviour (Spring Security
+  config, Hibernate internals) or of exact error wording (assert the status and error structure)
+- Delete the tests of removed code in the same PR
+- A new test fails when the code it covers is removed: run it once without the change. An assertion that an earlier check, a mock or the setup already answers proves nothing
+
 ## Integration Tests (API)
 
 - Extend `IntegrationTest`
@@ -25,6 +35,33 @@ description: "Testing conventions: integration tests, unit tests, fixtures, comp
 ### Tenant Isolation Tests (API)
 
 - Use skill: [add-tenant-isolation-test](../../.claude/skills/add-test/TENANT_ISOLATION.md)
+
+### Unscoped Reads and Wrong-Tenant Writes (PR Gate)
+
+Every API shard of the pull request CI runs with `-Dopenaev.failclosed.detector=on
+-Dopenaev.writeattr.detector=on`: a test fails when production code reads an active tenant table with
+an empty scope (zero rows in production), or writes a `tenant_id` outside the request or job scope.
+The failure names the site, its tables and the thread that ran the statement. Clear it in this order:
+
+- Scope the test: seed fixtures inside `TenantScopedTransaction` with their tenant, and give the caller
+  a membership (`TenantIsolationTestHelper`).
+- `@ExpectsEmptyScopeReads("reason")` (`io.openaev.config`) only on a test whose subject is the empty
+  answer of a caller or a path with no scope: it turns the fail-closed gate off for the whole test.
+- `@WaivesUnscopedReads(value = "reason", reads = {"io.openaev.Foo.bar tables=t1,t2"})` on a test that
+  asserts a positive outcome and cannot avoid the reads it names (a member of no tenant, a route that
+  names no tenant). It waives those sites, for those tables, for that test only; an entry without
+  `tables=` is refused.
+- Each test carrying either annotation has its line in `test-scoped-read-waivers.txt`, whose size
+  `TestScopedReadWaiversArchTest` freezes: a new annotation adds a line and raises `SIZE`.
+- `failclosed-baseline.txt` and `writeattr-baseline.txt` waive a site for every test: the last resort,
+  for a production read or write that is safe by design, with a comment giving the reason and the test
+  that pins it.
+
+`DetectorFlagsCanaryExtension` fails every test class of a CI run whose JVM lacks either flag. A shard
+also fails when the write-attribution trigger cannot be installed or a statement's warnings cannot be
+read: the test during which it happens fails, and the CI step fails on a non-zero count in
+`writeattr-instrumentation-failures.txt`. A detector test that forces such a failure removes it with
+`WriteAttrDetectorRecorder.discardInstrumentationFailures` once it has asserted it.
 
 ## Integration Tests (Service)
 
@@ -72,7 +109,7 @@ For entities with nullable `tenant_id` (Settings, User, Role, Group):
 - Group related tests with nested `describe` blocks
 - Use `describe.each` for parameterised tests over similar inputs
 - **AAA pattern**: Arrange / Act / Assert (same as backend)
-- Clean up shared state in `beforeEach` / `afterEach` (e.g. `localStorage.clear()`, `vi.restoreAllMocks()`)
+- Clean up shared state in `beforeEach` / `afterEach` (e.g. `localStorage.clear()`). `vi.restoreAllMocks()` restores `vi.spyOn` spies only: clear or reset every shared `vi.fn()` yourself, or an assertion can pass on the previous test's calls
 
 ### Design system components in unit tests
 
@@ -88,3 +125,4 @@ For entities with nullable `tenant_id` (Settings, User, Role, Group):
 - E2E config: `tests_e2e/`, fixtures in `tests_e2e/fixtures/`
 - Locate by role and accessible name (`getByRole(..., { name, exact: true })` — the name match is a substring otherwise), not by `Mui*` classes: library fields have a different DOM. Field errors go through `MuiFormHelpers.getFieldError` (`tests_e2e/utils/MuiFormHelpers.ts`), which handles both MUI and library shapes
 - E2E is the only gate that sees some regressions (e.g. a `<button>` that became a submit inside a form) — run the relevant specs when converting interactive components
+- Import `test` from `tests_e2e/fixtures` (enforced by lint) and pick the user with `test.use({ persona })`. It defaults to admin; use `manager` or `observer` to verify permission rules (personas in `tests_e2e/utils/personas.ts`)

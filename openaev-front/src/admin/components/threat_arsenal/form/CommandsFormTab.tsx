@@ -1,10 +1,9 @@
 import { Button, IconButton } from '@filigran/design-system';
 import { Add, DeleteOutlined } from '@mui/icons-material';
 import { useTheme } from '@mui/material/styles';
-import { useContext, useEffect } from 'react';
+import { useEffect } from 'react';
 import { Controller, useFieldArray, useFormContext } from 'react-hook-form';
 
-import LockedFields from '../../../../components/common/LockedFields';
 import FileLoader from '../../../../components/fields/FileLoader';
 import PlatformFieldController from '../../../../components/fields/PlatformFieldController';
 import SelectFieldController from '../../../../components/fields/SelectFieldController';
@@ -12,8 +11,8 @@ import TextFieldController from '../../../../components/fields/TextFieldControll
 import { useFormatter } from '../../../../components/i18n';
 import { type PayloadArgument } from '../../../../utils/api-types';
 import InjectFormSection from '../../common/injects/form/InjectFormSection';
-import RevertToFiligran from '../variants/RevertToFiligran';
-import VariantBaseContext from '../variants/VariantBaseContext';
+import LockedFields from '../customization/LockedFields';
+import RevertToFiligran from '../customization/RevertToFiligran';
 import PayloadArgumentsField from './PayloadArgumentsField';
 import useArgumentRowStyles from './useArgumentRowStyles';
 
@@ -25,7 +24,6 @@ const CommandsFormTab = ({ disabledActionType = false }: Props) => {
   const { classes } = useArgumentRowStyles();
   const { control, setValue, getValues, watch } = useFormContext();
   const actionType = watch('action_type');
-  const customizing = useContext(VariantBaseContext) !== null;
 
   const { fields: argumentsFields, append: argumentsAppend, remove: argumentsRemove } = useFieldArray({
     control,
@@ -117,26 +115,19 @@ const CommandsFormTab = ({ disabledActionType = false }: Props) => {
           gap: theme.spacing(2),
         }}
         >
-          <SelectFieldController disabled={customizing || !(actionType == 'Command' || actionType == 'Executable')} name="action_execution_arch" label={t('Architecture')} items={architecturesItems} required />
+          <LockedFields>
+            <SelectFieldController disabled={!(actionType == 'Command' || actionType == 'Executable')} name="action_execution_arch" label={t('Architecture')} items={architecturesItems} required />
+          </LockedFields>
           <PlatformFieldController name="action_platforms" label={t('Platforms')} required />
-          {customizing && (
-            <div style={{
-              gridColumn: 2,
-              display: 'flex',
-              justifyContent: 'flex-end',
-            }}
-            >
-              <RevertToFiligran fields={['action_platforms']} />
-            </div>
-          )}
         </div>
       )}
+      <RevertToFiligran fields={['PLATFORMS']} />
 
       {actionType === 'Command' && (
         <InjectFormSection
           title={t('Attack command')}
           helper={t('The command executed on the targeted assets.')}
-          action={<RevertToFiligran fields={['command_executor', 'command_content']} />}
+          action={<RevertToFiligran fields={['COMMAND_EXECUTOR', 'COMMAND_CONTENT']} />}
           required
         >
           <SelectFieldController name="command_executor" label={t('Executor')} items={executorsItems} required />
@@ -144,7 +135,7 @@ const CommandsFormTab = ({ disabledActionType = false }: Props) => {
         </InjectFormSection>
       )}
 
-      <LockedFields locked={customizing}>
+      <LockedFields>
         {actionType === 'Executable' && (
           <Controller
             control={control}
@@ -194,7 +185,7 @@ const CommandsFormTab = ({ disabledActionType = false }: Props) => {
           <InjectFormSection
             title={t('Arguments')}
             helper={t('Variables the command can reference at execution time.')}
-            action={<RevertToFiligran fields={['action_arguments']} />}
+            action={<RevertToFiligran fields={['ARGUMENTS']} />}
           >
             {argumentsFields.map((argsField, argIndex) => (
               <PayloadArgumentsField
@@ -228,7 +219,7 @@ const CommandsFormTab = ({ disabledActionType = false }: Props) => {
           <InjectFormSection
             title={t('Prerequisites')}
             helper={t('Commands run beforehand to make sure the action can execute.')}
-            action={<RevertToFiligran fields={['action_prerequisites']} />}
+            action={<RevertToFiligran fields={['PREREQUISITES']} />}
           >
             {prerequisitesFields.map((prerequisitesField, prerequisitesIndex) => (
               <div
@@ -278,7 +269,7 @@ const CommandsFormTab = ({ disabledActionType = false }: Props) => {
           <InjectFormSection
             title={t('Cleanup command')}
             helper={t('Executed after the action to restore the asset to its initial state.')}
-            action={<RevertToFiligran fields={['action_cleanup_executor', 'action_cleanup_command']} />}
+            action={<RevertToFiligran fields={['CLEANUP_EXECUTOR', 'CLEANUP_COMMAND']} />}
           >
             <SelectFieldController name="action_cleanup_executor" label={t('Executor')} items={executorsItems} />
             <TextFieldController multiline rows={3} name="action_cleanup_command" />

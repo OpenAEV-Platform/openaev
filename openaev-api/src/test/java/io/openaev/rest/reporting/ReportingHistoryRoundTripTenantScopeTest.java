@@ -10,7 +10,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.config.ProductionActiveTables;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Reporting;
@@ -21,10 +20,12 @@ import io.openaev.database.model.ReportingGenerationTrigger;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ReportingGenerationRepository;
 import io.openaev.database.repository.ReportingRepository;
+import io.openaev.rest.reporting.form.ReportingScheduleInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.ReportingFixture;
 import io.openaev.utils.fixtures.composers.ReportingComposer;
+import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.UUID;
@@ -40,8 +41,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -52,21 +51,14 @@ import org.springframework.test.web.servlet.ResultActions;
  * two generations and a schedule, sends it back to the update endpoint as it came, and checks the
  * history in the response and in the database.
  *
- * <p>The tests run with the production list of isolated tables. The class is deliberately NOT
- * {@code @Transactional}: a rolled-back test transaction never commits, so the tenant-local scope
- * would stay alive through serialization and mask the failure. Seeding and cleanup run in committed
- * transactions scoped to the test tenant, and the database checks read the tables directly, outside
- * any scope.
+ * <p>The class is deliberately NOT {@code @Transactional}: a rolled-back test transaction never
+ * commits, so the tenant-local scope would stay alive through serialization and mask the failure.
+ * Seeding and cleanup run in committed transactions scoped to the test tenant, and the database
+ * checks read the tables directly, outside any scope.
  */
 @WithMockUser(isAdmin = true)
 @DisplayName("Reporting endpoints keep their history across a read and an unchanged save")
 class ReportingHistoryRoundTripTenantScopeTest extends IntegrationTest {
-
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;
@@ -76,6 +68,7 @@ class ReportingHistoryRoundTripTenantScopeTest extends IntegrationTest {
   @Autowired private ReportingComposer reportingComposer;
   @Autowired private ReportingRepository reportingRepository;
   @Autowired private ReportingGenerationRepository reportingGenerationRepository;
+  @Autowired private TestUserHolder testUserHolder;
 
   private JdbcTemplate jdbc;
   private String tenant;
@@ -193,7 +186,11 @@ class ReportingHistoryRoundTripTenantScopeTest extends IntegrationTest {
 
   /** The ids of a seeded reporting and its history, generations newest first. */
   private record Seeded(
-      String reportingId, String name, List<String> generationIds, String scheduleId) {}
+      String reportingId,
+      String name,
+      List<String> generationIds,
+      String scheduleId,
+      String recipientId) {}
 
   /**
    * A reporting with two generations committed one after the other, so their creation times differ,
@@ -212,14 +209,23 @@ class ReportingHistoryRoundTripTenantScopeTest extends IntegrationTest {
                 mvc.perform(
                     post(TENANT_REPORTINGS_URI + "/{reportingId}/schedules", tenant, reportingId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(
-                            mapper.writeValueAsString(
-                                ReportingFixture.createDailyScheduleInput(
-                                    "round-trip-schedule", "08:00")))
+                        .content(mapper.writeValueAsString(scheduleInputWithRecipient()))
                         .with(csrf())))
             .get("reporting_schedule_id")
             .asText();
-    return new Seeded(reportingId, reporting.getName(), List.of(newer, older), scheduleId);
+    return new Seeded(
+        reportingId,
+        reporting.getName(),
+        List.of(newer, older),
+        scheduleId,
+        testUserHolder.get().getId());
+  }
+
+  private ReportingScheduleInput scheduleInputWithRecipient() {
+    ReportingScheduleInput input =
+        ReportingFixture.createDailyScheduleInput("round-trip-schedule", "08:00");
+    input.setRecipientUserIds(List.of(testUserHolder.get().getId()));
+    return input;
   }
 
   private String seedGeneration(String reportingId) {
@@ -276,6 +282,19 @@ class ReportingHistoryRoundTripTenantScopeTest extends IntegrationTest {
         .assertThat(idsOf(reporting.get("reporting_schedules"), "reporting_schedule_id"))
         .as("schedules in the " + where)
         .containsExactly(seeded.scheduleId());
+    softly
+        .assertThat(
+            StreamSupport.stream(
+                    reporting
+                        .path("reporting_schedules")
+                        .path(0)
+                        .path("reporting_schedule_recipient_users")
+                        .spliterator(),
+                    false)
+                .map(JsonNode::asText)
+                .toList())
+        .as("recipients of the schedule in the " + where)
+        .containsExactly(seeded.recipientId());
   }
 
   private void assertHistoryInDatabase(SoftAssertions softly, Seeded seeded) {

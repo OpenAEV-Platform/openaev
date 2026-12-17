@@ -22,6 +22,7 @@ import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.service.connector_instances.EncryptionFactory;
 import io.openaev.utils.fixtures.CatalogConnectorFixture;
 import io.openaev.utils.fixtures.composers.CatalogConnectorComposer;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import io.openaev.utilstest.RabbitMQTestListener;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -36,9 +37,10 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest
 @Transactional
 @TestExecutionListeners(
-    value = {RabbitMQTestListener.class},
+    value = {DefaultTenantScopeTestListener.class, RabbitMQTestListener.class},
     mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
 public class ManagerTest {
+
   @Autowired private CatalogConnectorRepository catalogConnectorRepository;
   @Autowired private ConnectorInstanceRepository connectorInstanceRepository;
   @Autowired private ConnectorInstanceService connectorInstanceService;
@@ -143,7 +145,10 @@ public class ManagerTest {
         .put(
             throwingInstance,
             new TestIntegrationStartThrows(
-                componentRequestEngine, throwingInstance, connectorInstanceService));
+                componentRequestEngine,
+                throwingInstance,
+                connectorInstanceService,
+                Tenant.DEFAULT_TENANT_UUID));
 
     assertThatNoException().isThrownBy(manager::monitorIntegrations);
 

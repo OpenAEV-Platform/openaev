@@ -6,9 +6,10 @@ missing or awkward library capability is reported, never forked or worked
 around with a local approximation.
 
 Each entry states what the product needed, what the library offers today, and
-what the product had to do instead. Carry these upstream (the library's
-`process/AI-BACKLOG.md` / `ROADMAP.json`) — this file is the product-side
-record, not the upstream tracker.
+what the product had to do instead. This file is not where a gap is reported:
+report each gap through a *Component gap* issue on the design-system repository
+(label `consumer:gap`), one gap per issue. This file is the ledger of the
+workarounds the code carries (`FDS-WORKAROUND #N`): a new entry links its issue.
 
 Raised during: the navigation pilot (replacing the legacy left menu with
 `Navbar`), library pin `ad108751b6611c0a4f613bd0f1dcc15358821c81`.
@@ -2580,3 +2581,95 @@ Raised during: the **form-field wave** (SearchField, Input, Textarea, Checkbox),
 Both held MUI X and, with it, the `LocalizationProvider` the rest of the product no longer needed. Both now go through `TimeField`, as does the reporting schedule's time of day, which had held its own MUI field for `type="time"` (see #49). No time-only control is left on MUI.
 
 **The request.** The deferred `TimePicker`, or a `timeOnly` mode on `DatePicker`. **Removal condition:** an exported time-only field carrying a minute step and a minimum time; the two holds and the `LocalizationProvider` then go in one commit. **Met:** `TimePicker` ships `minutesStep`, `minTime`/`maxTime` and `timezone`, which also let the notification trigger say UTC rather than imply it.
+
+## 70. `endText` is dropped on a number field, so a numeric amount cannot carry its unit
+
+**Status.** Open. Worked around in the product: the unit goes in the label ("Inject execution threshold (minutes)").
+
+**Measured.** `InputProps.endText` documents it: "Not combinable with `endIcon` (the node hides that slot) nor with `isTypeNumber` (the node hides the stepper): a dev-only warning names the conflict and `endText` is dropped." On Settings > Parameters (Execution and agents card, PR #9416) the units "minutes" and "jobs" rendered 0 times on the three number fields.
+
+**Product need.** Sam's form rule: an amount is shown with its unit. Numeric settings (a threshold in minutes, a count of jobs) are number fields with a stepper, and the unit belongs next to the value, not only in the label.
+
+**The request.** A number field that shows both the stepper and a unit (the unit to the left of the stepper pair, or a `unit` prop the node lays out), or a ruling that the unit of a number field belongs in the label.
+
+## 71. `Chip` swallows a consumer `Tooltip` placed around it
+
+**Status.** Open. Worked around in the product: the cause of a Stale endpoint hangs on a focusable info icon beside the chip, not on a tooltip around the chip (Endpoints list, Status column, PR #9617).
+
+**Measured.** At library 1.9.0 the `Chip` wraps itself in its own controlled `TooltipProvider` and `Tooltip` (the clipped-label bubble, Chip.tsx lines 650-658). A consumer `Tooltip` whose `TooltipTrigger asChild` wraps a span around the chip never opens on hover: the trigger stays `data-state="closed"` while `:hover` is true. Calling the outer trigger's handler by hand opens it, so the content is right and unreachable. Neither the wrapper span nor the chip is focusable, so keyboard users cannot reach it either. The Active and Inactive status chips of the same fragment use the same pattern and are likely affected.
+
+**Product need.** Sam's design standard: never a bare status, name its cause. A status chip needs an explanation people can reach with the pointer and the keyboard.
+
+**The request.** Either let `Chip` accept a consumer tooltip (a `tooltip` prop, or composing with an outer `Tooltip` when the label is not clipped), or a ruling that a chip's explanation always goes on a separate control beside it.
+
+## 72. No hover card or popover for a structured preview: `Tooltip` is the only hover surface
+
+**Status.** Open. Worked around in the product: the cross-platform pivot preview (PR #9633) renders its structured content (product mark, entity type, name, up to five facts, the next step) inside `TooltipContent`.
+
+**Measured.** The `Tooltip` usage contract of 1.9.0 covers a short plain-text label. 1.9.0 exports no hover card and no popover for a structured preview. In the pivot preview the tooltip opens on hover and on keyboard focus, is 300 px wide, and nothing overflows (UX review round 1 of #9633, dark 1728 and light 1080).
+
+**Product need.** A pivot to OpenCTI or OpenCRQ shows what the click brings before the click: the counterpart's name, type and key facts, or, when not connected, a teaser with example placeholders. That content is a small card, not a label, and it must open on hover and on focus.
+
+**The request.** A `HoverCard` (or a `Popover` with a hover trigger) that takes structured content and opens on hover and focus, or a ruling that `Tooltip` may carry a short structured card. **Removal condition:** that component ships; the pivot preview then moves to it in one commit.
+
+## 73. `Alert` keeps the browser margins of its title and description
+
+**Status.** Open. Worked around in the product: `design-system-host.css` resets the margin of `p.text-alert` and of the paragraph right after it (PR #9712).
+
+**Measured.** At library 1.13.0 the `Alert` renders its title and description as `<p>` and ships no reset, so they keep the browser's 1em margins. The title sits about 14px under the icon and a 28px gap opens before the description.
+
+**Product need.** The Figma Alert aligns the title with the icon and puts the description right under it, on every Alert of the product.
+
+**The request.** Reset the margins of the Alert's title and description in the library. **Removal condition:** the library resets them; the rule in `design-system-host.css` goes.
+
+## 74. `IconButton` has no neutral colour
+
+**Status.** Open. Worked around in the product: the fold arrow of the History rows paints its icon in the primary text colour (`FoldArrow neutral`, `ContentHistoryTable`, PR #9712).
+
+**Measured.** At library 1.13.0 a `tertiary` `IconButton` paints its icon in the brand blue. No priority or prop gives the neutral text colour.
+
+**Product need.** The fold arrows of a table read as part of the row, white like the Versions rows' arrow, not as a call to action.
+
+**The request.** A neutral colour for `IconButton` (a `neutral` priority or a colour prop). **Removal condition:** it ships; `FoldArrow` drops its `neutral` style.
+
+## 75. `Card` has no tags slot
+
+**Status.** Closed by the library at `ef204e24` (1.15.0) and consumed: `MarketplaceCard` puts its tags in `CardTags` (PR #9996).
+
+**Measured.** The Figma Card (node 8486:41702) has a tags slot. The library `Card` of 1.13.0 has none.
+
+**Product need.** Catalogue cards show the type, status and platforms of an item as chips in one place.
+
+**The request.** A `CardTags` slot in the library `Card`. **Removal condition:** it ships; `MarketplaceCard` moves its chips into it.
+
+## 76. `Switch` has no size variant
+
+**Status.** Answered by the library, kept as the design. The single size is by design (Switch RFC, Q1); the grey off thumb in the light theme is the Figma token `feedback-neutral-off`; the focus ring around the track is the library's standard focus ring. The product accepted the single size for the Switch adoption.
+
+**Needed.** The product laid its toggles out on MUI's two sizes: 40x24 (small) in list rows and dense forms, 58x38 (medium) in forms and dialogs.
+
+**Today.** The library `Switch` is a single fixed size, 36x20 (`h-5 w-9`, no `size` prop), measured on the installed build.
+
+**Consequence.** It cannot match MUI's 40x24 small / 58x38 medium layouts, so every adoption is a visual change: the control goes from 58x38 (medium) or 40x24 (small) to 36x20, a labelled form row from 38px to 20px high. The product accepted the single size for this adoption; the `size` prop on `SwitchFieldController` is kept for callers but has no effect.
+
+**Ask.** A `size` prop (at least a 24px-high `sm` for forms and list rows, matching the other controls' `sm`), or a ruling that the single size is the design for every context.
+
+**Other differences seen in the same adoption** (measured before/after in both themes; the product cannot change them without restyling the library control, so they are recorded, not fixed):
+
+- **Label.** The integrated label renders at the library's compact text (12px, 18px line height) with an 8px gap (`gap-2`) to the control; the MUI `FormControlLabel` label was larger and sat further from the track.
+- **Focus.** Keyboard focus draws the library's focus ring around the track; MUI showed a halo around the thumb.
+- **Light theme, off state.** The unchecked thumb is grey; the MUI one was white.
+
+**Ask.** A ruling on each of the three: kept as the design, or aligned in the library.
+
+---
+
+## 77. `TabsTrigger asChild` drops the 16px `icon` slot
+
+**Needed.** A route-based tab bar (every trigger `asChild` around a router link) shows an icon before each label, sized like the library's own tabs.
+
+**Today.** `TabsTrigger` renders `icon` (and `badge`) only on its button path. With `asChild` the slot is ignored (Radix `Slot` takes a single child), so the icon is a plain child of the link and keeps its own size. Measured on the installed build: no rule in the trigger sizes a child icon.
+
+**Consequence.** The notification center bar keeps its MUI icons at `fontSize="small"` (20px), like the news feed bar, instead of the 16px slot of a button trigger. Sizing them by hand would copy the slot in the product.
+
+**Ask.** Size a direct child icon in `asChild` mode the way the `icon` slot does (16px), or accept an `icon` prop that `asChild` places inside the child.

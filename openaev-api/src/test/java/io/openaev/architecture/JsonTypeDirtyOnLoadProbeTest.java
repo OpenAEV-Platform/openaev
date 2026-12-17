@@ -19,8 +19,8 @@ import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.Collector;
 import io.openaev.database.model.Command;
-import io.openaev.database.model.ContentHistory;
-import io.openaev.database.model.ContentType;
+import io.openaev.database.model.Condition;
+import io.openaev.database.model.ConditionType;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.Exercise;
@@ -36,7 +36,6 @@ import io.openaev.database.model.NotifierType;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.PayloadArgument;
 import io.openaev.database.model.PayloadCommandBlock;
-import io.openaev.database.model.PayloadIdentity;
 import io.openaev.database.model.PayloadPrerequisite;
 import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.model.Reporting;
@@ -47,7 +46,6 @@ import io.openaev.database.model.ReportingModuleType;
 import io.openaev.database.model.ReportingSchedule;
 import io.openaev.database.model.ReportingSchedulePeriod;
 import io.openaev.database.model.Scenario;
-import io.openaev.database.model.ScenarioRevision;
 import io.openaev.database.model.ScopeRuleSelectedMode;
 import io.openaev.database.model.ScopeRuleSnapshot;
 import io.openaev.database.model.ScopeRuleSnapshot.AssetSnapshot;
@@ -58,6 +56,7 @@ import io.openaev.database.model.SecurityCoverage;
 import io.openaev.database.model.SecurityPlatform.SECURITY_PLATFORM_TYPE;
 import io.openaev.database.model.StatusPayload;
 import io.openaev.database.model.StatusPayloadDocument;
+import io.openaev.database.model.Step;
 import io.openaev.database.model.StixRefToExternalRef;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -72,6 +71,7 @@ import io.openaev.database.model.autonomous.AutonomousEventType;
 import io.openaev.database.model.autonomous.AutonomousRun;
 import io.openaev.database.model.autonomous.AutonomousRunStatus;
 import io.openaev.database.model.autonomous.AutonomousScopeTarget;
+import io.openaev.database.model.scenario.ScenarioRevision;
 import io.openaev.engine.api.DateHistogramWidget;
 import io.openaev.engine.api.HistogramInterval;
 import io.openaev.engine.api.WidgetType;
@@ -79,10 +79,10 @@ import io.openaev.utils.CustomDashboardTimeRange;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
+import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
-import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -167,9 +167,16 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
           "AutonomousRun.stepMirror",
           "AutonomousRun.eventMirror",
           "AutonomousEvent.data",
-          "ContentHistory.details",
-          "PayloadIdentity.overrides",
-          "ScenarioRevision.snapshot");
+          "Step.data",
+          "Step.input",
+          "Step.output",
+          "Step.outputParser",
+          "Step.conditionKeyTypes",
+          "Condition.keyTypes",
+          "WorkflowScopeRule.snapshotStart",
+          "WorkflowScopeRule.snapshotEnd",
+          "Scenario.autonomousConfig",
+          "ScenarioRevision.content");
 
   /**
    * Fields measured although their table is not tenant-active yet, because a dirty-on-load defect
@@ -177,11 +184,7 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
    * JsonTypeDirtyOnLoadCoverageTest}, which fails once their table activates until they move to
    * {@link #PROBED_FIELDS}.
    */
-  static final Set<String> PROBED_AHEAD_OF_ACTIVATION =
-      Set.of(
-          "WorkflowScopeRule.snapshotStart",
-          "WorkflowScopeRule.snapshotEnd",
-          "InjectStatus.payloadOutput");
+  static final Set<String> PROBED_AHEAD_OF_ACTIVATION = Set.of("InjectStatus.payloadOutput");
 
   private static final Set<String> EXERCISED = ConcurrentHashMap.newKeySet();
   private static final AtomicInteger CASES_RUN = new AtomicInteger();
@@ -190,7 +193,6 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
   @Autowired private ObjectMapper objectMapper;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private InjectComposer injectComposer;
-  @Autowired private ScenarioComposer scenarioComposer;
 
   // -- payloads: the known-positive control, fixed by #8236 --
 
@@ -407,46 +409,66 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
     assertNoUpdateOnLoad("autonomous_events", event, AutonomousEvent.class);
   }
 
-  @Test
-  @DisplayName("given a content history entry with details, when loaded, then no update")
-  void given_a_content_history_with_json_fields_should_not_update_on_load() {
-    ContentHistory history = new ContentHistory();
-    history.setType(ContentType.PAYLOAD);
-    history.setAction(ContentHistory.ACTION.UPDATE);
-    history.setEntityId(UUID.randomUUID().toString());
-    history.setVersion("1.1.0");
-    history.setFromVersion("1.0.0");
-    history.setCreatedAt(Instant.now());
-    history.setUpdatedAt(Instant.now());
-    history.setTenant(defaultTenant());
-    history.setDetails(objectMapper.valueToTree(nestedMap()));
+  // -- chaining --
 
-    assertNoUpdateOnLoad("content_history", history, ContentHistory.class);
+  @Test
+  @DisplayName("given a step with JSON data, input and output, when loaded, then no update")
+  void given_a_step_with_json_fields_should_not_update_on_load() {
+    Step step = StepFixture.getDefaultStepTemplate();
+    step.setWorkflow(chainingRun());
+    step.setData("{\"inject_title\":\"probe\",\"nested\":{\"b\":1,\"a\":2}}");
+    step.setInput("{\"b\":[1,2],\"a\":\"x\"}");
+    step.setOutput("{\"z\":true,\"y\":null}");
+    step.setOutputParser("[{\"k\":\"v\"}]");
+    step.setConditionKeyTypes(new ArrayList<>(List.of(PrimitiveType.Text, PrimitiveType.IPv4)));
+
+    assertNoUpdateOnLoad("steps", step, Step.class);
   }
 
   @Test
-  @DisplayName("given a payload identity with overrides, when loaded, then no update")
-  void given_a_payload_identity_with_json_fields_should_not_update_on_load() {
-    PayloadIdentity identity = new PayloadIdentity();
-    identity.setTenant(defaultTenant());
-    identity.setExternalId("probe-external-id");
-    identity.setOverrides(nestedMap());
+  @DisplayName("given a condition with key types, when loaded, then no update")
+  void given_a_condition_with_json_fields_should_not_update_on_load() {
+    Workflow run = chainingRun();
+    Condition condition = new Condition();
+    condition.setWorkflowId(run.getId());
+    condition.setTenant(run.getTenant());
+    condition.setType(ConditionType.EQ);
+    condition.setKey("probe");
+    condition.setValue("v");
+    condition.setKeyTypes(new ArrayList<>(List.of(PrimitiveType.Text, PrimitiveType.Port)));
+    condition.setCreationDate(Instant.now());
+    condition.setUpdateDate(Instant.now());
 
-    assertNoUpdateOnLoad("payload_identities", identity, PayloadIdentity.class);
+    assertNoUpdateOnLoad("conditions", condition, Condition.class);
+  }
+
+  // -- scenarios --
+
+  @Test
+  @DisplayName("given a scenario with an autonomous configuration, when loaded, then no update")
+  void given_a_scenario_with_json_fields_should_not_update_on_load() {
+    Scenario scenario = ScenarioFixture.getScenario();
+    scenario.setTenant(defaultTenant());
+    scenario.setAutonomousConfig(Map.of("objective", "probe", "max_steps", 3));
+
+    assertNoUpdateOnLoad("scenarios", scenario, Scenario.class);
   }
 
   @Test
-  @DisplayName("given a scenario revision with a snapshot, when loaded, then no update")
+  @DisplayName("given a scenario revision with its content, when loaded, then no update")
   void given_a_scenario_revision_with_json_fields_should_not_update_on_load() {
-    scenarioComposer.reset();
-    Scenario scenario = scenarioComposer.forScenario(ScenarioFixture.getScenario()).persist().get();
+    Scenario scenario = ScenarioFixture.getScenario();
+    scenario.setTenant(defaultTenant());
+    entityManager.persist(scenario);
     ScenarioRevision revision = new ScenarioRevision();
-    revision.setScenario(scenario);
     revision.setTenant(defaultTenant());
-    revision.setNumber(1);
+    revision.setScenario(scenario);
+    revision.setReason(ScenarioRevision.Reason.UPDATE);
     revision.setCatalogVersion("1.0.0");
-    revision.setReason(ScenarioRevision.Reason.INSTALL);
-    revision.setSnapshot(objectMapper.valueToTree(nestedMap()));
+    ObjectNode content = objectMapper.createObjectNode();
+    content.put("scenario_name", "probe");
+    content.putArray("scenario_injects").addObject().put("inject_title", "probe");
+    revision.setContent(content);
 
     assertNoUpdateOnLoad("scenario_revisions", revision, ScenarioRevision.class);
   }
@@ -494,6 +516,8 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
 
     assertNoUpdateOnLoad("workflow_scope_rules", rule, WorkflowScopeRule.class);
   }
+
+  // -- tables not active yet, probed ahead of their activation --
 
   @Test
   @DisplayName("given an inject status with a payload output, when loaded, then no update")

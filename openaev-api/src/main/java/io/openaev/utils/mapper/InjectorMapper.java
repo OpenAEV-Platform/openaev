@@ -27,9 +27,11 @@ public class InjectorMapper {
         .name(displayName)
         .type(injector.getType())
         .external(injector.isExternal())
+        .customContracts(injector.isCustomContracts())
         .catalog(catalogConnectorMapper.toCatalogSimpleOutput(catalogConnector))
         .verified(connectorInstance != null)
         .updatedAt(injector.getUpdatedAt())
+        .commit(injector.getCommit())
         .existing(existingInjector)
         .connectorInstance(
             connectorInstance != null

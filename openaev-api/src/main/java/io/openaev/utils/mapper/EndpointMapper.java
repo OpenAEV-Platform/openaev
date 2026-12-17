@@ -2,6 +2,7 @@ package io.openaev.utils.mapper;
 
 import static io.openaev.database.model.Endpoint.*;
 import static io.openaev.utils.AgentUtils.getPrimaryAgents;
+import static io.openaev.utils.MarkingUtils.markingIds;
 import static java.util.Collections.emptySet;
 
 import io.openaev.database.model.Asset;
@@ -37,15 +38,6 @@ public class EndpointMapper {
   final AgentMapper agentMapper;
 
   /**
-   * Marking ids are stored as a nullable {@code text[]} (unmarked rows are {@code null} or empty),
-   * so normalise to an empty set rather than propagating {@code null} into the DTO.
-   */
-  private static Set<String> toMarkingIds(Asset asset) {
-    String[] markingIds = asset.getMarkingIds();
-    return markingIds == null ? emptySet() : Arrays.stream(markingIds).collect(Collectors.toSet());
-  }
-
-  /**
    * Converts an endpoint to a standard output DTO.
    *
    * <p>Includes primary agents, platform, architecture, and tag information.
@@ -59,11 +51,12 @@ public class EndpointMapper {
         .name(endpoint.getName())
         .type(endpoint.getType())
         .externalReference(endpoint.getExternalReference())
+        .hostname(endpoint.getHostname())
         .agents(agentMapper.toAgentOutputs(getPrimaryAgents(endpoint)))
         .platform(endpoint.getPlatform())
         .arch(endpoint.getArch())
         .tags(endpoint.getTags().stream().map(Tag::getId).collect(Collectors.toSet()))
-        .markings(toMarkingIds(endpoint))
+        .markings(markingIds(endpoint))
         .category(endpoint.getCategory())
         .subcategory(endpoint.getSubcategory())
         .criticality(endpoint.getCriticality())
@@ -72,7 +65,20 @@ public class EndpointMapper {
         .cloudNativeType(endpoint.getCloudNativeType())
         .cloudRegion(endpoint.getCloudRegion())
         .linkedPerson(endpoint.getLinkedPerson())
+        .status(endpoint.getActivityStatus())
+        .lastSeen(endpoint.getLastSeen())
+        .ips(ipSet(endpoint.getIps()))
+        .seenIp(endpoint.getSeenIp())
+        .macAddresses(macSet(endpoint.getMacAddresses()))
         .build();
+  }
+
+  private static Set<String> ipSet(String[] ips) {
+    return ips != null ? new HashSet<>(Arrays.asList(setIps(ips))) : null;
+  }
+
+  private static Set<String> macSet(String[] macs) {
+    return macs != null ? new HashSet<>(Arrays.asList(setMacAddresses(macs))) : null;
   }
 
   /**
@@ -92,13 +98,19 @@ public class EndpointMapper {
         .name(asset.getName())
         .type(asset.getType())
         .externalReference(asset.getExternalReference())
+        .hostname(asset.getHostname())
         .agents(emptySet())
         .tags(asset.getTags().stream().map(Tag::getId).collect(Collectors.toSet()))
-        .markings(toMarkingIds(asset))
+        .markings(markingIds(asset))
         .category(asset.getCategory())
         .subcategory(asset.getSubcategory())
         .criticality(asset.getCriticality())
         .internetFacing(asset.getInternetFacing())
+        .status(asset.getActivityStatus())
+        .lastSeen(asset.getLastSeen())
+        .ips(ipSet(asset.getIps()))
+        .seenIp(asset.getSeenIp())
+        .macAddresses(macSet(asset.getMacAddresses()))
         .build();
   }
 
@@ -117,9 +129,11 @@ public class EndpointMapper {
         .name(asset.getName())
         .description(asset.getDescription())
         .hostname(asset.getHostname())
+        .externalReference(asset.getExternalReference())
+        .lastSeenSource(asset.getLastSeenSource())
         .agents(emptySet())
         .tags(asset.getTags().stream().map(Tag::getId).collect(Collectors.toSet()))
-        .markings(toMarkingIds(asset))
+        .markings(markingIds(asset))
         .category(asset.getCategory())
         .subcategory(asset.getSubcategory())
         .criticality(asset.getCriticality())
@@ -153,6 +167,7 @@ public class EndpointMapper {
             endpoint != null && endpoint.getPlatform() != null
                 ? endpoint.getPlatform().name()
                 : null)
+        .markings(markingIds(asset))
         .build();
   }
 
@@ -167,6 +182,7 @@ public class EndpointMapper {
   public EndpointTargetOutput toEndpointTargetOutput(Endpoint endpoint) {
     return EndpointTargetOutput.builder()
         .id(endpoint.getId())
+        .name(endpoint.getName())
         .hostname(endpoint.getHostname())
         .seenIp(endpoint.getSeenIp())
         .ips(
@@ -191,6 +207,8 @@ public class EndpointMapper {
         .name(endpoint.getName())
         .description(endpoint.getDescription())
         .hostname(endpoint.getHostname())
+        .externalReference(endpoint.getExternalReference())
+        .lastSeenSource(endpoint.getLastSeenSource())
         .url(endpoint.getUrl())
         .platform(endpoint.getPlatform())
         .arch(endpoint.getArch())
@@ -205,7 +223,7 @@ public class EndpointMapper {
                 : emptySet())
         .agents(agentMapper.toAgentOutputs(getPrimaryAgents(endpoint)))
         .tags(endpoint.getTags().stream().map(Tag::getId).collect(Collectors.toSet()))
-        .markings(toMarkingIds(endpoint))
+        .markings(markingIds(endpoint))
         .category(endpoint.getCategory())
         .subcategory(endpoint.getSubcategory())
         .criticality(endpoint.getCriticality())

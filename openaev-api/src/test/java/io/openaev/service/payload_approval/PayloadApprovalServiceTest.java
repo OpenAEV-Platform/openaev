@@ -3,6 +3,7 @@ package io.openaev.service.payload_approval;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -10,20 +11,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.openaev.database.model.Command;
+import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.Payload.PAYLOAD_APPROVAL_STATUS;
 import io.openaev.database.model.PayloadApproval;
 import io.openaev.database.model.PayloadApproval.ORIGIN;
-import io.openaev.database.model.PayloadIdentity;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.payload.PayloadIdentity;
+import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.PayloadApprovalRepository;
-import io.openaev.notification.content.ContentNotificationEvents.PayloadApprovalChanged;
-import io.openaev.notification.content.ContentNotificationEvents.PayloadVersionAdded;
+import io.openaev.database.repository.PayloadRepository;
 import io.openaev.rest.exception.BadRequestException;
-import io.openaev.service.payload.PayloadVersionService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -44,7 +45,8 @@ import org.springframework.context.ApplicationEventPublisher;
 class PayloadApprovalServiceTest {
 
   @Mock private PayloadApprovalRepository payloadApprovalRepository;
-  @Mock private PayloadVersionService payloadVersionService;
+  @Mock private PayloadRepository payloadRepository;
+  @Mock private InjectRepository injectRepository;
   @Mock private InjectorContractRepository injectorContractRepository;
   @Mock private ApplicationEventPublisher eventPublisher;
   @Spy private PayloadTrustPolicy payloadTrustPolicy = new PayloadTrustPolicy(List.of("FILIGRAN"));
@@ -73,7 +75,11 @@ class PayloadApprovalServiceTest {
     lenient()
         .when(payloadApprovalRepository.save(any(PayloadApproval.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
-    lenient().when(payloadVersionService.findVersions(identity)).thenReturn(versions);
+    lenient()
+        .when(
+            payloadRepository.findAllVersionsByTenantIdAndPayloadId(
+                eq(Tenant.DEFAULT_TENANT_UUID), any()))
+        .thenReturn(versions);
   }
 
   /** A version of the payload, added to its identity's versions. */
@@ -109,7 +115,7 @@ class PayloadApprovalServiceTest {
     @DisplayName("Given a version from a trusted source, onWrite should approve it on arrival")
     void given_trustedCatalogueVersion_should_beApproved() {
       // -- ARRANGE --
-      identity.setManaged(true);
+      identity.setRepository("filigran");
       identity.setSource(Payload.PAYLOAD_SOURCE.FILIGRAN);
       Command filigran = version("1.0.0", PAYLOAD_APPROVAL_STATUS.PENDING);
 
@@ -128,7 +134,7 @@ class PayloadApprovalServiceTest {
             + " pending and announce it")
     void given_untrustedCatalogueVersion_should_bePending() {
       // -- ARRANGE --
-      identity.setManaged(true);
+      identity.setRepository("filigran");
       identity.setSource(Payload.PAYLOAD_SOURCE.COMMUNITY);
       Command community = version("1.0.0", PAYLOAD_APPROVAL_STATUS.PENDING);
 
@@ -174,7 +180,6 @@ class PayloadApprovalServiceTest {
       // -- ASSERT --
       assertThat(edited.getApprovalStatus()).isEqualTo(PAYLOAD_APPROVAL_STATUS.PENDING);
       verify(eventPublisher).publishEvent(announced(edited, false, false, null));
-      verify(payloadVersionService).refreshLatest(identity);
     }
 
     @Test
@@ -302,9 +307,6 @@ class PayloadApprovalServiceTest {
       // -- ASSERT --
       assertThat(pending.getApprovalStatus()).isEqualTo(PAYLOAD_APPROVAL_STATUS.APPROVED);
       assertThat(lastEntry().getComment()).isEqualTo("Looks safe");
-      verify(payloadVersionService).refreshLatest(identity);
-      verify(eventPublisher)
-          .publishEvent(new PayloadVersionAdded(Tenant.DEFAULT_TENANT_UUID, pending.getId()));
       verify(eventPublisher, never()).publishEvent(any(PayloadApprovalChanged.class));
     }
 
@@ -368,7 +370,6 @@ class PayloadApprovalServiceTest {
       assertThat(approved.getApprovalStatus()).isEqualTo(PAYLOAD_APPROVAL_STATUS.REJECTED);
       assertThat(lastEntry().getComment()).isEqualTo("Approved by mistake");
       verify(eventPublisher).publishEvent(announced(approved, true, true, "Approved by mistake"));
-      verify(payloadVersionService).refreshLatest(identity);
     }
 
     @Test
@@ -388,7 +389,6 @@ class PayloadApprovalServiceTest {
       assertThat(entry.getOrigin()).isEqualTo(ORIGIN.REOPEN);
       assertThat(entry.isAutomatic()).isFalse();
       assertThat(entry.getComment()).isEqualTo("Second review");
-      verify(payloadVersionService).refreshLatest(identity);
       verify(eventPublisher).publishEvent(announced(approved, false, true, null));
     }
 
@@ -451,7 +451,9 @@ class PayloadApprovalServiceTest {
       replacedContract.setId("contract-1.1.0");
       when(injectorContractRepository.findInjectorContractByPayload(replaced))
           .thenReturn(Optional.of(replacedContract));
-      when(payloadVersionService.countTemplateUsages(replacedContract)).thenReturn(3);
+      when(injectRepository.findAllOutsideSimulationsByTenantIdAndInjectorContractId(
+              Tenant.DEFAULT_TENANT_UUID, "contract-1.1.0"))
+          .thenReturn(List.of(new Inject(), new Inject(), new Inject()));
 
       // -- ACT --
       Optional<PayloadApprovalService.MoveOffer> offer = service.moveOffer(approved);

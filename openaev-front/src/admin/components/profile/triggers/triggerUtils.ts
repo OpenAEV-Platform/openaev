@@ -1,10 +1,18 @@
+import { type ChipSeverity } from '@filigran/design-system';
+
+import { type NotificationTriggerInput } from '../../../../utils/api-types';
 import { operationLabel } from '../notifications/notificationUtils';
 
-/** Curated resource types watchable by notification triggers (mirrors backend catalog). */
+export type TriggerEventType = NonNullable<NotificationTriggerInput['notification_trigger_event_types']>[number];
+
+const LIFECYCLE_EVENT_TYPES: TriggerEventType[] = ['CREATE', 'UPDATE', 'DELETE'];
+
+/** Curated resource types watchable by notification triggers, with the events each one sends (mirrors backend catalog). */
 export interface TriggerResourceTypeOption {
   value: string;
   entityPrefix?: string;
   label: string;
+  eventTypes: TriggerEventType[];
 }
 
 export const TRIGGER_RESOURCE_TYPES: TriggerResourceTypeOption[] = [
@@ -12,99 +20,130 @@ export const TRIGGER_RESOURCE_TYPES: TriggerResourceTypeOption[] = [
     value: 'SCENARIO',
     entityPrefix: 'scenario',
     label: 'Scenario',
+    eventTypes: [...LIFECYCLE_EVENT_TYPES, 'SCORE_DEGRADATION', 'REVOKED', 'PAYLOAD_REVOKED', 'PAYLOAD_REJECTED', 'PAYLOAD_PENDING_APPROVAL', 'NEW_PAYLOAD_VERSION'],
   },
   {
     value: 'SIMULATION',
     entityPrefix: 'exercise',
     label: 'Simulation',
+    eventTypes: [...LIFECYCLE_EVENT_TYPES, 'CRITICAL_ASSET_REACHED'],
   },
   {
     value: 'INJECT',
     entityPrefix: 'inject',
     label: 'Inject',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'FINDING',
     entityPrefix: 'finding',
     label: 'Finding',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'ASSET',
     entityPrefix: 'endpoint',
     label: 'Asset',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'ASSET_GROUP',
     entityPrefix: 'asset_group',
     label: 'Asset group',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'TEAM',
     entityPrefix: 'team',
     label: 'Team',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'PLAYER',
     entityPrefix: 'user',
     label: 'Player',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'PAYLOAD',
     entityPrefix: 'payload',
     label: 'Payload',
+    eventTypes: [...LIFECYCLE_EVENT_TYPES, 'REVOKED', 'REVOCATION_LIFTED', 'APPROVAL_PENDING', 'REJECTED', 'BASE_UPDATE_AVAILABLE'],
   },
   {
     value: 'VULNERABILITY',
     entityPrefix: 'vulnerability',
     label: 'Vulnerability',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'SECURITY_PLATFORM',
     entityPrefix: 'security_platform',
     label: 'Security platform',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'DOCUMENT',
     entityPrefix: 'document',
     label: 'Document',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
     value: 'CHALLENGE',
     entityPrefix: 'challenge',
     label: 'Challenge',
+    eventTypes: LIFECYCLE_EVENT_TYPES,
   },
   {
-    value: 'CATALOG',
+    value: 'CATALOG_SYNC',
     label: 'Filigran catalog',
+    eventTypes: ['RELEASE_RECEIVED', 'INSTALLED_AUTOMATICALLY', 'SYNC_BLOCKED'],
   },
 ];
 
-export const resourceTypeLabel = (value?: string) =>
-  TRIGGER_RESOURCE_TYPES.find(option => option.value === value)?.label ?? value ?? '-';
+const optionOf = (value?: string) => TRIGGER_RESOURCE_TYPES.find(option => option.value === value);
 
-export const resourceTypeEntityPrefix = (value?: string) =>
-  TRIGGER_RESOURCE_TYPES.find(option => option.value === value)?.entityPrefix;
+export const resourceTypeLabel = (value?: string) => optionOf(value)?.label ?? value ?? '-';
 
-export const TRIGGER_EVENT_TYPES = ['CREATE', 'UPDATE', 'DELETE'] as const;
+export const resourceTypeEntityPrefix = (value?: string) => optionOf(value)?.entityPrefix;
 
-/** Semantic events, each valid for a single resource type (mirrors the backend enum). */
-const RESOURCE_EVENT_TYPES: Record<string, string[]> = {
-  SCENARIO: ['SCORE_DEGRADATION', 'PAYLOAD_REVOKED', 'PAYLOAD_REJECTED', 'PAYLOAD_PENDING_APPROVAL', 'NEW_PAYLOAD_VERSION'],
-  PAYLOAD: ['REVOKED', 'REVOCATION_LIFTED', 'APPROVAL_PENDING', 'REJECTED', 'INSTALLED_AUTOMATICALLY', 'BASE_UPDATE_AVAILABLE'],
-  CATALOG: ['RELEASE_RECEIVED'],
-};
+export const eventTypesOf = (resourceType: string | undefined): TriggerEventType[] => optionOf(resourceType)?.eventTypes ?? LIFECYCLE_EVENT_TYPES;
 
-/** The catalogue only syncs: no lifecycle event on it. */
-export const eventTypesOf = (resourceType?: string): string[] => [
-  ...(resourceType === 'CATALOG' ? [] : TRIGGER_EVENT_TYPES),
-  ...(RESOURCE_EVENT_TYPES[resourceType ?? ''] ?? []),
-];
-
-const LIFECYCLE_EVENT_TYPES = ['CREATE', 'UPDATE', 'DELETE'];
-
-export const eventTypeLabel = (eventType: string) => (LIFECYCLE_EVENT_TYPES.includes(eventType)
+export const eventTypeLabel = (eventType: string) => (LIFECYCLE_EVENT_TYPES.includes(eventType as TriggerEventType)
   ? eventType.charAt(0) + eventType.slice(1).toLowerCase()
   : operationLabel(eventType));
+
+/** Chip severity of a trigger event type; every event type of TRIGGER_RESOURCE_TYPES has an explicit case. */
+export const eventTypeSeverity = (eventType: string): ChipSeverity => {
+  switch (eventType) {
+    case 'CREATE':
+    case 'REVOCATION_LIFTED':
+    case 'INSTALLED_AUTOMATICALLY':
+      return 'low';
+    case 'UPDATE':
+    case 'RELEASE_RECEIVED':
+      return 'info';
+    case 'DELETE':
+      return 'critical';
+    case 'SCORE_DEGRADATION':
+    case 'NEW_PAYLOAD_VERSION':
+    case 'BASE_UPDATE_AVAILABLE':
+    case 'APPROVAL_PENDING':
+    case 'PAYLOAD_PENDING_APPROVAL':
+      return 'medium';
+    case 'PAYLOAD_REVOKED':
+    case 'REVOKED':
+    case 'REJECTED':
+    case 'PAYLOAD_REJECTED':
+      return 'high';
+    case 'SYNC_BLOCKED':
+      return 'critical';
+    case 'CRITICAL_ASSET_REACHED':
+      return 'critical';
+    default:
+      return 'neutral';
+  }
+};
 
 export const DIGEST_PERIODS = ['HOUR', 'DAY', 'WEEK', 'MONTH'] as const;
 

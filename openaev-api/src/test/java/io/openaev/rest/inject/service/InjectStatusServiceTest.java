@@ -18,11 +18,13 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectStatusRepository;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionInput;
+import io.openaev.utils.ExecutionTraceUtils;
 import io.openaev.utils.InjectUtils;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -89,6 +91,144 @@ class InjectStatusServiceTest {
   }
 
   @Nested
+  @DisplayName("Completion with clearance-restricted agents")
+  class CompletionWithClearanceRestrictedAgentsTest {
+
+    @Mock private InjectRepository injectRepository;
+    @Mock private AgentRepository agentRepository;
+    @Mock private InjectAgentResolverService injectAgentResolverService;
+    @Mock private InjectUtils injectUtils;
+    @Mock private InjectAuthorisationRepository injectAuthorisationRepository;
+    @Mock private InjectStatusRepository injectStatusRepository;
+    @Mock private ExecutionTraceRepositoryHelper executionTraceRepositoryHelper;
+    @Mock private EntityManager entityManager;
+    @Mock private ObjectMapper objectMapper;
+    @Mock private ApplicationEventPublisher eventPublisher;
+
+    private InjectStatusService injectStatusService;
+    private Inject inject;
+    private InjectStatus injectStatus;
+
+    @BeforeEach
+    void setUp() {
+      injectStatusService =
+          new InjectStatusService(
+              injectRepository,
+              agentRepository,
+              injectAgentResolverService,
+              injectUtils,
+              injectAuthorisationRepository,
+              injectStatusRepository,
+              executionTraceRepositoryHelper,
+              Optional.empty(),
+              eventPublisher,
+              objectMapper,
+              entityManager,
+              mock(io.openaev.service.finding.FindingRetestSettlement.class));
+
+      // Two cleared agents are expected, the restricted one got its not-targeted trace at launch
+      inject = new Inject();
+      inject.setId("inject-mixed-clearance");
+      injectStatus = new InjectStatus();
+      injectStatus.setId("status-mixed-clearance");
+      injectStatus.setName(ExecutionStatus.PENDING);
+      injectStatus.setInject(inject);
+      injectStatus.setTraces(new ArrayList<>());
+      injectStatus.setExpectedAgentCount(2);
+      injectStatus
+          .getTraces()
+          .add(
+              completeTrace(
+                  injectStatus,
+                  agent("agent-restricted"),
+                  ExecutionTraceStatus.ASSET_CLEARANCE_RESTRICTED));
+      inject.setStatus(injectStatus);
+
+      when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-id");
+    }
+
+    private Agent agent(String id) {
+      Agent agent = new Agent();
+      agent.setId(id);
+      return agent;
+    }
+
+    private ExecutionTrace completeTrace(
+        InjectStatus status, Agent agent, ExecutionTraceStatus traceStatus) {
+      return new ExecutionTrace(
+          status, traceStatus, null, "complete", ExecutionTraceAction.COMPLETE, agent, START_TIME);
+    }
+
+    private InjectExecutionInput completeInput() {
+      InjectExecutionInput input = new InjectExecutionInput();
+      input.setAction(InjectExecutionAction.complete);
+      input.setStatus("SUCCESS");
+      input.setMessage("done");
+      input.setDuration(0);
+      return input;
+    }
+
+    @Test
+    @DisplayName("given restricted agent and first cleared agent complete should finalize inject")
+    void given_restrictedAgentAndFirstClearedAgentComplete_should_keepInjectRunning() {
+      // Arrange
+      Agent firstClearedAgent = agent("agent-cleared-1");
+
+      // Act
+      injectStatusService.updateInjectStatus(inject, firstClearedAgent, completeInput(), null);
+
+      // Assert
+      assertThat(injectStatus.getName()).isEqualTo(ExecutionStatus.EXECUTED);
+      assertThat(injectStatus.getTrackingEndDate()).isNotNull();
+      verify(injectAuthorisationRepository).deleteAllByInjectId("inject-mixed-clearance");
+    }
+
+    @Test
+    @DisplayName("given restricted agent and all cleared agents complete should finalize inject")
+    void given_restrictedAgentAndAllClearedAgentsComplete_should_finalizeInject() {
+      // Arrange
+      injectStatus
+          .getTraces()
+          .add(
+              completeTrace(injectStatus, agent("agent-cleared-1"), ExecutionTraceStatus.EXECUTED));
+      Agent secondClearedAgent = agent("agent-cleared-2");
+
+      // Act
+      injectStatusService.updateInjectStatus(inject, secondClearedAgent, completeInput(), null);
+
+      // Assert
+      assertThat(injectStatus.getName()).isEqualTo(ExecutionStatus.EXECUTED);
+      assertThat(injectStatus.getTrackingEndDate()).isNotNull();
+      verify(injectAuthorisationRepository).deleteAllByInjectId("inject-mixed-clearance");
+    }
+
+    @Test
+    @DisplayName(
+        "given legacy status without expected count should persist the completed agents on close")
+    void given_legacyStatusWithoutExpectedCount_should_persistCompletedAgentsOnClose() {
+      // Arrange: launched before the count was persisted, still PENDING when the backfill ran
+      injectStatus.setExpectedAgentCount(null);
+      injectStatus.getTraces().clear();
+      Agent firstAgent = agent("agent-1");
+      Agent secondAgent = agent("agent-2");
+      injectStatus
+          .getTraces()
+          .add(completeTrace(injectStatus, firstAgent, ExecutionTraceStatus.EXECUTED));
+      when(injectAgentResolverService.getAgentsByInject(inject))
+          .thenReturn(List.of(firstAgent, secondAgent));
+
+      // Act
+      injectStatusService.updateInjectStatus(inject, secondAgent, completeInput(), null);
+
+      // Assert
+      assertThat(injectStatus.getName()).isEqualTo(ExecutionStatus.EXECUTED);
+      assertThat(injectStatus.getExpectedAgentCount()).isEqualTo(2);
+      verify(executionTraceRepositoryHelper)
+          .updateInjectStatus(eq("status-mixed-clearance"), eq("EXECUTED"), any(), eq(2));
+    }
+  }
+
+  @Nested
   @DisplayName("Audit event on status transition")
   class AuditEventOnStatusTransition {
 
@@ -123,6 +263,29 @@ class InjectStatusServiceTest {
       assertThat(executionTime).isAfterOrEqualTo(before);
     }
 
+    @Test
+    @DisplayName(
+        "given job retrieval then implant START traces should add the duration to the implant start")
+    void given_jobRetrievalThenImplantStartTraces_should_addDurationToImplantStart() {
+      // -- ARRANGE --
+      InjectStatus status = new InjectStatus();
+      Agent agent = new Agent();
+      agent.setId("agent-1");
+      // The agent retrieves the job, and the implant starts 20 seconds later
+      status.getTraces().add(startTrace(status, agent, START_TIME));
+      Instant implantStart = START_TIME.plus(20, ChronoUnit.SECONDS);
+      status.getTraces().add(startTrace(status, agent, implantStart));
+
+      // -- ACT --
+      Instant executionTime =
+          injectStatusService.getExecutionTimeFromStartTraceTimeAndDurationByAgentId(
+              status, "agent-1", 3000);
+
+      // -- ASSERT --
+      // The end date stays after the expectation start date, which is the implant start
+      assertThat(executionTime).isEqualTo(implantStart.plusMillis(3000));
+    }
+
     @Nested
     class InjectStatusServiceAuditTest {
 
@@ -148,16 +311,14 @@ class InjectStatusServiceTest {
                 agentRepository,
                 injectAgentResolverService,
                 injectUtils,
-                new io.openaev.service.payload.PayloadExecutionSnapshotService(
-                    org.mockito.Mockito.mock(
-                        io.openaev.service.payload.PayloadContentHashService.class)),
                 injectAuthorisationRepository,
                 injectStatusRepository,
                 executionTraceRepositoryHelper,
                 Optional.of(auditLogger),
                 eventPublisher,
                 objectMapper,
-                entityManager);
+                entityManager,
+                mock(io.openaev.service.finding.FindingRetestSettlement.class));
       }
 
       @Test
@@ -482,16 +643,14 @@ class InjectStatusServiceTest {
               agentRepository,
               injectAgentResolverService,
               injectUtils,
-              new io.openaev.service.payload.PayloadExecutionSnapshotService(
-                  org.mockito.Mockito.mock(
-                      io.openaev.service.payload.PayloadContentHashService.class)),
               injectAuthorisationRepository,
               injectStatusRepository,
               executionTraceRepositoryHelper,
               Optional.of(auditLogger),
               eventPublisher,
               objectMapper,
-              entityManager);
+              entityManager,
+              mock(io.openaev.service.finding.FindingRetestSettlement.class));
     }
 
     private Agent agent(String id) {
@@ -540,7 +699,8 @@ class InjectStatusServiceTest {
 
     // A late trace never changes the status: nothing is recomputed, written back nor streamed
     private void verifyStatusNotRecomputed() {
-      verify(executionTraceRepositoryHelper, never()).updateInjectStatus(any(), any(), any());
+      verify(executionTraceRepositoryHelper, never())
+          .updateInjectStatus(any(), any(), any(), any());
       verify(injectRepository, never()).updateUpdatedAt(any(), any());
       verify(eventPublisher, never()).publishEvent(any());
     }
@@ -556,13 +716,23 @@ class InjectStatusServiceTest {
       return timeoutMessage + " " + LATE_REPORT_SUFFIX;
     }
 
+    // The TIMEOUT messages the threshold reaper writes (ExecutionTraceUtils.addTimeoutTrace and
+    // addAgentlessTimeoutTrace): only those are completed by a late report
+    private static final String AGENT_TIMEOUT =
+        ExecutionTraceUtils.agentTimeoutMessage("admin", 10);
+    private static final String AGENT_A_TIMEOUT =
+        ExecutionTraceUtils.agentTimeoutMessage("admin-a", 10);
+    private static final String AGENT_B_TIMEOUT =
+        ExecutionTraceUtils.agentTimeoutMessage("admin-b", 10);
+    private static final String AGENTLESS_TIMEOUT = ExecutionTraceUtils.agentlessTimeoutMessage(10);
+
     @Test
     @DisplayName("given_lateSuccessAfterTimeout_should_keepErrorAndTimeoutTraceAndSaveLateApart")
     void given_lateSuccessAfterTimeout_should_keepErrorAndTimeoutTraceAndSaveLateApart() {
       // Arrange
       Agent agent = agent("agent-1");
       InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 1);
-      completeTrace(injectStatus, agent, ExecutionTraceStatus.TIMEOUT, "Agent did not respond.");
+      completeTrace(injectStatus, agent, ExecutionTraceStatus.TIMEOUT, AGENT_TIMEOUT);
       when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
 
       // Act
@@ -575,7 +745,7 @@ class InjectStatusServiceTest {
       ExecutionTrace timeout = injectStatus.getTraces().getFirst();
       assertThat(timeout.getStatus()).isEqualTo(ExecutionTraceStatus.TIMEOUT);
       assertThat(timeout.getAction()).isEqualTo(ExecutionTraceAction.COMPLETE);
-      assertThat(timeout.getMessage()).isEqualTo(flagged("Agent did not respond."));
+      assertThat(timeout.getMessage()).isEqualTo(flagged(AGENT_TIMEOUT));
       ExecutionTrace late = injectStatus.getTraces().getLast();
       assertLateTrace(late, ExecutionTraceStatus.EXECUTED);
       assertThat(late.getId()).isEqualTo("trace-late");
@@ -591,7 +761,7 @@ class InjectStatusServiceTest {
       Agent agentB = agent("agent-b");
       InjectStatus injectStatus = closedStatus(ExecutionStatus.PARTIAL, 2);
       completeTrace(injectStatus, agentA, ExecutionTraceStatus.EXECUTED, "done");
-      completeTrace(injectStatus, agentB, ExecutionTraceStatus.TIMEOUT, "Agent B timed out.");
+      completeTrace(injectStatus, agentB, ExecutionTraceStatus.TIMEOUT, AGENT_B_TIMEOUT);
       when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
 
       // Act
@@ -609,7 +779,7 @@ class InjectStatusServiceTest {
       assertThat(injectStatus.getTraces())
           .filteredOn(t -> ExecutionTraceAction.COMPLETE.equals(t.getAction()))
           .extracting(ExecutionTrace::getMessage)
-          .containsExactly("done", flagged("Agent B timed out."));
+          .containsExactly("done", flagged(AGENT_B_TIMEOUT));
       assertLateTrace(injectStatus.getTraces().getLast(), ExecutionTraceStatus.EXECUTED);
       verifyStatusNotRecomputed();
     }
@@ -620,7 +790,7 @@ class InjectStatusServiceTest {
       // Arrange
       Agent agent = agent("agent-1");
       InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 1);
-      completeTrace(injectStatus, agent, ExecutionTraceStatus.TIMEOUT, "Agent did not respond.");
+      completeTrace(injectStatus, agent, ExecutionTraceStatus.TIMEOUT, AGENT_TIMEOUT);
       when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
 
       // Act
@@ -695,7 +865,7 @@ class InjectStatusServiceTest {
       // Arrange
       Agent agent = agent("agent-1");
       InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 1);
-      completeTrace(injectStatus, agent, ExecutionTraceStatus.TIMEOUT, "Agent did not respond.");
+      completeTrace(injectStatus, agent, ExecutionTraceStatus.TIMEOUT, AGENT_TIMEOUT);
       when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-2");
 
       // Act
@@ -711,7 +881,7 @@ class InjectStatusServiceTest {
       assertThat(injectStatus.getTraces().getFirst().getStatus())
           .isEqualTo(ExecutionTraceStatus.TIMEOUT);
       assertThat(injectStatus.getTraces().getFirst().getMessage())
-          .isEqualTo(flagged("Agent did not respond."));
+          .isEqualTo(flagged(AGENT_TIMEOUT));
       ExecutionTrace late = injectStatus.getTraces().getLast();
       assertLateTrace(late, ExecutionTraceStatus.EXECUTED);
       verify(executionTraceRepositoryHelper).saveExecutionTrace(late);
@@ -782,8 +952,7 @@ class InjectStatusServiceTest {
       Agent agent = agent("agent-1");
       InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 1);
       ExecutionTrace timeout =
-          completeTrace(
-              injectStatus, agent, ExecutionTraceStatus.TIMEOUT, "Agent did not respond.");
+          completeTrace(injectStatus, agent, ExecutionTraceStatus.TIMEOUT, AGENT_TIMEOUT);
       when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
 
       // Act
@@ -796,7 +965,7 @@ class InjectStatusServiceTest {
           injectStatus.getInject(), agent, input(InjectExecutionAction.complete, "SUCCESS"), null);
 
       // Assert
-      assertThat(timeout.getMessage()).isEqualTo(flagged("Agent did not respond."));
+      assertThat(timeout.getMessage()).isEqualTo(flagged(AGENT_TIMEOUT));
       assertThat(injectStatus.getTraces()).hasSize(3);
       verifyStatusNotRecomputed();
     }
@@ -806,11 +975,7 @@ class InjectStatusServiceTest {
     void given_agentLessTraceAfterInjectTimeout_should_completeTheInjectTimeoutMessage() {
       // Arrange
       InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 0);
-      completeTrace(
-          injectStatus,
-          null,
-          ExecutionTraceStatus.TIMEOUT,
-          "The inject did not complete within the 10 minutes threshold.");
+      completeTrace(injectStatus, null, ExecutionTraceStatus.TIMEOUT, AGENTLESS_TIMEOUT);
       when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
 
       // Act
@@ -820,7 +985,7 @@ class InjectStatusServiceTest {
       // Assert
       assertThat(injectStatus.getName()).isEqualTo(ExecutionStatus.ERROR);
       assertThat(injectStatus.getTraces().getFirst().getMessage())
-          .isEqualTo(flagged("The inject did not complete within the 10 minutes threshold."));
+          .isEqualTo(flagged(AGENTLESS_TIMEOUT));
       assertLateTrace(injectStatus.getTraces().getLast(), ExecutionTraceStatus.EXECUTED);
       verifyStatusNotRecomputed();
     }
@@ -832,8 +997,8 @@ class InjectStatusServiceTest {
       Agent agentA = agent("agent-a");
       Agent agentB = agent("agent-b");
       InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 2);
-      completeTrace(injectStatus, agentA, ExecutionTraceStatus.TIMEOUT, "Agent A timed out.");
-      completeTrace(injectStatus, agentB, ExecutionTraceStatus.TIMEOUT, "Agent B timed out.");
+      completeTrace(injectStatus, agentA, ExecutionTraceStatus.TIMEOUT, AGENT_A_TIMEOUT);
+      completeTrace(injectStatus, agentB, ExecutionTraceStatus.TIMEOUT, AGENT_B_TIMEOUT);
       when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
 
       // Act
@@ -846,7 +1011,97 @@ class InjectStatusServiceTest {
       assertThat(injectStatus.getTraces())
           .filteredOn(t -> ExecutionTraceAction.COMPLETE.equals(t.getAction()))
           .extracting(ExecutionTrace::getMessage)
-          .containsExactly("Agent A timed out.", "Agent B timed out.");
+          .containsExactly(AGENT_A_TIMEOUT, AGENT_B_TIMEOUT);
+      assertLateTrace(injectStatus.getTraces().getLast(), ExecutionTraceStatus.EXECUTED);
+      verifyStatusNotRecomputed();
+    }
+
+    @Test
+    @DisplayName("given_injectorOwnTimeoutThenData_should_keepItsMessageAndSaveDataAsLate")
+    void given_injectorOwnTimeoutThenData_should_keepItsMessageAndSaveDataAsLate() {
+      // Arrange: an agent-less injector stopped at its own time limit, then sends its signature
+      String ownTimeout = "Scan terminated at its 3600 s time limit before completion.";
+      InjectStatus injectStatus = closedStatus(ExecutionStatus.PENDING, 0);
+      when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-id");
+      when(injectRepository.updateUpdatedAt(any(), any())).thenReturn(1);
+      InjectExecutionInput timeoutInput = input(InjectExecutionAction.complete, "TIMEOUT");
+      timeoutInput.setMessage(ownTimeout);
+
+      // Act
+      injectStatusService.updateInjectStatus(injectStatus.getInject(), null, timeoutInput, null);
+      injectStatusService.updateInjectStatus(
+          injectStatus.getInject(), null, input(InjectExecutionAction.data, "SUCCESS"), null);
+
+      // Assert: no later report exists, the injector's own TIMEOUT message stays as sent
+      assertThat(injectStatus.getName()).isEqualTo(ExecutionStatus.ERROR);
+      assertThat(injectStatus.getTraces()).hasSize(2);
+      ExecutionTrace timeout = injectStatus.getTraces().getFirst();
+      assertThat(timeout.getStatus()).isEqualTo(ExecutionTraceStatus.TIMEOUT);
+      assertThat(timeout.getAction()).isEqualTo(ExecutionTraceAction.COMPLETE);
+      assertThat(timeout.getMessage()).isEqualTo(ownTimeout);
+      assertLateTrace(injectStatus.getTraces().getLast(), ExecutionTraceStatus.EXECUTED);
+      verify(executionTraceRepositoryHelper, times(1))
+          .updateInjectStatus(any(), eq("ERROR"), any(), any());
+    }
+
+    @Test
+    @DisplayName("given_reaperAgentlessTimeoutThenInjectorSuccess_should_completeTheReaperMessage")
+    void given_reaperAgentlessTimeoutThenInjectorSuccess_should_completeTheReaperMessage() {
+      // Arrange
+      InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 0);
+      ExecutionTraceUtils.addAgentlessTimeoutTrace(injectStatus, 60);
+      when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
+
+      // Act
+      injectStatusService.updateInjectStatus(
+          injectStatus.getInject(), null, input(InjectExecutionAction.complete, "SUCCESS"), null);
+
+      // Assert
+      assertThat(injectStatus.getTraces().getFirst().getMessage())
+          .isEqualTo(flagged(ExecutionTraceUtils.agentlessTimeoutMessage(60)));
+      assertLateTrace(injectStatus.getTraces().getLast(), ExecutionTraceStatus.EXECUTED);
+      verifyStatusNotRecomputed();
+    }
+
+    @Test
+    @DisplayName("given_reaperAgentTimeoutThenLateAgentComplete_should_completeTheReaperMessage")
+    void given_reaperAgentTimeoutThenLateAgentComplete_should_completeTheReaperMessage() {
+      // Arrange
+      Agent agent = agent("agent-1");
+      InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 1);
+      ExecutionTraceUtils.addTimeoutTrace(injectStatus, agent, 30);
+      String reaperMessage = injectStatus.getTraces().getFirst().getMessage();
+      when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
+
+      // Act
+      injectStatusService.updateInjectStatus(
+          injectStatus.getInject(), agent, input(InjectExecutionAction.complete, "SUCCESS"), null);
+
+      // Assert
+      assertThat(injectStatus.getTraces().getFirst().getMessage())
+          .isEqualTo(flagged(reaperMessage));
+      assertLateTrace(injectStatus.getTraces().getLast(), ExecutionTraceStatus.EXECUTED);
+      verifyStatusNotRecomputed();
+    }
+
+    @Test
+    @DisplayName("given_agentOwnTimeoutThenLateTrace_should_keepItsMessage")
+    void given_agentOwnTimeoutThenLateTrace_should_keepItsMessage() {
+      // Arrange: the implant itself reported TIMEOUT, no reaper involved
+      Agent agent = agent("agent-1");
+      InjectStatus injectStatus = closedStatus(ExecutionStatus.ERROR, 1);
+      completeTrace(injectStatus, agent, ExecutionTraceStatus.TIMEOUT, "Command timed out.");
+      when(executionTraceRepositoryHelper.saveExecutionTrace(any())).thenReturn("trace-late");
+
+      // Act
+      injectStatusService.updateInjectStatus(
+          injectStatus.getInject(),
+          agent,
+          input(InjectExecutionAction.command_execution, "SUCCESS"),
+          null);
+
+      // Assert
+      assertThat(injectStatus.getTraces().getFirst().getMessage()).isEqualTo("Command timed out.");
       assertLateTrace(injectStatus.getTraces().getLast(), ExecutionTraceStatus.EXECUTED);
       verifyStatusNotRecomputed();
     }
@@ -866,7 +1121,8 @@ class InjectStatusServiceTest {
 
       // Assert
       assertThat(injectStatus.getName()).isEqualTo(ExecutionStatus.EXECUTED);
-      verify(executionTraceRepositoryHelper).updateInjectStatus(any(), eq("EXECUTED"), any());
+      verify(executionTraceRepositoryHelper)
+          .updateInjectStatus(any(), eq("EXECUTED"), any(), eq(1));
     }
   }
 }

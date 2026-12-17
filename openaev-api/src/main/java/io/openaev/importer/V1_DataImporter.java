@@ -1,5 +1,6 @@
 package io.openaev.importer;
 
+import static io.openaev.database.model.InjectorContract.INJECTOR_CONTRACT_CONTENT;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH;
@@ -7,6 +8,7 @@ import static io.openaev.injectors.channel.ChannelContract.CHANNEL_PUBLISH;
 import static io.openaev.rest.exercise.exports.ExerciseFileExport.EXERCISE_VARIABLES;
 import static io.openaev.rest.payload.PayloadUtils.buildPayload;
 import static io.openaev.rest.scenario.export.ScenarioFileExport.SCENARIO_VARIABLES;
+import static io.openaev.service.account.ReservedKeyValidator.isReservedUserEmail;
 import static io.openaev.service.chaining.WorkflowService.DEFAULT_TIMEOUT_SECONDS;
 import static java.util.Optional.ofNullable;
 import static org.apache.commons.collections4.ListUtils.emptyIfNull;
@@ -20,11 +22,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.annotations.VisibleForTesting;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.AmbientTenantBridge;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Scenario.SEVERITY;
+import io.openaev.database.model.hash.FileFingerprint;
 import io.openaev.database.raw.RawUserIdentity;
 import io.openaev.database.repository.*;
 import io.openaev.ee.EnterpriseEditionException;
@@ -35,6 +37,7 @@ import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.domain.DomainService;
 import io.openaev.rest.domain.enums.PresetDomain;
 import io.openaev.rest.exercise.exports.VariableWithValueMixin;
+import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.inject.form.InjectDependencyInput;
 import io.openaev.rest.kill_chain_phase.service.KillChainPhaseService;
 import io.openaev.rest.payload.contract_output_element.ContractOutputElementInput;
@@ -45,12 +48,13 @@ import io.openaev.rest.payload.regex_group.RegexGroupInput;
 import io.openaev.rest.payload.service.PayloadCreationService;
 import io.openaev.service.*;
 import io.openaev.service.payload.PayloadContentHashService;
-import io.openaev.service.payload.PayloadVersionService;
+import io.openaev.service.payload.PayloadVersionMatcher;
 import io.openaev.service.scenario.ScenarioService;
-import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.CollectorTypeHumanizer;
 import io.openaev.utils.ConditionKeyTypesUtils;
 import io.openaev.utils.WorkflowScopeRuleUtils;
+import io.openaev.utils.catalog.SemanticVersion;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import io.openaev.utils.injector_contract.InjectorContractMigrationUtils;
 import jakarta.activation.MimetypesFileTypeMap;
@@ -59,6 +63,8 @@ import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.FlushModeType;
 import jakarta.validation.constraints.NotNull;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Supplier;
@@ -67,6 +73,8 @@ import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.codec.digest.DigestUtils;
+import org.apache.commons.io.FilenameUtils;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.NoTransactionException;
 import org.springframework.transaction.annotation.Transactional;
@@ -81,16 +89,16 @@ public class V1_DataImporter implements Importer {
 
   // region variables
   @Resource protected ObjectMapper mapper;
-  private final FileService documentService;
-  private final ActionMetricCollector actionMetricCollector;
+  private final FileService fileService;
+  private final DocumentService documentService;
   private final DocumentRepository documentRepository;
   private final TagRepository tagRepository;
   private final AttackPatternRepository attackPatternRepository;
   private final KillChainPhaseService killChainPhaseService;
-  private final ExerciseRepository exerciseRepository;
+  private final ExerciseService exerciseService;
   private final ScenarioService scenarioService;
   private final TeamRepository teamRepository;
-  private final TenantRepository tenantRepository;
+  private final TenantUserService tenantUserService;
   private final ObjectiveRepository objectiveRepository;
   private final InjectRepository injectRepository;
   private final InjectorContractRepository injectorContractRepository;
@@ -106,8 +114,6 @@ public class V1_DataImporter implements Importer {
   private final InjectDependenciesRepository injectDependenciesRepository;
   private final PayloadCreationService payloadCreationService;
   private final PayloadRepository payloadRepository;
-  private final PayloadVersionService payloadVersionService;
-  private final PayloadContentHashService payloadContentHashService;
   private final SecurityPlatformRepository securityPlatformRepository;
   private final DomainService domainService;
   private final io.openaev.service.chaining.WorkflowService workflowService;
@@ -119,6 +125,8 @@ public class V1_DataImporter implements Importer {
   private final InjectorContractContentUtils injectorContractContentUtils;
 
   private final UserService userService;
+  private final PayloadContentHashService payloadContentHashService;
+  private final PayloadVersionMatcher payloadVersionMatcher;
 
   private final PermissionService permissionService;
 
@@ -126,13 +134,12 @@ public class V1_DataImporter implements Importer {
 
   private final TenantWriteScopeResolver tenantWriteScopeResolver;
 
-  private final AmbientTenantBridge ambientTenantBridge;
   private final EntityManager entityManager;
 
   // endregion
 
   private String handleInjectContent(
-      Map<String, Base> baseIds, String contract, JsonNode injectNode) {
+      Map<String, Base> baseIds, String contract, JsonNode injectNode, String writeTenant) {
     if (contract == null) {
       return null;
     }
@@ -180,24 +187,29 @@ public class V1_DataImporter implements Importer {
       // newly uploaded document UUID rather than the original export UUID.
       default -> {
         try {
-          // Tenant-scoped: the id is already resolved to the current tenant, but a bare findById
+          // Tenant-scoped: the id is already resolved to the write tenant, but a bare findById
           // matches only compositeId.id and can throw on ids duplicated across tenants (e.g.
           // starter-pack contracts imported into every tenant with the same id).
           Optional<InjectorContract> contractOpt =
-              injectorContractRepository.findByContractIdAndTenant(
-                  contract, TenantContext.getCurrentTenant());
-          if (contractOpt.isEmpty() || contractOpt.get().getPayload() == null) {
-            break;
-          }
-          List<String> docArgKeys =
-              contractOpt.get().getPayload().getArguments().stream()
-                  .filter(arg -> PrimitiveType.Document == arg.getType())
-                  .map(PayloadArgument::getKey)
-                  .toList();
-          if (docArgKeys.isEmpty()) {
+              injectorContractRepository.findByContractIdAndTenant(contract, writeTenant);
+          if (contractOpt.isEmpty()) {
             break;
           }
           ObjectNode contentNode = (ObjectNode) mapper.readTree(content);
+          injectorContractContentUtils.remapImportedReferenceFields(
+              contractOpt.get(),
+              contentNode,
+              oldId ->
+                  baseIds.get(oldId) instanceof Tag tag
+                      ? Optional.of(tag.getId())
+                      : Optional.empty());
+          List<String> docArgKeys =
+              contractOpt.get().getPayload() == null
+                  ? List.of()
+                  : contractOpt.get().getPayload().getArguments().stream()
+                      .filter(arg -> PrimitiveType.Document == arg.getType())
+                      .map(PayloadArgument::getKey)
+                      .toList();
           for (String key : docArgKeys) {
             JsonNode valueNode = contentNode.get(key);
             if (valueNode != null && valueNode.isTextual()) {
@@ -238,36 +250,25 @@ public class V1_DataImporter implements Importer {
       String suffix) {
     // Resolve the write tenant once. A bundle imported into an existing simulation or scenario is
     // written in the tenant of that parent, which must lie inside the request scope; a bundle with
-    // no parent takes the single tenant of the scope. Documents, tags, challenges and channels are
-    // attributed to it explicitly; the roots that are not tenant-active yet (exercise, scenario,
-    // injects, teams, payloads) are still stamped from the ambient tenant and matched against
-    // existing rows through it. Running the whole import with the ambient tenant aligned on the
-    // write tenant keeps the bundle in one tenant on every route.
+    // no parent takes the single tenant of the scope. Every row of the bundle is attributed to it
+    // explicitly, and so is every lookup, whatever the route and the tenants of the request scope.
     String writeTenant =
         tenantWriteScopeResolver.tenantForWrite(ctx, parentTenantId(exercise, scenario));
-    // The nested importers resolve the tenant of the rows they create (tags, challenges, channels,
-    // kill chain phases, security platforms) from the scope they are given: hand them the resolved
-    // tenant so every row follows it even when the request scope holds several tenants.
-    return ambientTenantBridge.callInTenant(
-        writeTenant,
-        () -> {
-          ImportResult result =
-              importBundle(
-                  TxCtx.forTenant(writeTenant),
-                  importNode,
-                  docReferences,
-                  exercise,
-                  scenario,
-                  asset,
-                  assetGroup,
-                  suffix,
-                  writeTenant);
-          // The rows saved above are only queued: a row reached through a cascade is stamped from
-          // the ambient tenant when it is flushed, so the flush must happen before the bridge
-          // restores the ambient tenant, not at the next query or at commit.
-          entityManager.flush();
-          return result;
-        });
+    BaseEvent.attributeRequestEventsTo(writeTenant, Base.class);
+    ImportResult result =
+        importBundle(
+            TxCtx.forTenant(writeTenant),
+            importNode,
+            docReferences,
+            exercise,
+            scenario,
+            asset,
+            assetGroup,
+            suffix,
+            writeTenant);
+    // The failure of a row of the bundle surfaces here, inside the import, and not at commit.
+    entityManager.flush();
+    return result;
   }
 
   private static String parentTenantId(Exercise exercise, Scenario scenario) {
@@ -282,9 +283,8 @@ public class V1_DataImporter implements Importer {
 
   /**
    * The tenant an imported inject is written in: its simulation's or scenario's, or the bundle's
-   * write tenant for an atomic testing, which has no parent. Never the ambient one. Same rule as
-   * the chaining rows' parent attribution, applied here because the native insert skips the entity
-   * listeners.
+   * write tenant for an atomic testing, which has no parent. Same rule as the chaining rows' parent
+   * attribution, applied here because the native insert skips the entity listeners.
    *
    * @throws IllegalStateException when there is neither, or when they differ
    */
@@ -355,13 +355,14 @@ public class V1_DataImporter implements Importer {
       prefix = "payload_";
     }
     importTags(ctx, importNode, prefix, baseIds);
-    // The imported documents are created off the write tenant and stored under it, so a removed
-    // TenantBaseListener never has to stamp them, and the create/update decision is scoped to the
-    // write tenant rather than the ambient filter.
+    // The imported documents are created off the write tenant and stored under it, and the
+    // create/update decision is scoped to the write tenant.
     Exercise savedExercise =
-        Optional.ofNullable(importExercise(importNode, baseIds, suffix)).orElse(exercise);
+        Optional.ofNullable(importExercise(importNode, baseIds, suffix, writeTenant))
+            .orElse(exercise);
     Scenario savedScenario =
-        Optional.ofNullable(importScenario(importNode, baseIds, suffix)).orElse(scenario);
+        Optional.ofNullable(importScenario(importNode, baseIds, suffix, writeTenant))
+            .orElse(scenario);
     importDocuments(
         importNode, prefix, docReferences, writeTenant, savedExercise, savedScenario, baseIds);
     importDocument(
@@ -373,7 +374,7 @@ public class V1_DataImporter implements Importer {
     }
 
     importOrganizations(ctx, importNode, prefix, baseIds);
-    importUsers(importNode, prefix, baseIds);
+    List<User> importedUsers = importUsers(importNode, prefix, baseIds, writeTenant);
     importTeams(importNode, prefix, savedExercise, savedScenario, baseIds, writeTenant);
     importChallenges(ctx, importNode, prefix, baseIds);
     importChannels(ctx, importNode, prefix, baseIds);
@@ -402,8 +403,28 @@ public class V1_DataImporter implements Importer {
             ctx, importNode, prefix, savedExercise, savedScenario, baseIds, resolvedContracts);
     List<MissingImportedAction> missingActions =
         skippedSteps.stream().map(V1_DataImporter::toMissingImportedAction).toList();
+    // Last, because attaching a user clears the persistence context.
+    importedUsers.forEach(user -> attachUserToTenant(user, writeTenant));
     return new ImportResult(
-        new ArrayList<>(missingActions), savedScenario != null ? savedScenario.getId() : null);
+        new ArrayList<>(missingActions),
+        savedScenario == null ? null : savedScenario.getId(),
+        packageInjectIds(importNode, prefix, baseIds));
+  }
+
+  private static Map<String, String> packageInjectIds(
+      JsonNode importNode, String prefix, Map<String, Base> baseIds) {
+    Map<String, String> ids = new HashMap<>();
+    importNode
+        .path(prefix + "injects")
+        .forEach(
+            inject -> {
+              String packageId = inject.path("inject_id").asText();
+              Base created = baseIds.get(packageId);
+              if (created != null) {
+                ids.put(created.getId(), packageId);
+              }
+            });
+    return ids;
   }
 
   private static MissingImportedAction toMissingImportedAction(SkippedWorkflowStep step) {
@@ -472,7 +493,7 @@ public class V1_DataImporter implements Importer {
    */
   @VisibleForTesting
   private List<Domain> importDomains(
-      JsonNode importNode, String prefix, Map<String, Base> baseIds) {
+      JsonNode importNode, String prefix, Map<String, Base> baseIds, String writeTenant) {
     List<Domain> domains = new ArrayList<>();
     resolveJsonElements(importNode, prefix + "domains")
         .forEach(
@@ -496,9 +517,9 @@ public class V1_DataImporter implements Importer {
                 return;
               }
 
-              // Tenant-scoped by the transaction scope (TxCtx): the id comes from the import file,
-              // so a foreign tenant's domain must never be reused.
-              Optional<Domain> existingDomain = this.domainService.findOptionalById(id);
+              // The id comes from the import file: only a domain of the write tenant is reused.
+              Optional<Domain> existingDomain =
+                  this.domainService.findOptionalByIdInTenant(id, writeTenant);
               if (existingDomain.isPresent()) {
                 baseIds.put(id, existingDomain.get());
                 domains.add(existingDomain.get());
@@ -506,7 +527,7 @@ public class V1_DataImporter implements Importer {
                 if (nodeDomain.isTextual()) {
                   return;
                 }
-                Domain createdDomain = upsertDomainFromNode(nodeDomain);
+                Domain createdDomain = upsertDomainFromNode(nodeDomain, writeTenant);
                 baseIds.put(id, createdDomain);
                 domains.add(createdDomain);
               }
@@ -523,14 +544,15 @@ public class V1_DataImporter implements Importer {
    * spelling of a preset ("Table-Top") resolves to the preset ("Tabletop").
    *
    * @param nodeDomain an object node carrying {@code domain_name} and {@code domain_color}
-   * @return the existing (matched by name or matching key) or newly created domain for the current
+   * @param writeTenant tenant the domain is matched and created in
+   * @return the existing (matched by name or matching key) or newly created domain for the write
    *     tenant
    */
-  private Domain upsertDomainFromNode(JsonNode nodeDomain) {
+  private Domain upsertDomainFromNode(JsonNode nodeDomain, String writeTenant) {
     return this.domainService.upsert(
         nodeDomain.get("domain_name").textValue(),
         nodeDomain.get("domain_color").textValue(),
-        new Tenant(TenantContext.getCurrentTenant()));
+        new Tenant(writeTenant));
   }
 
   /**
@@ -558,7 +580,7 @@ public class V1_DataImporter implements Importer {
    * @param baseIds the shared ID-to-entity cache consumed by {@link #importDomains}
    */
   private void resolveInjectContractDomainsFromInjectFormat(
-      JsonNode dataJson, Map<String, Base> baseIds) {
+      JsonNode dataJson, Map<String, Base> baseIds, String writeTenant) {
     resolveJsonElements(dataJson, "inject_contract_domains")
         .forEach(
             nodeDomain -> {
@@ -574,8 +596,8 @@ public class V1_DataImporter implements Importer {
               // first, then upsert by name (cross-instance).
               Domain resolved =
                   this.domainService
-                      .findOptionalById(id)
-                      .orElseGet(() -> upsertDomainFromNode(nodeDomain));
+                      .findOptionalByIdInTenant(id, writeTenant)
+                      .orElseGet(() -> upsertDomainFromNode(nodeDomain, writeTenant));
               baseIds.put(id, resolved);
             });
   }
@@ -672,18 +694,22 @@ public class V1_DataImporter implements Importer {
       JsonNode node1,
       String key1,
       @Nullable JsonNode node2,
-      @Nullable String key2) {
+      @Nullable String key2,
+      String writeTenant) {
     Set<Tag> tags = new LinkedHashSet<>();
-    resolveTagIds(node1, key1, baseIds, tags);
+    resolveTagIds(node1, key1, baseIds, tags, writeTenant);
     if (node2 != null) {
-      resolveTagIds(node2, key2, baseIds, tags);
+      resolveTagIds(node2, key2, baseIds, tags, writeTenant);
     }
     return tags;
   }
 
   private void resolveTagIds(
-      JsonNode node, String key, Map<String, Base> baseIds, Set<Tag> collector) {
-    String tenantId = TenantContext.getCurrentTenant();
+      JsonNode node,
+      String key,
+      Map<String, Base> baseIds,
+      Set<Tag> collector,
+      String writeTenant) {
     for (String rawId : resolveJsonIds(node, key)) {
       if (!hasText(rawId)) {
         continue;
@@ -697,7 +723,7 @@ public class V1_DataImporter implements Importer {
         continue;
       }
       this.tagRepository
-          .findByIdAndTenantId(rawId, tenantId)
+          .findByIdAndTenantId(rawId, writeTenant)
           .ifPresent(
               existing -> {
                 baseIds.put(rawId, existing);
@@ -726,9 +752,9 @@ public class V1_DataImporter implements Importer {
       @Nullable JsonNode node2,
       @Nullable String prefix2,
       String writeTenant) {
-    Set<Domain> domains = new LinkedHashSet<>(importDomains(node1, prefix1, baseIds));
+    Set<Domain> domains = new LinkedHashSet<>(importDomains(node1, prefix1, baseIds, writeTenant));
     if (node2 != null) {
-      domains.addAll(importDomains(node2, prefix2, baseIds));
+      domains.addAll(importDomains(node2, prefix2, baseIds, writeTenant));
     }
     if (domains.isEmpty()) {
       domains.add(
@@ -816,13 +842,15 @@ public class V1_DataImporter implements Importer {
 
   // -- EXERCISE --
 
-  private Exercise importExercise(JsonNode importNode, Map<String, Base> baseIds, String suffix) {
+  private Exercise importExercise(
+      JsonNode importNode, Map<String, Base> baseIds, String suffix, String writeTenant) {
     JsonNode exerciseNode = importNode.get("exercise_information");
     if (exerciseNode == null) {
       return null;
     }
 
     Exercise exercise = new Exercise();
+    exercise.setTenant(new Tenant(writeTenant));
     exercise.setName(exerciseNode.get("exercise_name").textValue() + suffix);
     exercise.setDescription(exerciseNode.get("exercise_description").textValue());
     exercise.setSubtitle(exerciseNode.get("exercise_subtitle").textValue());
@@ -840,7 +868,6 @@ public class V1_DataImporter implements Importer {
         .ifPresent(exercise::setDefaultKillChain);
     exercise.setHeader(exerciseNode.get("exercise_message_header").textValue());
     exercise.setFooter(exerciseNode.get("exercise_message_footer").textValue());
-    exercise.setFrom(exerciseNode.get("exercise_mail_from").textValue());
     exercise.setLessonsAnonymized(
         ofNullable(exerciseNode.get("exercise_lessons_anonymized"))
             .map(node -> node.asBoolean(false))
@@ -854,19 +881,20 @@ public class V1_DataImporter implements Importer {
             .map(baseIds::get)
             .map(Tag.class::cast)
             .collect(Collectors.toSet()));
-    actionMetricCollector.addSimulationCreatedCount();
-    return exerciseRepository.save(exercise);
+    return exerciseService.createExercise(exercise);
   }
 
   // -- SCENARIO --
 
-  private Scenario importScenario(JsonNode importNode, Map<String, Base> baseIds, String suffix) {
+  private Scenario importScenario(
+      JsonNode importNode, Map<String, Base> baseIds, String suffix, String writeTenant) {
     JsonNode scenarioNode = importNode.get("scenario_information");
     if (scenarioNode == null) {
       return null;
     }
 
     Scenario scenario = new Scenario();
+    scenario.setTenant(new Tenant(writeTenant));
     scenario.setName(scenarioNode.get("scenario_name").textValue() + suffix);
     scenario.setDescription(scenarioNode.get("scenario_description").textValue());
     scenario.setSubtitle(scenarioNode.get("scenario_subtitle").textValue());
@@ -889,7 +917,6 @@ public class V1_DataImporter implements Importer {
         .ifPresent(recurrenceEnd -> scenario.setRecurrenceEnd(Instant.parse(recurrenceEnd)));
     scenario.setHeader(scenarioNode.get("scenario_message_header").textValue());
     scenario.setFooter(scenarioNode.get("scenario_message_footer").textValue());
-    scenario.setFrom(scenarioNode.get("scenario_mail_from").textValue());
     scenario.setLessonsAnonymized(
         ofNullable(scenarioNode.get("scenario_lessons_anonymized"))
             .map(node -> node.asBoolean(false))
@@ -984,17 +1011,45 @@ public class V1_DataImporter implements Importer {
       Scenario savedScenario,
       Map<String, Base> baseIds) {
     String contentType = new MimetypesFileTypeMap().getContentType(entry.getEntry().getName());
-    // Scope the create/update decision to the write tenant: an unscoped lookup runs under the
-    // ambient filter, so a document with the same target in another tenant would be reused and
-    // re-linked here instead of a fresh one being created for the import's tenant.
+    // Scope the create/update decision to the write tenant: a lookup by target alone would match a
+    // document with the same target in another tenant of the scope and re-link it here.
     Optional<Document> targetDocument =
-        this.documentRepository.findFirstByTargetAndTenantIdOrderByIdAsc(target, writeTenant);
+        this.documentService.findInTenantByTarget(target, writeTenant);
 
     if (targetDocument.isPresent()) {
       updateExistingDocument(nodeDoc, targetDocument.get(), savedExercise, savedScenario, baseIds);
+      return;
+    }
+    // The archive names the entry, not the stored file: the file takes the name of its bytes, as
+    // an uploaded document does, and a document of the write tenant with the same bytes is linked.
+    byte[] content = readEntry(entry);
+    FileFingerprint fingerprint = FileFingerprint.of(content, FilenameUtils.getExtension(target));
+    Optional<Document> sameContentDocument =
+        this.documentService.findInTenantByTarget(fingerprint.storageName(), writeTenant);
+    if (sameContentDocument.isPresent()) {
+      updateExistingDocument(
+          nodeDoc, sameContentDocument.get(), savedExercise, savedScenario, baseIds);
     } else {
       uploadNewDocument(
-          nodeDoc, entry, target, writeTenant, savedExercise, savedScenario, contentType, baseIds);
+          nodeDoc,
+          content,
+          fingerprint,
+          writeTenant,
+          savedExercise,
+          savedScenario,
+          contentType,
+          baseIds);
+    }
+  }
+
+  /** Reads the bytes of an entry and puts them back, for a later document of the same entry. */
+  private static byte[] readEntry(ImportEntry entry) {
+    try {
+      byte[] content = entry.getData().readAllBytes();
+      entry.setData(new ByteArrayInputStream(content));
+      return content;
+    } catch (IOException e) {
+      throw new ImportException(e);
     }
   }
 
@@ -1022,8 +1077,8 @@ public class V1_DataImporter implements Importer {
 
   private void uploadNewDocument(
       JsonNode nodeDoc,
-      ImportEntry entry,
-      String target,
+      byte[] content,
+      FileFingerprint fingerprint,
       String writeTenant,
       Exercise savedExercise,
       Scenario savedScenario,
@@ -1031,16 +1086,20 @@ public class V1_DataImporter implements Importer {
       Map<String, Base> baseIds) {
     try {
       // Store the object under the write tenant, the same tenant the row below is attributed to, so
-      // it is retrievable whatever the ambient TenantContext (the header route sets none).
-      this.documentService.uploadFile(
-          writeTenant, target, entry.getData(), entry.getContentLength(), contentType);
+      // it is retrievable whatever the route of the request.
+      this.fileService.uploadFile(
+          writeTenant,
+          fingerprint.storageName(),
+          new ByteArrayInputStream(content),
+          content.length,
+          contentType);
     } catch (Exception e) {
       throw new ImportException(e);
     }
 
     Document document = new Document();
     document.setTenant(new Tenant(writeTenant));
-    document.setTarget(target);
+    document.describeFile(fingerprint);
     document.setName(DocumentService.safeFileName(nodeDoc.get("document_name").textValue()));
     document.setDescription(nodeDoc.get("document_description").textValue());
     if (savedExercise != null) {
@@ -1054,10 +1113,43 @@ public class V1_DataImporter implements Importer {
             .filter(baseIds::containsKey)
             .map(tid -> baseIds.get(tid).getId())
             .toList();
-    document.setTags(iterableToSet(tagRepository.findAllById(tagIds)));
+    document.setTags(iterableToSet(tagRepository.findAllByIdInTenant(tagIds, writeTenant)));
     document.setType(contentType);
     Document savedDocument = this.documentRepository.save(document);
     baseIds.put(nodeDoc.get("document_id").textValue(), savedDocument);
+  }
+
+  /** A reference of the archive to an imported document, attached or not. */
+  private record DocumentLink(Document document, boolean attached) {}
+
+  /**
+   * One link per document, in the order of first reference: two entries with the same bytes resolve
+   * to one document, and an owner holds a document once. The link is attached when one of its
+   * references is.
+   */
+  private static Collection<DocumentLink> oneLinkPerDocument(List<DocumentLink> links) {
+    Map<String, DocumentLink> linkByDocumentId = new LinkedHashMap<>();
+    links.forEach(
+        link ->
+            linkByDocumentId.merge(
+                link.document().getId(),
+                link,
+                (first, other) ->
+                    new DocumentLink(first.document(), first.attached() || other.attached())));
+    return linkByDocumentId.values();
+  }
+
+  /** The documents {@code field} names, one per imported document. */
+  private List<Document> resolveDocuments(JsonNode node, String field, Map<String, Base> baseIds) {
+    return oneLinkPerDocument(
+            resolveJsonIds(node, field).stream()
+                .map(docId -> (Document) baseIds.get(docId))
+                .filter(Objects::nonNull)
+                .map(document -> new DocumentLink(document, false))
+                .toList())
+        .stream()
+        .map(DocumentLink::document)
+        .toList();
   }
 
   // -- ORGANIZATION --
@@ -1105,7 +1197,13 @@ public class V1_DataImporter implements Importer {
 
   // -- USERS --
 
-  private void importUsers(JsonNode importNode, String prefix, Map<String, Base> baseIds) {
+  /**
+   * The users the import file names, found by email or created. They are not yet members of the
+   * write tenant: the caller attaches them.
+   */
+  private List<User> importUsers(
+      JsonNode importNode, String prefix, Map<String, Base> baseIds, String writeTenant) {
+    List<User> importedUsers = new ArrayList<>();
     resolveJsonElements(importNode, prefix + "users")
         .forEach(
             nodeUser -> {
@@ -1116,13 +1214,36 @@ public class V1_DataImporter implements Importer {
               }
               String email = nodeUser.get("user_email").textValue();
 
+              if (isReservedUserEmail(email)) {
+                logSkippedUser("a service account email", id);
+                return;
+              }
+              // An email names one platform identity: a player already known is bound to the
+              // team and joins the write tenant, as through the player API.
               User existingUser = this.userRepository.findByEmailIgnoreCase(email).orElse(null);
+              if (existingUser != null && !mayJoinWriteTenant(existingUser, writeTenant)) {
+                logSkippedUser("no right to add a player to the tenant", id);
+                return;
+              }
 
-              baseIds.put(
-                  id,
+              User user =
                   Objects.requireNonNullElseGet(
-                      existingUser, () -> this.userRepository.save(createUser(nodeUser, baseIds))));
+                      existingUser,
+                      () -> {
+                        User savedUser = this.userRepository.save(createUser(nodeUser, baseIds));
+                        Base userOrganization =
+                            baseIds.get(nodeUser.get("user_organization").textValue());
+                        if (userOrganization != null) {
+                          Organization organization = (Organization) userOrganization;
+                          this.userRepository.assignOrganization(
+                              savedUser, organization.getTenant().getId(), organization);
+                        }
+                        return savedUser;
+                      });
+              importedUsers.add(user);
+              baseIds.put(id, user);
             });
+    return importedUsers;
   }
 
   private User createUser(JsonNode jsonNode, Map<String, Base> baseIds) {
@@ -1135,10 +1256,6 @@ public class V1_DataImporter implements Importer {
     user.setPgpKey(getNodeValue(jsonNode.get("user_pgp_key")));
     user.setCountry(getNodeValue(jsonNode.get("user_country")));
     user.setCity(getNodeValue(jsonNode.get("user_city")));
-    Base userOrganization = baseIds.get(jsonNode.get("user_organization").textValue());
-    if (userOrganization != null) {
-      user.setOrganization((Organization) userOrganization);
-    }
     user.setTags(
         resolveJsonIds(jsonNode, "user_tags").stream()
             .map(baseIds::get)
@@ -1290,11 +1407,7 @@ public class V1_DataImporter implements Importer {
     challenge.setContent(nodeChallenge.get("challenge_content").textValue());
     challenge.setScore(nodeChallenge.get("challenge_score").asDouble(0.0));
     challenge.setMaxAttempts(nodeChallenge.get("challenge_max_attempts").asInt(0));
-    challenge.setDocuments(
-        resolveJsonIds(nodeChallenge, "challenge_documents").stream()
-            .map(docId -> (Document) baseIds.get(docId))
-            .filter(Objects::nonNull)
-            .toList());
+    challenge.setDocuments(resolveDocuments(nodeChallenge, "challenge_documents", baseIds));
     challenge.setFlags(
         resolveJsonElements(nodeChallenge, "challenge_flags")
             .map(node -> this.createChallengeFlag(node, challenge))
@@ -1398,11 +1511,7 @@ public class V1_DataImporter implements Importer {
     } else if (savedScenario != null) {
       article.setScenario(savedScenario);
     }
-    article.setDocuments(
-        resolveJsonIds(nodeArticle, "article_documents").stream()
-            .map(docId -> (Document) baseIds.get(docId))
-            .filter(Objects::nonNull)
-            .toList());
+    article.setDocuments(resolveDocuments(nodeArticle, "article_documents", baseIds));
     article.setChannel((Channel) baseIds.get(nodeArticle.get("article_channel").textValue()));
 
     return article;
@@ -1571,8 +1680,8 @@ public class V1_DataImporter implements Importer {
       List<JsonNode> injectsToAdd,
       List<JsonNode> allInjects,
       Map<String, String> resolvedContracts) {
-    String injectTenant =
-        injectTenant(exercise, scenario, tenantWriteScopeResolver.tenantForWrite(ctx, null));
+    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
+    String injectTenant = injectTenant(exercise, scenario, writeTenant);
     List<String> originalIds = new ArrayList<>();
     injectsToAdd.forEach(
         injectNode -> {
@@ -1601,7 +1710,7 @@ public class V1_DataImporter implements Importer {
           // tenants. A foreign-only id must fall through to resolveInjectorContract instead.
           Optional<InjectorContract> injectorContract =
               this.injectorContractRepository.findByContractIdAndTenant(
-                  injectorContractIdFromNode, TenantContext.getCurrentTenant());
+                  injectorContractIdFromNode, writeTenant);
 
           String injectorContractId;
           InjectorContract resolvedContract = null;
@@ -1645,7 +1754,8 @@ public class V1_DataImporter implements Importer {
           }
 
           // If contract is not know, inject can't be imported
-          String content = handleInjectContent(baseIds, injectorContractId, injectNode);
+          String content =
+              handleInjectContent(baseIds, injectorContractId, injectNode, writeTenant);
           Long dependsDuration = injectNode.get("inject_depends_duration").asLong();
           boolean allTeams = injectNode.get("inject_all_teams").booleanValue();
           if (exercise != null) {
@@ -1689,11 +1799,6 @@ public class V1_DataImporter implements Importer {
                 dependsDuration,
                 content,
                 injectTenant);
-          }
-          // A catalogue package carries a stable inject ID across versions (F17, F24).
-          JsonNode catalogIdNode = injectNode.get("inject_catalog_id");
-          if (catalogIdNode != null && catalogIdNode.isTextual()) {
-            injectRepository.setCatalogId(injectId, catalogIdNode.asText());
           }
           baseIds.put(id, new BaseHolder(injectId));
           originalIds.add(id);
@@ -1745,19 +1850,25 @@ public class V1_DataImporter implements Importer {
                 injectRepository.addTeam(injectId, base.getId());
               });
           // Documents
-          List<JsonNode> injectDocuments =
-              resolveJsonElements(injectNode, "inject_documents").toList();
-          injectDocuments.forEach(
-              jsonNode -> {
-                String docId = jsonNode.get("document_id").textValue();
-                if (hasText(docId) && baseIds.get(docId) != null) {
-                  String documentId = baseIds.get(docId).getId();
-                  boolean docAttached = jsonNode.get("document_attached").booleanValue();
-                  injectDocumentRepository.addInjectDoc(injectId, documentId, docAttached);
-                } else {
-                  log.warn("Missing document in the exercise_documents property");
-                }
-              });
+          List<DocumentLink> documentLinks = new ArrayList<>();
+          resolveJsonElements(injectNode, "inject_documents")
+              .forEach(
+                  jsonNode -> {
+                    String docId = jsonNode.get("document_id").textValue();
+                    if (hasText(docId) && baseIds.get(docId) != null) {
+                      documentLinks.add(
+                          new DocumentLink(
+                              (Document) baseIds.get(docId),
+                              jsonNode.get("document_attached").booleanValue()));
+                    } else {
+                      log.warn("Missing document in the exercise_documents property");
+                    }
+                  });
+          oneLinkPerDocument(documentLinks)
+              .forEach(
+                  link ->
+                      injectDocumentRepository.addInjectDoc(
+                          injectId, link.document().getId(), link.attached()));
 
           // Define default AssetsGroup or Assets
           Optional<Inject> injectOpt = injectRepository.findById(injectId);
@@ -1824,11 +1935,12 @@ public class V1_DataImporter implements Importer {
   private InjectorContract importInjectorContractFromStarterPack(
       TxCtx ctx, JsonNode importNode, Payload payload, Map<String, Base> baseIds) {
     InjectorContract injectorContract = new InjectorContract();
+    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
 
     injectorContract.setId(importNode.get("injector_contract_id").textValue());
     injectorContract.setCustom(false);
-    injectorContract.setContent(importNode.get("injector_contract_content").textValue());
-    injectorContract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    injectorContract.setContent(importNode.get(INJECTOR_CONTRACT_CONTENT).textValue());
+    injectorContract.setTenant(new Tenant(writeTenant));
     injectorContract.setConvertedContent((ObjectNode) importNode.get("convertedContent"));
     injectorContract.setExternalId(importNode.get("injector_contract_external_id").textValue());
 
@@ -1839,7 +1951,8 @@ public class V1_DataImporter implements Importer {
             importNode,
             "injector_contract_tags",
             importNode.get("injector_contract_payload"),
-            "payload_tags"));
+            "payload_tags",
+            writeTenant));
 
     // Domains
     injectorContract.setDomains(
@@ -1849,7 +1962,7 @@ public class V1_DataImporter implements Importer {
             "injector_contract_",
             importNode.get("injector_contract_payload"),
             "payload_",
-            tenantWriteScopeResolver.tenantForWrite(ctx, null)));
+            writeTenant));
 
     // Attack patterns
     injectorContract.setAttackPatterns(
@@ -1950,10 +2063,17 @@ public class V1_DataImporter implements Importer {
     payloadCreateInput.setDetectionRemediations(
         buildDetectionRemediationsJsonNode(ctx, payloadNode));
 
+    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
+
     // Tags — merge from payload and injector contract nodes
     Set<Tag> tags =
         mergeTagIds(
-            baseIds, payloadNode, "payload_tags", injectorContractNode, "injector_contract_tags");
+            baseIds,
+            payloadNode,
+            "payload_tags",
+            injectorContractNode,
+            "injector_contract_tags",
+            writeTenant);
     payloadCreateInput.setTagIds(tags.stream().map(Tag::getId).collect(Collectors.toList()));
 
     // Domains — merge from payload and injector contract nodes, fallback to ToClassify
@@ -1964,7 +2084,7 @@ public class V1_DataImporter implements Importer {
             "payload_",
             injectorContractNode,
             "injector_contract_",
-            tenantWriteScopeResolver.tenantForWrite(ctx, null));
+            writeTenant);
     payloadCreateInput.setDomainIds(
         domains.stream().map(Domain::getId).collect(Collectors.toList()));
 
@@ -1985,7 +2105,19 @@ public class V1_DataImporter implements Importer {
       return null;
     }
 
-    swapImportedDocumentIds(payloadNode, baseIds);
+    if (payloadNode.has("executable_file")) {
+      ((ObjectNode) payloadNode)
+          .put(
+              "executable_file",
+              baseIds.get(payloadNode.get("executable_file").textValue()).getId());
+    }
+    if (payloadNode.has("file_drop_file")) {
+      ((ObjectNode) payloadNode)
+          .put(
+              "file_drop_file", baseIds.get(payloadNode.get("file_drop_file").textValue()).getId());
+    }
+
+    remapDocumentArgumentDefaults(ctx, payloadNode, baseIds);
     PayloadCreateInput payloadCreateInput =
         buildPayloadCreateInput(ctx, baseIds, payloadNode, null);
 
@@ -2003,9 +2135,13 @@ public class V1_DataImporter implements Importer {
   }
 
   /**
-   * Resolves an injector contract from an inject_injector_contract JSON node: links the payload to
-   * an existing one with the same content (F4), else creates a local copy ({@link #importPayload}).
-   * A payload external ID alone never links: a zip could claim a managed version's ID.
+   * Resolves an injector contract from an inject_injector_contract JSON node. Tries in order:
+   *
+   * <ol>
+   *   <li>Find by payload external_id (collector-created payloads)
+   *   <li>Find by payload external_id via payload repository fallback
+   *   <li>Create via importPayload (new payload)
+   * </ol>
    *
    * <p>The returned contract may be a transient, id-less contract that only carries the freshly
    * created payload: this happens when no payload-supporting injector is registered yet (fresh
@@ -2021,6 +2157,30 @@ public class V1_DataImporter implements Importer {
     if (payloadNode == null || payloadNode.isNull() || payloadNode.isEmpty()) {
       return null;
     }
+
+    // Try to find by payload external_id first
+    String externalId =
+        payloadNode.has("payload_external_id")
+            ? payloadNode.get("payload_external_id").textValue()
+            : null;
+
+    if (hasText(externalId)) {
+      List<Payload> versions =
+          payloadRepository.findAllByTenantIdAndIdentityExternalId(
+              tenantWriteScopeResolver.tenantForWrite(ctx, null), externalId);
+      if (versions.size() > 1) {
+        return importVersionOrCopy(ctx, versions, payloadNode, injectContractNode, baseIds);
+      }
+      Optional<InjectorContract> existing =
+          versions.stream()
+              .findFirst()
+              .flatMap(injectorContractRepository::findInjectorContractByPayload);
+      if (existing.isPresent()) {
+        return existing.get();
+      }
+    }
+
+    // Not found then create the payload and its contract
     return importPayload(ctx, payloadNode, injectContractNode, baseIds);
   }
 
@@ -2035,7 +2195,8 @@ public class V1_DataImporter implements Importer {
    * @return the already-existing injector contract resolvable from the payload external id, or
    *     empty when nothing matches (caller must treat the step as unresolvable)
    */
-  private Optional<InjectorContract> resolveInjectorContractReadOnly(JsonNode injectContractNode) {
+  private Optional<InjectorContract> resolveInjectorContractReadOnly(
+      JsonNode injectContractNode, String writeTenant) {
     if (injectContractNode == null || injectContractNode.isNull()) {
       return Optional.empty();
     }
@@ -2050,11 +2211,11 @@ public class V1_DataImporter implements Importer {
     if (!hasText(externalId)) {
       return Optional.empty();
     }
-    Optional<Payload> existingPayload = payloadVersionService.findLatest(externalId);
-    if (existingPayload.isPresent()) {
-      return injectorContractRepository.findInjectorContractByPayload(existingPayload.get());
-    }
-    return Optional.empty();
+    // A step never creates a payload: the highest version stands for the exported one.
+    return SemanticVersion.highest(
+            payloadRepository.findAllByTenantIdAndIdentityExternalId(writeTenant, externalId),
+            Payload::getVersion)
+        .flatMap(injectorContractRepository::findInjectorContractByPayload);
   }
 
   private InjectorContract importPayload(
@@ -2062,19 +2223,85 @@ public class V1_DataImporter implements Importer {
       @NotNull final JsonNode payloadNode,
       @NotNull final JsonNode injectContractNode,
       Map<String, Base> baseIds) {
-    swapImportedDocumentIds(payloadNode, baseIds);
-    PayloadCreateInput payloadCreateInput =
-        buildPayloadCreateInput(ctx, baseIds, payloadNode, injectContractNode);
-    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
+    return importPayload(ctx, payloadInput(ctx, payloadNode, injectContractNode, baseIds));
+  }
 
-    Optional<InjectorContract> linked =
-        findContractWithSameContent(
-            ctx, writeTenant, payloadCreateInput, textOrNull(payloadNode, "payload_external_id"));
-    if (linked.isPresent()) {
-      return linked.get();
+  private PayloadCreateInput payloadInput(
+      TxCtx ctx, JsonNode payloadNode, JsonNode injectContractNode, Map<String, Base> baseIds) {
+    // swap executable file id or file drop file id
+    if (payloadNode.has("executable_file")) {
+      ((ObjectNode) payloadNode)
+          .put(
+              "executable_file",
+              baseIds.get(payloadNode.get("executable_file").textValue()).getId());
+    }
+    if (payloadNode.has("file_drop_file")) {
+      ((ObjectNode) payloadNode)
+          .put(
+              "file_drop_file", baseIds.get(payloadNode.get("file_drop_file").textValue()).getId());
+    }
+    remapDocumentArgumentDefaults(ctx, payloadNode, baseIds);
+
+    return buildPayloadCreateInput(ctx, baseIds, payloadNode, injectContractNode);
+  }
+
+  // The export ships no argument document: an id the zip does not map is kept only when it is a
+  // document of the write tenant, else dropped, as the payload creation refuses any other.
+  private void remapDocumentArgumentDefaults(
+      TxCtx ctx, JsonNode payloadNode, Map<String, Base> baseIds) {
+    if (!payloadNode.has("payload_arguments")) {
+      return;
+    }
+    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
+    for (JsonNode argNode : payloadNode.get("payload_arguments")) {
+      JsonNode defaultValueNode = argNode.get("default_value");
+      if (!"document".equals(argNode.path("type").asText())
+          || defaultValueNode == null
+          || defaultValueNode.asText().isBlank()) {
+        continue;
+      }
+      String exportedId = defaultValueNode.asText();
+      Base mapped = baseIds.get(exportedId);
+      String resolvedId =
+          mapped != null
+              ? mapped.getId()
+              : documentRepository.findByIdAndTenantId(exportedId, writeTenant).isPresent()
+                  ? exportedId
+                  : "";
+      ((ObjectNode) argNode).put("default_value", resolvedId);
+    }
+  }
+
+  // Several versions of one payload: the one the zip holds, else a local copy of its content.
+  private InjectorContract importVersionOrCopy(
+      TxCtx ctx,
+      List<Payload> versions,
+      JsonNode payloadNode,
+      JsonNode injectContractNode,
+      Map<String, Base> baseIds) {
+    PayloadCreateInput input = payloadInput(ctx, payloadNode, injectContractNode, baseIds);
+    Payload imported =
+        payloadCreationService.toPayload(
+            ctx, tenantWriteScopeResolver.tenantForWrite(ctx, null), input);
+    return payloadVersionMatcher
+        .match(versions, imported, attackPatternsOf(input), payloadNode)
+        .flatMap(injectorContractRepository::findInjectorContractByPayload)
+        .orElseGet(() -> importPayload(ctx, input));
+  }
+
+  private List<AttackPattern> attackPatternsOf(PayloadCreateInput input) {
+    return fromIterable(
+        attackPatternRepository.findAllById(emptyIfNull(input.getAttackPatternsIds())));
+  }
+
+  private InjectorContract importPayload(TxCtx ctx, PayloadCreateInput payloadCreateInput) {
+    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
+    Optional<InjectorContract> sameContent =
+        findContractWithSameContent(ctx, writeTenant, payloadCreateInput);
+    if (sameContent.isPresent()) {
+      return sameContent.get();
     }
 
-    // A local copy: PayloadCreateInput carries no external ID, so it is found later by its hash.
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadCreationService.createPayload(
             currentAmbientTxCtx(ctx), writeTenant, payloadCreateInput);
@@ -2087,7 +2314,7 @@ public class V1_DataImporter implements Importer {
               + " no payload-capable injector is registered in tenant {}",
           result.payload().getName(),
           result.payload().getId(),
-          TenantContext.getCurrentTenant());
+          writeTenant);
       InjectorContract injectorContract = new InjectorContract();
       injectorContract.setPayload(result.payload());
       return injectorContract;
@@ -2095,68 +2322,31 @@ public class V1_DataImporter implements Importer {
   }
 
   /**
-   * F4: the zip's own hash is never trusted, the content is hashed here. A managed version links
-   * only with the same external ID; a local copy links on content alone. Candidates the current
-   * user cannot read are skipped; without a user (system import) nothing is linked.
+   * An existing payload of the write tenant with the same content, which the current user can read.
+   * The content is hashed here, never read from the zip; without a user nothing is linked.
    */
   private Optional<InjectorContract> findContractWithSameContent(
-      TxCtx ctx, String writeTenant, PayloadCreateInput input, String externalId) {
+      TxCtx ctx, String writeTenant, PayloadCreateInput input) {
     User currentUser = userService.currentUserOrNull();
     if (currentUser == null) {
       return Optional.empty();
     }
-    if (hasText(externalId)) {
-      // Rows written before content hashes existed get theirs on first use.
-      payloadVersionService.findLocalVersionsClaiming(externalId).stream()
-          .filter(p -> p.getContentHash() == null)
-          .forEach(p -> p.setContentHash(payloadContentHashService.hash(p, attackPatternsOf(p))));
-    }
+    // The right to read is the one the caller holds in the write tenant.
+    User reader = permissionService.rightsIn(currentUser, writeTenant);
     Payload imported = payloadCreationService.toPayload(ctx, writeTenant, input);
-    String hash =
-        payloadContentHashService.hash(
-            imported,
-            fromIterable(
-                attackPatternRepository.findAllById(emptyIfNull(input.getAttackPatternsIds()))));
-    if (hash == null) {
+    Optional<String> hash = payloadContentHashService.hash(imported, attackPatternsOf(input));
+    if (hash.isEmpty()) {
       return Optional.empty();
     }
+    payloadContentHashService.hashMissing(writeTenant, imported.getName());
     for (Payload candidate :
-        payloadVersionService.findLinkCandidates(externalId, hash, writeTenant)) {
-      Optional<InjectorContract> readable = readableContractForPayload(candidate, currentUser);
+        payloadRepository.findAllByTenantIdAndContentHash(writeTenant, hash.get())) {
+      Optional<InjectorContract> readable = readableContractForPayload(candidate, reader);
       if (readable.isPresent()) {
         return readable;
       }
     }
     return Optional.empty();
-  }
-
-  private List<AttackPattern> attackPatternsOf(Payload payload) {
-    return injectorContractRepository
-        .findInjectorContractByPayload(payload)
-        .map(InjectorContract::getAttackPatterns)
-        .orElse(List.of());
-  }
-
-  /** Points the payload's files and document arguments to the documents imported from the zip. */
-  private void swapImportedDocumentIds(JsonNode payloadNode, Map<String, Base> baseIds) {
-    for (String field : List.of("executable_file", "file_drop_file")) {
-      if (payloadNode.hasNonNull(field) && baseIds.containsKey(payloadNode.get(field).asText())) {
-        ((ObjectNode) payloadNode).put(field, baseIds.get(payloadNode.get(field).asText()).getId());
-      }
-    }
-    if (payloadNode.has("payload_arguments")) {
-      for (JsonNode argNode : payloadNode.get("payload_arguments")) {
-        if (argNode.has("type") && "document".equals(argNode.get("type").asText())) {
-          JsonNode defaultValueNode = argNode.get("default_value");
-          if (defaultValueNode != null
-              && !defaultValueNode.asText().isBlank()
-              && baseIds.containsKey(defaultValueNode.asText())) {
-            ((ObjectNode) argNode)
-                .put("default_value", baseIds.get(defaultValueNode.asText()).getId());
-          }
-        }
-      }
-    }
   }
 
   /**
@@ -2172,18 +2362,16 @@ public class V1_DataImporter implements Importer {
         .findInjectorContractByPayload(candidate)
         .filter(
             contract ->
-                permissionService.hasPermission(
+                permissionService.holdsInTenant(
+                    candidate.getTenant().getId(),
                     user,
-                    Optional.empty(),
-                    contract.getId(),
-                    ResourceType.INJECTOR_CONTRACT,
-                    Action.READ));
-  }
-
-  /** Reads a text field returning null (not "") for absent/null nodes, without trimming. */
-  private String textOrNull(JsonNode node, String fieldName) {
-    JsonNode fieldNode = node.get(fieldName);
-    return (fieldNode != null && !fieldNode.isNull()) ? fieldNode.textValue() : null;
+                    reader ->
+                        permissionService.hasPermission(
+                            reader,
+                            Optional.empty(),
+                            contract.getId(),
+                            ResourceType.INJECTOR_CONTRACT,
+                            Action.READ)));
   }
 
   private List<DetectionRemediationInput> buildDetectionRemediationsJsonNode(
@@ -2254,8 +2442,8 @@ public class V1_DataImporter implements Importer {
       return byName;
     }
     SecurityPlatform created = new SecurityPlatform();
-    // The platform is a row of the tenant-active assets table, so the fallback creation needs the
-    // write tenant explicitly rather than the v1 thread-local.
+    // The platform is a row of the tenant-active assets table, so the fallback creation names the
+    // write tenant explicitly.
     created.setTenant(new Tenant(writeTenant));
     created.setName(humanized.name());
     created.setSecurityPlatformType(humanized.type());
@@ -2304,8 +2492,8 @@ public class V1_DataImporter implements Importer {
       Scenario savedScenario,
       Map<String, Base> baseIds,
       Map<String, String> resolvedContracts) {
-    // Teams reconstructed from an exported scope rule are read and written in the import's own
-    // write tenant, not in whatever the v1 ambient thread-local happens to hold.
+    // Teams reconstructed from an exported scope rule are read and written in the write tenant of
+    // the import.
     String workflowWriteTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
     // Check for workflow node in both scenario and exercise exports
     String workflowKey = prefix.equals("scenario_") ? "scenario_workflow" : "exercise_workflow";
@@ -2377,7 +2565,8 @@ public class V1_DataImporter implements Importer {
       if (workflowNode.has("workflow_scope_rules")) {
         // Team scope rules need both the scoped team identity and the exported companion members,
         // so resolve the player lookup cache once and reuse it for all rules in this workflow.
-        Map<String, List<String>> workflowScopePlayersByLabel = loadWorkflowScopePlayersByLabel();
+        Map<String, List<String>> workflowScopePlayersByLabel =
+            loadWorkflowScopePlayersByLabel(workflowWriteTenant);
         // The companion payload is exported separately from the rule itself; index it by the rule
         // value so each TEAM rule can restore its users without a second pass over the JSON.
         Map<String, JsonNode> teamMembersByRuleValue =
@@ -2399,7 +2588,9 @@ public class V1_DataImporter implements Importer {
                   teamMembersByRuleValue,
                   workflowScopePlayersByLabel,
                   workflowWriteTenant);
-          scopeRules.add(rule);
+          if (rule != null) {
+            scopeRules.add(rule);
+          }
         }
         workflow.setWorkflowScopeRules(scopeRules);
       }
@@ -2500,7 +2691,10 @@ public class V1_DataImporter implements Importer {
           resolveWorkflowScopeTeam(rawValue, importedLabel, baseIds, writeTenant);
       List<User> teamUsers =
           resolveWorkflowScopeTeamMembers(
-              teamMembersByRuleValue.get(rawValue), baseIds, workflowScopePlayersByLabel);
+              teamMembersByRuleValue.get(rawValue),
+              baseIds,
+              workflowScopePlayersByLabel,
+              writeTenant);
       if (teamResolution.created()) {
         teamResolution.team().setUsers(teamUsers);
         teamRepository.save(teamResolution.team());
@@ -2518,7 +2712,10 @@ public class V1_DataImporter implements Importer {
     if (ScopeRuleSource.PLAYER.equals(ruleSource)) {
       User player =
           resolveWorkflowScopePlayer(
-              rawValue, importedLabel, baseIds, null, workflowScopePlayersByLabel);
+              rawValue, importedLabel, baseIds, null, workflowScopePlayersByLabel, writeTenant);
+      if (player == null) {
+        return null;
+      }
       return WorkflowScopeRule.builder()
           .selectedMode(selectedMode)
           .ruleSource(ruleSource)
@@ -2564,7 +2761,8 @@ public class V1_DataImporter implements Importer {
   private List<User> resolveWorkflowScopeTeamMembers(
       @Nullable JsonNode companionMembersNode,
       Map<String, Base> baseIds,
-      Map<String, List<String>> workflowScopePlayersByLabel) {
+      Map<String, List<String>> workflowScopePlayersByLabel,
+      String writeTenant) {
     JsonNode membersNode = companionMembersNode;
     if (membersNode == null || !membersNode.isArray()) {
       return new ArrayList<>();
@@ -2578,9 +2776,12 @@ public class V1_DataImporter implements Importer {
       String rawValue =
           memberNode.isTextual() ? memberNode.asText() : getTextValue(memberNode, "user_id");
       String label = resolveWorkflowScopePlayerLabel(memberNode, rawValue);
-      users.add(
+      User member =
           resolveWorkflowScopePlayer(
-              rawValue, label, baseIds, memberNode, workflowScopePlayersByLabel));
+              rawValue, label, baseIds, memberNode, workflowScopePlayersByLabel, writeTenant);
+      if (member != null) {
+        users.add(member);
+      }
     }
     return users;
   }
@@ -2646,67 +2847,75 @@ public class V1_DataImporter implements Importer {
 
   // -- workflow-scope player lookup --
   //
+  @Nullable
   private User resolveWorkflowScopePlayer(
       String rawValue,
       String label,
       Map<String, Base> baseIds,
       @Nullable JsonNode sourceNode,
-      Map<String, List<String>> workflowScopePlayersByLabel) {
+      Map<String, List<String>> workflowScopePlayersByLabel,
+      String writeTenant) {
     if (hasText(rawValue) && baseIds.get(rawValue) instanceof User cachedUser) {
       return cachedUser;
     }
 
-    String tenantId = TenantContext.getCurrentTenant();
-    String sourceEmail = sourceNode == null ? null : getTextValue(sourceNode, "user_email");
-    if (hasText(sourceEmail)) {
-      Optional<User> bySourceEmail = userRepository.findByEmailIgnoreCase(sourceEmail);
-      if (bySourceEmail.isPresent()) {
-        attachUserToTenant(bySourceEmail.get(), tenantId);
-        if (hasText(rawValue)) {
-          baseIds.put(rawValue, bySourceEmail.get());
-        }
-        return bySourceEmail.get();
+    // Only an email written in the import file names one platform identity, so only that one is
+    // looked up across the platform. A name or an id names no identity: it matches a member of the
+    // write tenant.
+    String suppliedEmail = suppliedWorkflowScopePlayerEmail(label, sourceNode);
+    if (suppliedEmail != null) {
+      if (isReservedUserEmail(suppliedEmail)) {
+        logSkippedUser("a service account email", rawValue);
+        return null;
       }
-    }
-
-    String email = resolveWorkflowScopePlayerEmail(label, rawValue);
-    Optional<User> globalUser = userRepository.findByEmailIgnoreCase(email);
-    if (globalUser.isPresent()) {
-      attachUserToTenant(globalUser.get(), tenantId);
-      if (hasText(rawValue)) {
-        baseIds.put(rawValue, globalUser.get());
+      Optional<User> bySuppliedEmail = userRepository.findByEmailIgnoreCase(suppliedEmail);
+      if (bySuppliedEmail.isPresent()) {
+        return bindExistingPlayer(bySuppliedEmail.get(), rawValue, baseIds, writeTenant);
       }
-      return globalUser.get();
     }
 
     if (hasText(rawValue)) {
       Optional<User> existingUser =
-          userRepository.findAllByIdInAndTenantId(List.of(rawValue), tenantId).stream().findFirst();
+          userRepository.findAllByIdInAndTenantId(List.of(rawValue), writeTenant).stream()
+              .findFirst();
       if (existingUser.isPresent()) {
-        attachUserToTenant(existingUser.get(), tenantId);
+        attachUserToTenant(existingUser.get(), writeTenant);
         baseIds.put(rawValue, existingUser.get());
         return existingUser.get();
-      }
-      Optional<User> globalById = userRepository.findById(rawValue);
-      if (globalById.isPresent()) {
-        attachUserToTenant(globalById.get(), tenantId);
-        baseIds.put(rawValue, globalById.get());
-        return globalById.get();
       }
     }
 
     if (hasText(label)) {
       Optional<User> existingUser =
-          resolveWorkflowScopePlayerByLabel(label, tenantId, workflowScopePlayersByLabel);
+          resolveWorkflowScopePlayerByLabel(label, writeTenant, workflowScopePlayersByLabel);
       if (existingUser.isPresent()) {
-        attachUserToTenant(existingUser.get(), tenantId);
+        attachUserToTenant(existingUser.get(), writeTenant);
         if (hasText(rawValue)) {
           baseIds.put(rawValue, existingUser.get());
         }
         return existingUser.get();
       }
     }
-    User player = createWorkflowScopePlayer(label, rawValue, sourceNode);
+
+    String placeholderEmail = null;
+    if (suppliedEmail == null) {
+      // The placeholder of a name carries the write tenant, so the player an earlier import created
+      // for that name in this tenant is found again and no other tenant owns the same email.
+      placeholderEmail = placeholderWorkflowScopePlayerEmail(label, rawValue, writeTenant);
+      Optional<User> placeholderUser = userRepository.findByEmailIgnoreCase(placeholderEmail);
+      if (placeholderUser.isPresent()) {
+        if (!isMemberOfTenant(placeholderUser.get(), writeTenant)) {
+          logSkippedUser("the generated email belongs to another player", rawValue);
+          return null;
+        }
+        if (hasText(rawValue)) {
+          baseIds.put(rawValue, placeholderUser.get());
+        }
+        return placeholderUser.get();
+      }
+    }
+    User player =
+        createWorkflowScopePlayer(label, sourceNode, suppliedEmail, placeholderEmail, writeTenant);
     User savedPlayer = userRepository.save(player);
     if (hasText(rawValue)) {
       baseIds.put(rawValue, savedPlayer);
@@ -2721,19 +2930,15 @@ public class V1_DataImporter implements Importer {
     if (matchingIds.isEmpty()) {
       return Optional.empty();
     }
-    Optional<User> tenantScoped =
-        userRepository.findAllByIdInAndTenantId(matchingIds, tenantId).stream().findFirst();
-    if (tenantScoped.isPresent()) {
-      return tenantScoped;
-    }
-    return userRepository.findById(matchingIds.getFirst());
+    return userRepository.findAllByIdInAndTenantId(matchingIds, tenantId).stream().findFirst();
   }
 
-  private Map<String, List<String>> loadWorkflowScopePlayersByLabel() {
-    // Build one global label index up front so chained imports can resolve repeated team member
-    // labels without repeating the same projection query for every unresolved rule.
+  private Map<String, List<String>> loadWorkflowScopePlayersByLabel(String writeTenant) {
+    // Build one label index of the write tenant's players up front so chained imports can resolve
+    // repeated team member labels without repeating the same projection query for every
+    // unresolved rule.
     Map<String, List<String>> playersByLabel = new HashMap<>();
-    for (RawUserIdentity player : userRepository.rawAllIdentities()) {
+    for (RawUserIdentity player : userRepository.rawIdentitiesOfTenant(writeTenant)) {
       String userId = player.getUser_id();
       String email = player.getUser_email();
       if (hasText(email)) {
@@ -2759,11 +2964,13 @@ public class V1_DataImporter implements Importer {
   }
 
   private User createWorkflowScopePlayer(
-      String label, String rawValue, @Nullable JsonNode sourceNode) {
+      String label,
+      @Nullable JsonNode sourceNode,
+      @Nullable String suppliedEmail,
+      @Nullable String placeholderEmail,
+      String writeTenant) {
     User player = new User();
-    String sourceEmail = sourceNode == null ? null : getTextValue(sourceNode, "user_email");
-    player.setEmail(
-        hasText(sourceEmail) ? sourceEmail : resolveWorkflowScopePlayerEmail(label, rawValue));
+    player.setEmail(suppliedEmail != null ? suppliedEmail : placeholderEmail);
     if (sourceNode != null) {
       String firstname = getTextValue(sourceNode, "user_firstname");
       String lastname = getTextValue(sourceNode, "user_lastname");
@@ -2774,7 +2981,7 @@ public class V1_DataImporter implements Importer {
         player.setLastname(lastname);
       }
     }
-    player.setTenants(new ArrayList<>(List.of(new Tenant(TenantContext.getCurrentTenant()))));
+    player.setTenants(new ArrayList<>(List.of(new Tenant(writeTenant))));
 
     if ((sourceNode == null
             || (!hasText(getTextValue(sourceNode, "user_firstname"))
@@ -2791,18 +2998,76 @@ public class V1_DataImporter implements Importer {
     return player;
   }
 
+  /** The player the email names, or null when the import may not bring it into the tenant. */
+  @Nullable
+  private User bindExistingPlayer(
+      User player, String rawValue, Map<String, Base> baseIds, String writeTenant) {
+    if (!mayJoinWriteTenant(player, writeTenant)) {
+      logSkippedUser("no right to add a player to the tenant", rawValue);
+      return null;
+    }
+    attachUserToTenant(player, writeTenant);
+    if (hasText(rawValue)) {
+      baseIds.put(rawValue, player);
+    }
+    return player;
+  }
+
+  /**
+   * A member of the write tenant is bound as it is. A user of the platform who is not a member is
+   * attached only by a caller who may create a player in that tenant, as the player API requires.
+   */
+  private boolean mayJoinWriteTenant(User user, String writeTenant) {
+    if (isMemberOfTenant(user, writeTenant)) {
+      return true;
+    }
+    User caller = userService.currentUserOrNull();
+    return caller != null
+        && permissionService.holdsInTenant(
+            writeTenant,
+            caller,
+            holder ->
+                permissionService.hasCapabilityPermission(
+                    holder, ResourceType.PLAYER, Action.CREATE));
+  }
+
+  private boolean isMemberOfTenant(User user, String tenantId) {
+    return !userRepository.findAllByIdInAndTenantId(List.of(user.getId()), tenantId).isEmpty();
+  }
+
+  private void logSkippedUser(String reason, String entryId) {
+    log.info("Import skips the user entry {}: {}", entryId, reason);
+  }
+
   private void attachUserToTenant(User user, String tenantId) {
     if (user == null || !hasText(user.getId())) {
       return;
     }
-    tenantRepository.addUserToTenant(user.getId(), tenantId);
+    tenantUserService.attachToTenant(user.getId(), tenantId);
   }
 
-  private String resolveWorkflowScopePlayerEmail(String label, String rawValue) {
+  /** The email the import file gives the player, or null when it names the player by a name. */
+  @Nullable
+  private String suppliedWorkflowScopePlayerEmail(
+      @Nullable String label, @Nullable JsonNode sourceNode) {
+    String sourceEmail = sourceNode == null ? null : getTextValue(sourceNode, "user_email");
+    if (hasText(sourceEmail)) {
+      return sourceEmail;
+    }
     if (hasText(label) && label.contains("@")) {
       return label.trim().toLowerCase(Locale.ROOT);
     }
+    return null;
+  }
 
+  /**
+   * The email of a player known by a name only: the name, a digest of the whole name, and the write
+   * tenant, so the same name imported into two tenants gives two emails. The local part stays
+   * within the 64 characters an email address allows: at most 20 of the name, 8 of the digest and
+   * 32 of the tenant.
+   */
+  private static String placeholderWorkflowScopePlayerEmail(
+      @Nullable String label, @Nullable String rawValue, String writeTenant) {
     String seed = hasText(label) ? label : rawValue;
     String normalized =
         seed == null
@@ -2812,7 +3077,10 @@ public class V1_DataImporter implements Importer {
     if (!hasText(normalized)) {
       normalized = "imported-player";
     }
-    return normalized + "@openaev.import";
+    String readable = normalized.length() > 20 ? normalized.substring(0, 20) : normalized;
+    String digest = DigestUtils.sha256Hex(normalized).substring(0, 8);
+    String tenantPart = writeTenant.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    return readable + "." + digest + "." + tenantPart + "@openaev.import";
   }
 
   private String resolveWorkflowScopePlayerLabel(JsonNode memberNode, String rawValue) {
@@ -2863,7 +3131,7 @@ public class V1_DataImporter implements Importer {
       // instance must NOT be recreated: skip it (no saveStep, no stepIdMap entry) so no orphan
       // contract/payload is created. Dependent steps may stay blocked — accepted by product.
       Optional<SkippedWorkflowStep> skipReason =
-          evaluateChainingStepResolvability(stepNode, resolvedContracts);
+          evaluateChainingStepResolvability(ctx, stepNode, resolvedContracts);
       if (skipReason.isPresent()) {
         SkippedWorkflowStep skipped = skipReason.get();
         skippedSteps.add(skipped);
@@ -2967,7 +3235,7 @@ public class V1_DataImporter implements Importer {
    * <ul>
    *   <li>(b) its injector type ({@code injector_contract_injector_type}) is present but no
    *       injector of that type exists on the target ({@link
-   *       InjectorService#injectorTypeExists(String)}); or
+   *       InjectorService#injectorTypeExists(String, String)}); or
    *   <li>(a) its injector contract is neither already present on the target for the current tenant
    *       ({@code existsByContractIdAndTenant} / previously resolved) nor resolvable read-only from
    *       the payload external id ({@link #resolveInjectorContractReadOnly}).
@@ -2979,7 +3247,7 @@ public class V1_DataImporter implements Importer {
    * @return the skip descriptor when the step is unresolvable, empty when it can be imported
    */
   private Optional<SkippedWorkflowStep> evaluateChainingStepResolvability(
-      JsonNode stepNode, Map<String, String> resolvedContracts) {
+      TxCtx ctx, JsonNode stepNode, Map<String, String> resolvedContracts) {
     JsonNode stepDataNode = stepNode.get("step_data");
     if (stepDataNode == null || stepDataNode.isNull()) {
       return Optional.empty();
@@ -2998,9 +3266,13 @@ public class V1_DataImporter implements Importer {
 
     String injectTitle = getTextValue(dataJson, "inject_title");
 
+    // The import's write tenant answers every question below: the injector type and the contract
+    // id are looked up in the tenant the step is imported into.
+    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
+
     // (b) Injector of the referenced type must exist on the target instance.
     String injectorType = extractInjectorType(injectContractNode);
-    if (hasText(injectorType) && !injectorService.injectorTypeExists(injectorType)) {
+    if (hasText(injectorType) && !injectorService.injectorTypeExists(injectorType, writeTenant)) {
       return Optional.of(
           new SkippedWorkflowStep(SkippedWorkflowStepType.INJECTOR, injectTitle, injectorType));
     }
@@ -3010,9 +3282,9 @@ public class V1_DataImporter implements Importer {
     boolean alreadyResolvable =
         (hasText(injectorContractId)
                 && (injectorContractRepository.existsByContractIdAndTenant(
-                        injectorContractId, TenantContext.getCurrentTenant())
+                        injectorContractId, writeTenant)
                     || resolvedContracts.containsKey(injectorContractId)))
-            || resolveInjectorContractReadOnly(injectContractNode).isPresent();
+            || resolveInjectorContractReadOnly(injectContractNode, writeTenant).isPresent();
     // A contract carrying embedded, self-sufficient payload data (typically a MANUAL payload with
     // no payload_external_id, e.g. a Command payload) can be recreated locally: do NOT skip it here
     // even when it is neither already present nor resolvable read-only — leave resolveStepData to
@@ -3323,28 +3595,29 @@ public class V1_DataImporter implements Importer {
     // the contract (resolveInjectorContract) and when rewriting step_data
     // (rewriteInjectorContractDomains
     // inside sanitizateStepData). No-op when inject_contract_domains is absent.
-    resolveInjectContractDomainsFromInjectFormat(dataJson, baseIds);
+    String writeTenant = tenantWriteScopeResolver.tenantForWrite(ctx, null);
+    resolveInjectContractDomainsFromInjectFormat(dataJson, baseIds, writeTenant);
 
     // Extract injector contract info from step_data
     JsonNode injectContractNode = dataJson.get("inject_injector_contract");
     if (injectContractNode == null || injectContractNode.isNull()) {
       return StepDataResolution.resolved(
-          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds));
+          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds, writeTenant));
     }
 
     String injectorContractId = extractInjectorContractId(injectContractNode);
     if (!hasText(injectorContractId)) {
       return StepDataResolution.resolved(
-          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds));
+          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds, writeTenant));
     }
 
     // Contract already exists in DB (tenant-scoped: the composite PK is (tenant_id, id), so the
     // same id can exist in another tenant and must NOT count as present), no resolution needed
-    if (injectorContractRepository.existsByContractIdAndTenant(
-            injectorContractId, TenantContext.getCurrentTenant())
-        && !shouldResolveContractFromStepData(injectContractNode, injectorContractId)) {
+    if (injectorContractRepository.existsByContractIdAndTenant(injectorContractId, writeTenant)
+        && !shouldResolveContractFromStepData(
+            injectContractNode, injectorContractId, writeTenant)) {
       return StepDataResolution.resolved(
-          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds));
+          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds, writeTenant));
     }
 
     // Already resolved by a previous step or by importInjects — reuse
@@ -3354,7 +3627,7 @@ public class V1_DataImporter implements Importer {
         return StepDataResolution.resolved(stepDataRaw);
       }
       return StepDataResolution.resolved(
-          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds));
+          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds, writeTenant));
     }
 
     if (!(injectContractNode instanceof ObjectNode injectContractObject)) {
@@ -3362,7 +3635,7 @@ public class V1_DataImporter implements Importer {
           "Step data references missing injector contract {} in textual form with no payload to recreate",
           injectorContractId);
       return StepDataResolution.resolved(
-          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds));
+          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds, writeTenant));
     }
 
     // Contract is missing then resolve using the same logic as importInjects
@@ -3372,7 +3645,7 @@ public class V1_DataImporter implements Importer {
           "Step data references missing injector contract {} with no payload to recreate",
           injectorContractId);
       return StepDataResolution.resolved(
-          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds));
+          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds, writeTenant));
     }
 
     // A partial payload shape (e.g. only a stale payload_id, missing the fields buildPayload()
@@ -3421,7 +3694,7 @@ public class V1_DataImporter implements Importer {
         return StepDataResolution.resolved(stepDataRaw);
       }
       return StepDataResolution.resolved(
-          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds));
+          sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds, writeTenant));
     }
 
     // Creation was attempted (embedded payload present) but failed silently: importPayload returned
@@ -3442,7 +3715,7 @@ public class V1_DataImporter implements Importer {
     }
 
     return StepDataResolution.resolved(
-        sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds));
+        sanitizateStepData(ctx, dataJson, stepDataRaw, workflow, baseIds, writeTenant));
   }
 
   /**
@@ -3499,7 +3772,7 @@ public class V1_DataImporter implements Importer {
   }
 
   private boolean shouldResolveContractFromStepData(
-      JsonNode injectContractNode, String injectorContractId) {
+      JsonNode injectContractNode, String injectorContractId, String writeTenant) {
     if (!(injectContractNode instanceof ObjectNode injectContractObject)) {
       return false;
     }
@@ -3517,8 +3790,7 @@ public class V1_DataImporter implements Importer {
     // tenants it can resolve a foreign contract (or throw NonUniqueResultException when the
     // Hibernate tenant filter is not enabled on the session).
     Optional<InjectorContract> existingContractOpt =
-        injectorContractRepository.findByContractIdAndTenant(
-            injectorContractId, TenantContext.getCurrentTenant());
+        injectorContractRepository.findByContractIdAndTenant(injectorContractId, writeTenant);
     if (existingContractOpt.isEmpty()) {
       return true;
     }
@@ -3558,11 +3830,16 @@ public class V1_DataImporter implements Importer {
   }
 
   private String sanitizateStepData(
-      TxCtx ctx, JsonNode dataJson, String fallback, Workflow workflow, Map<String, Base> baseIds) {
+      TxCtx ctx,
+      JsonNode dataJson,
+      String fallback,
+      Workflow workflow,
+      Map<String, Base> baseIds,
+      String writeTenant) {
     if (!(dataJson instanceof ObjectNode dataObject) || workflow == null) {
       return fallback;
     }
-    rewriteInjectInjector(dataObject);
+    rewriteInjectInjector(dataObject, writeTenant);
     dataObject.remove("inject_assets");
     dataObject.remove("inject_asset_groups");
     dataObject.remove("inject_exercise");
@@ -3589,26 +3866,25 @@ public class V1_DataImporter implements Importer {
     // injectorContractRepository.findById(...) read. baseIds is populated up-front by importTags()
     // (exercise_tags / scenario_tags / payload_tags), so every exported tag is already resolved
     // here; any unresolved id is dropped (degraded but non-blocking) rather than left dangling.
-    rewriteImportedTagIds(dataObject, "inject_tags", baseIds);
+    rewriteImportedTagIds(dataObject, "inject_tags", baseIds, writeTenant);
     // Audience-centric chaining steps consume Inject#teams at run time, so the imported
     // step_data must keep its team targets. Like tags and documents, team ids are rewritten
     // through baseIds when possible and dropped only when they resolve to nothing on the target.
-    rewriteImportedTeamIds(dataObject, baseIds);
+    rewriteImportedTeamIds(dataObject, baseIds, writeTenant);
     seedWorkflowScopeTeamTargets(dataObject, workflow);
     // Rewrite the inject_documents attachment references: documents are recreated with a NEW UUID
     // on the target instance, so the source ids serialized in step_data must be mapped to the
     // resolved target documents or the imported step silently loses valid attachments at run time.
     // An id the bundle does not carry is resolved in the tenant the import writes into, never in
     // the whole request scope: ctx is the single-tenant write scope threaded down from importData.
-    rewriteImportedInjectDocuments(
-        dataObject, baseIds, tenantWriteScopeResolver.tenantForWrite(ctx, null));
+    rewriteImportedInjectDocuments(dataObject, baseIds, writeTenant);
     JsonNode injectContractNode = dataObject.get("inject_injector_contract");
     if (injectContractNode instanceof ObjectNode injectContractObject) {
-      rewriteImportedTagIds(injectContractObject, "injector_contract_tags", baseIds);
-      rewriteInjectorContractDomains(injectContractObject, baseIds);
+      rewriteImportedTagIds(injectContractObject, "injector_contract_tags", baseIds, writeTenant);
+      rewriteInjectorContractDomains(injectContractObject, baseIds, writeTenant);
       rewriteInjectorContractAttackPatterns(ctx, injectContractObject, baseIds);
     }
-    buildStepTtpFromInjectorContract(dataObject);
+    buildStepTtpFromInjectorContract(dataObject, writeTenant);
     if (workflow.getSimulation() != null) {
       dataObject.put("inject_exercise", workflow.getSimulation().getId());
       dataObject.putNull("inject_scenario");
@@ -3619,7 +3895,7 @@ public class V1_DataImporter implements Importer {
     return serializeStepData(dataObject, fallback);
   }
 
-  private void rewriteInjectInjector(ObjectNode dataObject) {
+  private void rewriteInjectInjector(ObjectNode dataObject, String writeTenant) {
     JsonNode injectContractNode = dataObject.get("inject_injector_contract");
     String injectorContractId = extractInjectorContractId(injectContractNode);
     if (!hasText(injectorContractId)) {
@@ -3631,7 +3907,7 @@ public class V1_DataImporter implements Importer {
     // or throw NonUniqueResultException. Same rationale as shouldResolveContractFromStepData().
     Injector resolvedInjector =
         injectorContractRepository
-            .findByContractIdAndTenant(injectorContractId, TenantContext.getCurrentTenant())
+            .findByContractIdAndTenant(injectorContractId, writeTenant)
             .map(InjectorContract::getFirstInjector)
             .orElse(null);
     if (resolvedInjector != null) {
@@ -3653,12 +3929,12 @@ public class V1_DataImporter implements Importer {
    * InjectExecutionStep.getInjectFromDataStep()} at run time when the Hibernate proxy is
    * initialized, and this tag field is never used after that deserialization anyway.
    */
-  private void rewriteImportedTagIds(ObjectNode parent, String field, Map<String, Base> baseIds) {
+  private void rewriteImportedTagIds(
+      ObjectNode parent, String field, Map<String, Base> baseIds, String writeTenant) {
     JsonNode tagsNode = parent.get(field);
     if (tagsNode == null || !tagsNode.isArray()) {
       return;
     }
-    String tenantId = TenantContext.getCurrentTenant();
     ArrayNode rewritten = mapper.createArrayNode();
     for (JsonNode tagIdNode : tagsNode) {
       if (tagIdNode == null || tagIdNode.isNull() || !tagIdNode.isTextual()) {
@@ -3670,7 +3946,7 @@ public class V1_DataImporter implements Importer {
       // the tag array and recreate the dangling-reference runtime failure this rewrite prevents.
       if (baseIds.get(rawId) instanceof Tag resolvedTag && resolvedTag.getId() != null) {
         rewritten.add(resolvedTag.getId());
-      } else if (tagRepository.findByIdAndTenantId(rawId, tenantId).isPresent()) {
+      } else if (tagRepository.findByIdAndTenantId(rawId, writeTenant).isPresent()) {
         // Not seeded in baseIds but already present on the target tenant: keep it (safe fallback).
         rewritten.add(rawId);
       }
@@ -3685,12 +3961,12 @@ public class V1_DataImporter implements Importer {
    * instance without a bundled team object), it is kept as-is. Unresolvable ids are dropped so the
    * step does not keep a dead audience reference.
    */
-  private void rewriteImportedTeamIds(ObjectNode dataObject, Map<String, Base> baseIds) {
+  private void rewriteImportedTeamIds(
+      ObjectNode dataObject, Map<String, Base> baseIds, String writeTenant) {
     JsonNode teamsNode = dataObject.get("inject_teams");
     if (teamsNode == null || !teamsNode.isArray()) {
       return;
     }
-    String tenantId = TenantContext.getCurrentTenant();
     ArrayNode rewritten = mapper.createArrayNode();
     for (JsonNode teamIdNode : teamsNode) {
       if (teamIdNode == null || teamIdNode.isNull() || !teamIdNode.isTextual()) {
@@ -3709,7 +3985,7 @@ public class V1_DataImporter implements Importer {
       }
       boolean resolved =
           teamRepository
-              .findByIdAndTenantId(rawId, tenantId)
+              .findByIdAndTenantId(rawId, writeTenant)
               .map(
                   existing -> {
                     baseIds.put(rawId, existing);
@@ -3772,7 +4048,8 @@ public class V1_DataImporter implements Importer {
    * instance without a bundled file) is kept as-is. An id that resolves to nothing is dropped: the
    * run-time lookup in {@code InjectExecutionStep#getInjectFromDataStep} is tenant-filtered and
    * would drop the attachment anyway, so dropping here keeps the persisted step data free of dead
-   * references.
+   * references. References that resolve to one document become their first element, attached when
+   * one of them is: the run persists one link per document.
    */
   private void rewriteImportedInjectDocuments(
       ObjectNode dataObject, Map<String, Base> baseIds, String writeTenant) {
@@ -3780,7 +4057,8 @@ public class V1_DataImporter implements Importer {
     if (documentsNode == null || !documentsNode.isArray()) {
       return;
     }
-    ArrayNode rewritten = mapper.createArrayNode();
+    List<DocumentLink> links = new ArrayList<>();
+    Map<String, JsonNode> firstElementByDocumentId = new HashMap<>();
     for (JsonNode linkNode : documentsNode) {
       String rawId = null;
       if (linkNode instanceof ObjectNode linkObject) {
@@ -3792,22 +4070,30 @@ public class V1_DataImporter implements Importer {
       if (!hasText(rawId)) {
         continue;
       }
-      String resolvedId = resolveImportedDocumentId(rawId, baseIds, writeTenant);
-      if (resolvedId == null) {
+      Document document = resolveImportedDocument(rawId, baseIds, writeTenant);
+      if (document == null) {
         continue;
       }
-      if (linkNode instanceof ObjectNode linkObject) {
-        linkObject.put("document_id", resolvedId);
+      firstElementByDocumentId.putIfAbsent(document.getId(), linkNode);
+      // Read as InjectDocumentDeserializer reads it: a scalar id is attached.
+      links.add(new DocumentLink(document, linkNode.path("document_attached").asBoolean(true)));
+    }
+    ArrayNode rewritten = mapper.createArrayNode();
+    for (DocumentLink link : oneLinkPerDocument(links)) {
+      String documentId = link.document().getId();
+      if (firstElementByDocumentId.get(documentId) instanceof ObjectNode linkObject) {
+        linkObject.put("document_id", documentId);
+        linkObject.put("document_attached", link.attached());
         rewritten.add(linkObject);
       } else {
-        rewritten.add(resolvedId);
+        rewritten.add(documentId);
       }
     }
     dataObject.set("inject_documents", rewritten);
   }
 
   /**
-   * Resolves a step_data document reference to a TARGET-instance document id: the {@code baseIds}
+   * Resolves a step_data document reference to a TARGET-instance document: the {@code baseIds}
    * mapping seeded by the document import first, then a lookup confined to the tenant the import
    * writes into (re-import on the same instance where the export did not bundle the file), {@code
    * null} when the id resolves to nothing. The raw id comes from the import file, and the request
@@ -3818,18 +4104,18 @@ public class V1_DataImporter implements Importer {
    * successful fallback is cached back into {@code baseIds}, so an id referenced by several links
    * or steps costs at most one query per import instead of one per occurrence.
    */
-  private String resolveImportedDocumentId(
+  private Document resolveImportedDocument(
       String rawId, Map<String, Base> baseIds, String writeTenant) {
     if (baseIds.get(rawId) instanceof Document resolvedDocument
         && resolvedDocument.getId() != null) {
-      return resolvedDocument.getId();
+      return resolvedDocument;
     }
     return documentRepository
         .findByIdAndTenantId(rawId, writeTenant)
         .map(
             document -> {
               baseIds.put(rawId, document);
-              return document.getId();
+              return document;
             })
         .orElse(null);
   }
@@ -3853,12 +4139,14 @@ public class V1_DataImporter implements Importer {
    * is never used at run time after deserialization). The array is then replaced with the resolved
    * TARGET domain ids.
    */
-  private void rewriteInjectorContractDomains(ObjectNode contractNode, Map<String, Base> baseIds) {
+  private void rewriteInjectorContractDomains(
+      ObjectNode contractNode, Map<String, Base> baseIds, String writeTenant) {
     JsonNode domainsNode = contractNode.get("injector_contract_domains");
     if (domainsNode == null || !domainsNode.isArray()) {
       return;
     }
-    List<Domain> resolvedDomains = importDomains(contractNode, "injector_contract_", baseIds);
+    List<Domain> resolvedDomains =
+        importDomains(contractNode, "injector_contract_", baseIds, writeTenant);
     ArrayNode rewritten = mapper.createArrayNode();
     for (Domain domain : resolvedDomains) {
       if (domain != null && domain.getId() != null) {
@@ -3907,13 +4195,13 @@ public class V1_DataImporter implements Importer {
    * Rebuilds {@code inject_attack_patterns} and {@code inject_kill_chain_phases} of a step_data
    * from the target injector contract, which owns these fields at run time (#7577).
    */
-  private void buildStepTtpFromInjectorContract(ObjectNode dataObject) {
+  private void buildStepTtpFromInjectorContract(ObjectNode dataObject, String writeTenant) {
     String injectorContractId =
         extractInjectorContractId(dataObject.get("inject_injector_contract"));
     InjectorContract contract =
         hasText(injectorContractId)
             ? injectorContractRepository
-                .findByContractIdAndTenant(injectorContractId, TenantContext.getCurrentTenant())
+                .findByContractIdAndTenant(injectorContractId, writeTenant)
                 .orElse(null)
             : null;
     if (contract == null) {

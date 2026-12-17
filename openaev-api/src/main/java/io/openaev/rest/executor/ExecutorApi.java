@@ -3,12 +3,12 @@ package io.openaev.rest.executor;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.service.EndpointService.SERVICE;
 import static io.openaev.utils.SecurityUtils.validateJFrogUri;
+import static io.openaev.utils.TxCtxScopeUtils.requireOneTenantOfScope;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.aop.AccessControl;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ExecutorRepository;
@@ -110,7 +110,7 @@ public class ExecutorApi extends RestBehavior {
               required = false)
           @RequestParam(value = "include_next", required = false, defaultValue = "false")
           boolean includeNext) {
-    return executorService.executorsOutput(includeNext);
+    return executorService.executorsOutput(ctx, includeNext);
   }
 
   @GetMapping({EXECUTOR_URI + "/{executorId}", TENANT_EXECUTOR_URI + "/{executorId}"})
@@ -218,11 +218,14 @@ public class ExecutorApi extends RestBehavior {
       // Upload icon
       if (icon.isPresent() && "image/png".equals(icon.get().getContentType())) {
         fileService.uploadFile(
-            FileService.EXECUTORS_IMAGES_ICONS_BASE_PATH + input.getType() + ".png", icon.get());
+            tenantId,
+            FileService.EXECUTORS_IMAGES_ICONS_BASE_PATH + input.getType() + ".png",
+            icon.get());
       }
       // Upload banner
       if (banner.isPresent() && "image/png".equals(banner.get().getContentType())) {
         fileService.uploadFile(
+            tenantId,
             FileService.EXECUTORS_IMAGES_BANNERS_BASE_PATH + input.getType() + ".png",
             banner.get());
       }
@@ -446,7 +449,9 @@ public class ExecutorApi extends RestBehavior {
         @ApiResponse(
             responseCode = "200",
             description = "Successfully generated the install command."),
-        @ApiResponse(responseCode = "400", description = "Invalid platform specified."),
+        @ApiResponse(
+            responseCode = "400",
+            description = "Invalid platform, installation directory or service name specified."),
         @ApiResponse(responseCode = "404", description = "Token not found."),
       })
   @GetMapping(
@@ -456,7 +461,7 @@ public class ExecutorApi extends RestBehavior {
       })
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.AGENT_INSTALLER)
   public @ResponseBody ResponseEntity<String> getOpenAevAgentInstaller(
-      TxCtx ctx,
+      @RequireTenantSelector TxCtx ctx,
       @Parameter(
               description =
                   "Target platform for the agent installation (e.g., windows, linux, mac). Case insensitive.",
@@ -476,10 +481,16 @@ public class ExecutorApi extends RestBehavior {
         AgentUtils.normaliseSupportedAgentPlatform(platform).name().toLowerCase();
     String resolvedInstallationMode = AgentUtils.getSupportedInstallationMode(installationMode);
 
-    // FIND TOKEN BY TENANT
-    String token =
-        agentServiceAccountPrivilegeService.getTokenUserServiceAccountByTenant(
-            TenantContext.getCurrentTenant());
+    // Answered here with a plain status rather than through the generic IllegalArgumentException
+    // handler: this endpoint produces text/plain, which that JSON handler cannot write.
+    if (!AgentUtils.areSafeAgentScriptInputs(resolvedPlatform, installationDir, serviceName)) {
+      throw new ResponseStatusException(
+          org.springframework.http.HttpStatus.BAD_REQUEST,
+          "Invalid installation directory or service name");
+    }
+
+    String tenantId = requireOneTenantOfScope(ctx);
+    String token = agentServiceAccountPrivilegeService.getTokenUserServiceAccountByTenant(tenantId);
 
     String installCommand =
         this.endpointService.generateInstallCommand(
@@ -488,7 +499,7 @@ public class ExecutorApi extends RestBehavior {
             resolvedInstallationMode,
             installationDir,
             serviceName,
-            TenantContext.getCurrentTenant());
+            tenantId);
     return ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(installCommand);
   }
 
@@ -509,11 +520,12 @@ public class ExecutorApi extends RestBehavior {
         TENANT_AGENT_URI + "/installer/openaev/token"
       })
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.AGENT_INSTALLER)
-  public @ResponseBody ResponseEntity<String> getOpenAevAgentInstallerToken(TxCtx ctx) {
+  public @ResponseBody ResponseEntity<String> getOpenAevAgentInstallerToken(
+      @RequireTenantSelector TxCtx ctx) {
     try {
       String token =
           agentServiceAccountPrivilegeService.getTokenUserServiceAccountByTenant(
-              TenantContext.getCurrentTenant());
+              requireOneTenantOfScope(ctx));
       return ResponseEntity.ok()
           .contentType(MediaType.TEXT_PLAIN)
           .header(HttpHeaders.CACHE_CONTROL, "no-store, no-cache, must-revalidate, private")

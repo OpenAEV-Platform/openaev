@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.Capability;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -19,7 +20,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,8 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
  * tenant's mappers under its path. It closes the gap left by the admin-only tests: that the scope,
  * set from the request and never from the isAdmin flag, is what isolates a non-admin too.
  */
+@CoversTenantIsolation("import_mappers")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=import_mappers")
 @WithMockUser(isAdmin = false)
 @DisplayName("import_mappers isolation holds for a non-admin spanning two tenants")
 class ImportMapperNonAdminIsolationTest extends IntegrationTest {

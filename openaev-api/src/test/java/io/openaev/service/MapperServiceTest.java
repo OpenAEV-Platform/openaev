@@ -14,8 +14,6 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opencsv.CSVReaderBuilder;
 import io.openaev.IntegrationTest;
-import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Domain;
@@ -26,13 +24,14 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.InjectorContractId;
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.Tag;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.EndpointRepository;
 import io.openaev.database.repository.ImportMapperRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.mapper.form.*;
-import io.openaev.rest.tag.TagService;
+import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.constants.Constants;
 import io.openaev.utils.mockMapper.MockMapperUtils;
@@ -40,7 +39,6 @@ import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utilstest.RabbitMQTestListener;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.StringReader;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -57,7 +55,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestExecutionListeners;
 
 @SpringBootTest
@@ -71,9 +68,9 @@ public class MapperServiceTest extends IntegrationTest {
   @Mock private InjectorContractRepository injectorContractRepository;
   @Mock private EndpointRepository endpointRepository;
   @Mock private ObjectMapper objectMapper;
-  @Mock private EndpointService endpointService;
-  @Mock private TenantWriteScopeResolver writeScopeResolver;
-  @Mock private TagService tagService;
+  @Mock private MarkingDefinitionService markingDefinitionService;
+  @Mock private PreviewFeatureService previewFeatureService;
+  @Mock private UserService userService;
 
   private MapperService mapperService;
 
@@ -85,9 +82,9 @@ public class MapperServiceTest extends IntegrationTest {
             importMapperRepository,
             injectorContractRepository,
             endpointRepository,
-            endpointService,
-            writeScopeResolver,
-            tagService,
+            markingDefinitionService,
+            previewFeatureService,
+            userService,
             objectMapper);
   }
 
@@ -378,23 +375,11 @@ public class MapperServiceTest extends IntegrationTest {
         BadRequestException.class,
         () ->
             mapperService.exportMappersCsv(
-                CsvType.AGENT, new io.openaev.utils.pagination.SearchPaginationInput(), response));
+                CsvType.AGENT,
+                new io.openaev.utils.pagination.SearchPaginationInput(),
+                TxCtx.forTenant("tenant-test"),
+                response));
     verifyNoInteractions(endpointRepository, injectorContractRepository);
-  }
-
-  @DisplayName("given_unsupportedTargetType_should_throwBadRequestException_whenImportMappersCsv")
-  @Test
-  void given_unsupportedTargetType_should_throwBadRequestException_whenImportMappersCsv() {
-    // Arrange
-    MockMultipartFile csvFile =
-        new MockMultipartFile(
-            "file", "mappers.csv", "text/csv", "header\nvalue".getBytes(StandardCharsets.UTF_8));
-
-    // Act / Assert
-    assertThrows(
-        BadRequestException.class,
-        () ->
-            mapperService.importMappersCsv(TxCtx.forTenant("tenant-test"), csvFile, CsvType.AGENT));
   }
 
   @DisplayName("given_mappersInput_should_appendImportedSuffix_whenImportMappers")
@@ -417,76 +402,33 @@ public class MapperServiceTest extends IntegrationTest {
     assertEquals("tenant-test", captor.getValue().get(0).getTenant().getId());
   }
 
-  @DisplayName("createImportMapper without a resolved tenant falls back to the thread-local")
-  @Test
-  void given_noWriteScope_should_lookUpContractsUnderTheThreadLocal() {
-    // The single-argument overload is the transient dry-run path (no TxCtx resolved): it must use
-    // the ambient TenantContext, not crash, so the test-import flow keeps working.
-    TenantContext.setCurrentTenant("ambient-tenant");
-    try {
-      ImportMapperAddInput input = new ImportMapperAddInput();
-      input.setName("mapper");
-      input.setInjectTypeColumn("A");
-      InjectImporterAddInput importer = new InjectImporterAddInput();
-      importer.setInjectTypeValue("x");
-      importer.setInjectorContractId("contract-1");
-      importer.setRuleAttributes(List.of());
-      input.setImporters(List.of(importer));
-      when(injectorContractRepository.findAllById(any())).thenReturn(List.of());
-
-      ImportMapper built = mapperService.createImportMapper(input);
-
-      assertNotNull(built);
-      @SuppressWarnings("unchecked")
-      ArgumentCaptor<Iterable<InjectorContractId>> captor = ArgumentCaptor.forClass(Iterable.class);
-      verify(injectorContractRepository).findAllById(captor.capture());
-      List<String> tenants =
-          StreamSupport.stream(captor.getValue().spliterator(), false)
-              .map(InjectorContractId::getTenantId)
-              .distinct()
-              .toList();
-      assertEquals(List.of("ambient-tenant"), tenants);
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
-  }
-
   @DisplayName("createImportMapper resolves the importer contracts under the write-scope tenant")
   @Test
-  void given_writeScopeTenant_should_lookUpContractsUnderThatTenant_notTheThreadLocal() {
-    // The ambient thread-local is deliberately a different tenant than the write scope, to prove
-    // the
-    // lookup follows the resolved scope and not TenantContext (the v1 thread-local that v2
-    // retires).
-    TenantContext.setCurrentTenant("ambient-tenant");
-    try {
-      ImportMapperAddInput input = new ImportMapperAddInput();
-      input.setName("mapper");
-      input.setInjectTypeColumn("A");
-      InjectImporterAddInput importer = new InjectImporterAddInput();
-      importer.setInjectTypeValue("x");
-      importer.setInjectorContractId("contract-1");
-      importer.setRuleAttributes(List.of());
-      input.setImporters(List.of(importer));
-      when(injectorContractRepository.findAllById(any())).thenReturn(List.of());
+  void given_writeScopeTenant_should_lookUpContractsUnderThatTenant() {
+    ImportMapperAddInput input = new ImportMapperAddInput();
+    input.setName("mapper");
+    input.setInjectTypeColumn("A");
+    InjectImporterAddInput importer = new InjectImporterAddInput();
+    importer.setInjectTypeValue("x");
+    importer.setInjectorContractId("contract-1");
+    importer.setRuleAttributes(List.of());
+    input.setImporters(List.of(importer));
+    when(injectorContractRepository.findAllById(any())).thenReturn(List.of());
 
-      mapperService.createAndSaveImportMapper("write-scope-tenant", input);
+    mapperService.createAndSaveImportMapper("write-scope-tenant", input);
 
-      @SuppressWarnings("unchecked")
-      ArgumentCaptor<Iterable<InjectorContractId>> captor = ArgumentCaptor.forClass(Iterable.class);
-      verify(injectorContractRepository).findAllById(captor.capture());
-      List<String> tenants =
-          StreamSupport.stream(captor.getValue().spliterator(), false)
-              .map(InjectorContractId::getTenantId)
-              .distinct()
-              .toList();
-      assertEquals(
-          List.of("write-scope-tenant"),
-          tenants,
-          "importer contracts must be looked up under the write-scope tenant, not the thread-local");
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Iterable<InjectorContractId>> captor = ArgumentCaptor.forClass(Iterable.class);
+    verify(injectorContractRepository).findAllById(captor.capture());
+    List<String> tenants =
+        StreamSupport.stream(captor.getValue().spliterator(), false)
+            .map(InjectorContractId::getTenantId)
+            .distinct()
+            .toList();
+    assertEquals(
+        List.of("write-scope-tenant"),
+        tenants,
+        "importer contracts must be looked up under the write-scope tenant");
   }
 
   @DisplayName(
@@ -526,6 +468,7 @@ public class MapperServiceTest extends IntegrationTest {
     Injector injector = new Injector();
     injector.setId("injector-id");
     injector.setType("atomic-testing");
+    injector.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     injectorContract.addInjector(injector);
 
     Payload payload = new Payload();
@@ -544,10 +487,12 @@ public class MapperServiceTest extends IntegrationTest {
         .thenReturn(List.of(injectorContract));
 
     // Act
-    mapperService.exportMappersCsv(CsvType.INJECTOR_CONTRACTS, input, response);
+    mapperService.exportMappersCsv(
+        CsvType.INJECTOR_CONTRACTS, input, TxCtx.forTenant("tenant-test"), response);
 
     // Assert
-    assertEquals("text/csv", response.getContentType());
+    assertTrue(response.getContentType().startsWith("text/csv"));
+    assertEquals("UTF-8", response.getCharacterEncoding());
     assertTrue(
         response
             .getHeader("Content-Disposition")
@@ -595,7 +540,8 @@ public class MapperServiceTest extends IntegrationTest {
         .thenReturn(List.of(injectorContract));
 
     // Act
-    mapperService.exportMappersCsv(CsvType.INJECTOR_CONTRACTS, input, response);
+    mapperService.exportMappersCsv(
+        CsvType.INJECTOR_CONTRACTS, input, TxCtx.forTenant("tenant-test"), response);
 
     // Assert
     List<String[]> csvRows =
@@ -627,7 +573,8 @@ public class MapperServiceTest extends IntegrationTest {
     when(endpointRepository.findAll(any(Specification.class))).thenReturn(List.of());
 
     // Act
-    mapperService.exportMappersCsv(CsvType.ENDPOINTS, input, response);
+    mapperService.exportMappersCsv(
+        CsvType.ENDPOINTS, input, TxCtx.forTenant("tenant-test"), response);
 
     // Assert
     assertTrue(
@@ -650,7 +597,9 @@ public class MapperServiceTest extends IntegrationTest {
     RuntimeException thrown =
         assertThrows(
             RuntimeException.class,
-            () -> mapperService.exportMappersCsv(CsvType.INJECTOR_CONTRACTS, input, response));
+            () ->
+                mapperService.exportMappersCsv(
+                    CsvType.INJECTOR_CONTRACTS, input, TxCtx.forTenant("tenant-test"), response));
 
     // Assert
     assertEquals("Error during export CSV", thrown.getMessage());

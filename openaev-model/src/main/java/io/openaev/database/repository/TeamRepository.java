@@ -16,6 +16,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.util.Assert;
 
 @Repository
 public interface TeamRepository
@@ -115,11 +116,23 @@ public interface TeamRepository
 
   Optional<Team> findByIdAndTenantId(@NotNull String id, @NotNull String tenantId);
 
+  @NotNull
+  List<Team> findAllByIdInAndTenantId(@NotNull Collection<String> ids, @NotNull String tenantId);
+
   /**
-   * By-id read keyed on a request's resolved tenant scope rather than on the v1 ambient tenant. The
-   * ambient tenant is set only on the tenant-prefixed route, so an ambient-keyed lookup read the
-   * default tenant's row while the request scope pinned another tenant: the row read and the row
-   * written could disagree by route.
+   * The teams among the given ids that belong to the given tenant. A null id list is refused with
+   * an {@code IllegalArgumentException} ("Ids must not be null"), as {@code findAllById} does,
+   * which the REST layer answers with a 400.
+   */
+  @NotNull
+  default List<Team> findAllByIdInTenant(Collection<String> ids, @NotNull String tenantId) {
+    Assert.notNull(ids, "Ids must not be null");
+    return findAllByIdInAndTenantId(ids, tenantId);
+  }
+
+  /**
+   * By-id read keyed on a request's resolved tenant scope, so the row read and the row written
+   * agree whatever the route.
    */
   Optional<Team> findByIdAndTenantIdIn(@NotNull String id, @NotNull Collection<String> tenantIds);
 

@@ -3,24 +3,25 @@ package io.openaev.search;
 import static io.openaev.search.SearchableClass.DESCRIPTION;
 import static io.openaev.search.SearchableClass.EMAIL;
 import static io.openaev.search.SearchableClass.NAME;
-import static io.openaev.utils.FilterUtilsJpa.computeFilterGroupJpa;
+import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 import static io.openaev.utils.pagination.PaginationUtils.buildPageable;
 import static io.openaev.utils.pagination.SortUtilsRuntime.toSortRuntime;
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toMap;
 import static org.springframework.util.StringUtils.hasText;
 
-import io.openaev.context.TenantContext;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.database.specification.SpecificationUtils;
-import io.openaev.database.specification.TenantSpecification;
+import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.PostConstruct;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
+import java.util.function.BiPredicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
@@ -44,6 +45,7 @@ public class FullTextSearchService {
   private final ScenarioRepository scenarioRepository;
   private final ExerciseRepository exerciseRepository;
   private final UserService userService;
+  private final PermissionService permissionService;
   private final FullTextSearchQuery fullTextSearchQuery;
 
   private Map<Class<? extends Base>, SearchableClass<? extends Base>> searchableClasses;
@@ -67,7 +69,13 @@ public class FullTextSearchService {
                     NAME,
                     DESCRIPTION),
                 new SearchableClass<>(
-                    User.class, userRepository, searchCapability(ResourceType.USER), EMAIL, null),
+                    User.class,
+                    userRepository,
+                    searchCapability(ResourceType.USER),
+                    EMAIL,
+                    null,
+                    Set.of(),
+                    new UserSearchScope()),
                 new SearchableClass<>(
                     Team.class,
                     teamRepository,
@@ -112,7 +120,9 @@ public class FullTextSearchService {
   }
 
   public Page<FullTextSearchResult> fullTextSearch(
-      @NotBlank final Class<?> clazz, @NotNull final SearchPaginationInput searchPaginationInput) {
+      final TxCtx ctx,
+      @NotBlank final Class<?> clazz,
+      @NotNull final SearchPaginationInput searchPaginationInput) {
     if (!hasText(searchPaginationInput.getTextSearch())) {
       return generateEmptyResult(searchPaginationInput);
     }
@@ -124,29 +134,28 @@ public class FullTextSearchService {
             .orElseThrow(
                 () -> new IllegalArgumentException(clazz + " is not handle by full text search"));
 
-    return search(searchable, searchPaginationInput);
+    return search(ctx, searchable, searchPaginationInput);
   }
 
   private <T extends Base> Page<FullTextSearchResult> search(
-      SearchableClass<T> searchable, SearchPaginationInput searchPaginationInput) {
-    User currentUser = userService.currentUser();
-    // Check if the principal has the right to search this class
-    Capability capaForClass = searchable.capability();
-    boolean isGrantable = searchable.clazz().getAnnotation(Grantable.class) != null;
-
-    if (!currentUser.isAdminOrBypass() && capaForClass != Capability.BYPASS && !isGrantable) {
-      // We can't really use the PermissionService.hasPermission method here because it would
-      // require a mapping between classes and resourceType
-      if (!currentUser.getCapabilities().contains(Capability.BYPASS)
-          && !currentUser.getCapabilities().contains(capaForClass)) {
-        return generateEmptyResult(searchPaginationInput);
-      }
+      TxCtx ctx, SearchableClass<T> searchable, SearchPaginationInput searchPaginationInput) {
+    Map<String, User> rights =
+        filterAllowedTenants(
+            rightsInEachTenant(ctx, userService.currentUser()), searchable, this::canSearch);
+    Specification<T> readable = readableInScope(rights, searchable);
+    if (readable == null) {
+      return generateEmptyResult(searchPaginationInput);
     }
 
     String finalSearchTerm = getFinalSearchTerm(searchPaginationInput.getTextSearch());
     Specification<T> specs =
-        searchSpecification(searchable, finalSearchTerm, currentUser)
-            .and(computeFilterGroupJpa(searchPaginationInput.getFilterGroup()));
+        SpecificationUtils.<T>fullTextSearch(finalSearchTerm, searchable.searchAttributes())
+            .and(readable)
+            .and(
+                searchable
+                    .scope()
+                    .computeFilterGroup(
+                        searchPaginationInput.getFilterGroup(), List.copyOf(rights.keySet())));
 
     return fullTextSearchQuery.findResults(
         searchable, specs, buildPageable(searchPaginationInput, searchable.clazz()));
@@ -154,50 +163,121 @@ public class FullTextSearchService {
 
   /**
    * Perform a full text search on all classes and only return the counts for each class. To get the
-   * results, use the {@link #fullTextSearch(Class, SearchPaginationInput)}
+   * results, use the {@link #fullTextSearch(TxCtx, Class, SearchPaginationInput)}
    *
    * @param searchTerm the search term to use
-   * @return a map of class type to the count of results for that class
+   * @return a map of class type to the count of results for that class, for the classes the caller
+   *     can count in at least one tenant of the request scope
    */
   public Map<Class<? extends Base>, FullTextSearchCountResult> fullTextSearch(
-      @Nullable final String searchTerm) {
+      final TxCtx ctx, @Nullable final String searchTerm) {
     if (!hasText(searchTerm)) {
       return searchableClasses.keySet().stream()
           .collect(toMap(identity(), c -> new FullTextSearchCountResult(c.getSimpleName(), 0L)));
     }
 
     String finalSearchTerm = getFinalSearchTerm(searchTerm);
-    User currentUser = userService.currentUser();
-
-    // Only search classes that the user has access to
-    return searchableClasses.values().stream()
-        .filter(
-            s ->
-                currentUser.isAdminOrBypass()
-                    || currentUser.getCapabilities().contains(s.capability())
-                    || Capability.BYPASS.equals(s.capability()))
-        .collect(toMap(SearchableClass::clazz, s -> count(s, finalSearchTerm, currentUser)));
+    Map<String, User> rights = rightsInEachTenant(ctx, userService.currentUser());
+    Map<Class<? extends Base>, FullTextSearchCountResult> counts = new HashMap<>();
+    searchableClasses
+        .values()
+        .forEach(
+            searchable -> {
+              FullTextSearchCountResult count = count(rights, searchable, finalSearchTerm);
+              if (count != null) {
+                counts.put(searchable.clazz(), count);
+              }
+            });
+    return counts;
   }
 
+  /** The count of {@code searchable}, or null when the caller can count it in no tenant. */
   private <T extends Base> FullTextSearchCountResult count(
-      SearchableClass<T> searchable, String finalSearchTerm, User currentUser) {
+      Map<String, User> rights, SearchableClass<T> searchable, String finalSearchTerm) {
+    Specification<T> readable =
+        readableInScope(filterAllowedTenants(rights, searchable, this::canCount), searchable);
+    if (readable == null) {
+      return null;
+    }
     long count =
         searchable
             .repository()
-            .count(searchSpecification(searchable, finalSearchTerm, currentUser));
+            .count(
+                SpecificationUtils.<T>fullTextSearch(finalSearchTerm, searchable.searchAttributes())
+                    .and(readable));
     return new FullTextSearchCountResult(searchable.clazz().getSimpleName(), count);
   }
 
-  private static <T extends Base> Specification<T> searchSpecification(
-      SearchableClass<T> searchable, String finalSearchTerm, User currentUser) {
-    return SpecificationUtils.<T>fullTextSearch(finalSearchTerm, searchable.searchAttributes())
-        .and(
-            SpecificationUtils.hasGrantAccess(
-                currentUser.getId(),
-                currentUser.isAdminOrBypass(),
-                currentUser.getCapabilities().contains(searchable.capability()),
-                Grant.GRANT_TYPE.OBSERVER))
-        .and(TenantSpecification.fromTenant(TenantContext.getCurrentTenant()));
+  /** The caller's rights in each tenant of the request scope, built once for the request. */
+  private Map<String, User> rightsInEachTenant(TxCtx ctx, User caller) {
+    Map<String, User> rights = new LinkedHashMap<>();
+    for (String tenantId : tenantIdsFromHTTPCtx(ctx)) {
+      rights.put(tenantId, permissionService.rightsIn(caller, tenantId));
+    }
+    return rights;
+  }
+
+  /**
+   * The caller's rights in the tenants of {@code rightsByTenant} where {@code allowed} holds for
+   * {@code searchable}, in the same order.
+   */
+  private static <T extends Base> Map<String, User> filterAllowedTenants(
+      Map<String, User> rightsByTenant,
+      SearchableClass<T> searchable,
+      BiPredicate<User, SearchableClass<T>> allowed) {
+    Map<String, User> allowedRights = new LinkedHashMap<>();
+    rightsByTenant.forEach(
+        (tenantId, rights) -> {
+          if (allowed.test(rights, searchable)) {
+            allowedRights.put(tenantId, rights);
+          }
+        });
+    return allowedRights;
+  }
+
+  /**
+   * The rows of {@code searchable} the caller reads, in each tenant of {@code rightsByTenant}: the
+   * rows of that tenant, filtered by the caller's rights there. Null when the map names no tenant,
+   * or when the class has no scope.
+   */
+  private <T extends Base> Specification<T> readableInScope(
+      Map<String, User> rightsByTenant, SearchableClass<T> searchable) {
+    SearchScope<T> scope = searchable.scope();
+    if (scope == null) {
+      return null;
+    }
+    Specification<T> readable = null;
+    for (Map.Entry<String, User> tenantRights : rightsByTenant.entrySet()) {
+      String tenantId = tenantRights.getKey();
+      User rights = tenantRights.getValue();
+      Specification<T> inTenant =
+          SpecificationUtils.<T>hasGrantAccess(
+                  rights.getId(),
+                  rights.isAdminOrBypass(),
+                  rights.getCapabilities().contains(searchable.capability()),
+                  Grant.GRANT_TYPE.OBSERVER,
+                  tenantId)
+              .and(scope.filterByTenant(tenantId));
+      readable = readable == null ? inTenant : readable.or(inTenant);
+    }
+    return readable;
+  }
+
+  /** Whether the caller, with {@code rights}, may search {@code searchable}. */
+  private <T extends Base> boolean canSearch(User rights, SearchableClass<T> searchable) {
+    Capability capability = searchable.capability();
+    return rights.isAdminOrBypass()
+        || capability == Capability.BYPASS
+        || searchable.clazz().getAnnotation(Grantable.class) != null
+        || rights.getCapabilities().contains(Capability.BYPASS)
+        || rights.getCapabilities().contains(capability);
+  }
+
+  /** Whether the caller, with {@code rights}, may count {@code searchable}. */
+  private <T extends Base> boolean canCount(User rights, SearchableClass<T> searchable) {
+    return rights.isAdminOrBypass()
+        || rights.getCapabilities().contains(searchable.capability())
+        || Capability.BYPASS.equals(searchable.capability());
   }
 
   private static String getFinalSearchTerm(String searchTerm) {

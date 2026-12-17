@@ -2,9 +2,9 @@ package io.openaev.rest.attack_pattern;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.database.specification.AttackPatternSpecification.byName;
-import static io.openaev.helper.DatabaseHelper.updateRelation;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
+import static java.util.Optional.ofNullable;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.config.TenantWriteScopeResolver;
@@ -12,9 +12,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawAttackPatternIndexing;
 import io.openaev.database.repository.AttackPatternRepository;
-import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.KillChainPhaseRepository;
-import io.openaev.database.specification.InjectorContractSpecification;
 import io.openaev.rest.attack_pattern.form.AttackPatternCreateInput;
 import io.openaev.rest.attack_pattern.form.AttackPatternUpdateInput;
 import io.openaev.rest.attack_pattern.form.AttackPatternUpsertInput;
@@ -23,7 +21,10 @@ import io.openaev.rest.attack_pattern.service.AttackPatternService;
 import io.openaev.rest.attack_pattern.service.AttackPatternUpsertService;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.rest.kill_chain_phase.service.KillChainPhaseService;
+import io.openaev.rest.payload.contract_output_element.ContractOutputElementInitializer;
+import io.openaev.service.UserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,7 +54,8 @@ public class AttackPatternApi extends RestBehavior {
   private final AttackPatternUpsertService attackPatternUpsertService;
 
   private final AttackPatternRepository attackPatternRepository;
-  private final InjectorContractRepository injectorContractRepository;
+  private final InjectorContractService injectorContractService;
+  private final UserService userService;
   private final KillChainPhaseRepository killChainPhaseRepository;
   private final KillChainPhaseService killChainPhaseService;
   private final TenantWriteScopeResolver writeScopeResolver;
@@ -121,9 +124,13 @@ public class AttackPatternApi extends RestBehavior {
     attackPattern.setUpdateAttributes(input);
     attackPattern.setTenant(new Tenant(tenantId));
     attackPattern.setKillChainPhases(
-        fromIterable(killChainPhaseRepository.findAllById(input.getKillChainPhasesIds())));
+        killChainPhaseRepository.findAllByIdInTenant(input.getKillChainPhasesIds(), tenantId));
+    // A parent of another tenant is treated like an unknown id: the attack pattern links none.
     attackPattern.setParent(
-        updateRelation(input.getParentId(), attackPattern.getParent(), attackPatternRepository));
+        ofNullable(input.getParentId())
+            .filter(StringUtils::isNotEmpty)
+            .flatMap(parentId -> attackPatternRepository.findByIdAndTenantId(parentId, tenantId))
+            .orElse(null));
     return attackPatternRepository.save(attackPattern);
   }
 
@@ -135,14 +142,14 @@ public class AttackPatternApi extends RestBehavior {
       resourceType = ResourceType.ATTACK_PATTERN)
   public Iterable<InjectorContract> injectorContracts(
       TxCtx ctx, @PathVariable String attackPatternId) {
-    attackPatternRepository.findById(attackPatternId).orElseThrow(ElementNotFoundException::new);
     Iterable<InjectorContract> contracts =
-        injectorContractRepository.findAll(
-            InjectorContractSpecification.fromAttackPattern(attackPatternId)
-                .and(InjectorContractSpecification.withLatestPayload()));
-    // See AttackPatternInitializer: the contracts' attack patterns are serialized after this
-    // transaction closed, so they are hydrated while the scope is still set.
+        injectorContractService.findAllOfAttackPatternVisibleTo(
+            userService.currentUser(), attackPatternId);
+    // See AttackPatternInitializer and ContractOutputElementInitializer: the contracts' attack
+    // patterns and output element tags are serialized after this transaction closed, so they are
+    // hydrated while the scope is set.
     AttackPatternInitializer.initializeFromContracts(contracts);
+    ContractOutputElementInitializer.initializeFromContracts(contracts);
     return contracts;
   }
 
@@ -162,7 +169,8 @@ public class AttackPatternApi extends RestBehavior {
             .orElseThrow(ElementNotFoundException::new);
     attackPattern.setUpdateAttributes(input);
     attackPattern.setKillChainPhases(
-        fromIterable(this.killChainPhaseRepository.findAllById(input.getKillChainPhasesIds())));
+        killChainPhaseRepository.findAllByIdInTenant(
+            input.getKillChainPhasesIds(), attackPattern.getTenant().getId()));
     attackPattern.setUpdatedAt(Instant.now());
     return attackPatternRepository.save(attackPattern);
   }

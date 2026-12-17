@@ -34,6 +34,7 @@ class ContractOutputTypeTest {
         Arguments.of("share", ContractOutputType.Share),
         Arguments.of("cve", ContractOutputType.CVE),
         Arguments.of("vulnerability", ContractOutputType.Vulnerability),
+        Arguments.of("weakness", ContractOutputType.Weakness),
         Arguments.of("group", ContractOutputType.Group),
         Arguments.of("file", ContractOutputType.File),
         Arguments.of("delegation", ContractOutputType.Delegation),

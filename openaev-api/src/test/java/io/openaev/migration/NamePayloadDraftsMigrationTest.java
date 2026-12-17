@@ -30,10 +30,10 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
-@DisplayName("Migration V6_20261210100000000: name payload drafts")
+@DisplayName("Migration V6_20261217100900000: name payload drafts")
 class NamePayloadDraftsMigrationTest extends IntegrationTest {
 
-  @Autowired private V6_20261210100000000__Name_payload_drafts migration;
+  @Autowired private V6_20261217100900000__Name_payload_drafts migration;
 
   private String identityId;
 

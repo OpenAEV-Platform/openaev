@@ -1,41 +1,35 @@
 import { Chip } from '@filigran/design-system';
-import { DevicesOutlined, FormatListNumberedOutlined, Groups3Outlined, PersonOutlined, ShieldOutlined } from '@mui/icons-material';
+import { FormatListNumberedOutlined, ShieldOutlined } from '@mui/icons-material';
 import { Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 
-import { fetchFinding, fetchFindingSummary, searchFindings } from '../../../actions/findings/finding-actions';
+import { fetchFinding } from '../../../actions/findings/finding-actions';
 import Breadcrumbs from '../../../components/Breadcrumbs';
 import { DetailHero, Field, HeroStat, InformationGrid } from '../../../components/common/detail/EntityDetailCommon';
 import FindingIcon from '../../../components/FindingIcon';
 import { useFormatter } from '../../../components/i18n';
 import ItemTags from '../../../components/ItemTags';
+import ItemTargets from '../../../components/ItemTargets';
 import Loader from '../../../components/Loader';
-import type { FindingOutput, FindingSummaryOutput } from '../../../utils/api-types';
-import { emptyFilled } from '../../../utils/String';
+import XtmCounterpartsEmblem from '../../../components/xtm/XtmCounterpartsEmblem';
+import type { FindingOutput } from '../../../utils/api-types';
+import ExploreInGraphButton from '../graph/ExploreInGraphButton';
 import ContractOutputElementType from './ContractOutputElementType';
 import FindingOccurrences from './FindingOccurrences';
+import FindingPopover from './FindingPopover';
 import FindingVulnerabilityPanel from './FindingVulnerabilityPanel';
 
-// Full-page finding overview: one deduplicated finding (type + value) with its
-// group-wide summary (true first/last seen, occurrences, impact spread), the
-// vulnerability context when it is a CVE, and the occurrence timeline.
 const FindingOverview = () => {
   const { t, fldt } = useFormatter();
   const theme = useTheme();
   const { findingId } = useParams() as { findingId: string };
-
   const [finding, setFinding] = useState<FindingOutput | null>(null);
-  // Group-wide aggregates are computed server-side: a Finding row is ONE
-  // occurrence (per inject), so its own dates/links cannot answer "since when
-  // and how widely has this been seen?".
-  const [summary, setSummary] = useState<FindingSummaryOutput | null>(null);
   const [cvssScore, setCvssScore] = useState<number | null>(null);
 
   useEffect(() => {
     fetchFinding(findingId).then(response => setFinding(response.data as FindingOutput));
-    fetchFindingSummary(findingId).then(response => setSummary(response.data as FindingSummaryOutput));
   }, [findingId]);
 
   const typeLabel = useMemo(
@@ -76,21 +70,20 @@ const FindingOverview = () => {
         iconNode={<FindingIcon findingType={finding.finding_type} />}
         overline={typeLabel}
         title={finding.finding_value}
+        action={(
+          <>
+            {/* The single XTM One emblem first (its own XTM_COUNTERPARTS flag), then the graph. */}
+            {isCVE && <XtmCounterpartsEmblem kind="vulnerabilities" objectKey={finding.finding_value} />}
+            <ExploreInGraphButton type="FINDING" entityId={findingId} />
+            <FindingPopover findingId={findingId} />
+          </>
+        )}
         chips={cvssScore != null
           ? <Chip label={`CVSS ${cvssScore.toFixed(1)}`} severity="info" />
           : undefined}
         stats={(
           <>
-            <HeroStat icon={FormatListNumberedOutlined} label={t('Occurrences')} value={summary?.finding_occurrences ?? '-'} />
-            <HeroStat icon={DevicesOutlined} label={t('Impacted assets')} value={summary?.finding_assets_count ?? '-'} color={theme.palette.primary.main} />
-            {/* Team / person spread only shows when the finding actually touched people
-                (e.g. phishing credentials): machine findings keep a compact stat row. */}
-            {(summary?.finding_teams_count ?? 0) > 0 && (
-              <HeroStat icon={Groups3Outlined} label={t('Impacted teams')} value={summary?.finding_teams_count ?? '-'} color={theme.palette.success.main} />
-            )}
-            {(summary?.finding_users_count ?? 0) > 0 && (
-              <HeroStat icon={PersonOutlined} label={t('Impacted persons')} value={summary?.finding_users_count ?? '-'} color={theme.palette.success.main} />
-            )}
+            <HeroStat icon={FormatListNumberedOutlined} label={t('Occurrences')} value={finding.finding_occurrences_count ?? '-'} />
             {isCVE && (
               <HeroStat icon={ShieldOutlined} label={t('CVSS score')} value={cvssScore != null ? cvssScore.toFixed(1) : '-'} color={theme.palette.warning.main} />
             )}
@@ -120,12 +113,11 @@ const FindingOverview = () => {
             {finding.finding_value}
           </Box>
         </Field>
-        <Field label={t('Field')}>{emptyFilled(finding.finding_field)}</Field>
-        {/* Group-wide dates from the summary: the fetched row's own dates only
-            cover one occurrence and would understate the group (the historical
-            "first seen shows a later date" bug). */}
-        <Field label={t('First seen')}>{summary ? fldt(summary.finding_first_seen) : '-'}</Field>
-        <Field label={t('Last seen')}>{summary ? fldt(summary.finding_last_seen) : '-'}</Field>
+        <Field label={t('Target')}>
+          {finding.finding_location ? <ItemTargets targets={[finding.finding_location]} /> : '-'}
+        </Field>
+        <Field label={t('First seen')}>{fldt(finding.finding_first_seen)}</Field>
+        <Field label={t('Last seen')}>{fldt(finding.finding_last_seen)}</Field>
         <Field label={t('Tags')}>
           <ItemTags variant="list" tags={finding.finding_tags ?? []} />
         </Field>
@@ -144,8 +136,8 @@ const FindingOverview = () => {
           as a table or a horizontal time strip. */}
       <div style={{ marginTop: theme.spacing(1) }}>
         <FindingOccurrences
-          searchFindings={searchFindings}
-          finding={finding}
+          findingId={findingId}
+          findingType={finding.finding_type}
           contextId={findingId}
         />
       </div>

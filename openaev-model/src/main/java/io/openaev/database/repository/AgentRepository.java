@@ -42,14 +42,11 @@ public interface AgentRepository
    * asset groups. Dynamic group membership is not covered here. Only ids are read: neither the
    * agent nor the inject is loaded.
    *
-   * <p>Native on purpose: a JPQL root on {@code Agent} or {@code Inject} would carry the v1 {@code
-   * tenantFilter}, which reads the {@code TenantContext} thread-local. That thread-local is only
-   * set on the tenant-prefixed routes, so on the non-prefixed implant routes it falls back to the
-   * default tenant and rejects a valid agent of any other tenant. The tenant scope here is the
-   * transaction's own ({@code TxCtx}): the v2-active {@code assets} and {@code asset_groups} are
-   * rewritten by the statement inspector, and the agent is bound to its asset's tenant explicitly
-   * since {@code agents} is still v1. {@code injects_assets} and {@code injects_asset_groups} are
-   * reached through the scoped assets and groups only.
+   * <p>Native on purpose: the tenant scope here is the transaction's own ({@code TxCtx}), so it
+   * holds on the non-prefixed implant routes too. The v2-active {@code assets} and {@code
+   * asset_groups} are rewritten by the statement inspector, and the agent is bound to its asset's
+   * tenant explicitly. {@code injects_assets} and {@code injects_asset_groups} are reached through
+   * the scoped assets and groups only.
    */
   @Query(
       value =
@@ -77,8 +74,7 @@ public interface AgentRepository
    * so they outlive any later edit of the inject's targets. Only ids are read.
    *
    * <p>Native for the same reason as {@link #isPrimaryAgentAssetStaticallyTargetedByInject}: scoped
-   * by the transaction's {@code TxCtx} through {@code assets}, not by the v1 filter on {@code
-   * Agent}.
+   * by the transaction's {@code TxCtx} through {@code assets}.
    */
   @Query(
       value =
@@ -101,9 +97,9 @@ public interface AgentRepository
   /**
    * The id of the asset of the agent, only when it is a primary agent, without loading the agent.
    * Native for the same reason as {@link #isPrimaryAgentAssetStaticallyTargetedByInject}: scoped by
-   * the transaction's {@code TxCtx} through {@code assets}, not by the v1 filter on {@code Agent}.
-   * Returns the id rather than the entity: a native query cannot hydrate the computed columns of
-   * {@code Asset}, so the caller loads it through the asset repository.
+   * the transaction's {@code TxCtx} through {@code assets}. Returns the id rather than the entity:
+   * a native query cannot hydrate the computed columns of {@code Asset}, so the caller loads it
+   * through the asset repository.
    */
   @Query(
       value =
@@ -132,6 +128,19 @@ public interface AgentRepository
   List<Agent> findByExternalReferenceAndTenantId(String externalReference, String tenantId);
 
   long countByStatus(AgentStatus status);
+
+  /**
+   * Agents per tenant: rows of {@code [tenant id, total, agents in the given status]}, one per
+   * tenant the scope of the transaction reads. Used by the XTM One health snapshot to report each
+   * tenant apart.
+   */
+  @Query(
+      """
+      SELECT a.tenant.id, COUNT(a), SUM(CASE WHEN a.status = :status THEN 1 ELSE 0 END)
+        FROM Agent a
+        GROUP BY a.tenant.id
+      """)
+  List<Object[]> countPerTenantWithStatus(@Param("status") AgentStatus status);
 
   @Query(
       """

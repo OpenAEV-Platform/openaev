@@ -10,87 +10,6 @@
  * ---------------------------------------------------------------
  */
 
-export interface PayloadApprovalOutput {
-  /** User who caused the entry, null for platform or collector writes */
-  approval_actor?: string;
-  /** Display name of that user at the time */
-  approval_actor_name?: string;
-  /** True when set by the approval rules (automatic approval of an approver's own write), false for an explicit approve or reject */
-  approval_automatic?: boolean;
-  /** Comment of an approval, or reason of a rejection */
-  approval_comment?: string;
-  /**
-   * When the entry was recorded
-   * @format date-time
-   */
-  approval_created_at: string;
-  /** Entry identifier */
-  approval_id: string;
-  /** What produced this entry */
-  approval_origin:
-    | "CREATE"
-    | "UPDATE"
-    | "DUPLICATE"
-    | "IMPORT"
-    | "COLLECTOR"
-    | "CATALOG"
-    | "SYSTEM"
-    | "MIGRATION"
-    | "APPROVE"
-    | "REJECT"
-    | "SUPERSEDE"
-    | "REOPEN";
-  /** Status set by this entry */
-  approval_status: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
-}
-
-export interface ThreatArsenalApprovalDecisionOutput {
-  /** Action of the decided version */
-  action_id: string;
-  /** The decision, as recorded in the approval history */
-  action_approval_latest?: PayloadApprovalOutput;
-  /** Approval status of the version after the decision */
-  action_approval_status?: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
-  /** Id of the decided payload version */
-  action_payload_id?: string;
-  /** Number of the decided payload version (e.g. 1.2.0) */
-  action_payload_version?: string;
-  /** After an approval: the action of the approved version this one replaces, still run by injects the approver may move to it */
-  action_previous_version_id?: string;
-  /**
-   * After an approval: scenario injects, atomic tests and chained steps still on the replaced version
-   * @format int32
-   */
-  action_previous_version_usages?: number;
-}
-
-export interface ThreatArsenalApproveInput {
-  /**
-   * Optional comment recorded in the approval history
-   * @minLength 0
-   * @maxLength 2000
-   */
-  approval_comment?: string;
-}
-
-export interface ThreatArsenalReopenInput {
-  /**
-   * Optional note recorded in the approval history
-   * @minLength 0
-   * @maxLength 2000
-   */
-  approval_comment?: string;
-}
-
-export interface ThreatArsenalRejectInput {
-  /**
-   * Reason of the rejection, kept in the history and sent with the notification
-   * @minLength 0
-   * @maxLength 2000
-   */
-  approval_reason: string;
-}
-
 type UtilRequiredKeys<T, K extends keyof T> = Omit<T, K> & Required<Pick<T, K>>;
 
 export interface AdHocWidgetInput {
@@ -237,6 +156,14 @@ export interface AgentTarget {
     | "SUCCESS";
   /** @minLength 1 */
   target_id: string;
+  target_logging_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @uniqueItems true */
+  target_markings?: string[];
   target_name?: string;
   target_prevention_status?:
     | "FAILED"
@@ -256,68 +183,6 @@ export interface AgentTarget {
     | "SUCCESS";
 }
 
-export interface AggregatedFindingOutput {
-  /**
-   * Asset groups linked to assets
-   * @uniqueItems true
-   */
-  finding_asset_groups?: AssetGroupSimple[];
-  /**
-   * Assets linked to the finding (any asset type, not only endpoints)
-   * @uniqueItems true
-   */
-  finding_assets: EndpointSimple[];
-  /**
-   * First time the finding was seen
-   * @format date-time
-   */
-  finding_created_at: string;
-  /**
-   * Finding Id
-   * @minLength 1
-   */
-  finding_id: string;
-  /**
-   * Represents the data type being extracted.
-   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
-   */
-  finding_type:
-    | "text"
-    | "action_output"
-    | "number"
-    | "port"
-    | "portscan"
-    | "ipv4"
-    | "ipv6"
-    | "credentials"
-    | "cve"
-    | "username"
-    | "email"
-    | "share"
-    | "file"
-    | "admin_username"
-    | "group"
-    | "computer"
-    | "password_policy"
-    | "delegation"
-    | "sid"
-    | "vulnerability"
-    | "account_with_password_not_required"
-    | "asreproastable_account"
-    | "kerberoastable_account"
-    | "expectation_signature";
-  /**
-   * Last time the finding was seen
-   * @format date-time
-   */
-  finding_updated_at: string;
-  /**
-   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
-   * @minLength 1
-   */
-  finding_value: string;
-}
-
 export interface AiAttack {
   ai_attack_category?: string;
   ai_attack_content?: string;
@@ -330,14 +195,11 @@ export interface AiAttack {
   payload_arguments?: PayloadArgument[];
   /** Organization author of the payload */
   payload_author_organization?: string;
-  /** Team author of the payload */
-  payload_author_team?: string;
   /** User author of the payload */
   payload_author_user?: string;
   payload_cleanup_command?: string;
   payload_cleanup_executor?: string;
   payload_collector_type?: string;
-  payload_content_hash?: string;
   /** @format date-time */
   payload_created_at: string;
   payload_description?: string;
@@ -350,6 +212,7 @@ export interface AiAttack {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -370,12 +233,10 @@ export interface AiAttack {
   payload_external_id?: string;
   /** @minLength 1 */
   payload_id: string;
-  payload_is_latest?: boolean;
   /** User who last modified the payload */
   payload_last_modified_by?: string;
   /** @minLength 1 */
   payload_name: string;
-  payload_origin_id?: string;
   /** @uniqueItems true */
   payload_output_parsers?: OutputParser[];
   /** @minItems 1 */
@@ -392,13 +253,11 @@ export interface AiAttack {
     | "Unknown"
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
-  payload_source?: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_type?: string;
-  payload_uninstalled?: boolean;
   /** @format date-time */
   payload_updated_at: string;
-  payload_version?: string;
   typeEnum?:
     | "COMMAND"
     | "EXECUTABLE"
@@ -467,6 +326,8 @@ export interface AiTargetInput {
   asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   asset_description?: string;
   asset_external_reference?: string;
+  /** @uniqueItems true */
+  asset_markings?: string[];
   /** @minLength 1 */
   asset_name: string;
   asset_tags?: string[];
@@ -494,6 +355,14 @@ export interface AiTargetTarget {
     | "SUCCESS";
   /** @minLength 1 */
   target_id: string;
+  target_logging_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @uniqueItems true */
+  target_markings?: string[];
   target_name?: string;
   target_prevention_status?:
     | "FAILED"
@@ -621,6 +490,7 @@ export interface Asset {
     | "SAAS_APPLICATION"
     | "AI_TARGET"
     | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
     | "GENERIC_ASSET";
   asset_cloud_native_type?: string;
   asset_cloud_provider?:
@@ -642,6 +512,9 @@ export interface Asset {
   asset_id: string;
   asset_internet_facing?: boolean;
   asset_ips?: string[];
+  /** @format date-time */
+  asset_last_seen?: string;
+  asset_last_seen_source?: string;
   asset_linked_person?: string;
   asset_mac_addresses?: string[];
   asset_markings?: string[];
@@ -649,8 +522,8 @@ export interface Asset {
   /** @minLength 1 */
   asset_name: string;
   asset_seen_ip?: string;
-  /** Activity status derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
-  asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS";
+  /** Activity status: STALE when unseen past the tenant threshold, else derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
+  asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS" | "STALE";
   asset_subcategory?:
     | "SERVER"
     | "WORKSTATION"
@@ -731,7 +604,12 @@ export interface Asset {
     | "EMAIL_SECURITY"
     | "LLM_FIREWALL"
     | "AI_GATEWAY"
-    | "VULNERABILITY_SCANNER";
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
   asset_tags?: string[];
   asset_type?: string;
   /** @format date-time */
@@ -756,6 +634,136 @@ export interface AssetBulkProcessingInput {
   asset_ids_to_ignore?: string[];
   asset_ids_to_process?: string[];
   search_pagination_input?: SearchPaginationInput;
+}
+
+export interface AssetBulkReplaceMarkingsInput {
+  asset_ids_to_ignore?: string[];
+  asset_ids_to_process?: string[];
+  marking_ids: string[];
+  search_pagination_input?: SearchPaginationInput;
+}
+
+export interface AssetBulkUpdateInput {
+  asset_category?:
+    | "HOST"
+    | "CONTAINER_WORKLOAD"
+    | "CLOUD_RESOURCE"
+    | "WEB_APPLICATION"
+    | "NETWORK_DEVICE"
+    | "MOBILE_DEVICE"
+    | "IOT_OT_DEVICE"
+    | "IDENTITY"
+    | "SAAS_APPLICATION"
+    | "AI_TARGET"
+    | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
+    | "GENERIC_ASSET";
+  asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+  asset_ids_to_ignore?: string[];
+  asset_ids_to_process?: string[];
+  /** Sets the internet-facing flag of every selected asset; null leaves it unchanged */
+  asset_internet_facing?: boolean | null;
+  /** Must belong to asset_category; requires asset_category */
+  asset_subcategory?:
+    | "SERVER"
+    | "WORKSTATION"
+    | "LAPTOP"
+    | "VIRTUAL_MACHINE"
+    | "HYPERVISOR"
+    | "MAINFRAME"
+    | "THIN_CLIENT"
+    | "CONTAINER"
+    | "CONTAINER_IMAGE"
+    | "KUBERNETES_POD"
+    | "KUBERNETES_CLUSTER"
+    | "KUBERNETES_NODE"
+    | "SERVERLESS_FUNCTION"
+    | "COMPUTE"
+    | "STORAGE"
+    | "DATABASE"
+    | "NETWORKING"
+    | "SERVERLESS"
+    | "CONTAINER_REGISTRY"
+    | "KUBERNETES"
+    | "IAM_PRINCIPAL"
+    | "SECRETS_KEY_MGMT"
+    | "MESSAGING_QUEUE"
+    | "ANALYTICS_DATA"
+    | "AI_ML_SERVICE"
+    | "IAC_TEMPLATE"
+    | "CLOUD_OTHER"
+    | "WEBSITE"
+    | "WEB_API"
+    | "SINGLE_PAGE_APP"
+    | "GRAPHQL_API"
+    | "WEB_SERVICE"
+    | "MICROSERVICE"
+    | "ROUTER"
+    | "SWITCH"
+    | "FIREWALL"
+    | "LOAD_BALANCER"
+    | "VPN_GATEWAY"
+    | "WIRELESS_AP"
+    | "PROXY"
+    | "DNS_SERVER"
+    | "DHCP_SERVER"
+    | "SAN_NAS"
+    | "NETWORK_OTHER"
+    | "SMARTPHONE"
+    | "TABLET"
+    | "IOT_SENSOR"
+    | "IP_CAMERA"
+    | "GATEWAY"
+    | "POINT_OF_SALE"
+    | "MEDIA_DEVICE"
+    | "PLC"
+    | "RTU"
+    | "HMI"
+    | "SCADA_HISTORIAN"
+    | "MEDICAL_DEVICE"
+    | "PRINTER_PERIPHERAL"
+    | "BUILDING_MGMT"
+    | "USER_ACCOUNT"
+    | "SERVICE_ACCOUNT"
+    | "GROUP"
+    | "ROLE"
+    | "SHARED_MAILBOX"
+    | "NON_HUMAN_IDENTITY"
+    | "SAAS_APP"
+    | "SAAS_TENANT"
+    | "LLM_MODEL"
+    | "AI_AGENT"
+    | "MCP_SERVER"
+    | "RAG_PIPELINE"
+    | "EDR"
+    | "XDR"
+    | "SIEM"
+    | "SOAR"
+    | "NDR"
+    | "ISPM"
+    | "EMAIL_SECURITY"
+    | "LLM_FIREWALL"
+    | "AI_GATEWAY"
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
+  /** Tag ids added to every selected asset (existing tags are kept) */
+  asset_tags_to_add?: string[];
+  asset_url?: string | null;
+  search_pagination_input?: SearchPaginationInput;
+}
+
+export interface AssetFreshnessSettingsInput {
+  asset_discovery_tag?: boolean;
+  /**
+   * @format int32
+   * @min 0
+   * @max 3650
+   */
+  asset_stale_after_days: number;
 }
 
 export interface AssetGroup {
@@ -838,6 +846,14 @@ export interface AssetGroupTarget {
     | "SUCCESS";
   /** @minLength 1 */
   target_id: string;
+  target_logging_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @uniqueItems true */
+  target_markings?: string[];
   target_name?: string;
   target_prevention_status?:
     | "FAILED"
@@ -857,22 +873,34 @@ export interface AssetGroupTarget {
     | "SUCCESS";
 }
 
-export interface AssetMarkingsOutput {
-  /**
-   * Asset Id
-   * @minLength 1
-   */
-  asset_id: string;
-  /**
-   * Markings currently carried by the asset
-   * @uniqueItems true
-   */
-  asset_markings?: string[];
-  /**
-   * Asset name
-   * @minLength 1
-   */
-  asset_name: string;
+export interface AssetLinkInput {
+  asset_link_type:
+    | "CONNECTS_TO"
+    | "DEPENDS_ON"
+    | "HOSTS"
+    | "LOGGED_ON"
+    | "RUNS_ON"
+    | "USES";
+  /** @minLength 1 */
+  linked_asset_id: string;
+}
+
+export interface AssetLinkOutput {
+  /** @format date-time */
+  asset_link_created_at?: string;
+  asset_link_source_id?: string;
+  asset_link_source_name?: string;
+  asset_link_source_type?: string;
+  asset_link_target_id?: string;
+  asset_link_target_name?: string;
+  asset_link_target_type?: string;
+  asset_link_type?:
+    | "CONNECTS_TO"
+    | "DEPENDS_ON"
+    | "HOSTS"
+    | "LOGGED_ON"
+    | "RUNS_ON"
+    | "USES";
 }
 
 export interface AssetOptionOutput {
@@ -911,6 +939,7 @@ export interface AssetOutput {
     | "SAAS_APPLICATION"
     | "AI_TARGET"
     | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
     | "GENERIC_ASSET";
   /** Asset criticality */
   asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
@@ -921,6 +950,11 @@ export interface AssetOutput {
    * @minLength 1
    */
   asset_id: string;
+  /**
+   * Marking definition ids carried by the asset
+   * @uniqueItems true
+   */
+  asset_markings?: string[];
   /**
    * Asset name
    * @minLength 1
@@ -1007,7 +1041,12 @@ export interface AssetOutput {
     | "EMAIL_SECURITY"
     | "LLM_FIREWALL"
     | "AI_GATEWAY"
-    | "VULNERABILITY_SCANNER";
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
   /**
    * Tags
    * @uniqueItems true
@@ -1044,10 +1083,6 @@ export interface AssetSnapshotOutput {
   asset_snapshot_id?: string;
   /** Frozen asset name. */
   asset_snapshot_name?: string;
-}
-
-export interface AssetUpdateMarkingsInput {
-  asset_markings: string[];
 }
 
 export interface AtomicInjectorContractOutput {
@@ -1266,6 +1301,7 @@ export interface AttackPathExecutionDetailDTO {
   findings?: AttackPathExecutionFindingItemDTO[];
   injectId?: string;
   injectorCommandLine?: string;
+  loggingStatus?: string;
   payloadId?: string;
   payloadName?: string;
   preventionStatus?: string;
@@ -1306,6 +1342,7 @@ export interface AttackPathFindingPageDTO {
 
 export interface AttackPathFindingVerdictsDTO {
   detection?: string;
+  logging?: string;
   prevention?: string;
   vulnerability?: string;
 }
@@ -1433,6 +1470,10 @@ export interface AttackPatternCoverageOutput {
   /** @format int64 */
   detection_total?: number;
   kill_chain_phases?: KillChainPhaseCoverage[];
+  /** @format int64 */
+  logging_success?: number;
+  /** @format int64 */
+  logging_total?: number;
   /** @format int64 */
   prevention_success?: number;
   /** @format int64 */
@@ -1707,7 +1748,8 @@ export interface AutonomousInputMapping {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Where to read the value from: GLOBAL (workflow-wide finding pool, the default and usual choice), LOCAL (this step's own matched values), or DEFAULT (static). */
   mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
 }
@@ -2005,7 +2047,8 @@ export interface AutonomousTriggerFilter {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Comparison: EQ, NEQ, IS_NULL, IS_NOT_NULL, GT, GTE, LT, LTE, IN, NIN. Defaults to IS_NOT_NULL (fire as soon as the finding carries this key_type at all). */
   operator?:
     | "AND"
@@ -2026,6 +2069,45 @@ export interface AutonomousTriggerFilter {
   value?: string;
 }
 
+export type AvailableActionOutput = BaseAvailableActionOutput &
+  (
+    | BaseAvailableActionOutputActionKindMapping<
+        "PAYLOAD",
+        AvailablePayloadActionOutput
+      >
+    | BaseAvailableActionOutputActionKindMapping<
+        "INTEGRATION",
+        AvailableIntegrationActionOutput
+      >
+  );
+
+export type AvailableIntegrationActionOutput = BaseAvailableActionOutput & {
+  action_attack_patterns: string[];
+  action_domain?: string;
+  /** @minLength 1 */
+  action_id: string;
+  /** @minLength 1 */
+  action_integration_id: string;
+  action_integration_logo_url?: string;
+  /** @minLength 1 */
+  action_integration_title: string;
+  action_labels: Record<string, string>;
+  action_platforms: string[];
+};
+
+export type AvailablePayloadActionOutput = BaseAvailableActionOutput & {
+  action_domain?: string;
+  /** @minLength 1 */
+  action_id: string;
+  action_labels: Record<string, string>;
+  action_payload_description?: string;
+  /** @format date-time */
+  action_payload_published_at?: string;
+  /** @minLength 1 */
+  action_payload_version: string;
+  action_platforms: string[];
+};
+
 export type AverageConfiguration = UtilRequiredKeys<
   WidgetConfiguration,
   "widget_configuration_type" | "time_range" | "date_attribute"
@@ -2035,6 +2117,7 @@ export type AverageConfiguration = UtilRequiredKeys<
 
 export type AwsAccessKey = Value & {
   aws_access_key_id?: string;
+  aws_account_id?: string;
   aws_default_region?:
     | "us-east-2"
     | "us-east-1"
@@ -2072,11 +2155,13 @@ export type AwsAccessKey = Value & {
     | "sa-east-1"
     | "us-gov-east-1"
     | "us-gov-west-1";
+  aws_endpoint_url?: string;
   aws_secret_access_key?: string;
   aws_session_token?: string;
 };
 
 export type AwsAssumeRole = Value & {
+  aws_account_id?: string;
   aws_default_region?:
     | "us-east-2"
     | "us-east-1"
@@ -2114,6 +2199,7 @@ export type AwsAssumeRole = Value & {
     | "sa-east-1"
     | "us-gov-east-1"
     | "us-gov-west-1";
+  aws_endpoint_url?: string;
   aws_external_id?: string;
   aws_role_arn?: string;
   aws_source_identity_type?: "STATIC_ACCESS_KEY" | "INSTANCE_DEFAULT";
@@ -2122,18 +2208,34 @@ export type AwsAssumeRole = Value & {
 };
 
 export type AzureManagedIdentity = Value & {
+  azure_authority_host_uri?: string;
   azure_client_id?: string;
   azure_environment?: string;
+  /** @format byte */
+  azure_requests_certificate?: Blob;
+  azure_scope?: string;
   azure_subscription_id?: string;
 };
 
 export type AzureServicePrincipal = Value & {
+  azure_authority_host_uri?: string;
   azure_client_id?: string;
   azure_client_secret?: string;
   azure_environment?: string;
+  /** @format byte */
+  azure_requests_certificate?: Blob;
+  azure_scope?: string;
   azure_subscription_id?: string;
   azure_tenant_id?: string;
 };
+
+interface BaseAvailableActionOutput {
+  action_kind: string;
+}
+
+type BaseAvailableActionOutputActionKindMapping<Key, Type> = {
+  action_kind: Key;
+} & Type;
 
 interface BaseEsBase {
   /** @format date-time */
@@ -2173,6 +2275,14 @@ interface BaseInjectTarget {
     | "SUCCESS";
   /** @minLength 1 */
   target_id: string;
+  target_logging_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @uniqueItems true */
+  target_markings?: string[];
   target_prevention_status?:
     | "FAILED"
     | "PENDING"
@@ -2220,18 +2330,14 @@ type BaseInjectorContractBaseOutputInjectorContractHasFullDetailsMapping<
 
 interface BasePayload {
   listened?: boolean;
-  payload_approval_status: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
   payload_arguments?: PayloadArgument[];
   /** Organization author of the payload */
   payload_author_organization?: string;
-  /** Team author of the payload */
-  payload_author_team?: string;
   /** User author of the payload */
   payload_author_user?: string;
   payload_cleanup_command?: string;
   payload_cleanup_executor?: string;
   payload_collector_type?: string;
-  payload_content_hash?: string;
   /** @format date-time */
   payload_created_at: string;
   payload_description?: string;
@@ -2244,6 +2350,7 @@ interface BasePayload {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -2264,12 +2371,8 @@ interface BasePayload {
   payload_external_id?: string;
   /** @minLength 1 */
   payload_id: string;
-  payload_is_latest?: boolean;
-  /** User who last modified the payload */
-  payload_last_modified_by?: string;
   /** @minLength 1 */
   payload_name: string;
-  payload_origin_id?: string;
   /** @uniqueItems true */
   payload_output_parsers?: OutputParser[];
   /** @minItems 1 */
@@ -2286,13 +2389,11 @@ interface BasePayload {
     | "Unknown"
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
-  payload_source?: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_type?: string;
-  payload_uninstalled?: boolean;
   /** @format date-time */
   payload_updated_at: string;
-  payload_version?: string;
   typeEnum?:
     | "COMMAND"
     | "EXECUTABLE"
@@ -2325,6 +2426,7 @@ interface BasePayloadCreateInput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -2364,7 +2466,7 @@ interface BasePayloadCreateInput {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_tags?: string[];
   /** @minLength 1 */
   payload_type: string;
@@ -2377,21 +2479,6 @@ type BasePayloadCreateInputPayloadTypeMapping<Key, Type> = {
 type BasePayloadPayloadTypeMapping<Key, Type> = {
   payload_type: Key;
 } & Type;
-
-export interface BlockChoice {
-  choice?: "KEEP_MINE" | "TAKE_CATALOG" | "EDIT";
-  values?: Record<string, any>;
-}
-
-export interface BlockPreviewOutput {
-  base?: Record<string, JsonNode>;
-  block?: "EXECUTION" | "PLATFORMS";
-  catalog?: Record<string, JsonNode>;
-  catalog_changed?: boolean;
-  conflict?: boolean;
-  mine?: Record<string, JsonNode>;
-  variant_changed?: boolean;
-}
 
 export interface BrokerConnectionInfo {
   host?: string;
@@ -2516,8 +2603,6 @@ export interface CatalogConnector {
   catalog_connector_deleted_at?: string;
   /** Connector description */
   catalog_connector_description?: string;
-  /** Contracts the injector registers once it runs */
-  catalog_connector_injector_contracts?: CatalogConnectorInjectorContract[];
   /** @uniqueItems true */
   catalog_connector_instances: ConnectorInstancePersisted[];
   /**
@@ -2609,14 +2694,6 @@ export interface CatalogConnectorConfiguration {
   listened?: boolean;
 }
 
-export interface CatalogConnectorInjectorContract {
-  attack_patterns?: string[];
-  contract_id?: string;
-  domains?: string[];
-  labels?: Record<string, string>;
-  platforms?: string[];
-}
-
 export interface CatalogConnectorOutput {
   /** Connector container version referenced in the catalog */
   catalog_connector_container_version?: string;
@@ -2653,113 +2730,87 @@ export interface CatalogConnectorSimpleOutput {
   catalog_connector_short_description?: string;
 }
 
-export interface CatalogInjectorContractOutput {
-  /** @minLength 1 */
-  catalog_connector_id: string;
-  catalog_connector_logo_url?: string;
-  catalog_connector_manager_supported?: boolean;
-  catalog_connector_slug?: string;
-  catalog_connector_title?: string;
-  contract_domains?: string[];
-  /** @minLength 1 */
-  contract_id: string;
-  contract_label?: string;
-  contract_platforms?: string[];
-}
-
-export interface CatalogInstallInput {
-  asset_group_ids?: string[];
-  asset_ids?: string[];
-  manual_targets?: string[];
-  team_ids?: string[];
-  /** Input for creating or updating a workflow configuration. */
-  workflow_configuration?: WorkflowConfigurationInput;
+export interface CatalogInstallAllOutput {
+  failed_external_ids?: string[];
+  installed_ids?: string[];
 }
 
 export interface CatalogInstallOutput {
-  scenario_id: string;
-  scenario_version: string;
-}
-
-export interface CatalogInstallPreviewOutput {
-  injects: InjectPreview[];
-  missing_prerequisites: CatalogMissingRequirement[];
-  missing_requirements: string[];
-  previous_scenario_id?: string;
-  previous_version?: string;
-}
-
-export interface CatalogItemOutput {
-  catalog_item_author?: string;
-  catalog_item_category?: string;
-  catalog_item_changelog?: string;
-  catalog_item_description?: string;
   /** @minLength 1 */
-  catalog_item_external_id: string;
-  /** @format int32 */
-  catalog_item_injects_count?: number;
-  catalog_item_installed_scenarios?: InstalledScenario[];
-  catalog_item_installed_versions?: string[];
-  catalog_item_main_focus?: string;
-  catalog_item_missing_prerequisites?: CatalogMissingRequirement[];
-  catalog_item_missing_requirements?: string[];
-  catalog_item_name?: string;
-  catalog_item_payloads?: PayloadUsed[];
-  catalog_item_platforms?: string[];
+  installed_id: string;
+}
+
+export interface CatalogPayloadOutput {
+  /** @minLength 1 */
+  catalog_payload_external_id: string;
+  catalog_payload_name?: string;
   /** @format date-time */
-  catalog_item_published_at?: string;
-  catalog_item_scenario_type?: string;
-  catalog_item_severity?: string;
-  catalog_item_status?: string;
-  catalog_item_type?: "PAYLOAD" | "SCENARIO";
+  catalog_payload_published_at?: string;
   /** @minLength 1 */
-  catalog_item_version: string;
-  catalog_item_versions?: string[];
+  catalog_payload_version: string;
 }
 
-export interface CatalogMissingRequirement {
-  requirement_catalog_connector_id?: string;
-  requirement_catalog_connector_title?: string;
+export interface CatalogScenarioInstallInput {
+  scenario_type: string;
+}
+
+export interface CatalogScenarioOutput {
+  catalog_scenario_author?: string;
+  catalog_scenario_category?: string;
+  catalog_scenario_changelog?: string;
+  catalog_scenario_description?: string;
   /** @minLength 1 */
-  requirement_key: string;
-  requirement_kind: "OPENAEV" | "EDITION" | "INJECTOR" | "EXECUTOR";
+  catalog_scenario_external_id: string;
+  /** @format int32 */
+  catalog_scenario_injects_count?: number;
+  catalog_scenario_installed_scenario_id?: string;
+  catalog_scenario_main_focus?: string;
+  catalog_scenario_missing_requirements: CatalogScenarioRequirementOutput[];
+  catalog_scenario_name?: string;
+  catalog_scenario_payloads: CatalogPayloadOutput[];
+  catalog_scenario_platforms: string[];
+  /** @format date-time */
+  catalog_scenario_published_at?: string;
+  catalog_scenario_severity?: string;
+  catalog_scenario_type: string;
+  /** @minLength 1 */
+  catalog_scenario_version: string;
+}
+
+export interface CatalogScenarioRequirementOutput {
+  requirement_integration_id?: string;
   /** @minLength 1 */
   requirement_label: string;
+  /** @minLength 1 */
+  requirement_name: string;
   requirement_status?: "NOT_DEPLOYED" | "NOT_RUNNING";
 }
 
-export interface CatalogPayloadInstallOutput {
-  installed: string[];
-}
-
-export interface CatalogScenarioVersionsOutput {
-  /** @minLength 1 */
-  catalog_id: string;
-  /** @minLength 1 */
-  current_version: string;
-  history: ContentHistoryOutput[];
-  versions: Version[];
-}
-
 export interface CatalogSettingsInput {
-  payload_auto_install?: boolean;
+  payload_auto_install: boolean;
+  scenario_auto_install: boolean;
 }
 
 export interface CatalogSettingsOutput {
-  payload_auto_install?: boolean;
+  payload_auto_install: boolean;
+  scenario_auto_install: boolean;
 }
 
 export interface CatalogSyncOutput {
   /** @format int32 */
   added?: number;
   applied?: boolean;
-  first_sync?: boolean;
   refused?: Refusal[];
   release?: string;
   release_approver?: string;
   /** @format int32 */
   unchanged?: number;
 }
+
+export type ChainedScenarioInstallInput = CatalogScenarioInstallInput & {
+  /** Input for creating or updating a workflow configuration. */
+  workflow_configuration?: WorkflowConfigurationInput;
+};
 
 export interface Challenge {
   challenge_category?: string;
@@ -2827,19 +2878,6 @@ export interface ChallengeResult {
 
 export interface ChallengeTryInput {
   challenge_value: string;
-}
-
-export interface Change {
-  applied?: JsonNode;
-  base?: JsonNode;
-  block?: string;
-  editable?: boolean;
-  element?: string;
-  id?: string;
-  key?: string;
-  local?: JsonNode;
-  status?: "TAKE_APPLIED" | "KEEP_MINE" | "SAME" | "CONFLICT";
-  title?: string;
 }
 
 export interface ChangePasswordInput {
@@ -2954,6 +2992,15 @@ export interface Collector {
   collector_period?: number;
   collector_security_platform?: SecurityPlatform;
   collector_state?: object;
+  collector_supported_expectation_types?: (
+    | "ARTICLE"
+    | "CHALLENGE"
+    | "MANUAL"
+    | "PREVENTION"
+    | "DETECTION"
+    | "LOGGING"
+    | "VULNERABILITY"
+  )[];
   /** @minLength 1 */
   collector_type: string;
   /** @format date-time */
@@ -2970,6 +3017,7 @@ export interface CollectorCreateInput {
   /** @format int32 */
   collector_period?: number;
   collector_security_platform?: string;
+  collector_supported_expectation_types?: string[];
   /** @minLength 1 */
   collector_type: string;
 }
@@ -3050,14 +3098,11 @@ export interface Command {
   payload_arguments?: PayloadArgument[];
   /** Organization author of the payload */
   payload_author_organization?: string;
-  /** Team author of the payload */
-  payload_author_team?: string;
   /** User author of the payload */
   payload_author_user?: string;
   payload_cleanup_command?: string;
   payload_cleanup_executor?: string;
   payload_collector_type?: string;
-  payload_content_hash?: string;
   /** @format date-time */
   payload_created_at: string;
   payload_description?: string;
@@ -3070,6 +3115,7 @@ export interface Command {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -3090,12 +3136,10 @@ export interface Command {
   payload_external_id?: string;
   /** @minLength 1 */
   payload_id: string;
-  payload_is_latest?: boolean;
   /** User who last modified the payload */
   payload_last_modified_by?: string;
   /** @minLength 1 */
   payload_name: string;
-  payload_origin_id?: string;
   /** @uniqueItems true */
   payload_output_parsers?: OutputParser[];
   /** @minItems 1 */
@@ -3112,13 +3156,11 @@ export interface Command {
     | "Unknown"
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
-  payload_source?: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_type?: string;
-  payload_uninstalled?: boolean;
   /** @format date-time */
   payload_updated_at: string;
-  payload_version?: string;
   typeEnum?:
     | "COMMAND"
     | "EXECUTABLE"
@@ -3203,6 +3245,7 @@ export interface ConditionCreateInput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   /** Mapping type: DEFAULT, LOCAL, or GLOBAL. Required when condition type is MAPPER, must be null otherwise. */
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
@@ -3275,6 +3318,7 @@ export interface ConditionOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
   condition_parent_id?: string;
@@ -3323,6 +3367,8 @@ export interface ConnectorInstanceConfiguration {
 }
 
 export interface ConnectorInstanceHealthInput {
+  /** Digest of the image the workload runs (algo:hex), as reported by XTM Composer; absent when the engine does not report it */
+  connector_instance_image_digest?: string;
   /** The connector instance id */
   connector_instance_is_in_reboot_loop?: boolean;
   /**
@@ -3356,10 +3402,26 @@ export interface ConnectorInstanceLogsInput {
 }
 
 export interface ConnectorInstanceOutput {
+  /** Container image the composer deploys (image:version), absent for a built-in instance */
+  connector_image?: string;
   connector_instance_current_status: "started" | "stopped";
   /** @minLength 1 */
   connector_instance_id: string;
+  /** Digest of the image the container runs (algo:hex), as last reported by the composer; absent when unknown */
+  connector_instance_image_digest?: string;
+  /** Whether the container is in a reboot loop */
+  connector_instance_is_in_reboot_loop?: boolean;
   connector_instance_requested_status?: "starting" | "stopping";
+  /**
+   * Container restart count, as reported by the composer
+   * @format int32
+   */
+  connector_instance_restart_count?: number;
+  /**
+   * When the container last started, as reported by the composer
+   * @format date-time
+   */
+  connector_instance_started_at?: string;
 }
 
 export interface ConnectorInstancePersisted {
@@ -3370,6 +3432,7 @@ export interface ConnectorInstancePersisted {
   connector_instance_current_status: "started" | "stopped";
   /** @minLength 1 */
   connector_instance_id: string;
+  connector_instance_image_digest?: string;
   connector_instance_is_in_reboot_loop?: boolean;
   /** @uniqueItems true */
   connector_instance_logs: ConnectorInstanceLog[];
@@ -3392,6 +3455,26 @@ export interface ConsumedFindingKeyDTO {
   matchedFindingIds?: string[];
   operator?: string;
   value?: string;
+}
+
+export interface ContentChangeOutput {
+  content_change_action:
+    | "INSTALL"
+    | "UNINSTALL"
+    | "REVOKE"
+    | "LIFT_REVOCATION"
+    | "UPDATE"
+    | "ROLLBACK"
+    | "SAVE";
+  /** @format date-time */
+  content_change_created_at: string;
+  /** @minLength 1 */
+  content_change_id: string;
+  content_change_mode: "MANUAL" | "AUTO";
+  /** Who made the change; empty when the platform made it alone */
+  content_change_user?: string;
+  /** @minLength 1 */
+  content_change_version: string;
 }
 
 export interface ContentHistoryOutput {
@@ -3464,6 +3547,7 @@ export interface ContractOutputElement {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -3521,6 +3605,7 @@ export interface ContractOutputElementInput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -3531,6 +3616,8 @@ export interface ContractOutputElementInput {
 export interface ContractOutputElementSimple {
   /** @minLength 1 */
   contract_output_element_id: string;
+  /** True when the values extracted by this element are saved as findings. */
+  contract_output_element_is_finding: boolean;
   /**
    * Represents a unique key identifier.
    * @minLength 1
@@ -3574,10 +3661,30 @@ export interface ContractOutputElementSimple {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
     | "expectation_signature";
+}
+
+export interface CounterpartLookupInput {
+  /**
+   * @maxItems 200
+   * @minItems 0
+   */
+  counterpart_keys: string[];
+}
+
+export interface CounterpartOutput {
+  counterpart_entity_id?: string;
+  counterpart_entity_type?: string;
+  counterpart_facts?: FactOutput[];
+  counterpart_key?: string;
+  counterpart_name?: string;
+  counterpart_product?: string;
+  counterpart_status?: string;
+  counterpart_url?: string;
 }
 
 export interface CreateConnectorInstanceInput {
@@ -3622,13 +3729,17 @@ export interface CredentialBulkProcessingInput {
 }
 
 export interface CredentialContractField {
+  accepted_formats?: string[];
   choices?: string[];
   default_value?: string;
+  endpoint?: boolean;
+  field_description?: string;
   field_name: string;
   field_type?: "text" | "password" | "select" | "number" | "checkbox" | "file";
   mandatory_condition_field?: string;
   mandatory_condition_value?: string;
   required?: boolean;
+  reset_on_endpoint_change?: boolean;
   visible_condition_field?: string;
   visible_condition_value?: string;
 }
@@ -3667,6 +3778,8 @@ export interface CredentialFullOutput {
     | "GCP_OAUTH2";
   /** AWS access key ID */
   credential_aws_access_key_id?: string;
+  /** AWS account id */
+  credential_aws_account_id?: string;
   /** Secret AWS default region */
   credential_aws_default_region?:
     | "us-east-2"
@@ -3705,6 +3818,10 @@ export interface CredentialFullOutput {
     | "sa-east-1"
     | "us-gov-east-1"
     | "us-gov-west-1";
+  /** AWS endpoint URL override */
+  credential_aws_endpoint_url?: string;
+  /** Whether an AWS external id is stored; the external id itself is never returned */
+  credential_aws_external_id_defined?: boolean;
   /** AWS role ARN */
   credential_aws_role_arn?: string;
   /** AWS session token present */
@@ -3715,10 +3832,18 @@ export interface CredentialFullOutput {
     | "INSTANCE_DEFAULT";
   /** AWS source profile access key id */
   credential_aws_source_profile_access_key_id?: string;
+  /** Whether an AWS source profile secret access key is stored; the key itself is never returned */
+  credential_aws_source_profile_secret_access_key_defined?: boolean;
+  /** Azure authority host URI */
+  credential_azure_authority_host_uri?: string;
   /** Azure client id */
   credential_azure_client_id?: string;
   /** Azure environment */
   credential_azure_environment?: string;
+  /** Whether an Azure requests certificate is stored; the certificate itself is never returned */
+  credential_azure_requests_certificate_defined?: boolean;
+  /** Azure scope */
+  credential_azure_scope?: string;
   /** Azure subscription id */
   credential_azure_subscription_id?: string;
   /** Azure tenant id */
@@ -3732,6 +3857,16 @@ export interface CredentialFullOutput {
   credential_created_by: CredentialCreatedByOutput;
   /** Credential description */
   credential_description?: string;
+  /** GCP custom IAM URI */
+  credential_gcp_custom_iam_uri?: string;
+  /** Whether a GCP custom OAuth access token is stored; the token itself is never returned */
+  credential_gcp_custom_oauth_access_token_defined?: boolean;
+  /** GCP custom projects URI */
+  credential_gcp_custom_projects_uri?: string;
+  /** GCP custom resource manager URI */
+  credential_gcp_custom_resource_manager_uri?: string;
+  /** GCP custom token URI */
+  credential_gcp_custom_token_uri?: string;
   /** GCP OAuth client id */
   credential_gcp_oauth_client_id?: string;
   /** Whether a GCP OAuth client secret is stored; the secret itself is never returned */
@@ -3779,6 +3914,11 @@ export interface CredentialFullOutput {
 
 export interface CredentialInput {
   aws_access_key_id?: string;
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  aws_account_id?: string;
   aws_default_region?:
     | "us-east-2"
     | "us-east-1"
@@ -3816,6 +3956,11 @@ export interface CredentialInput {
     | "sa-east-1"
     | "us-gov-east-1"
     | "us-gov-west-1";
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  aws_endpoint_url?: string;
   aws_external_id?: string;
   aws_role_arn?: string;
   aws_secret_access_key?: string;
@@ -3823,9 +3968,19 @@ export interface CredentialInput {
   aws_source_identity_type?: "STATIC_ACCESS_KEY" | "INSTANCE_DEFAULT";
   aws_source_profile_access_key_id?: string;
   aws_source_profile_secret_access_key?: string;
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  azure_authority_host_uri?: string;
   azure_client_id?: string;
   azure_client_secret?: string;
   azure_environment?: string;
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  azure_scope?: string;
   azure_subscription_id?: string;
   azure_tenant_id?: string;
   credential_auth_method:
@@ -3846,6 +4001,27 @@ export interface CredentialInput {
   credential_tags?: string[];
   credential_type: "IDENTITY" | "CLOUD_AWS" | "CLOUD_AZURE" | "CLOUD_GCP";
   credential_username?: string;
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  gcp_custom_iam_uri?: string;
+  gcp_custom_oauth_access_token?: string;
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  gcp_custom_projects_uri?: string;
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  gcp_custom_resource_manager_uri?: string;
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  gcp_custom_token_uri?: string;
   gcp_oauth_client_id?: string;
   gcp_oauth_client_secret?: string;
   gcp_oauth_refresh_token?: string;
@@ -3951,6 +4127,27 @@ export interface CustomDashboardParametersInput {
     | "scenario";
 }
 
+/** Scenarios, simulations and tenant defaults that use a custom dashboard */
+export interface CustomDashboardUsageOutput {
+  custom_dashboard_id: string;
+  /** The dashboard is the tenant default home dashboard (delete refused) */
+  default_home_dashboard: boolean;
+  /** The dashboard is the tenant default scenario dashboard */
+  default_scenario_dashboard: boolean;
+  /** The dashboard is the tenant default simulation dashboard */
+  default_simulation_dashboard: boolean;
+  /**
+   * Scenarios that show this dashboard in their Analysis tab
+   * @format int64
+   */
+  scenarios_count: number;
+  /**
+   * Simulations that show this dashboard in their Analysis tab
+   * @format int64
+   */
+  simulations_count: number;
+}
+
 export interface CustomDomain {
   /** @format date-time */
   custom_domain_created_at: string;
@@ -4001,6 +4198,8 @@ export interface CveCreateInput {
    * @example 7.5
    */
   cve_cvss_v31: number;
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  cve_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -4174,14 +4373,11 @@ export interface DnsResolution {
   payload_arguments?: PayloadArgument[];
   /** Organization author of the payload */
   payload_author_organization?: string;
-  /** Team author of the payload */
-  payload_author_team?: string;
   /** User author of the payload */
   payload_author_user?: string;
   payload_cleanup_command?: string;
   payload_cleanup_executor?: string;
   payload_collector_type?: string;
-  payload_content_hash?: string;
   /** @format date-time */
   payload_created_at: string;
   payload_description?: string;
@@ -4194,6 +4390,7 @@ export interface DnsResolution {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -4214,12 +4411,10 @@ export interface DnsResolution {
   payload_external_id?: string;
   /** @minLength 1 */
   payload_id: string;
-  payload_is_latest?: boolean;
   /** User who last modified the payload */
   payload_last_modified_by?: string;
   /** @minLength 1 */
   payload_name: string;
-  payload_origin_id?: string;
   /** @uniqueItems true */
   payload_output_parsers?: OutputParser[];
   /** @minItems 1 */
@@ -4236,13 +4431,11 @@ export interface DnsResolution {
     | "Unknown"
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
-  payload_source?: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_type?: string;
-  payload_uninstalled?: boolean;
   /** @format date-time */
   payload_updated_at: string;
-  payload_version?: string;
   typeEnum?:
     | "COMMAND"
     | "EXECUTABLE"
@@ -4335,18 +4528,6 @@ export interface DomainBaseInput {
   domain_name: string;
 }
 
-export interface Element {
-  change?:
-    | "ADDED"
-    | "REMOVED"
-    | "REMOVED_CONFLICT"
-    | "STAYS_DELETED"
-    | "KEPT_USER";
-  id?: string;
-  kind?: string;
-  title?: string;
-}
-
 export interface Endpoint {
   ai_target_configuration?: Record<string, any>;
   ai_target_endpoint?: string;
@@ -4379,6 +4560,7 @@ export interface Endpoint {
     | "SAAS_APPLICATION"
     | "AI_TARGET"
     | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
     | "GENERIC_ASSET";
   asset_cloud_native_type?: string;
   asset_cloud_provider?:
@@ -4400,6 +4582,9 @@ export interface Endpoint {
   asset_id: string;
   asset_internet_facing?: boolean;
   asset_ips?: string[];
+  /** @format date-time */
+  asset_last_seen?: string;
+  asset_last_seen_source?: string;
   asset_linked_person?: string;
   asset_mac_addresses?: string[];
   asset_markings?: string[];
@@ -4407,8 +4592,8 @@ export interface Endpoint {
   /** @minLength 1 */
   asset_name: string;
   asset_seen_ip?: string;
-  /** Activity status derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
-  asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS";
+  /** Activity status: STALE when unseen past the tenant threshold, else derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
+  asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS" | "STALE";
   asset_subcategory?:
     | "SERVER"
     | "WORKSTATION"
@@ -4489,7 +4674,12 @@ export interface Endpoint {
     | "EMAIL_SECURITY"
     | "LLM_FIREWALL"
     | "AI_GATEWAY"
-    | "VULNERABILITY_SCANNER";
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
   asset_tags?: string[];
   asset_type?: string;
   /** @format date-time */
@@ -4511,6 +4701,11 @@ export interface Endpoint {
   listened?: boolean;
 }
 
+export interface EndpointImportReport {
+  endpoint_import_created_markings: MarkingDefinitionOutput[];
+  endpoint_import_report: ImportReport;
+}
+
 export interface EndpointInput {
   asset_category?:
     | "HOST"
@@ -4524,6 +4719,7 @@ export interface EndpointInput {
     | "SAAS_APPLICATION"
     | "AI_TARGET"
     | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
     | "GENERIC_ASSET";
   asset_cloud_native_type?: string | null;
   asset_cloud_provider?:
@@ -4626,7 +4822,12 @@ export interface EndpointInput {
     | "EMAIL_SECURITY"
     | "LLM_FIREWALL"
     | "AI_GATEWAY"
-    | "VULNERABILITY_SCANNER";
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
   asset_tags?: string[];
   asset_url?: string | null;
   endpoint_agent_version?: string;
@@ -4665,6 +4866,7 @@ export interface EndpointOutput {
     | "SAAS_APPLICATION"
     | "AI_TARGET"
     | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
     | "GENERIC_ASSET";
   /** Cloud native type */
   asset_cloud_native_type?: string;
@@ -4683,6 +4885,8 @@ export interface EndpointOutput {
   asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   /** Asset external reference */
   asset_external_reference?: string;
+  /** Hostname, the key the XTM counterpart lookup matches on */
+  asset_hostname?: string;
   /**
    * Asset Id
    * @minLength 1
@@ -4690,8 +4894,23 @@ export interface EndpointOutput {
   asset_id: string;
   /** Whether the asset is internet-facing */
   asset_internet_facing?: boolean;
+  /**
+   * IP addresses of the asset
+   * @uniqueItems true
+   */
+  asset_ips?: string[];
+  /**
+   * Last time a source observed the asset
+   * @format date-time
+   */
+  asset_last_seen?: string;
   /** Linked person (user id) for identity assets */
   asset_linked_person?: string;
+  /**
+   * MAC addresses of the asset
+   * @uniqueItems true
+   */
+  asset_mac_addresses?: string[];
   /**
    * Marking definition ids carried by the asset
    * @uniqueItems true
@@ -4702,6 +4921,10 @@ export interface EndpointOutput {
    * @minLength 1
    */
   asset_name: string;
+  /** Last IP the asset was seen with */
+  asset_seen_ip?: string;
+  /** Activity status: STALE when unseen past the tenant threshold, else derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
+  asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS" | "STALE";
   /** Asset subcategory */
   asset_subcategory?:
     | "SERVER"
@@ -4783,7 +5006,12 @@ export interface EndpointOutput {
     | "EMAIL_SECURITY"
     | "LLM_FIREWALL"
     | "AI_GATEWAY"
-    | "VULNERABILITY_SCANNER";
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
   /**
    * Tags
    * @uniqueItems true
@@ -4857,6 +5085,7 @@ export interface EndpointOverviewOutput {
     | "SAAS_APPLICATION"
     | "AI_TARGET"
     | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
     | "GENERIC_ASSET";
   /** Cloud native type */
   asset_cloud_native_type?: string;
@@ -4875,6 +5104,8 @@ export interface EndpointOverviewOutput {
   asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   /** Asset description */
   asset_description?: string;
+  /** Reference of the asset in the system it was imported from (a link or an id), read by the cross-product pivots to mark that product as holding the asset */
+  asset_external_reference?: string;
   /** Hostname */
   asset_hostname?: string;
   /**
@@ -4889,6 +5120,8 @@ export interface EndpointOverviewOutput {
    * @uniqueItems true
    */
   asset_ips?: string[];
+  /** Source of the last observation of the asset (collector or product) */
+  asset_last_seen_source?: string;
   /** Linked person (user id) for identity assets */
   asset_linked_person?: string;
   /**
@@ -4991,7 +5224,12 @@ export interface EndpointOverviewOutput {
     | "EMAIL_SECURITY"
     | "LLM_FIREWALL"
     | "AI_GATEWAY"
-    | "VULNERABILITY_SCANNER";
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
   /**
    * Tags
    * @uniqueItems true
@@ -5036,6 +5274,7 @@ export interface EndpointRegisterInput {
     | "SAAS_APPLICATION"
     | "AI_TARGET"
     | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
     | "GENERIC_ASSET";
   asset_cloud_native_type?: string | null;
   asset_cloud_provider?:
@@ -5138,7 +5377,12 @@ export interface EndpointRegisterInput {
     | "EMAIL_SECURITY"
     | "LLM_FIREWALL"
     | "AI_GATEWAY"
-    | "VULNERABILITY_SCANNER";
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
   asset_tags?: string[];
   asset_url?: string | null;
   elevated?: boolean;
@@ -5169,6 +5413,11 @@ export interface EndpointSimple {
    * @minLength 1
    */
   asset_id: string;
+  /**
+   * Marking definition ids carried by the asset
+   * @uniqueItems true
+   */
+  asset_markings?: string[];
   /**
    * Asset name
    * @minLength 1
@@ -5202,6 +5451,14 @@ export interface EndpointTarget {
     | "SUCCESS";
   /** @minLength 1 */
   target_id: string;
+  target_logging_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @uniqueItems true */
+  target_markings?: string[];
   target_name?: string;
   target_prevention_status?:
     | "FAILED"
@@ -5221,28 +5478,6 @@ export interface EndpointTarget {
     | "SUCCESS";
 }
 
-export interface EndpointTargetOutput {
-  /**
-   * List agents installed
-   * @uniqueItems true
-   */
-  asset_agents?: AgentOutput[];
-  /** Hostname */
-  asset_hostname?: string;
-  /**
-   * Asset Id
-   * @minLength 1
-   */
-  asset_id: string;
-  /**
-   * List IPs
-   * @uniqueItems true
-   */
-  asset_ips?: string[];
-  /** Seen IP */
-  asset_seen_ip?: string;
-}
-
 export interface EngineSortField {
   direction: "ASC" | "DESC";
   fieldName: string;
@@ -5255,24 +5490,21 @@ export interface EntitiesPaginationInput {
   parameters?: Record<string, string>;
 }
 
-export interface Entry {
-  external_id?: string;
-  reason?: string;
-  type?: string;
-  version?: string;
-}
-
 export interface EsAsset {
   asset_category?: string;
+  asset_criticality?: string;
   asset_description?: string;
   asset_external_reference?: string;
   asset_hostname?: string;
+  asset_internet_facing?: boolean;
   /** @uniqueItems true */
   asset_ips?: string[];
   /** @uniqueItems true */
   asset_mac_addresses?: string[];
   asset_name?: string;
   asset_seen_ip?: string;
+  asset_subcategory?: string;
+  asset_url?: string;
   /** @format date-time */
   base_created_at?: string;
   base_dependencies?: string[];
@@ -5465,6 +5697,8 @@ export interface EsEntities {
 }
 
 export interface EsFinding {
+  /** @uniqueItems true */
+  base_asset_groups_side?: string[];
   /** @format date-time */
   base_created_at?: string;
   base_dependencies?: string[];
@@ -5472,15 +5706,19 @@ export interface EsFinding {
   base_endpoint_side?: string[];
   base_entity?: string;
   base_id?: string;
-  base_inject_side?: string;
+  /** @uniqueItems true */
+  base_inject_side?: string[];
   base_representative?: string;
   base_restrictions?: string[];
-  base_scenario_side?: string;
-  base_simulation_side?: string;
+  /** @uniqueItems true */
+  base_scenario_side?: string[];
+  /** @uniqueItems true */
+  base_simulation_side?: string[];
   base_tenant_side?: string;
   /** @format date-time */
   base_updated_at?: string;
-  finding_field?: string;
+  /** @uniqueItems true */
+  finding_field?: string[];
   /** @format int64 */
   finding_masking_version?: number;
   finding_type?: string;
@@ -5815,14 +6053,11 @@ export interface Executable {
   payload_arguments?: PayloadArgument[];
   /** Organization author of the payload */
   payload_author_organization?: string;
-  /** Team author of the payload */
-  payload_author_team?: string;
   /** User author of the payload */
   payload_author_user?: string;
   payload_cleanup_command?: string;
   payload_cleanup_executor?: string;
   payload_collector_type?: string;
-  payload_content_hash?: string;
   /** @format date-time */
   payload_created_at: string;
   payload_description?: string;
@@ -5835,6 +6070,7 @@ export interface Executable {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -5855,12 +6091,10 @@ export interface Executable {
   payload_external_id?: string;
   /** @minLength 1 */
   payload_id: string;
-  payload_is_latest?: boolean;
   /** User who last modified the payload */
   payload_last_modified_by?: string;
   /** @minLength 1 */
   payload_name: string;
-  payload_origin_id?: string;
   /** @uniqueItems true */
   payload_output_parsers?: OutputParser[];
   /** @minItems 1 */
@@ -5877,13 +6111,11 @@ export interface Executable {
     | "Unknown"
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
-  payload_source?: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_type?: string;
-  payload_uninstalled?: boolean;
   /** @format date-time */
   payload_updated_at: string;
-  payload_version?: string;
   typeEnum?:
     | "COMMAND"
     | "EXECUTABLE"
@@ -5919,6 +6151,7 @@ export interface ExecutionTrace {
     | "TIMEOUT"
     | "INTERRUPTED"
     | "ASSET_AGENTLESS"
+    | "ASSET_CLEARANCE_RESTRICTED"
     | "AGENT_INACTIVE"
     | "AGENT_OVERLOADED"
     | "INFO"
@@ -5968,12 +6201,15 @@ export interface ExecutionTraceOutput {
     | "TIMEOUT"
     | "INTERRUPTED"
     | "ASSET_AGENTLESS"
+    | "ASSET_CLEARANCE_RESTRICTED"
     | "AGENT_INACTIVE"
     | "AGENT_OVERLOADED"
     | "INFO"
     | "PARTIAL"
     | "MAYBE_PREVENTED"
     | "MAYBE_PARTIAL_PREVENTED";
+  /** The structured output the injector or agent reported with this trace (the parsed JSON report, e.g. a tls-pqc measurement), absent when none was reported */
+  execution_structured_output?: object;
   /** @format date-time */
   execution_time: string;
 }
@@ -6067,11 +6303,6 @@ export interface Exercise {
   exercise_logo_light?: string;
   /** @format int64 */
   exercise_logs_number?: number;
-  /**
-   * @format email
-   * @minLength 1
-   */
-  exercise_mail_from: string;
   /**
    * @minLength 0
    * @maxLength 100
@@ -6228,7 +6459,12 @@ export interface ExercisesGlobalScoresOutput {
 export interface ExpectationResultsByType {
   avgResult: "FAILED" | "PENDING" | "PARTIAL" | "UNKNOWN" | "SUCCESS";
   distribution: ResultDistribution[];
-  type: "DETECTION" | "HUMAN_RESPONSE" | "PREVENTION" | "VULNERABILITY";
+  type:
+    | "DETECTION"
+    | "HUMAN_RESPONSE"
+    | "LOGGING"
+    | "PREVENTION"
+    | "VULNERABILITY";
 }
 
 export interface ExpectationsDriftDismissInput {
@@ -6272,6 +6508,87 @@ export interface ExportOptionsInput {
   with_variable_values?: boolean;
 }
 
+export interface ExternalFindingCloseInput {
+  /**
+   * @maxItems 1000
+   * @minItems 0
+   */
+  external_ids: string[];
+  /**
+   * The source that reported them
+   * @minLength 1
+   */
+  source: string;
+}
+
+export interface ExternalFindingIngestInput {
+  /**
+   * @maxItems 1000
+   * @minItems 0
+   */
+  findings: ExternalFindingInput[];
+  /**
+   * The platform that pushes the batch, e.g. xtm_one: its loop guard key
+   * @minLength 0
+   * @maxLength 64
+   */
+  origin?: string;
+  /**
+   * The source, shown on the finding, e.g. "Tenable via XTM One"
+   * @minLength 0
+   * @maxLength 255
+   */
+  source: string;
+}
+
+export interface ExternalFindingInput {
+  /** OpenAEV asset id, when the source already knows it */
+  asset_id?: string;
+  /** Asset name, used when the asset is created */
+  asset_name?: string;
+  /** Cloud or scanner id of the asset, matched as its external reference */
+  cloud_id?: string;
+  /**
+   * The CVE identifier, e.g. CVE-2024-3094
+   * @minLength 1
+   */
+  cve: string;
+  /**
+   * The source's own key of this finding, the ingest is idempotent on it
+   * @minLength 1
+   */
+  external_id: string;
+  /** Hostname or FQDN of the asset */
+  hostname?: string;
+  /** IP addresses of the asset */
+  ips?: string[];
+  /** MAC addresses of the asset */
+  mac_addresses?: string[];
+  /** Display name; the CVE when absent */
+  name?: string;
+  /**
+   * When the source observed it; the ingest time when absent or later
+   * @format date-time
+   */
+  observed_at?: string;
+}
+
+export interface ExternalFindingResult {
+  asset_id?: string;
+  external_id?: string;
+  /** The finding it is recorded on, one per asset and CVE */
+  finding_id?: string;
+  finding_occurrence_id?: string;
+  finding_status?: "OPEN" | "NOT_REPRODUCED" | "RESOLVED";
+  /** created, unchanged, reopened, rejected, closed or not_found */
+  outcome?: string;
+}
+
+export interface FactOutput {
+  fact_key?: string;
+  fact_value?: string;
+}
+
 export interface FileDrop {
   file_drop_file: string;
   listened?: boolean;
@@ -6279,14 +6596,11 @@ export interface FileDrop {
   payload_arguments?: PayloadArgument[];
   /** Organization author of the payload */
   payload_author_organization?: string;
-  /** Team author of the payload */
-  payload_author_team?: string;
   /** User author of the payload */
   payload_author_user?: string;
   payload_cleanup_command?: string;
   payload_cleanup_executor?: string;
   payload_collector_type?: string;
-  payload_content_hash?: string;
   /** @format date-time */
   payload_created_at: string;
   payload_description?: string;
@@ -6299,6 +6613,7 @@ export interface FileDrop {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -6319,12 +6634,10 @@ export interface FileDrop {
   payload_external_id?: string;
   /** @minLength 1 */
   payload_id: string;
-  payload_is_latest?: boolean;
   /** User who last modified the payload */
   payload_last_modified_by?: string;
   /** @minLength 1 */
   payload_name: string;
-  payload_origin_id?: string;
   /** @uniqueItems true */
   payload_output_parsers?: OutputParser[];
   /** @minItems 1 */
@@ -6341,13 +6654,11 @@ export interface FileDrop {
     | "Unknown"
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
-  payload_source?: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_type?: string;
-  payload_uninstalled?: boolean;
   /** @format date-time */
   payload_updated_at: string;
-  payload_version?: string;
   typeEnum?:
     | "COMMAND"
     | "EXECUTABLE"
@@ -6368,6 +6679,8 @@ export interface Filter {
     | "not_contains"
     | "starts_with"
     | "not_starts_with"
+    | "ends_with"
+    | "not_ends_with"
     | "gt"
     | "gte"
     | "lt"
@@ -6382,58 +6695,83 @@ export interface FilterGroup {
   mode: "and" | "or";
 }
 
-export interface FindingInput {
+export interface FindingDeleteInput {
+  /**
+   * Ids of the findings to delete
+   * @maxItems 1000
+   * @minItems 0
+   */
+  finding_ids: string[];
+}
+
+export interface FindingFacetCountsOutput {
+  /** Number of findings per type label, the type filter left out */
+  types: Record<string, number>;
+}
+
+export interface FindingOccurrenceContext {
   /** @minLength 1 */
-  finding_field: string;
-  finding_inject_id?: string;
-  finding_labels?: string[];
-  finding_type:
-    | "text"
-    | "action_output"
-    | "number"
-    | "port"
-    | "portscan"
-    | "ipv4"
-    | "ipv6"
-    | "credentials"
-    | "cve"
-    | "username"
-    | "email"
-    | "share"
-    | "file"
-    | "admin_username"
-    | "group"
-    | "computer"
-    | "password_policy"
-    | "delegation"
-    | "sid"
-    | "vulnerability"
-    | "account_with_password_not_required"
-    | "asreproastable_account"
-    | "kerberoastable_account"
-    | "expectation_signature";
+  context_id: string;
+  context_name?: string;
+}
+
+export interface FindingOccurrenceOutput {
+  /**
+   * When the source withdrew it; null while it stands
+   * @format date-time
+   */
+  finding_occurrence_closed_at?: string;
+  /** @format date-time */
+  finding_occurrence_date: string;
+  /** The source's own key of the occurrence, for a consumer's merge */
+  finding_occurrence_external_id?: string;
+  finding_occurrence_field?: string;
   /** @minLength 1 */
-  finding_value: string;
+  finding_occurrence_id: string;
+  /** Null once the inject is deleted or its simulation reset */
+  finding_occurrence_inject?: InjectSimple;
+  /** ACTIVE when an inject observed it, PASSIVE when a source reported it */
+  finding_occurrence_observation?: "ACTIVE" | "PASSIVE";
+  /**
+   * When the source observed it; null for an inject's detection
+   * @format date-time
+   */
+  finding_occurrence_observed_at?: string;
+  /** The platform that pushed it (xtm_one), null for an inject's detection */
+  finding_occurrence_origin?: string;
+  finding_occurrence_scenario?: FindingOccurrenceContext;
+  finding_occurrence_simulation?: FindingOccurrenceContext;
+  /** The external source that reported it, e.g. Tenable via XTM One */
+  finding_occurrence_source?: string;
 }
 
 export interface FindingOutput {
   /**
-   * Asset groups targeted by the inject that produced the finding
+   * Deprecated: asset groups that contain an asset of the finding
+   * @deprecated
    * @uniqueItems true
    */
   finding_asset_groups?: AssetGroupSimple[];
-  /** Asset ids linked to the finding */
+  /**
+   * Deprecated: the asset of the location, use finding_location
+   * @deprecated
+   */
   finding_assets?: string[];
   /**
-   * First time the finding was seen
+   * When the finding row was created. A storage time, not a detection: read finding_first_seen for that.
    * @format date-time
    */
   finding_created_at: string;
   /**
-   * Contract output field the finding was extracted from
-   * @minLength 1
+   * Deprecated: contract output field of the latest occurrence
+   * @deprecated
    */
-  finding_field: string;
+  finding_field?: string;
+  /**
+   * First time the finding was detected; the creation time when the detection time is unknown
+   * @format date-time
+   */
+  finding_first_seen?: string;
   /**
    * Finding Id
    * @minLength 1
@@ -6442,22 +6780,53 @@ export interface FindingOutput {
   /** Inject that produced the finding */
   finding_inject_id?: string;
   /**
-   * Deprecated, kept for backward compatibility
-   * @deprecated
+   * Last time the finding was detected; the last write time when the detection time is unknown
+   * @format date-time
    */
-  finding_labels?: string[];
+  finding_last_seen?: string;
+  /**
+   * When a re-test last ended on the finding
+   * @format date-time
+   */
+  finding_last_tested?: string;
+  /** Asset or player the finding was detected on, absent when unknown */
+  finding_location?: TargetSimple;
   /** Finding name */
   finding_name?: string;
-  /** Scenario the finding was produced in */
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it */
+  finding_observation?: "ACTIVE" | "PASSIVE";
+  /**
+   * Number of occurrences, one per inject that detected the finding
+   * @format int64
+   */
+  finding_occurrences_count?: number;
+  /** The platform that created it through the external ingest (xtm_one) */
+  finding_origin?: string;
+  /** Re-test inject queued and not finished yet */
+  finding_retest_inject_id?: string;
+  /**
+   * Deprecated: scenario of the latest occurrence
+   * @deprecated
+   */
   finding_scenario?: ScenarioSimple;
-  /** Simulation the finding was produced in */
+  /**
+   * Deprecated: simulation of the latest occurrence
+   * @deprecated
+   */
   finding_simulation?: ExerciseSimple;
+  /** Lifecycle status: OPEN, NOT_REPRODUCED or RESOLVED */
+  finding_status?: "OPEN" | "NOT_REPRODUCED" | "RESOLVED";
+  /** Inject whose run set the current status (a detection or a re-test) */
+  finding_status_inject_id?: string;
   /**
    * Tag ids linked to the finding
    * @uniqueItems true
    */
   finding_tags?: string[];
-  /** Team ids linked to the finding */
+  /**
+   * Deprecated: teams of the user of the location
+   * @deprecated
+   */
   finding_teams?: string[];
   /**
    * Represents the data type being extracted.
@@ -6484,17 +6853,181 @@ export interface FindingOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
     | "expectation_signature";
   /**
-   * Last time the finding was seen
+   * When the finding row was last written. Any write moves it (status, asset link, migration): read finding_last_seen for the last detection.
    * @format date-time
    */
   finding_updated_at: string;
-  /** User ids linked to the finding */
+  /**
+   * Deprecated: the user of the location, use finding_location
+   * @deprecated
+   */
   finding_users?: string[];
+  /**
+   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
+   * @minLength 1
+   */
+  finding_value: string;
+}
+
+export interface FindingRetestInput {
+  /**
+   * Ids of the findings to re-test
+   * @minItems 1
+   */
+  finding_ids: string[];
+}
+
+export interface FindingRetestOutput {
+  /**
+   * Finding re-tested
+   * @minLength 1
+   */
+  finding_id: string;
+  /**
+   * Inject queued to re-test the finding
+   * @minLength 1
+   */
+  retest_inject_id: string;
+}
+
+export interface FindingSearchInput {
+  /** Filter object to search within filterable attributes */
+  filterGroup?: FilterGroup;
+  /**
+   * Deprecated attributes to fill in each row: absent for all of them (what the clients that predate this field read), empty for none. This only shapes the rows: it never filters or sorts.
+   * @uniqueItems true
+   */
+  included_attribute_values?: (
+    | "finding_created_at"
+    | "finding_updated_at"
+    | "finding_assets"
+    | "finding_asset_groups"
+    | "finding_inject"
+    | "finding_simulation"
+    | "finding_scenario"
+    | "finding_teams"
+    | "finding_users"
+  )[];
+  /**
+   * Page number to get
+   * @format int32
+   * @min 0
+   */
+  page: number;
+  /**
+   * Element number by page
+   * @format int32
+   * @max 1000
+   */
+  size: number;
+  /** List of sort fields : a field is composed of a property (for instance "label" and an optional direction ("asc" is assumed if no direction is specified) : ("desc", "asc") */
+  sorts?: SortField[];
+  /** Text to search within searchable attributes */
+  textSearch?: string;
+}
+
+export interface FindingSimple {
+  /** Asset the finding was detected on, null when it is not on an asset */
+  finding_asset?: EndpointSimple;
+  /**
+   * Deprecated: asset groups that contain an asset of the finding.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_asset_groups?: AssetGroupSimple[];
+  /**
+   * Deprecated: assets linked to the finding (any asset type), use finding_asset.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_assets?: EndpointSimple[];
+  /**
+   * Deprecated: when the finding row was created, a storage time. Read finding_first_seen for the detection.
+   * @deprecated
+   * @format date-time
+   */
+  finding_created_at?: string;
+  /** @format date-time */
+  finding_first_seen: string;
+  /** @minLength 1 */
+  finding_id: string;
+  /**
+   * Deprecated: inject of the latest occurrence, search the occurrences of the finding instead.
+   * @deprecated
+   */
+  finding_inject?: InjectSimple;
+  /** @format date-time */
+  finding_last_seen: string;
+  /** ACTIVE once a simulation observed it; PASSIVE while only external sources reported it: shown with its source, never read as proven */
+  finding_observation?: "ACTIVE" | "PASSIVE";
+  /** The platform that created it through the external ingest (xtm_one) */
+  finding_origin?: string;
+  /**
+   * Deprecated: scenario of the latest occurrence's simulation.
+   * @deprecated
+   */
+  finding_scenario?: ScenarioSimple;
+  /**
+   * Deprecated: simulation of the latest occurrence's inject.
+   * @deprecated
+   */
+  finding_simulation?: ExerciseSimple;
+  /** Injectors that detected the finding, across every occurrence of the finding, in the order of their first detection */
+  finding_sources?: InjectorSimple[];
+  /**
+   * Deprecated: teams of the player the finding is located on.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_teams?: TargetSimple[];
+  /**
+   * Represents the data type being extracted.
+   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
+   */
+  finding_type:
+    | "text"
+    | "action_output"
+    | "number"
+    | "port"
+    | "portscan"
+    | "ipv4"
+    | "ipv6"
+    | "credentials"
+    | "cve"
+    | "username"
+    | "email"
+    | "share"
+    | "file"
+    | "admin_username"
+    | "group"
+    | "computer"
+    | "password_policy"
+    | "delegation"
+    | "sid"
+    | "vulnerability"
+    | "weakness"
+    | "account_with_password_not_required"
+    | "asreproastable_account"
+    | "kerberoastable_account"
+    | "expectation_signature";
+  /**
+   * Deprecated: when the finding row was last written, any write moves it. Read finding_last_seen for the last detection.
+   * @deprecated
+   * @format date-time
+   */
+  finding_updated_at?: string;
+  /**
+   * Deprecated: the player the finding is located on.
+   * @deprecated
+   * @uniqueItems true
+   */
+  finding_users?: TargetSimple[];
   /**
    * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
    * @minLength 1
@@ -6504,34 +7037,29 @@ export interface FindingOutput {
 
 export interface FindingSummaryOutput {
   /**
-   * Number of distinct impacted asset groups across all occurrences
-   * @format int64
-   */
-  finding_asset_groups_count?: number;
-  /**
-   * Number of distinct impacted assets across all occurrences
+   * Number of assets the finding is on
    * @format int64
    */
   finding_assets_count?: number;
   /**
-   * First time this finding was seen across all occurrences
+   * First time the finding was seen
    * @format date-time
    */
   finding_first_seen?: string;
-  /** Representative finding id used to resolve the (type, value) group */
+  /** Finding id */
   finding_id?: string;
   /**
-   * Last time this finding was seen across all occurrences
+   * Last time the finding was seen
    * @format date-time
    */
   finding_last_seen?: string;
   /**
-   * Number of occurrences (one per inject that produced this finding)
+   * Number of occurrences (one per inject that produced the finding)
    * @format int64
    */
   finding_occurrences?: number;
   /**
-   * Number of distinct impacted teams across all occurrences
+   * Number of teams linked to the finding
    * @format int64
    */
   finding_teams_count?: number;
@@ -6557,12 +7085,13 @@ export interface FindingSummaryOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
     | "expectation_signature";
   /**
-   * Number of distinct impacted persons across all occurrences
+   * Number of persons linked to the finding
    * @format int64
    */
   finding_users_count?: number;
@@ -6604,6 +7133,9 @@ export interface FullTextSearchResult {
 }
 
 export type GcpOAuth2 = Value & {
+  gcp_custom_iam_uri?: string;
+  gcp_custom_oauth_access_token?: string;
+  gcp_custom_token_uri?: string;
   gcp_oauth_client_id?: string;
   gcp_oauth_client_secret?: string;
   gcp_oauth_refresh_token?: string;
@@ -6612,6 +7144,7 @@ export type GcpOAuth2 = Value & {
 };
 
 export type GcpServiceAccount = Value & {
+  gcp_custom_resource_manager_uri?: string;
   /** @format byte */
   gcp_private_key_json?: Blob;
   gcp_project_id?: string;
@@ -6633,35 +7166,117 @@ export interface GlobalScoreBySimulationEndDate {
   simulation_end_date: string;
 }
 
-export interface Grant {
-  grant_group?: string;
-  /** @minLength 1 */
-  grant_id: string;
-  grant_name: "OBSERVER" | "PLANNER" | "LAUNCHER";
-  grant_resource?: string;
-  grant_resource_type?:
-    | "SCENARIO"
-    | "SIMULATION"
-    | "ATOMIC_TESTING"
-    | "AUTONOMOUS_RUN"
-    | "THREAT_ARSENAL"
-    | "PAYLOAD"
-    | "UNKNOWN";
-  listened?: boolean;
+export interface GraphEdgeOutput {
+  edge_id: string;
+  edge_result?: "SUCCESS" | "PENDING" | "FAILED";
+  edge_source: string;
+  edge_target: string;
+  edge_type:
+    | "MEMBER_OF"
+    | "FOUND_ON"
+    | "PRODUCED"
+    | "TARGETS"
+    | "PART_OF"
+    | "RUN_OF"
+    | "IDENTITY_OF"
+    | "WORKS_FOR"
+    | "IN_TEAM"
+    | "TEAM_OF"
+    | "LINKED_TO"
+    | "ATTACK_STEP";
 }
 
-export interface Group {
-  group_default_user_assign?: boolean;
-  group_description?: string;
-  group_grants?: Grant[];
-  /** @minLength 1 */
+export interface GraphNodeOutput {
+  /** @format date-time */
+  node_date?: string;
+  node_entity_id: string;
+  /** @format int64 */
+  node_failed_count?: number;
+  /** @format int64 */
+  node_finding_count?: number;
+  node_id: string;
+  node_label: string;
+  node_relation_counts?: Record<string, number>;
+  node_result?: "SUCCESS" | "PENDING" | "FAILED";
+  node_subtype?: string;
+  node_type:
+    | "ASSET"
+    | "ASSET_GROUP"
+    | "FINDING"
+    | "INJECT"
+    | "SIMULATION"
+    | "SCENARIO"
+    | "PERSON"
+    | "ORGANIZATION"
+    | "TEAM";
+}
+
+export interface GraphOutput {
+  graph_edges: GraphEdgeOutput[];
+  graph_focus?: string;
+  graph_nodes: GraphNodeOutput[];
+  graph_path: string[];
+  graph_truncated?: boolean;
+}
+
+export interface GraphOverviewGroupOutput {
+  /** @format int64 */
+  group_asset_count?: number;
+  group_dynamic?: boolean;
+  /** @format int64 */
+  group_failed_count?: number;
+  /** @format double */
+  group_failure_rate?: number;
   group_id: string;
-  group_markings?: string[];
-  /** @minLength 1 */
   group_name: string;
-  group_roles?: string[];
-  group_users?: string[];
-  listened?: boolean;
+  /** @format int64 */
+  group_scored_count?: number;
+  group_ungrouped?: boolean;
+}
+
+export interface GraphOverviewLinkOutput {
+  /** @format int64 */
+  link_failed_count?: number;
+  link_group_id: string;
+  link_result?: "SUCCESS" | "PENDING" | "FAILED";
+  link_simulation_id: string;
+  link_simulation_name: string;
+}
+
+export interface GraphOverviewOutput {
+  /** @format int64 */
+  overview_asset_count?: number;
+  overview_groups: GraphOverviewGroupOutput[];
+  overview_links: GraphOverviewLinkOutput[];
+  overview_truncated?: boolean;
+}
+
+export interface GraphStartingPointOutput {
+  point_entity_id: string;
+  point_kind:
+    | "EXPOSED_ASSET"
+    | "FAILING_GROUP"
+    | "LATEST_SIMULATION"
+    | "TOP_FINDING"
+    | "ATTACK_PATH"
+    | "EXPOSED_PERSON";
+  point_label: string;
+  point_node_type:
+    | "ASSET"
+    | "ASSET_GROUP"
+    | "FINDING"
+    | "INJECT"
+    | "SIMULATION"
+    | "SCENARIO"
+    | "PERSON"
+    | "ORGANIZATION"
+    | "TEAM";
+  /** @format int64 */
+  point_score?: number;
+}
+
+export interface GraphStartingPointsOutput {
+  starting_points: GraphStartingPointOutput[];
 }
 
 export interface GroupGrantInput {
@@ -6678,6 +7293,7 @@ export interface GroupGrantInput {
 }
 
 export interface GroupUpdateMarkingsInput {
+  group_auto_new_marking?: boolean;
   group_markings: string[];
 }
 
@@ -6713,6 +7329,8 @@ export interface HealthCheck {
     | "INEFFECTIVE_AUDIENCE_TARGETS"
     | "REVOKED"
     | "NOT_APPROVED";
+  /** Key of the injector contract field the check is about, set on a missing mandatory field (its type can be unknown when the key is not a known check type) */
+  field?: string;
   /** Define if it's an error or a warning */
   status: "ERROR" | "WARNING";
   /** Type of the check, could be a service, an attribute, etc */
@@ -6764,6 +7382,13 @@ export interface HealthCheckDetailsOutput {
    * @example "success"
    */
   status?: string;
+}
+
+export interface ImportLine {
+  definition?: string;
+  outcome?: "CREATED" | "EXISTING" | "CONFLICT" | "INVALID";
+  stixId?: string;
+  type?: string;
 }
 
 export interface ImportMapper {
@@ -6821,9 +7446,33 @@ export interface ImportPostSummary {
   import_id: string;
 }
 
+export interface ImportReport {
+  import_columns: string[];
+  /** @format int32 */
+  import_created: number;
+  /** @format int32 */
+  import_ignored: number;
+  import_rows: ImportReportRow[];
+  /** @format int32 */
+  import_skipped: number;
+}
+
+export interface ImportReportRow {
+  import_row_params: Record<string, string>;
+  /** @format int32 */
+  import_row_position: number;
+  import_row_reason?:
+    | "MISSING_FIELD"
+    | "VALUE_TOO_LONG"
+    | "INVALID_VALUE"
+    | "CONFLICT"
+    | "INSUFFICIENT_ACCESS";
+  import_row_status: "CREATED" | "SKIPPED" | "IGNORED";
+  import_row_values: Record<string, string>;
+}
+
 export interface ImportResult {
   missingActions?: MissingImportedAction[];
-  scenarioId?: string;
 }
 
 export interface ImportTestSummary {
@@ -6835,11 +7484,6 @@ export interface ImportTestSummary {
   total_rows_analysed?: number;
 }
 
-export interface InheritedRevocationLiftInput {
-  /** @minLength 1 */
-  content_revocation_reason: string;
-}
-
 export interface Inject {
   footer?: string;
   header?: string;
@@ -6848,7 +7492,6 @@ export interface Inject {
   inject_assets?: string[];
   inject_attack_patterns?: AttackPattern[];
   inject_authorisation?: InjectAuthorisation;
-  inject_catalog_id?: string;
   inject_city?: string;
   inject_collect_status?: "COLLECTING" | "COMPLETED";
   inject_communications?: string[];
@@ -6873,6 +7516,13 @@ export interface Inject {
   inject_description?: string;
   inject_documents?: string[];
   inject_enabled?: boolean;
+  /**
+   * Execution threshold of this inject in minutes (1 to 1440). Null uses the injector contract's default, then the platform setting
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  inject_execution_threshold_minutes?: number;
   inject_exercise?: string;
   inject_expectations?: string[];
   inject_expectations_drift_dismissed?: boolean;
@@ -7053,6 +7703,7 @@ export interface InjectExpectationAgentOutput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY";
   /** @format int64 */
   inject_expiration_time: number;
@@ -7145,6 +7796,7 @@ export interface InjectExpectationOutput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY";
   /**
    * Last update date of the inject expectation
@@ -7190,6 +7842,8 @@ export interface InjectExpectationResultsByAttackPattern {
 
 export interface InjectExpectationResultsByType {
   inject_id?: string;
+  /** The status the reader sees: NOT_VISIBLE when it comes with no result */
+  inject_status_name?: string;
   inject_title?: string;
   results?: ExpectationResultsByType[];
 }
@@ -7217,6 +7871,8 @@ export interface InjectExpectationTrace {
   inject_expectation_trace_expectation?: string;
   /** @minLength 1 */
   inject_expectation_trace_id: string;
+  inject_expectation_trace_match_type?: "MARKER" | "SOURCE_IP" | "TARGET_IP";
+  inject_expectation_trace_metadata?: Record<string, any>;
   inject_expectation_trace_source_id?: string;
   /** @format date-time */
   inject_expectation_trace_updated_at: string;
@@ -7236,6 +7892,8 @@ export interface InjectExpectationTraceInput {
   inject_expectation_trace_date: string;
   /** @minLength 1 */
   inject_expectation_trace_expectation: string;
+  inject_expectation_trace_match_type?: "marker" | "source_ip" | "target_ip";
+  inject_expectation_trace_metadata?: Record<string, any>;
   /** @minLength 1 */
   inject_expectation_trace_source_id: string;
 }
@@ -7275,6 +7933,24 @@ export interface InjectExportRequestInput {
 
 export interface InjectExportTarget {
   inject_id?: string;
+}
+
+export interface InjectHostnameMatchInput {
+  /**
+   * Host names to match, compared to the asset hostname case-insensitively
+   * @maxItems 1000
+   * @minItems 0
+   */
+  hostnames: string[];
+}
+
+export interface InjectHostnameMatchOutput {
+  /** Id of an asset whose hostname is exactly that name */
+  asset_id?: string;
+  /** Name of that asset */
+  asset_name?: string;
+  /** The host name asked, in lower case */
+  hostname?: string;
 }
 
 export interface InjectImporter {
@@ -7318,12 +7994,21 @@ export interface InjectInput {
   inject_city?: string;
   inject_content?: object;
   inject_country?: string;
-  /** @format int64 */
+  /**
+   * @format int64
+   * @min 0
+   */
   inject_depends_duration?: number;
   inject_depends_on?: InjectDependencyInput[];
   inject_description?: string;
   inject_documents?: InjectDocumentInput[];
   inject_enabled?: boolean;
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  inject_execution_threshold_minutes?: number;
   inject_injector?: string;
   inject_injector_contract?: string;
   inject_secret_references?: string[];
@@ -7386,8 +8071,6 @@ export interface InjectOutput {
   /** Injector contract of the inject */
   inject_injector_contract?: InjectorContract;
   inject_kill_chain_phases?: KillChainPhase[];
-  /** The inject runs a revoked payload: it is skipped and blocks the launch */
-  inject_payload_revoked?: boolean;
   /** Ready state of the inject */
   inject_ready?: boolean;
   /** Scenario ID of the inject */
@@ -7411,22 +8094,17 @@ export interface InjectOutput {
   /** Type of the inject */
   inject_type?: string;
   /**
+   * Last update date of the inject
+   * @format date-time
+   */
+  inject_updated_at?: string;
+  /**
    * Count of users targeted by the inject
    * @format int64
    */
   inject_users_number?: number;
   /** Stream listener value of the inject */
   listened?: boolean;
-}
-
-export interface InjectPreview {
-  current_targets: TargetLabel[];
-  inject_catalog_id?: string;
-  inject_title: string;
-  is_new?: boolean;
-  is_targeted?: boolean;
-  target_fields: string[];
-  target_selector?: string;
 }
 
 export interface InjectReceptionInput {
@@ -7493,6 +8171,10 @@ export interface InjectResultOverviewOutput {
   inject_injector_contract?: AtomicInjectorContractOutput;
   /** Kill chain phases */
   inject_kill_chain_phases?: KillChainPhaseSimple[];
+  /** User who launched this inject */
+  inject_launched_by_user?: UserSimple;
+  /** Keys of the injector contract's mandatory fields this inject leaves empty: the reasons it is not ready (empty when it is ready) */
+  inject_missing_mandatory_fields: string[];
   /** Indicates whether the inject is ready for use */
   inject_ready?: boolean;
   /** Recurrence cron expression for scheduled relaunch */
@@ -7507,6 +8189,8 @@ export interface InjectResultOverviewOutput {
    * @format date-time
    */
   inject_recurrence_start?: string;
+  /** User who last configured this inject's recurrence */
+  inject_scheduled_by_user?: UserSimple;
   /** status */
   inject_status?: InjectStatusSimple;
   /**
@@ -7598,7 +8282,17 @@ export type InjectTarget = BaseInjectTarget &
     | BaseInjectTargetTargetTypeMapping<"PLAYERS", PlayerTarget>
     | BaseInjectTargetTargetTypeMapping<"AGENT", AgentTarget>
     | BaseInjectTargetTargetTypeMapping<"AI_TARGETS", AiTargetTarget>
+    | BaseInjectTargetTargetTypeMapping<"MANUAL", ManualTarget>
   );
+
+export interface InjectTargetsOutput {
+  /** @minLength 1 */
+  inject_id: string;
+  inject_target_kinds: ("ASSETS" | "ASSET_GROUPS" | "TEAMS" | "HOSTS")[];
+  inject_targeted?: boolean;
+  /** @minLength 1 */
+  inject_title: string;
+}
 
 export interface InjectTeamsInput {
   inject_teams?: string[];
@@ -7628,6 +8322,7 @@ export interface InjectUpdateStatusInput {
 
 export interface Injector {
   injector_category?: string;
+  injector_commit?: string;
   /** @format date-time */
   injector_created_at: string;
   injector_custom_contracts?: boolean;
@@ -7659,6 +8354,7 @@ export interface Injector {
 export interface InjectorContract {
   convertedContent?: object;
   injector_contract_arch?: "x86_64" | "arm64" | "ALL_ARCHITECTURES";
+  /** True when this contract can be used to create an atomic test. It does not tell whether a given inject is an atomic test: an inject is one when it belongs to no scenario and no simulation */
   injector_contract_atomic_testing?: boolean;
   injector_contract_attack_patterns?: string[];
   /** @minLength 1 */
@@ -7667,6 +8363,13 @@ export interface InjectorContract {
   injector_contract_created_at: string;
   injector_contract_custom?: boolean;
   injector_contract_domains?: string[];
+  /**
+   * Default execution threshold in minutes (1 to 1440) of the injects of this contract. Null uses the platform setting
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  injector_contract_execution_threshold_minutes?: number;
   injector_contract_external_id?: string | null;
   /** @minLength 1 */
   injector_contract_id: string;
@@ -7684,13 +8387,8 @@ export interface InjectorContract {
     | "REJECTED";
   injector_contract_payload_author?: string;
   injector_contract_payload_author_organization?: Organization;
-  injector_contract_payload_author_team?: Team;
   injector_contract_payload_author_user?: User;
-  injector_contract_payload_status?:
-    | "UNVERIFIED"
-    | "VERIFIED"
-    | "DEPRECATED"
-    | "REVOKED";
+  injector_contract_payload_status?: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   injector_contract_platforms?: (
     | "Linux"
     | "Windows"
@@ -7724,6 +8422,7 @@ export interface InjectorContract {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -7743,6 +8442,12 @@ export interface InjectorContractAddInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
@@ -7824,6 +8529,8 @@ export interface InjectorContractFullOutput {
    * @minLength 1
    */
   injector_contract_content: string;
+  /** True if the contract was created by a user */
+  injector_contract_custom?: boolean;
   /**
    * Domain IDs
    * @minItems 1
@@ -7845,12 +8552,8 @@ export interface InjectorContractFullOutput {
   injector_contract_injectors?: string[];
   /** Labels */
   injector_contract_labels?: Record<string, string>;
-  /** Where the contract's payload comes from; empty without payload */
-  injector_contract_payload_origin?: "CATALOG" | "CUSTOMIZED" | "LOCAL";
   /** Payload type */
   injector_contract_payload_type?: string;
-  /** Version of the contract's payload; empty without payload */
-  injector_contract_payload_version?: string;
   /** Platforms */
   injector_contract_platforms?: (
     | "Linux"
@@ -7879,6 +8582,12 @@ export interface InjectorContractInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains?: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   /** @minLength 1 */
   contract_id: string;
   contract_labels?: Record<string, string>;
@@ -7899,13 +8608,11 @@ export interface InjectorContractInput {
 }
 
 export interface InjectorContractSearchPaginationInput {
-  /** Leave out contracts whose payload is revoked (pickers, F9) */
-  exclude_revoked_payloads?: boolean;
   /** Return only the actions that can be picked for an inject: payload-less actions and actions whose payload is approved */
   approved_payloads_only?: boolean;
   /** Filter object to search within filterable attributes */
   filterGroup?: FilterGroup;
-  /** Sort by primary domain first, to show the results in domain sections */
+  /** Sort by primary domain first, so the results come in domain sections */
   group_by_primary_domain?: boolean;
   /** Include the injector contract content on the returned object if set to true */
   include_content_details?: boolean;
@@ -7915,8 +8622,6 @@ export interface InjectorContractSearchPaginationInput {
   injector_contract_ids_to_ignore?: string[];
   /** List of all the ids to include on the search */
   injector_contract_ids_to_process?: string[];
-  /** Only contracts without payload and the latest non-revoked payload versions (pickers, F11) */
-  latest_versions_only?: boolean;
   /**
    * Page number to get
    * @format int32
@@ -7964,6 +8669,12 @@ export interface InjectorContractUpdateInput {
   contract_content: string;
   /** @uniqueItems true */
   contract_domains?: InjectorContractDomainDTO[];
+  /**
+   * @format int32
+   * @min 1
+   * @max 1440
+   */
+  contract_execution_threshold_minutes?: number;
   contract_labels?: Record<string, string>;
   contract_manual?: boolean;
   contract_platforms?: string[];
@@ -7983,6 +8694,7 @@ export interface InjectorContractUpdateMappingInput {
 export interface InjectorCreateInput {
   injector_author?: string;
   injector_category?: string;
+  injector_commit?: string;
   injector_contracts?: InjectorContractInput[];
   injector_custom_contracts?: boolean;
   injector_executor_clear_commands?: Record<string, string>;
@@ -7992,6 +8704,8 @@ export interface InjectorCreateInput {
   /** @minLength 1 */
   injector_name: string;
   injector_payloads?: boolean;
+  /** @format date-time */
+  injector_started_at?: string;
   /** @minLength 1 */
   injector_type: string;
 }
@@ -8002,6 +8716,8 @@ export interface InjectorOutput {
   catalog?: CatalogConnectorSimpleOutput;
   connector_instance?: ConnectorInstanceOutput;
   existing_injector?: boolean;
+  injector_commit?: string;
+  injector_custom_contracts?: boolean;
   injector_external?: boolean;
   /**
    * Injector id
@@ -8020,6 +8736,27 @@ export interface InjectorOutput {
 export interface InjectorRegistration {
   connection?: BrokerConnectionInfo;
   listen?: string;
+}
+
+export interface InjectorSimple {
+  /**
+   * Injector id
+   * @minLength 1
+   * @example "49229430-b5b5-431f-ba5b-f36f599b0233"
+   */
+  injector_id: string;
+  /**
+   * Injector name
+   * @minLength 1
+   * @example "Nuclei"
+   */
+  injector_name: string;
+  /**
+   * Injector type
+   * @minLength 1
+   * @example "openaev_nuclei"
+   */
+  injector_type: string;
 }
 
 export interface InjectorUpdateInput {
@@ -8062,14 +8799,9 @@ export interface InstalledInjector {
   payloads?: boolean;
 }
 
-export interface InstalledScenario {
-  /** @minLength 1 */
-  scenario_id: string;
-  /** @minLength 1 */
-  version: string;
-}
-
 export interface Internal {
+  draft_id?: string;
+  trigger?: string;
   /** @minLength 1 */
   work_id: string;
 }
@@ -8082,10 +8814,12 @@ export interface JsonApiDocumentResourceObject {
 export type JsonNode = any;
 
 export interface JwkOutput {
+  alg?: string;
   crv?: string;
   key_ops?: string[];
   kid?: string;
   kty?: string;
+  use?: string;
   x?: string;
 }
 
@@ -8403,7 +9137,7 @@ export interface License {
   license_is_valid_product?: boolean;
   license_is_validated?: boolean;
   license_platform?: string;
-  license_source?: "openaev" | "xtm_one";
+  license_source?: "openaev" | "xtm_one" | "filigran";
   /** @format date-time */
   license_start_date?: string;
   license_type?: "trial" | "nfr" | "standard" | "lts";
@@ -8426,6 +9160,15 @@ export type ListConfiguration = UtilRequiredKeys<
 export interface ListPerspective {
   filter?: FilterGroup;
   name?: string;
+}
+
+export interface LocalObjectOutput {
+  object_facts?: FactOutput[];
+  object_id?: string;
+  object_key?: string;
+  object_name?: string;
+  object_type?: string;
+  object_url?: string;
 }
 
 export interface Log {
@@ -8464,6 +9207,55 @@ export interface LoginUserInput {
   password: string;
   /** The tenant ID the user is logging into (optional) */
   tenantId?: string;
+}
+
+export interface ManualTarget {
+  target_category?: string;
+  target_detection_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  target_execution_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  target_human_response_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @minLength 1 */
+  target_id: string;
+  target_logging_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @uniqueItems true */
+  target_markings?: string[];
+  target_name?: string;
+  target_prevention_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  target_subtype?: string;
+  /** @uniqueItems true */
+  target_tags?: string[];
+  target_type?: string;
+  target_vulnerability_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
 }
 
 export interface MapperConditionOutput {
@@ -8505,9 +9297,153 @@ export interface MapperConditionOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   condition_mapping_type?: "DEFAULT" | "LOCAL" | "GLOBAL";
   condition_value?: string;
+}
+
+export interface MarkedEndpointInput {
+  asset_category?:
+    | "HOST"
+    | "CONTAINER_WORKLOAD"
+    | "CLOUD_RESOURCE"
+    | "WEB_APPLICATION"
+    | "NETWORK_DEVICE"
+    | "MOBILE_DEVICE"
+    | "IOT_OT_DEVICE"
+    | "IDENTITY"
+    | "SAAS_APPLICATION"
+    | "AI_TARGET"
+    | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
+    | "GENERIC_ASSET";
+  asset_cloud_native_type?: string | null;
+  asset_cloud_provider?:
+    | "AWS"
+    | "AZURE"
+    | "GCP"
+    | "OCI"
+    | "ALIBABA"
+    | "KUBERNETES"
+    | "OTHER";
+  asset_cloud_region?: string | null;
+  asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+  asset_description?: string;
+  asset_external_reference?: string;
+  asset_hostname?: string;
+  asset_internet_facing?: boolean | null;
+  asset_ips?: string[];
+  asset_linked_person?: string | null;
+  asset_mac_addresses?: string[];
+  /** @uniqueItems true */
+  asset_markings?: string[];
+  asset_metadata?: Record<string, any>;
+  /** @minLength 1 */
+  asset_name: string;
+  asset_subcategory?:
+    | "SERVER"
+    | "WORKSTATION"
+    | "LAPTOP"
+    | "VIRTUAL_MACHINE"
+    | "HYPERVISOR"
+    | "MAINFRAME"
+    | "THIN_CLIENT"
+    | "CONTAINER"
+    | "CONTAINER_IMAGE"
+    | "KUBERNETES_POD"
+    | "KUBERNETES_CLUSTER"
+    | "KUBERNETES_NODE"
+    | "SERVERLESS_FUNCTION"
+    | "COMPUTE"
+    | "STORAGE"
+    | "DATABASE"
+    | "NETWORKING"
+    | "SERVERLESS"
+    | "CONTAINER_REGISTRY"
+    | "KUBERNETES"
+    | "IAM_PRINCIPAL"
+    | "SECRETS_KEY_MGMT"
+    | "MESSAGING_QUEUE"
+    | "ANALYTICS_DATA"
+    | "AI_ML_SERVICE"
+    | "IAC_TEMPLATE"
+    | "CLOUD_OTHER"
+    | "WEBSITE"
+    | "WEB_API"
+    | "SINGLE_PAGE_APP"
+    | "GRAPHQL_API"
+    | "WEB_SERVICE"
+    | "MICROSERVICE"
+    | "ROUTER"
+    | "SWITCH"
+    | "FIREWALL"
+    | "LOAD_BALANCER"
+    | "VPN_GATEWAY"
+    | "WIRELESS_AP"
+    | "PROXY"
+    | "DNS_SERVER"
+    | "DHCP_SERVER"
+    | "SAN_NAS"
+    | "NETWORK_OTHER"
+    | "SMARTPHONE"
+    | "TABLET"
+    | "IOT_SENSOR"
+    | "IP_CAMERA"
+    | "GATEWAY"
+    | "POINT_OF_SALE"
+    | "MEDIA_DEVICE"
+    | "PLC"
+    | "RTU"
+    | "HMI"
+    | "SCADA_HISTORIAN"
+    | "MEDICAL_DEVICE"
+    | "PRINTER_PERIPHERAL"
+    | "BUILDING_MGMT"
+    | "USER_ACCOUNT"
+    | "SERVICE_ACCOUNT"
+    | "GROUP"
+    | "ROLE"
+    | "SHARED_MAILBOX"
+    | "NON_HUMAN_IDENTITY"
+    | "SAAS_APP"
+    | "SAAS_TENANT"
+    | "LLM_MODEL"
+    | "AI_AGENT"
+    | "MCP_SERVER"
+    | "RAG_PIPELINE"
+    | "EDR"
+    | "XDR"
+    | "SIEM"
+    | "SOAR"
+    | "NDR"
+    | "ISPM"
+    | "EMAIL_SECURITY"
+    | "LLM_FIREWALL"
+    | "AI_GATEWAY"
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
+  asset_tags?: string[];
+  asset_url?: string | null;
+  endpoint_agent_version?: string;
+  endpoint_arch?: "x86_64" | "arm64" | "Unknown";
+  /** True if the endpoint is in an End of Life state */
+  endpoint_is_eol?: boolean;
+  endpoint_platform?:
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown";
 }
 
 export interface MarkingDefinitionInput {
@@ -8516,14 +9452,20 @@ export interface MarkingDefinitionInput {
    * @pattern ^#[0-9a-fA-F]{6}$
    */
   marking_definition_color: string;
-  /** @minLength 1 */
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
   marking_definition_definition: string;
   /**
    * @format int32
    * @min 0
    */
   marking_definition_order: number;
-  /** @minLength 1 */
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
   marking_definition_type: string;
 }
 
@@ -8539,6 +9481,7 @@ export interface MarkingDefinitionOutput {
   /** @format int32 */
   marking_definition_order: number;
   marking_definition_protected: boolean;
+  marking_definition_stix_id?: string;
   /** @minLength 1 */
   marking_definition_type: string;
 }
@@ -8606,14 +9549,11 @@ export interface NetworkTraffic {
   payload_arguments?: PayloadArgument[];
   /** Organization author of the payload */
   payload_author_organization?: string;
-  /** Team author of the payload */
-  payload_author_team?: string;
   /** User author of the payload */
   payload_author_user?: string;
   payload_cleanup_command?: string;
   payload_cleanup_executor?: string;
   payload_collector_type?: string;
-  payload_content_hash?: string;
   /** @format date-time */
   payload_created_at: string;
   payload_description?: string;
@@ -8626,6 +9566,7 @@ export interface NetworkTraffic {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -8646,12 +9587,10 @@ export interface NetworkTraffic {
   payload_external_id?: string;
   /** @minLength 1 */
   payload_id: string;
-  payload_is_latest?: boolean;
   /** User who last modified the payload */
   payload_last_modified_by?: string;
   /** @minLength 1 */
   payload_name: string;
-  payload_origin_id?: string;
   /** @uniqueItems true */
   payload_output_parsers?: OutputParser[];
   /** @minItems 1 */
@@ -8668,13 +9607,11 @@ export interface NetworkTraffic {
     | "Unknown"
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
-  payload_source?: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_type?: string;
-  payload_uninstalled?: boolean;
   /** @format date-time */
   payload_updated_at: string;
-  payload_version?: string;
   typeEnum?:
     | "COMMAND"
     | "EXECUTABLE"
@@ -8682,6 +9619,81 @@ export interface NetworkTraffic {
     | "DNS_RESOLUTION"
     | "NETWORK_TRAFFIC"
     | "AI_ATTACK";
+}
+
+export interface NewsFeedItemMetadataOutput {
+  /**
+   * Key of the detail, as XTM Hub sends it
+   * @minLength 1
+   */
+  news_feed_item_metadata_key: string;
+  /** Value of the detail, as XTM Hub sends it */
+  news_feed_item_metadata_value: string;
+}
+
+export interface NewsFeedItemOutput {
+  /**
+   * Creation date of the item
+   * @format date-time
+   */
+  news_feed_item_creation_date: string;
+  /**
+   * ID of the item in XTM Hub
+   * @minLength 1
+   */
+  news_feed_item_hub_id: string;
+  /**
+   * ID of the news feed item
+   * @minLength 1
+   */
+  news_feed_item_id: string;
+  /** Whether the item was read */
+  news_feed_item_is_read: boolean;
+  /** Details XTM Hub sends with the item (description, image, authors...), all optional and sorted by key */
+  news_feed_item_metadata: NewsFeedItemMetadataOutput[];
+  /** Tags of the item */
+  news_feed_item_tags: string[];
+  /**
+   * Title of the item
+   * @minLength 1
+   */
+  news_feed_item_title: string;
+  /** Type of the item, absent when OpenAEV no longer knows its type */
+  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST" | "GITHUB_RELEASE";
+  /** Path of the item in XTM Hub, to append to the XTM Hub URL, absent when XTM Hub sent none */
+  news_feed_item_url_path?: string;
+}
+
+export interface NewsFeedSettingsInput {
+  /**
+   * The news feed types the current user wants to receive, and only those. An empty list unsubscribes the user from everything
+   * @maxItems 50
+   * @minItems 0
+   */
+  news_feed_settings_subscribed_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
+}
+
+export interface NewsFeedSettingsOutput {
+  /** The news feed types XTM Hub provisions for the tenants in scope that serve the news feed, none when no tenant in scope does */
+  news_feed_settings_available_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
+  /** Whether a tenant in scope is registered on XTM Hub and has not lost its connectivity. A registered tenant that lost it still gets its news feed, but should be invited to reconnect */
+  news_feed_settings_hub_connected: boolean;
+  /** Whether the news feed is served by XTM Hub, that is a tenant in scope is registered. The preferences can only be changed when it is */
+  news_feed_settings_hub_registered: boolean;
+  /** The news feed types the current user is subscribed to */
+  news_feed_settings_subscribed_types: (
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+  )[];
 }
 
 export interface NotificationBulkProcessingInput {
@@ -8728,14 +9740,15 @@ export interface NotificationTriggerInput {
     | "NEW_PAYLOAD_VERSION"
     | "REVOKED"
     | "REVOCATION_LIFTED"
-    | "INSTALLED_AUTOMATICALLY"
     | "BASE_UPDATE_AVAILABLE"
+    | "INSTALLED_AUTOMATICALLY"
     | "RELEASE_RECEIVED"
     | "SYNC_BLOCKED"
     | "APPROVAL_PENDING"
     | "REJECTED"
     | "APPROVED"
     | "SUPERSEDED"
+    | "CRITICAL_ASSET_REACHED"
   )[];
   /** Filter group applied to matching entities */
   notification_trigger_filters?: FilterGroup;
@@ -8796,6 +9809,7 @@ export interface NotificationTriggerInput {
     | "USER_GROUP"
     | "INJECTOR"
     | "INJECT_SECRET"
+    | "INJECT_DOCUMENT"
     | "INJECTOR_CONTRACT"
     | "MAPPER"
     | "GROUP_ROLE"
@@ -8807,7 +9821,6 @@ export interface NotificationTriggerInput {
     | "EVALUATION"
     | "CATALOG"
     | "CATALOG_SYNC"
-    | "PAYLOAD_REVOCATION"
     | "CONNECTOR_INSTANCE_LOG"
     | "SECRET_PROVIDER"
     | "TENANT"
@@ -8856,14 +9869,15 @@ export interface NotificationTriggerOutput {
     | "NEW_PAYLOAD_VERSION"
     | "REVOKED"
     | "REVOCATION_LIFTED"
-    | "INSTALLED_AUTOMATICALLY"
     | "BASE_UPDATE_AVAILABLE"
+    | "INSTALLED_AUTOMATICALLY"
     | "RELEASE_RECEIVED"
     | "SYNC_BLOCKED"
     | "APPROVAL_PENDING"
     | "REJECTED"
     | "APPROVED"
     | "SUPERSEDED"
+    | "CRITICAL_ASSET_REACHED"
   )[];
   /** Filter group applied to matching entities */
   notification_trigger_filters?: FilterGroup;
@@ -8925,6 +9939,7 @@ export interface NotificationTriggerOutput {
     | "USER_GROUP"
     | "INJECTOR"
     | "INJECT_SECRET"
+    | "INJECT_DOCUMENT"
     | "INJECTOR_CONTRACT"
     | "MAPPER"
     | "GROUP_ROLE"
@@ -8936,7 +9951,6 @@ export interface NotificationTriggerOutput {
     | "EVALUATION"
     | "CATALOG"
     | "CATALOG_SYNC"
-    | "PAYLOAD_REVOCATION"
     | "CONNECTOR_INSTANCE_LOG"
     | "SECRET_PROVIDER"
     | "TENANT"
@@ -9121,30 +10135,6 @@ export interface OutputParserSimple {
   output_parser_type: "REGEX";
 }
 
-export interface OverridesInput {
-  variant_overrides?: Record<string, any>;
-  variant_tags?: string[];
-}
-
-export interface PageAggregatedFindingOutput {
-  content?: AggregatedFindingOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageAsset {
   content?: Asset[];
   empty?: boolean;
@@ -9221,8 +10211,65 @@ export interface PageAttackPatternOutput {
   totalPages?: number;
 }
 
+export interface PageAvailableActionOutput {
+  content?: AvailableActionOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageCatalogScenarioOutput {
+  content?: CatalogScenarioOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
 export interface PageConnectorInstanceLog {
   content?: ConnectorInstanceLog[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageContentChangeOutput {
+  content?: ContentChangeOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -9316,25 +10363,6 @@ export interface PageEndpointOutput {
   totalPages?: number;
 }
 
-export interface PageEndpointTargetOutput {
-  content?: EndpointTargetOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageExerciseSimple {
   content?: ExerciseSimple[];
   empty?: boolean;
@@ -9354,8 +10382,8 @@ export interface PageExerciseSimple {
   totalPages?: number;
 }
 
-export interface PageFullTextSearchResult {
-  content?: FullTextSearchResult[];
+export interface PageFindingOccurrenceOutput {
+  content?: FindingOccurrenceOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -9373,8 +10401,27 @@ export interface PageFullTextSearchResult {
   totalPages?: number;
 }
 
-export interface PageGroup {
-  content?: Group[];
+export interface PageFindingSimple {
+  content?: FindingSimple[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageFullTextSearchResult {
+  content?: FullTextSearchResult[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -9544,6 +10591,25 @@ export interface PageMitigation {
   totalPages?: number;
 }
 
+export interface PageNewsFeedItemOutput {
+  content?: NewsFeedItemOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
 export interface PageNotificationOutput {
   content?: NotificationOutput[];
   empty?: boolean;
@@ -9622,6 +10688,25 @@ export interface PageOrganization {
 
 export interface PagePayload {
   content?: Payload[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PagePayloadContentChangeOutput {
+  content?: PayloadContentChangeOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -9772,25 +10857,6 @@ export interface PageRawPaginationScenario {
   totalPages?: number;
 }
 
-export interface PageRelatedFindingOutput {
-  content?: RelatedFindingOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageReporting {
   content?: Reporting[];
   empty?: boolean;
@@ -9905,6 +10971,25 @@ export interface PageTeamOutput {
   totalPages?: number;
 }
 
+export interface PageTenantGroupOutput {
+  content?: TenantGroupOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
 export interface PageTenantOutput {
   content?: TenantOutput[];
   empty?: boolean;
@@ -9999,6 +11084,40 @@ export type Payload = BasePayload &
     | BasePayloadPayloadTypeMapping<"AiAttack", AiAttack>
   );
 
+export interface PayloadApprovalOutput {
+  /** User who caused the entry, null for platform or collector writes */
+  approval_actor?: string;
+  /** Display name of that user at the time */
+  approval_actor_name?: string;
+  /** True when set by the approval rules (automatic approval of an approver's own write), false for an explicit approve or reject */
+  approval_automatic?: boolean;
+  /** Comment of an approval, or reason of a rejection */
+  approval_comment?: string;
+  /**
+   * When the entry was recorded
+   * @format date-time
+   */
+  approval_created_at: string;
+  /** Entry identifier */
+  approval_id: string;
+  /** What produced this entry */
+  approval_origin:
+    | "CREATE"
+    | "UPDATE"
+    | "DUPLICATE"
+    | "IMPORT"
+    | "COLLECTOR"
+    | "CATALOG"
+    | "SYSTEM"
+    | "MIGRATION"
+    | "APPROVE"
+    | "REJECT"
+    | "SUPERSEDE"
+    | "REOPEN";
+  /** Status set by this entry */
+  approval_status: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
+}
+
 export interface PayloadArgument {
   /** @minLength 1 */
   default_value: string;
@@ -10042,13 +11161,38 @@ export interface PayloadArgument {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
 }
 
 export interface PayloadCommandBlock {
   command_content?: string;
   command_executor?: string;
   payload_cleanup_command?: string[];
+}
+
+export interface PayloadContentChangeOutput {
+  content_change_action:
+    | "INSTALL"
+    | "UNINSTALL"
+    | "REVOKE"
+    | "LIFT_REVOCATION"
+    | "UPDATE"
+    | "ROLLBACK"
+    | "SAVE";
+  /** @format date-time */
+  content_change_created_at: string;
+  /** The fields its version changed; empty when it made no version */
+  content_change_fields?: PayloadVersionChangeOutput[];
+  /** The version it came from; empty when the change made no version */
+  content_change_from_version?: string;
+  /** @minLength 1 */
+  content_change_id: string;
+  content_change_mode: "MANUAL" | "AUTO";
+  /** Who made the change; empty when the platform made it alone */
+  content_change_user?: string;
+  /** @minLength 1 */
+  content_change_version: string;
 }
 
 export type PayloadCreateInput = BasePayloadCreateInput &
@@ -10060,6 +11204,39 @@ export type PayloadCreateInput = BasePayloadCreateInput &
     | BasePayloadCreateInputPayloadTypeMapping<"NetworkTraffic", NetworkTraffic>
   );
 
+export interface PayloadCustomizationOutput {
+  /**
+   * The action of the Filigran version the copy is built from
+   * @minLength 1
+   */
+  customization_base_action_id: string;
+  /** @minLength 1 */
+  customization_base_version: string;
+  /** The newer Filigran version the copy can take; empty when none */
+  customization_update?: PayloadCustomizationUpdateOutput;
+}
+
+export interface PayloadCustomizationUpdateInput {
+  /** Keep mine or take Filigran's, for every conflicting block */
+  update_choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED" | "EDIT">;
+  /**
+   * The Filigran version reviewed
+   * @minLength 1
+   */
+  update_payload_id: string;
+}
+
+export interface PayloadCustomizationUpdateOutput {
+  /** The fields Filigran or the copy changed since the base version */
+  update_fields: PayloadFieldUpdateOutput[];
+  /** @minLength 1 */
+  update_payload_id: string;
+  /** The release notes of the newer versions, newest first */
+  update_release_notes: PayloadReleaseNoteOutput[];
+  /** @minLength 1 */
+  update_version: string;
+}
+
 export interface PayloadDraftInput {
   draft_content: JsonNode;
   /**
@@ -10067,14 +11244,6 @@ export interface PayloadDraftInput {
    * @maxLength 100
    */
   draft_name?: string;
-}
-
-export interface PayloadDraftRenameInput {
-  /**
-   * @minLength 0
-   * @maxLength 100
-   */
-  draft_name: string;
 }
 
 export interface PayloadDraftOutput {
@@ -10094,6 +11263,42 @@ export interface PayloadDraftOutput {
   /** @format date-time */
   draft_updated_at: string;
   draft_updated_by?: string;
+}
+
+export interface PayloadDraftRenameInput {
+  /**
+   * @minLength 0
+   * @maxLength 100
+   */
+  draft_name: string;
+}
+
+export interface PayloadFieldChangeOutput {
+  /** Value after; null when the field is now empty */
+  after?: JsonNode;
+  /** Value before; null when the field was empty */
+  before?: JsonNode;
+  /** Field of the payload content, e.g. payload_name or command_content */
+  field: string;
+}
+
+export interface PayloadFieldUpdateOutput {
+  field_applied?: JsonNode;
+  /** The value of the base version; empty when it has none */
+  field_base?: JsonNode;
+  /** The fields of a block conflict together: one choice settles them all */
+  field_block: "EXECUTION" | "PLATFORMS";
+  field_local?: JsonNode;
+  field_name:
+    | "COMMAND_EXECUTOR"
+    | "COMMAND_CONTENT"
+    | "CLEANUP_EXECUTOR"
+    | "CLEANUP_COMMAND"
+    | "PLATFORMS"
+    | "ARGUMENTS"
+    | "PREREQUISITES";
+  /** What the update does with the field; a conflict needs a choice */
+  field_status: "TAKE_APPLIED" | "KEEP_MINE" | "CONFLICT" | "ADDED" | "REMOVED";
 }
 
 export interface PayloadInput {
@@ -10119,6 +11324,7 @@ export interface PayloadInput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -10204,6 +11410,7 @@ export interface PayloadOutput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   /** Optional map of expectation type to expected security platform types (empty = any) */
@@ -10236,8 +11443,6 @@ export interface PayloadOutput {
    * @minLength 1
    */
   payload_name: string;
-  /** Payload this local copy was duplicated from */
-  payload_origin_id?: string;
   /**
    * Parsers used to process payload outputs
    * @uniqueItems true
@@ -10258,17 +11463,10 @@ export interface PayloadOutput {
   )[];
   /** Prerequisites required before payload execution */
   payload_prerequisites?: PayloadPrerequisite[];
-  /** Version this save replaced as the latest one, when it created a version */
-  payload_previous_version_id?: string;
-  /**
-   * Injects and chained steps still on the previous version
-   * @format int32
-   */
-  payload_previous_version_usages?: number;
   /** Payload source origin */
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   /** Current payload lifecycle status */
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   /** Tags attached to the payload */
   payload_tags?: string[];
   /** Payload implementation type */
@@ -10278,8 +11476,6 @@ export interface PayloadOutput {
    * @format date-time
    */
   payload_updated_at: string;
-  /** Managed version from a repository release; null for a local copy */
-  payload_version?: string;
 }
 
 export interface PayloadPrerequisite {
@@ -10291,48 +11487,26 @@ export interface PayloadPrerequisite {
   get_command: string;
 }
 
-export interface PayloadRevocationInput {
+export interface PayloadReleaseNoteOutput {
   /** @minLength 1 */
-  content_revocation_reason: string;
+  release_changelog: string;
+  /** @minLength 1 */
+  release_version: string;
 }
 
-export interface PayloadRevocationOutput {
+export interface PayloadRevocationInput {
   /** @minLength 1 */
-  content_revocation_id: string;
-  /** Set when a customized payload inherits the revocation of this base version */
-  content_revocation_inherited_from?: string;
-  content_revocation_reason?: string;
-  /** @format date-time */
-  content_revocation_revoked_at?: string;
-  content_revocation_revoked_by?: string;
-  /**
-   * tenant: revoked in this tenant; repository: from the revocation list
-   * @minLength 1
-   */
-  content_revocation_source: string;
+  payload_revocation_reason: string;
 }
 
 export interface PayloadSimple {
-  payload_base_version?: string;
   payload_approval_status?: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
   payload_collector_type?: string;
-  payload_conflict?: boolean;
-  payload_description?: string;
   /** @format int64 */
   payload_drafts_count?: number;
   payload_id?: string;
-  payload_identity_id?: string;
-  /** @format int64 */
-  payload_installed_versions?: number;
-  payload_managed?: boolean;
-  payload_newer_base_version?: string;
-  /** @format int64 */
-  payload_older_versions_in_use?: number;
-  payload_revoked?: boolean;
-  payload_status?: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_status?: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_type?: string;
-  payload_variant?: boolean;
-  payload_version?: string;
 }
 
 export interface PayloadUpdateInput {
@@ -10357,6 +11531,7 @@ export interface PayloadUpdateInput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -10425,6 +11600,7 @@ export interface PayloadUpsertInput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   payload_expected_security_platforms?: Record<
@@ -10465,20 +11641,28 @@ export interface PayloadUpsertInput {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   payload_tags?: string[];
   /** @minLength 1 */
   payload_type: string;
 }
 
-/** A field that differs between two versions of a payload, as people read it. */
-export interface PayloadFieldChangeOutput {
-  /** Value after; null when the field is now empty */
-  after?: JsonNode;
-  /** Value before; null when the field was empty */
-  before?: JsonNode;
-  /** Field of the payload content, e.g. payload_name or command_content */
-  field: string;
+export interface PayloadUsageCountOutput {
+  /** @minLength 1 */
+  payload_id: string;
+  /** @format int64 */
+  payload_usage_count: number;
+}
+
+export interface PayloadUsageMoveInput {
+  /** @minLength 1 */
+  target_payload_id: string;
+  usage_ids: string[];
+}
+
+export interface PayloadUsageMoveOutput {
+  moved_ids: string[];
+  refused: PayloadUsageRefusal[];
 }
 
 export interface PayloadUsageOutput {
@@ -10487,60 +11671,70 @@ export interface PayloadUsageOutput {
   usage_name?: string;
   usage_scenario_id?: string;
   usage_scenario_name?: string;
-  /**
-   * inject: scenario inject; atomic_testing; step: chained scenario step
-   * @minLength 1
-   */
-  usage_type: string;
+  /** @minLength 1 */
+  usage_type: "inject" | "atomic_testing" | "step";
 }
 
-export interface PayloadUsed {
+export interface PayloadUsageRefusal {
+  reason: "NOT_ON_THIS_VERSION" | "MISSING_RIGHT" | "NOT_COMPATIBLE";
   /** @minLength 1 */
-  external_id: string;
-  name?: string;
-  version?: string;
+  usage_id: string;
 }
 
-export interface PayloadVersionChangeInput {
-  inject_ids?: string[];
-  step_ids?: string[];
-  /** @minLength 1 */
-  target_payload_id: string;
+export interface PayloadUsagesOutput {
+  payload_usages: PayloadUsageOutput[];
+  /** @format int32 */
+  payload_usages_hidden_count?: number;
 }
 
 export interface PayloadVersionChangeOutput {
-  moved_ids?: string[];
-  refused?: Refusal[];
+  change_after?: JsonNode;
+  /** Its value in the version just below; empty when it had none */
+  change_before?: JsonNode;
+  /**
+   * The changed field, as the payload names it
+   * @minLength 1
+   */
+  change_field: string;
 }
 
 export interface PayloadVersionOutput {
+  /**
+   * The Threat Arsenal action of this version
+   * @minLength 1
+   */
+  payload_action_id: string;
   payload_approval_status?: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
-  payload_action_id?: string;
-  payload_changelog?: string;
+  /** @minLength 1 */
+  payload_id: string;
+  payload_is_latest: boolean;
   /** @format date-time */
-  payload_created_at?: string;
-  payload_current?: boolean;
-  payload_external_id?: string;
-  payload_id?: string;
-  payload_installed?: boolean;
-  payload_is_latest?: boolean;
-  /** @format date-time */
-  payload_published_at?: string;
-  payload_rejection_reason?: string;
-  /** Format: date-time */
   payload_last_edited_at?: string;
   payload_last_modified_by_name?: string;
-  payload_revoked?: boolean;
-  payload_revoked_in_tenant?: boolean;
-  payload_status?: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
-  /** @format int32 */
-  payload_usage_count: number;
-  payload_version?: string;
+  /** Its injects on older versions are kept there until a newer version */
+  payload_older_versions_kept: boolean;
+  payload_rejection_reason?: string;
+  payload_revocation_reason?: string;
+  payload_revoked: boolean;
+  /** @format date-time */
+  payload_revoked_at?: string;
+  /** The admin who revoked it; empty when revoked by the catalogue */
+  payload_revoked_by?: string;
+  /** Revoked by the catalogue: the tenant cannot lift it */
+  payload_revoked_by_catalogue: boolean;
+  /** @minLength 1 */
+  payload_version: string;
 }
 
 export interface PayloadsDeprecateInput {
   collector_id: string;
   payload_external_ids: string[];
+}
+
+export interface PhishingConfirmInput {
+  /** @format int64 */
+  dwell_ms?: number;
+  webdriver?: boolean;
 }
 
 export interface PhishingEmailTemplate {
@@ -10636,6 +11830,8 @@ export interface PhishingLandingPageReader {
   phishing_landing_page_html?: string;
   phishing_landing_page_logo_dark?: string;
   phishing_landing_page_logo_light?: string;
+  /** @format int64 */
+  phishing_landing_page_min_dwell_ms: number;
   phishing_landing_page_name?: string;
   phishing_landing_page_primary_color_dark?: string;
   phishing_landing_page_primary_color_light?: string;
@@ -10700,10 +11896,10 @@ export interface PlatformSettings {
     | "TENANT_FIELDS_FOR_SECURITY_COVERAGE"
     | "LEGACY_INGESTION_EXECUTION_TRACE"
     | "OPENAEV_TRIALS_XTMHUB"
-    | "CREDENTIAL_ASSET"
     | "MARKING"
-    | "RATE_LIMITING"
     | "BULK_SNAPSHOT_EXPORT"
+    | "LOGGING_EXPECTATION"
+    | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -10722,6 +11918,11 @@ export interface PlatformSettings {
    * @format int64
    */
   expectation_detection_expiration_time: number;
+  /**
+   * Time to wait before logging time has expired
+   * @format int64
+   */
+  expectation_logging_expiration_time: number;
   /**
    * Default score for manuel expectation
    * @format int32
@@ -10768,6 +11969,8 @@ export interface PlatformSettings {
   platform_commit?: string;
   /** Definition of the dark theme */
   platform_dark_theme?: ThemeInput;
+  /** True when the platform records the findings an external source reports (POST /api/tenants/{tenantId}/findings/external); absent on an older version */
+  platform_external_findings_ingest?: boolean;
   /** id of the platform */
   platform_id?: string;
   /**
@@ -10822,10 +12025,18 @@ export interface PlatformSettings {
   postgre_version?: string;
   /** Current version of RabbitMQ */
   rabbitmq_version?: string;
+  /** Settings an administrator may change at runtime, each with its value in force and its source: env (environment variable, read-only), ui or default */
+  runtime_settings?: RuntimeSettingOutput[];
   /** SMTP Service availability */
   smtp_service_available?: string;
   /** True if telemetry manager enable */
   telemetry_manager_enable?: boolean;
+  /** Container image XTM Composer reported, empty when it reported none */
+  xtm_composer_image?: string;
+  /** Last connectivity check of XTM Composer */
+  xtm_composer_last_connectivity_check?: string;
+  /** Version XTM Composer reported, 'unknown' when it reported none */
+  xtm_composer_version?: string;
   /** True if connection with XTM Hub is enabled */
   xtm_hub_enable?: boolean;
   /** True if xtmhub backend is reachable */
@@ -10900,6 +12111,14 @@ export interface PlayerTarget {
     | "SUCCESS";
   /** @minLength 1 */
   target_id: string;
+  target_logging_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @uniqueItems true */
+  target_markings?: string[];
   target_name?: string;
   target_prevention_status?:
     | "FAILED"
@@ -10977,7 +12196,8 @@ export interface PrimitiveTypeDescriptorOutput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** What the user can do with values of this type. */
   primitive_type_capabilities?: PrimitiveTypeCapabilitiesOutput;
   /** How a value of this type is validated. */
@@ -11030,6 +12250,8 @@ export interface PropertySchemaDTO {
     | "not_contains"
     | "starts_with"
     | "not_starts_with"
+    | "ends_with"
+    | "not_ends_with"
     | "gt"
     | "gte"
     | "lt"
@@ -11087,10 +12309,10 @@ export interface PublicPlatformSettings {
     | "TENANT_FIELDS_FOR_SECURITY_COVERAGE"
     | "LEGACY_INGESTION_EXECUTION_TRACE"
     | "OPENAEV_TRIALS_XTMHUB"
-    | "CREDENTIAL_ASSET"
     | "MARKING"
-    | "RATE_LIMITING"
     | "BULK_SNAPSHOT_EXPORT"
+    | "LOGGING_EXPECTATION"
+    | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;
@@ -11176,10 +12398,7 @@ export interface RawPaginationImportMapper {
 }
 
 export interface RawPaginationScenario {
-  scenario_author?: string;
   scenario_author_name?: string;
-  scenario_author_type?: string;
-  scenario_catalog_id?: string;
   scenario_category?: string;
   scenario_description?: string;
   /** @uniqueItems true */
@@ -11213,26 +12432,11 @@ export interface RawUser {
   user_teams?: string[];
 }
 
-export interface RebaseInput {
-  choices?: Record<string, BlockChoice>;
-  target_payload_id?: string;
-}
-
-export interface RebasePreviewOutput {
-  base_version?: string;
-  blocks?: BlockPreviewOutput[];
-  current_version?: string;
-  has_conflict?: boolean;
-  missing_variables?: string[];
-  target_payload_id?: string;
-  target_version?: string;
-}
-
 export interface Refusal {
+  external_id?: string;
   /** @minLength 1 */
   reason: string;
-  /** @minLength 1 */
-  usage_id: string;
+  version?: string;
 }
 
 export interface RegexGroup {
@@ -11283,84 +12487,6 @@ export interface RelatedEntityOutput {
   context?: string;
   id?: string;
   name?: string;
-}
-
-export interface RelatedFindingOutput {
-  /**
-   * Asset groups linked to assets
-   * @uniqueItems true
-   */
-  finding_asset_groups?: AssetGroupSimple[];
-  /**
-   * Assets linked to the finding (any asset type, not only endpoints)
-   * @uniqueItems true
-   */
-  finding_assets: EndpointSimple[];
-  /**
-   * First time the finding was seen
-   * @format date-time
-   */
-  finding_created_at: string;
-  /**
-   * Finding Id
-   * @minLength 1
-   */
-  finding_id: string;
-  /** Inject linked to finding */
-  finding_inject: InjectSimple;
-  /** Scenario linked to inject */
-  finding_scenario?: ScenarioSimple;
-  /** Simulation linked to inject */
-  finding_simulation?: ExerciseSimple;
-  /**
-   * Teams linked to the finding occurrence
-   * @uniqueItems true
-   */
-  finding_teams?: TargetSimple[];
-  /**
-   * Represents the data type being extracted.
-   * @example "text, number, port, portscan, ipv4, ipv6, credentials, cve"
-   */
-  finding_type:
-    | "text"
-    | "action_output"
-    | "number"
-    | "port"
-    | "portscan"
-    | "ipv4"
-    | "ipv6"
-    | "credentials"
-    | "cve"
-    | "username"
-    | "email"
-    | "share"
-    | "file"
-    | "admin_username"
-    | "group"
-    | "computer"
-    | "password_policy"
-    | "delegation"
-    | "sid"
-    | "vulnerability"
-    | "account_with_password_not_required"
-    | "asreproastable_account"
-    | "kerberoastable_account"
-    | "expectation_signature";
-  /**
-   * Last time the finding was seen
-   * @format date-time
-   */
-  finding_updated_at: string;
-  /**
-   * Players (persons) linked to the finding occurrence
-   * @uniqueItems true
-   */
-  finding_users?: TargetSimple[];
-  /**
-   * Finding value. Masked when the finding type holds secret material: the API never discloses the cleartext value of a sensitive finding.
-   * @minLength 1
-   */
-  finding_value: string;
 }
 
 export interface Relationship {
@@ -11542,32 +12668,15 @@ export interface ResultDistribution {
   value: number;
 }
 
-export interface RevocationList {
-  /** @format date-time */
-  expires_at?: string;
-  /** @format date-time */
-  issued_at?: string;
-  repository?: string;
-  revocations?: Entry[];
-  /** @format int64 */
-  serial?: number;
-}
-
-export interface RevocationListOutput {
-  /** @format int32 */
-  revocation_list_added?: number;
-  revocation_list_applied?: boolean;
-  /** @format date-time */
-  revocation_list_downloaded_at?: string;
-  /** @format date-time */
-  revocation_list_expires_at?: string;
-  /** @format date-time */
-  revocation_list_issued_at?: string;
-  /** @format int32 */
-  revocation_list_lifted?: number;
-  revocation_list_repository?: string;
-  /** @format int64 */
-  revocation_list_serial?: number;
+export interface RevokedInjectOutput {
+  /** @minLength 1 */
+  inject_action_id: string;
+  /** @minLength 1 */
+  inject_action_name: string;
+  /** @minLength 1 */
+  inject_id: string;
+  /** @minLength 1 */
+  inject_title: string;
 }
 
 export interface RoleInput {
@@ -11609,6 +12718,7 @@ export interface RoleInput {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"
@@ -11642,8 +12752,7 @@ export interface RoleInput {
     | "ACCESS_MARKING_DEFINITION"
     | "MANAGE_MARKING_DEFINITION"
     | "DELETE_MARKING_DEFINITION"
-    | "ASSIGN_MARKING"
-    | "DELETE_MARKING_ASSIGNMENT"
+    | "MANAGE_MARKING_ASSIGNMENT"
     | "ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES"
     | "MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES"
     | "DELETE_PLATFORM_USERS_GROUPS_AND_ROLES"
@@ -11698,6 +12807,7 @@ export interface RoleOutput {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"
@@ -11731,8 +12841,7 @@ export interface RoleOutput {
     | "ACCESS_MARKING_DEFINITION"
     | "MANAGE_MARKING_DEFINITION"
     | "DELETE_MARKING_DEFINITION"
-    | "ASSIGN_MARKING"
-    | "DELETE_MARKING_ASSIGNMENT"
+    | "MANAGE_MARKING_ASSIGNMENT"
     | "ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES"
     | "MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES"
     | "DELETE_PLATFORM_USERS_GROUPS_AND_ROLES"
@@ -11781,20 +12890,55 @@ export interface RuleAttributeUpdateInput {
   rule_attribute_name: string;
 }
 
+/** A platform setting an administrator may change unless its env var is set */
+export interface RuntimeSettingOutput {
+  /** Only effective with an Enterprise Edition license */
+  enterprise_only: boolean;
+  /**
+   * Environment variable that pins the setting when set
+   * @minLength 1
+   */
+  env_var: string;
+  /**
+   * Setting key
+   * @minLength 1
+   */
+  key: string;
+  /** True when the environment variable is set: the UI is read-only */
+  locked: boolean;
+  /**
+   * Highest value, for an integer
+   * @format int32
+   */
+  max?: number;
+  /**
+   * Lowest value, for an integer
+   * @format int32
+   */
+  min?: number;
+  /**
+   * Where the value comes from: env (environment variable, read-only), ui (set by an administrator) or default (configuration default)
+   * @minLength 1
+   */
+  source: "env" | "ui" | "default";
+  /**
+   * Value type
+   * @minLength 1
+   */
+  type: "integer" | "boolean";
+  /**
+   * Value in force, as text
+   * @minLength 1
+   */
+  value: string;
+}
+
 export interface Scenario {
   listened?: boolean;
   /** @format int64 */
   scenario_all_users_number?: number;
   scenario_articles?: string[];
-  scenario_author?: string;
-  /** Organization author of the scenario */
-  scenario_author_organization?: string;
-  /** User author of the scenario */
-  scenario_author_user?: string;
   scenario_autonomous?: boolean;
-  scenario_base_pending?: boolean;
-  scenario_catalog_id?: string;
-  scenario_catalog_repository?: string;
   scenario_category?: string;
   /** @format int64 */
   scenario_communications_number?: number;
@@ -11817,11 +12961,6 @@ export interface Scenario {
   scenario_lessons_anonymized?: boolean;
   scenario_lessons_categories?: string[];
   scenario_lessons_enabled?: boolean;
-  /**
-   * @format email
-   * @minLength 1
-   */
-  scenario_mail_from: string;
   /**
    * @minLength 0
    * @maxLength 100
@@ -11848,6 +12987,7 @@ export interface Scenario {
     | "Internal"
     | "Unknown"
   )[];
+  scenario_reachability_assertion?: boolean;
   scenario_recurrence?: string;
   /** @format date-time */
   scenario_recurrence_end?: string;
@@ -11861,13 +13001,11 @@ export interface Scenario {
   scenario_teams_users?: ScenarioTeamUser[];
   scenario_type?: string;
   scenario_type_affinity?: string;
-  scenario_uninstalled?: boolean;
   /** @format date-time */
   scenario_updated_at: string;
   scenario_users?: string[];
   /** @format int64 */
   scenario_users_number?: number;
-  scenario_version?: string;
 }
 
 export interface ScenarioAndInjectorContractsInputs {
@@ -11877,30 +13015,57 @@ export interface ScenarioAndInjectorContractsInputs {
   scenario_input: ScenarioInput;
 }
 
-export interface ScenarioAuthorCountOutput {
-  /** Author id (user or organization) */
-  author?: string;
-  /** Author display name */
-  author_name?: string;
-  /** Author type: user or organization */
-  author_type?: string;
-  /**
-   * Scenarios by this author under the filters
-   * @format int64
-   */
-  count?: number;
-}
-
 export interface ScenarioBulkProcessingInput {
   scenario_ids_to_ignore?: string[];
   scenario_ids_to_process?: string[];
   search_pagination_input?: SearchPaginationInput;
 }
 
+export interface ScenarioCatalogStateOutput {
+  scenario_catalog_state_last_update?: ScenarioRevisionOutput;
+  scenario_catalog_state_newer_version?: string;
+  scenario_catalog_state_revoked: boolean;
+}
+
 export interface ScenarioChallengesReader {
   scenario_challenges?: ChallengeInformation[];
   scenario_id?: string;
   scenario_information?: PublicScenario;
+}
+
+export interface ScenarioChangeOutput {
+  scenario_change_applied?: JsonNode;
+  scenario_change_editable: boolean;
+  scenario_change_element_kind: "SCENARIO" | "VARIABLES" | "INJECT";
+  scenario_change_field_key?: string;
+  scenario_change_field_kind?:
+    | "NAME"
+    | "DESCRIPTION"
+    | "SEVERITY"
+    | "CATEGORY"
+    | "TITLE"
+    | "CONTRACT"
+    | "DEPENDS_DURATION"
+    | "DEPENDS_ON"
+    | "ARGUMENT"
+    | "VARIABLE";
+  /** @minLength 1 */
+  scenario_change_id: string;
+  scenario_change_local?: JsonNode;
+  scenario_change_status:
+    | "TAKE_APPLIED"
+    | "KEEP_MINE"
+    | "CONFLICT"
+    | "ADDED"
+    | "REMOVED";
+  scenario_change_title?: string;
+}
+
+export interface ScenarioChangelogOutput {
+  /** @minLength 1 */
+  scenario_changelog: string;
+  /** @minLength 1 */
+  scenario_changelog_version: string;
 }
 
 export interface ScenarioIdsAndInjectorContractsInputs {
@@ -11937,6 +13102,17 @@ export interface ScenarioInput {
   scenario_tags?: string[];
 }
 
+export interface ScenarioLaunchCheckOutput {
+  launch_check_injects: InjectTargetsOutput[];
+  launch_check_missing_requirements: CatalogScenarioRequirementOutput[];
+  launch_check_revoked_injects: RevokedInjectOutput[];
+}
+
+export interface ScenarioLaunchOutput {
+  /** @minLength 1 */
+  simulation_id: string;
+}
+
 export interface ScenarioOutput {
   /** Lesson anonymized state of the scenario */
   lessonsAnonymized?: boolean;
@@ -11945,16 +13121,8 @@ export interface ScenarioOutput {
    * @format int64
    */
   scenario_all_users_number?: number;
-  /** Id of the scenario author (user or organization) */
-  scenario_author?: string;
-  /** Name of the scenario author: the user who made it or the publishing organization */
-  scenario_author_name?: string;
-  /** Type of the scenario author: user or organization */
-  scenario_author_type?: string;
   /** Whether the scenario is an autonomous (AI-driven) attack-path scenario */
   scenario_autonomous?: boolean;
-  /** Catalogue scenario this one was installed from */
-  scenario_catalog_id?: string;
   /** Category of the scenario */
   scenario_category?: string;
   /**
@@ -11983,11 +13151,6 @@ export interface ScenarioOutput {
   scenario_kill_chain_phases?: KillChainPhaseOutput[];
   /** Whether the lessons learned module is enabled for the scenario */
   scenario_lessons_enabled?: boolean;
-  /**
-   * From value of the scenario
-   * @minLength 1
-   */
-  scenario_mail_from: string;
   /** Sender display name of the scenario */
   scenario_mail_from_name?: string;
   /** @uniqueItems true */
@@ -12017,6 +13180,8 @@ export interface ScenarioOutput {
    * @format date-time
    */
   scenario_recurrence_start?: string;
+  /** User who last configured the scenario's recurrence */
+  scenario_scheduled_by_user?: UserSimple;
   /** Severity of the scenario */
   scenario_severity?: string;
   /** Subtitle of the scenario */
@@ -12037,10 +13202,21 @@ export interface ScenarioOutput {
    * @format int64
    */
   scenario_users_number?: number;
-  /** Installed catalogue version */
+  /** Catalogue version installed, empty for a scenario of the tenant */
   scenario_version?: string;
   /** Workflow ID associated with the scenario */
   scenario_workflow_id?: string;
+}
+
+export interface ScenarioPayloadVersionOutput {
+  payload_name?: string;
+  /** @minLength 1 */
+  payload_version: string;
+}
+
+export interface ScenarioReachabilityAssertionInput {
+  /** True to make the scenario a reachability assertion: only read-only injects may run on its schedule */
+  scenario_reachability_assertion?: boolean;
 }
 
 export interface ScenarioRecurrenceInput {
@@ -12052,18 +13228,16 @@ export interface ScenarioRecurrenceInput {
 }
 
 export interface ScenarioRevisionOutput {
-  scenario_revision_author?: string;
-  scenario_revision_catalog_version?: string;
+  /** @minLength 1 */
+  scenario_revision_catalog_version: string;
   /** @format date-time */
-  scenario_revision_created_at?: string;
-  scenario_revision_id?: string;
+  scenario_revision_created_at: string;
+  /** @minLength 1 */
+  scenario_revision_id: string;
   /** @format int32 */
-  scenario_revision_number?: number;
-  scenario_revision_reason?:
-    | "INSTALL"
-    | "UPDATE"
-    | "ROLLBACK"
-    | "PAYLOAD_VERSION_CHANGE";
+  scenario_revision_number: number;
+  scenario_revision_reason: "INSTALL" | "UPDATE" | "ROLLBACK";
+  scenario_revision_user?: string;
 }
 
 export interface ScenarioSimple {
@@ -12077,8 +13251,11 @@ export interface ScenarioStatistic {
   simulations_results_latest: SimulationsResultsLatest;
 }
 
-export interface ScenarioTargetsOutput {
-  injects: InjectPreview[];
+export interface ScenarioTargetsInput {
+  asset_group_ids?: string[];
+  asset_ids?: string[];
+  manual_targets?: string[];
+  team_ids?: string[];
 }
 
 export interface ScenarioTeamPlayersEnableInput {
@@ -12101,27 +13278,22 @@ export interface ScenarioTeamUserOutput {
 }
 
 export interface ScenarioUpdateInput {
-  choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED" | "EDIT">;
-  edits?: Record<string, JsonNode>;
-  local_hash?: string;
-  revision_id?: string;
-  version?: string;
+  scenario_update_choices?: Record<
+    string,
+    "KEEP_MINE" | "TAKE_APPLIED" | "EDIT"
+  >;
+  scenario_update_edits?: Record<string, string>;
+  /** @minLength 1 */
+  scenario_update_from_version: string;
 }
 
 export interface ScenarioUpdatePreviewOutput {
-  changes?: Change[];
-  conflicts?: string[];
-  current_version?: string;
-  elements?: Element[];
-  /** @format int32 */
-  last_revision?: number;
-  local_hash?: string;
-  payloads_to_install?: string[];
-  revoked_payloads?: string[];
-  scenario_id?: string;
-  target_revision_id?: string;
-  target_version?: string;
-  warnings?: string[];
+  scenario_update_changelogs: ScenarioChangelogOutput[];
+  scenario_update_changes: ScenarioChangeOutput[];
+  scenario_update_from_version: string;
+  scenario_update_lost_dependencies: string[];
+  scenario_update_payloads_to_install: ScenarioPayloadVersionOutput[];
+  scenario_update_revoked_payloads: ScenarioPayloadVersionOutput[];
 }
 
 export interface ScenarioUpdateTagsInput {
@@ -12131,6 +13303,23 @@ export interface ScenarioUpdateTagsInput {
 
 export interface ScenarioUpdateTeamsInput {
   scenario_teams?: string[];
+}
+
+export interface ScenarioVersionOutput {
+  /** @minLength 1 */
+  scenario_version: string;
+  scenario_version_changelog?: string;
+  scenario_version_current: boolean;
+  scenario_version_latest: boolean;
+  /** @format date-time */
+  scenario_version_published_at?: string;
+  scenario_version_status: "VERIFIED" | "DEPRECATED" | "REVOKED" | "UNLISTED";
+}
+
+export interface ScenarioVersionsOutput {
+  /** @format int64 */
+  scenario_simulations_count: number;
+  scenario_versions: ScenarioVersionOutput[];
 }
 
 /** An asset that is in scope (allowlisted and not denylisted) for a workflow. */
@@ -12196,7 +13385,8 @@ export interface ScopeVariable {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** @format date-time */
   scope_variable_updated_at?: string;
   scope_variable_value?: string;
@@ -12251,7 +13441,8 @@ export interface ScopeVariableInput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /**
    * Value of the variable.
    * @minLength 1
@@ -12304,7 +13495,8 @@ export interface ScopeVariableOutput {
     | "username"
     | "value"
     | "vulnerability_name"
-    | "vulnerability_status";
+    | "vulnerability_status"
+    | "weakness_name";
   /** Value of the variable. */
   scope_variable_value?: string;
 }
@@ -12412,6 +13604,7 @@ export interface SecurityPlatform {
     | "SAAS_APPLICATION"
     | "AI_TARGET"
     | "SECURITY_PLATFORM"
+    | "SOURCE_CODE"
     | "GENERIC_ASSET";
   asset_cloud_native_type?: string;
   asset_cloud_provider?:
@@ -12433,6 +13626,9 @@ export interface SecurityPlatform {
   asset_id: string;
   asset_internet_facing?: boolean;
   asset_ips?: string[];
+  /** @format date-time */
+  asset_last_seen?: string;
+  asset_last_seen_source?: string;
   asset_linked_person?: string;
   asset_mac_addresses?: string[];
   asset_markings?: string[];
@@ -12440,8 +13636,8 @@ export interface SecurityPlatform {
   /** @minLength 1 */
   asset_name: string;
   asset_seen_ip?: string;
-  /** Activity status derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
-  asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS";
+  /** Activity status: STALE when unseen past the tenant threshold, else derived from agents (ACTIVE / INACTIVE / AGENTLESS) */
+  asset_status?: "ACTIVE" | "INACTIVE" | "AGENTLESS" | "STALE";
   asset_subcategory?:
     | "SERVER"
     | "WORKSTATION"
@@ -12522,7 +13718,12 @@ export interface SecurityPlatform {
     | "EMAIL_SECURITY"
     | "LLM_FIREWALL"
     | "AI_GATEWAY"
-    | "VULNERABILITY_SCANNER";
+    | "VULNERABILITY_SCANNER"
+    | "CODE_REPOSITORY"
+    | "CI_CD_PIPELINE"
+    | "PACKAGE_REGISTRY"
+    | "SOFTWARE_PACKAGE"
+    | "CODE_OTHER";
   asset_tags?: string[];
   asset_type?: string;
   /** @format date-time */
@@ -12652,13 +13853,13 @@ export interface SessionOutput {
    * @format date-time
    */
   session_expires_at?: string;
-  /** Identifier of the session */
-  session_id?: string;
   /**
    * Last time the session was used
    * @format date-time
    */
   session_last_access_at?: string;
+  /** Reference of the session, accepted by the kill routes */
+  session_reference?: string;
   /** Identifier of the user owning the session */
   session_user_id?: string;
   /** Display name of the user owning the session, or their email */
@@ -12685,6 +13886,11 @@ export interface SettingsPlatformWhitemarkUpdateInput {
    * @minLength 1
    */
   platform_whitemark: string;
+}
+
+export interface SettingsRuntimeUpdateInput {
+  /** Runtime settings to store, by key (inject_execution_threshold_minutes, agent_max_simultaneous_jobs, agent_queue_threshold, agent_auto_update_enabled). A setting whose environment variable is set is refused */
+  settings: Record<string, any>;
 }
 
 export interface SettingsSessionsUpdateInput {
@@ -12719,14 +13925,14 @@ export interface SimulationDetails {
   /** @minLength 1 */
   exercise_id: string;
   exercise_kill_chain_phases?: KillChainPhase[];
+  /** User who launched this exercise, or who last scheduled it when created unattended */
+  exercise_launched_by_user?: UserSimple;
   exercise_lessons_anonymized?: boolean;
   /** @format int64 */
   exercise_lessons_answers_number?: number;
   exercise_lessons_enabled?: boolean;
   /** @format int64 */
   exercise_logs_number?: number;
-  /** @minLength 1 */
-  exercise_mail_from: string;
   exercise_mail_from_name?: string;
   exercise_mails_reply_to?: string[];
   exercise_main_focus?: string;
@@ -12855,10 +14061,17 @@ export interface SortObject {
   unsorted?: boolean;
 }
 
+/** Starter-pack dashboards restored and tenant defaults set back */
+export interface StarterPackDashboardsRestoreOutput {
+  /** Tenant default dashboard settings that were empty and are set back */
+  defaults_set: string[];
+  /** Names of the starter-pack dashboards that already existed */
+  existing_dashboards: string[];
+  /** Names of the dashboards created by this restore */
+  restored_dashboards: string[];
+}
+
 export interface StatusPayload {
-  ai_attack_category?: string;
-  ai_attack_content?: string;
-  ai_attack_engine?: string;
   dns_resolution_hostname?: string;
   executable_file?: StatusPayloadDocument;
   file_drop_file?: StatusPayloadDocument;
@@ -12869,18 +14082,14 @@ export interface StatusPayload {
   /** @format int32 */
   network_traffic_port_src: number;
   network_traffic_protocol: string;
-  payload_argument_values?: Record<string, string>;
   payload_arguments?: PayloadArgument[];
   payload_cleanup_executor?: string;
   payload_command_blocks?: PayloadCommandBlock[];
-  payload_content_hash?: string;
   payload_description?: string;
   payload_external_id?: string;
-  payload_id?: string;
   payload_name?: string;
   payload_prerequisites?: PayloadPrerequisite[];
   payload_type?: string;
-  payload_version?: string;
 }
 
 export interface StatusPayloadDocument {
@@ -12895,16 +14104,13 @@ export interface StatusPayloadOutput {
   executable_arch?: "x86_64" | "arm64" | "ALL_ARCHITECTURES";
   executable_file?: StatusPayloadDocument;
   file_drop_file?: StatusPayloadDocument;
-  payload_argument_values?: Record<string, string>;
   payload_arguments?: PayloadArgument[];
   payload_attack_patterns?: AttackPatternSimple[];
   payload_cleanup_executor?: string;
   payload_collector_type?: string;
   payload_command_blocks?: PayloadCommandBlock[];
-  payload_content_hash?: string;
   payload_description?: string;
   payload_external_id?: string;
-  payload_id?: string;
   payload_name?: string;
   payload_obfuscator?: string;
   /** @uniqueItems true */
@@ -12925,14 +14131,12 @@ export interface StatusPayloadOutput {
   /** @uniqueItems true */
   payload_tags?: string[];
   payload_type?: string;
-  payload_version?: string;
 }
 
 export interface Step {
   listened?: boolean;
   /** Action executed by the step */
   step_action_class: "INJECT_EXECUTION";
-  step_catalog_id?: string;
   /** Condition evaluated to determine whether the step is executed */
   step_condition_executed?: string;
   step_condition_key_types?: (
@@ -12972,6 +14176,7 @@ export interface Step {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   step_conditions?: Condition[];
   /**
@@ -13052,6 +14257,7 @@ export interface StepOutput {
     | "value"
     | "vulnerability_name"
     | "vulnerability_status"
+    | "weakness_name"
   )[];
   /** @format date-time */
   step_created_at?: string;
@@ -13161,11 +14367,6 @@ export interface TagUpdateInput {
    * @minLength 1
    */
   tag_name: string;
-}
-
-export interface TargetLabel {
-  kind: string;
-  label: string;
 }
 
 export interface TargetSimple {
@@ -13363,6 +14564,14 @@ export interface TeamTarget {
     | "SUCCESS";
   /** @minLength 1 */
   target_id: string;
+  target_logging_status?:
+    | "FAILED"
+    | "PENDING"
+    | "PARTIAL"
+    | "UNKNOWN"
+    | "SUCCESS";
+  /** @uniqueItems true */
+  target_markings?: string[];
   target_name?: string;
   target_prevention_status?:
     | "FAILED"
@@ -13403,7 +14612,24 @@ export interface TenantGroupCreateInput {
   group_name: string;
 }
 
+export interface TenantGroupGrantOutput {
+  grant_group?: string;
+  /** @minLength 1 */
+  grant_id: string;
+  grant_name: "OBSERVER" | "PLANNER" | "LAUNCHER";
+  grant_resource?: string;
+  grant_resource_type?:
+    | "SCENARIO"
+    | "SIMULATION"
+    | "ATOMIC_TESTING"
+    | "AUTONOMOUS_RUN"
+    | "THREAT_ARSENAL"
+    | "PAYLOAD"
+    | "UNKNOWN";
+}
+
 export interface TenantGroupMarkingsOutput {
+  group_auto_new_marking?: boolean;
   /**
    * Group Id
    * @minLength 1
@@ -13419,6 +14645,21 @@ export interface TenantGroupMarkingsOutput {
    * @minLength 1
    */
   group_name: string;
+}
+
+export interface TenantGroupOutput {
+  group_auto_new_marking?: boolean;
+  group_default_user_assign?: boolean;
+  group_description?: string;
+  group_grants?: TenantGroupGrantOutput[];
+  /** @minLength 1 */
+  group_id: string;
+  /** @uniqueItems true */
+  group_markings?: string[];
+  /** @minLength 1 */
+  group_name: string;
+  group_roles?: string[];
+  group_users?: string[];
 }
 
 export interface TenantInput {
@@ -13449,6 +14690,8 @@ export interface TenantSettingsOutput {
   platform_simulation_dashboard?: string;
   /** @minLength 1 */
   platform_theme: string;
+  xtm_opencrq_enable?: boolean;
+  xtm_opencrq_url?: string;
   xtm_opencti_enable?: boolean;
   xtm_opencti_url?: string;
 }
@@ -13545,12 +14788,25 @@ export interface ThreatArsenalAction {
    * @uniqueItems true
    */
   action_domains_ids: string[];
+  /**
+   * Id the action's grants target: its payload identity, else the contract
+   * @minLength 1
+   */
+  action_grant_resource_id: string;
   /** Injector type */
   action_injector_type?: string;
   /** Labels */
   action_labels?: Record<string, string>;
   /** Payload attached */
   action_payload?: PayloadSimple;
+  /** The attached payload is a customized copy of a Filigran payload */
+  action_payload_customized?: boolean;
+  /** The attached payload comes from the Filigran catalogue */
+  action_payload_managed?: boolean;
+  /** The attached payload version is revoked in the tenant */
+  action_payload_revoked?: boolean;
+  /** Version of the attached payload */
+  action_payload_version?: string;
   /** Platforms */
   action_platforms?: (
     | "Linux"
@@ -13564,20 +14820,11 @@ export interface ThreatArsenalAction {
     | "Internal"
     | "Unknown"
   )[];
-  /** Action of the version this save replaced, when it created a version */
-  action_previous_version_id?: string;
-  /**
-   * Injects and chained steps still on the previous version
-   * @format int32
-   */
-  action_previous_version_usages?: number;
   /**
    * Tags Ids
    * @uniqueItems true
    */
   action_tags_ids?: string[];
-  /** Whether the action targets teams (players) rather than assets */
-  action_targets_teams?: boolean;
   /** Injector contract external Id */
   injector_contract_external_id?: string;
   injector_contract_has_full_details?: boolean;
@@ -13610,6 +14857,7 @@ export interface ThreatArsenalActionCreateInput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   /** Optional map of technical expectation type to the security platform types expected to fulfil it (e.g. {"DETECTION": ["EDR","XDR"], "PREVENTION": ["EDR"]}). Empty or absent for a given type means any security platform. */
@@ -13650,7 +14898,7 @@ export interface ThreatArsenalActionCreateInput {
   )[];
   action_prerequisites?: PayloadPrerequisite[];
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   action_tags?: string[];
   /** @minLength 1 */
   action_type: string;
@@ -13698,6 +14946,7 @@ export interface ThreatArsenalActionFullOutput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   /** Security platform types expected to fulfil each predefined technical expectation (empty or absent = any security platform) */
@@ -13725,6 +14974,8 @@ export interface ThreatArsenalActionFullOutput {
   action_id: string;
   /** Action display name */
   action_labels: Record<string, string>;
+  /** @format date-time */
+  action_last_edited_at?: string;
   /** Id of the user who last modified the action payload */
   action_last_modified_by?: string;
   /** Display name of the user who last modified the action payload */
@@ -13733,12 +14984,10 @@ export interface ThreatArsenalActionFullOutput {
    * Parsers used to process action outputs
    * @uniqueItems true
    */
-  action_output_parsers?: OutputParser[];
+  action_output_parsers?: OutputParserSimple[];
   /** Id of the payload version the action runs, null for payload-less actions */
   action_payload_id?: string;
   /** Number of the payload version the action runs (e.g. 1.2.0) */
-  /** Format: date-time */
-  action_last_edited_at?: string;
   action_payload_version?: string;
   /** Supported endpoint platforms for this action */
   action_platforms?: (
@@ -13777,6 +15026,7 @@ export interface ThreatArsenalActionFullOutput {
     | "delegation"
     | "sid"
     | "vulnerability"
+    | "weakness"
     | "account_with_password_not_required"
     | "asreproastable_account"
     | "kerberoastable_account"
@@ -13785,7 +15035,7 @@ export interface ThreatArsenalActionFullOutput {
   /** Action source origin */
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   /** Current action lifecycle status */
-  action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED" | "REVOKED";
+  action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   /** Tags attached to the action */
   action_tags?: string[];
   /** Action implementation type */
@@ -13812,6 +15062,10 @@ export interface ThreatArsenalActionIdOutput {
   action_id: string;
 }
 
+export interface ThreatArsenalActionIdsInput {
+  action_ids: string[];
+}
+
 export interface ThreatArsenalActionUpdateInput {
   action_arguments?: PayloadArgument[];
   action_attack_patterns?: string[];
@@ -13829,6 +15083,7 @@ export interface ThreatArsenalActionUpdateInput {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY"
   )[];
   /** Optional map of technical expectation type to the security platform types expected to fulfil it (e.g. {"DETECTION": ["EDR","XDR"], "PREVENTION": ["EDR"]}). Empty or absent for a given type means any security platform. */
@@ -13875,7 +15130,6 @@ export interface ThreatArsenalActionUpdateInput {
   file_drop_file?: string;
 }
 
-/** An atomic testing, scenario or simulation using the payload of an action. */
 export interface ThreatArsenalActionUsageItem {
   /** Identifier */
   id: string;
@@ -13955,10 +15209,35 @@ export interface ThreatArsenalActionWithContentOutput {
   injector_contract_updated_at: string;
 }
 
-/**
- * Body of the 409 answer to an action update sent with check_approval_impact: the edit would send
- * the approved payload back to pending while it is used. Nothing was saved.
- */
+export interface ThreatArsenalApprovalDecisionOutput {
+  /** Action of the decided version */
+  action_id: string;
+  /** The decision, as recorded in the approval history */
+  action_approval_latest?: PayloadApprovalOutput;
+  /** Approval status of the version after the decision */
+  action_approval_status?: "PENDING" | "APPROVED" | "REJECTED" | "SUPERSEDED";
+  /** Id of the decided payload version */
+  action_payload_id?: string;
+  /** Number of the decided payload version (e.g. 1.2.0) */
+  action_payload_version?: string;
+  /** After an approval: the action of the approved version this one replaces, still run by injects the approver may move to it */
+  action_previous_version_id?: string;
+  /**
+   * After an approval: scenario injects, atomic tests and chained steps still on the replaced version
+   * @format int32
+   */
+  action_previous_version_usages?: number;
+}
+
+export interface ThreatArsenalApproveInput {
+  /**
+   * Optional comment recorded in the approval history
+   * @minLength 0
+   * @maxLength 2000
+   */
+  approval_comment?: string;
+}
+
 export interface ThreatArsenalBulkDeleteOutput {
   /**
    * Number of actions that were actually deleted
@@ -13986,6 +15265,7 @@ export interface ThreatArsenalExpectationDetail {
     | "MANUAL"
     | "PREVENTION"
     | "DETECTION"
+    | "LOGGING"
     | "VULNERABILITY";
 }
 
@@ -13997,6 +15277,31 @@ export interface ThreatArsenalFacetCountsOutput {
   /** Number of contracts per payload status under the current filters */
   statuses?: Record<string, number>;
 }
+
+export interface ThreatArsenalRejectInput {
+  /**
+   * Reason of the rejection, kept in the history and sent with the notification
+   * @minLength 0
+   * @maxLength 2000
+   */
+  approval_reason: string;
+}
+
+export interface ThreatArsenalReopenInput {
+  /**
+   * Optional note recorded in the approval history
+   * @minLength 0
+   * @maxLength 2000
+   */
+  approval_comment?: string;
+}
+
+export type TimeBasedScenarioInstallInput = CatalogScenarioInstallInput & {
+  asset_group_ids?: string[];
+  asset_ids?: string[];
+  manual_targets?: string[];
+  team_ids?: string[];
+};
 
 export interface Token {
   listened?: boolean;
@@ -14120,7 +15425,6 @@ export interface User {
   user_phone2?: string;
   listened?: boolean;
   team_exercises_users?: string[];
-  unscopedGroups?: Group[];
   /** True if the user is admin */
   user_admin?: boolean;
   /** @uniqueItems true */
@@ -14161,6 +15465,7 @@ export interface User {
     | "ACCESS_DOCUMENTS"
     | "MANAGE_DOCUMENTS"
     | "DELETE_DOCUMENTS"
+    | "RESOLVE_INJECT_DOCUMENT"
     | "ACCESS_CHANNELS"
     | "MANAGE_CHANNELS"
     | "DELETE_CHANNELS"
@@ -14194,8 +15499,7 @@ export interface User {
     | "ACCESS_MARKING_DEFINITION"
     | "MANAGE_MARKING_DEFINITION"
     | "DELETE_MARKING_DEFINITION"
-    | "ASSIGN_MARKING"
-    | "DELETE_MARKING_ASSIGNMENT"
+    | "MANAGE_MARKING_ASSIGNMENT"
     | "ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES"
     | "MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES"
     | "DELETE_PLATFORM_USERS_GROUPS_AND_ROLES"
@@ -14223,7 +15527,7 @@ export interface User {
   user_email: string;
   /** First name of the user */
   user_firstname?: string;
-  user_grants?: Record<string, string>;
+  user_grants?: Record<string, UserGrant>;
   /** Gravatar of the user */
   user_gravatar?: string;
   user_groups?: string[];
@@ -14275,6 +15579,18 @@ export interface User {
   user_updated_at: string;
 }
 
+export interface UserGrant {
+  grant: "OBSERVER" | "PLANNER" | "LAUNCHER";
+  type:
+    | "SCENARIO"
+    | "SIMULATION"
+    | "ATOMIC_TESTING"
+    | "AUTONOMOUS_RUN"
+    | "THREAT_ARSENAL"
+    | "PAYLOAD"
+    | "UNKNOWN";
+}
+
 export interface UserInput {
   /** @pattern ^$|^\+[\d\s\-.()]+$ */
   user_phone2?: string;
@@ -14314,6 +15630,13 @@ export interface UserOutput {
   /** @uniqueItems true */
   user_tags?: string[];
   user_tenants?: UserTenantOutput[];
+}
+
+export interface UserSimple {
+  user_email?: string;
+  /** @minLength 1 */
+  user_id: string;
+  user_name?: string;
 }
 
 export interface UserTenantOutput {
@@ -14380,44 +15703,34 @@ export interface VariableInput {
   variable_value?: string;
 }
 
-export interface VariantOutput {
-  base_action_id?: string;
-  base_external_id?: string;
-  base_payload_id?: string;
-  base_values?: Record<string, JsonNode>;
-  base_version?: string;
-  conflict_target_version?: string;
-  current_values?: Record<string, JsonNode>;
-  identity_id?: string;
-  newer_base_payload_id?: string;
-  newer_base_version?: string;
-  variant_action_id?: string;
-  variant_customizable_fields?: string[];
-  variant_overrides?: Record<string, any>;
-  variant_payload_id?: string;
-  variant_version?: string;
-}
-
-export interface VariantSaveOutput {
-  action?: ThreatArsenalAction;
-  new_version?: boolean;
-  previous_action_id?: string;
-  /** @format int32 */
-  previous_version_usages?: number;
-}
-
-export interface Version {
-  changelog?: string;
-  is_current?: boolean;
-  is_latest?: boolean;
-  /** @format date-time */
-  published_at?: string;
-  scenario_id?: string;
-  /** @format int32 */
-  simulation_count?: number;
-  status?: string;
-  /** @minLength 1 */
-  version: string;
+/** A product affected by a vulnerability and the affected version range */
+export interface VulnerabilityAffectedProductInput {
+  /**
+   * CPE 2.3 match criteria
+   * @example "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*"
+   */
+  cpe?: string;
+  /**
+   * Product, as written in the CPE criteria
+   * @example "chrome"
+   */
+  product?: string;
+  /**
+   * Vendor, as written in the CPE criteria
+   * @example "google"
+   */
+  vendor?: string;
+  /**
+   * First fixed version: versions below it are affected
+   * @example "1.2.3"
+   */
+  version_end_excluding?: string;
+  /** Last affected version, included */
+  version_end_including?: string;
+  /** Lower bound of the affected versions, excluded */
+  version_start_excluding?: string;
+  /** First affected version, included */
+  version_start_including?: string;
 }
 
 export interface VulnerabilityBulkInsertInput {
@@ -14439,6 +15752,8 @@ export interface VulnerabilityCreateInput {
    * @example 7.5
    */
   vulnerability_cvss_v31: number;
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -14532,6 +15847,8 @@ export interface VulnerabilityOutput {
    * @example 7.8
    */
   vulnerability_cvss_v31: number;
+  /** Affected products and version ranges */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * CISA required action due date
    * @format date-time
@@ -14603,6 +15920,8 @@ export interface VulnerabilitySimple {
 
 /** Payload to update a vulnerability */
 export interface VulnerabilityUpdateInput {
+  /** Affected products and version ranges (NVD configurations). Absent: the stored ones are kept; empty: they are cleared */
+  vulnerability_affected_products?: VulnerabilityAffectedProductInput[];
   /**
    * Date when action is due by CISA
    * @format date-time
@@ -14989,6 +16308,13 @@ export interface WorkflowScopeRuleOutput {
   workflow_scope_rule_value_label?: string;
 }
 
+export interface XtmComposerConnectivityInput {
+  /** The container image XTM Composer runs from */
+  image?: string;
+  /** The XTM Composer version */
+  version?: string;
+}
+
 export interface XtmComposerInstanceOutput {
   /**
    * Connector image
@@ -15030,8 +16356,12 @@ export interface XtmComposerOutput {
    * @minLength 1
    */
   xtm_composer_id: string;
+  /** The container image XTM Composer reported, empty when it reported none */
+  xtm_composer_image?: string;
+  /** The version XTM Composer reported, 'unknown' when it reported none */
+  xtm_composer_reported_version?: string;
   /**
-   * XTM Composer Version
+   * The OpenAEV version XTM Composer registered against
    * @minLength 1
    */
   xtm_composer_version: string;
@@ -15043,6 +16373,8 @@ export interface XtmComposerRegisterInput {
    * @minLength 1
    */
   id: string;
+  /** The container image XTM Composer runs from, optional */
+  image?: string;
   /**
    * The XTM Composer Name
    * @minLength 1
@@ -15053,11 +16385,19 @@ export interface XtmComposerRegisterInput {
    * @minLength 1
    */
   public_key: string;
+  /** The XTM Composer version, optional: an XTM Composer that sends none is recorded as 'unknown' */
+  version?: string;
 }
 
 export interface XtmComposerUpdateStatusInput {
   /** The connector instance current status */
   connector_instance_current_status: "started" | "stopped";
+}
+
+export interface XtmConnectionOutput {
+  xtm_connection_connected?: boolean;
+  xtm_connection_product?: string;
+  xtm_connection_url?: string;
 }
 
 export interface XtmHubContactUsInput {
@@ -15069,6 +16409,8 @@ export interface XtmHubContactUsInput {
 }
 
 export interface XtmHubRegisterInput {
+  /** The name of the XTM Hub organization the platform is registered in */
+  organization_name?: string;
   /**
    * The registration token
    * @minLength 1
@@ -15077,11 +16419,13 @@ export interface XtmHubRegisterInput {
 }
 
 export interface XtmHubRegistrationOutput {
+  tenant_xtmhub_registration_commercial_model?: "SAAS" | "OTHER";
   /** @format date-time */
   tenant_xtmhub_registration_date?: string;
   tenant_xtmhub_registration_id?: string;
   /** @format date-time */
   tenant_xtmhub_registration_last_connectivity_check?: string;
+  tenant_xtmhub_registration_organization_name?: string;
   tenant_xtmhub_registration_status?:
     | "REGISTERED"
     | "UNREGISTERED"
@@ -15089,4 +16433,58 @@ export interface XtmHubRegistrationOutput {
   tenant_xtmhub_registration_token?: string;
   tenant_xtmhub_registration_user_id?: string;
   tenant_xtmhub_registration_user_name?: string;
+}
+
+export interface XtmPeerTokenInput {
+  /**
+   * The consumer product; only opencrq is accepted today, under the email opencrq@xtm.<product>.filigran.io
+   * @minLength 0
+   * @maxLength 64
+   */
+  consumer: string;
+  /**
+   * The email identifying the service account
+   * @minLength 0
+   * @maxLength 320
+   */
+  email: string;
+  /**
+   * The display name of the service account
+   * @minLength 0
+   * @maxLength 200
+   */
+  name: string;
+  /**
+   * The name of the token, rotated at every call
+   * @minLength 0
+   * @maxLength 200
+   */
+  token_name: string;
+}
+
+export interface XtmPeerTokenOutput {
+  email?: string;
+  name?: string;
+  token?: string;
+  token_name?: string;
+  user_id?: string;
+}
+
+export interface XtmPeerTokenRevokeInput {
+  /**
+   * The email identifying the service account
+   * @minLength 0
+   * @maxLength 320
+   */
+  email: string;
+  /**
+   * The name of the token to revoke
+   * @minLength 0
+   * @maxLength 200
+   */
+  token_name: string;
+}
+
+export interface XtmPeerTokenRevokeOutput {
+  revoked?: boolean;
 }

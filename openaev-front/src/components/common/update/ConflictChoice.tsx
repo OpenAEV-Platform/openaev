@@ -1,76 +1,59 @@
-import { Text } from '@filigran/design-system';
-import { CheckCircleOutlined, RadioButtonUncheckedOutlined } from '@mui/icons-material';
-import { type ReactNode } from 'react';
+import { Radio, RadioGroup, Text } from '@filigran/design-system';
+import { useTheme } from '@mui/material/styles';
+import { type ReactNode, useId } from 'react';
 
-export type ConflictSide = 'theirs' | 'mine';
+import { type ScenarioUpdateInput } from '../../../utils/api-types';
+
+// How the user settles a conflict, for a payload or a scenario: the server's own names.
+export type MergeChoice = NonNullable<ScenarioUpdateInput['scenario_update_choices']>[string];
+export type ConflictSide = Exclude<MergeChoice, 'EDIT'>;
 
 interface Props {
   title: ReactNode;
-  theirsLabel: ReactNode;
-  mineLabel: ReactNode;
-  theirs: ReactNode;
-  mine: ReactNode;
-  selected?: ConflictSide;
+  appliedLabel: string;
+  localLabel: string;
+  applied: ReactNode;
+  local: ReactNode;
+  selected?: MergeChoice;
   onSelect: (side: ConflictSide) => void;
-  // Under the two sides, e.g. a third way out.
-  footer?: ReactNode;
 }
 
-// One conflict of an update: both versions side by side, a click keeps one.
-const ConflictChoice = ({ title, theirsLabel, mineLabel, theirs, mine, selected, onSelect, footer }: Props) => {
-  const side = (value: ConflictSide, label: ReactNode, content: ReactNode) => {
-    const active = selected === value;
-    return (
-      <button
-        type="button"
-        aria-pressed={active}
-        onClick={() => onSelect(value)}
-        style={{
-          all: 'unset',
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-          padding: 12,
-          minWidth: 0,
-          cursor: 'pointer',
-          borderRadius: 4,
-          border: `1px solid ${active ? 'var(--color-filigran-brand-primary)' : 'var(--border-elevation-subtle-soft)'}`,
-        }}
-      >
-        <span style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-        }}
-        >
-          {active
-            ? <CheckCircleOutlined fontSize="small" style={{ color: 'var(--color-filigran-brand-primary)' }} />
-            : <RadioButtonUncheckedOutlined fontSize="small" style={{ color: 'var(--text-default-secondary)' }} />}
-          <Text variant="content-base">{label}</Text>
-        </span>
-        {content}
-      </button>
-    );
-  };
+// One conflict of an update: both values side by side, one to keep.
+const ConflictChoice = ({ title, appliedLabel, localLabel, applied, local, selected, onSelect }: Props) => {
+  const titleId = useId();
+  const theme = useTheme();
+  const side = (value: ConflictSide, label: string, content: ReactNode) => (
+    <div style={{
+      minWidth: 0,
+      padding: theme.spacing(1.5),
+      borderRadius: 'var(--radius-sm)',
+      border: `1px solid ${selected === value ? 'var(--color-filigran-brand-primary)' : 'var(--border-elevation-subtle-soft)'}`,
+    }}
+    >
+      <Radio value={value} label={label} description={content} />
+    </div>
+  );
   return (
     <div style={{
       display: 'flex',
       flexDirection: 'column',
-      gap: 8,
+      gap: theme.spacing(1),
     }}
     >
-      <Text variant="title-xs">{title}</Text>
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-        gap: 12,
-      }}
+      <Text variant="content-base-medium" id={titleId}>{title}</Text>
+      <RadioGroup
+        aria-labelledby={titleId}
+        value={selected ?? ''}
+        onValueChange={value => onSelect(value as ConflictSide)}
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gap: theme.spacing(1.5),
+        }}
       >
-        {side('theirs', theirsLabel, theirs)}
-        {side('mine', mineLabel, mine)}
-      </div>
-      {footer}
+        {side('TAKE_APPLIED', appliedLabel, applied)}
+        {side('KEEP_MINE', localLabel, local)}
+      </RadioGroup>
     </div>
   );
 };

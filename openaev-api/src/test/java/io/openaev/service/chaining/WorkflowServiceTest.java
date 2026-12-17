@@ -11,7 +11,6 @@ import io.openaev.api.chaining.dto.ConditionCreateInput;
 import io.openaev.api.chaining.dto.ScopeVariableInput;
 import io.openaev.api.chaining.dto.WorkflowConfigurationInput;
 import io.openaev.api.chaining.dto.WorkflowScopeRuleInput;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
@@ -23,6 +22,7 @@ import io.openaev.rest.exception.WorkflowNotEditableException;
 import io.openaev.rest.inject.form.InjectInput;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
+import io.openaev.service.FaithfulCopyTransaction;
 import io.openaev.service.LessonsService;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
 import io.openaev.telemetry.metric_collectors.ChainingSafetyPolicyMetricCollector;
@@ -45,7 +45,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
-import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -66,6 +65,7 @@ class WorkflowServiceTest {
   @Mock private StepDelayQueueService stepDelayQueueService;
   @Mock private ScopeSnapshotService scopeSnapshotService;
   @Mock private ScopeService scopeService;
+  @Mock private FaithfulCopyTransaction faithfulCopy;
   @Mock private LessonsService lessonsService;
   @Mock private WorkflowStateService workflowStateService;
   @Mock private WorkflowStateStore workflowStateStore;
@@ -76,6 +76,7 @@ class WorkflowServiceTest {
   @Mock private InjectService injectService;
   @Mock private InjectStatusService injectStatusService;
   @Mock private AttackPathExecutionIngestionService attackPathExecutionIngestionService;
+  @Mock private io.openaev.service.NotificationEventService notificationEventService;
 
   private WorkflowService workflowService;
   private WorkflowEndService workflowEndService;
@@ -94,7 +95,8 @@ class WorkflowServiceTest {
             scopeSnapshotService,
             assetAgentJobRepository,
             workflowStateStore,
-            attackPathExecutionIngestionService);
+            attackPathExecutionIngestionService,
+            notificationEventService);
 
     workflowService =
         new WorkflowService(
@@ -104,6 +106,7 @@ class WorkflowServiceTest {
             stepDelayQueueService,
             scopeSnapshotService,
             scopeService,
+            faithfulCopy,
             lessonsService,
             workflowRepository,
             workflowScopeRuleRepository,
@@ -116,6 +119,15 @@ class WorkflowServiceTest {
             scopeMetricCollector,
             chainingSafetyPolicyMetricCollector,
             resultsMetricCollector);
+  }
+
+  /** The scope resolution a tenant workflow hands to the system-clearance door runs as given. */
+  @SuppressWarnings("unchecked")
+  private void stubScopeResolutionRunsInline() {
+    when(faithfulCopy.readIds(any(), any()))
+        .thenAnswer(
+            invocation ->
+                ((java.util.function.Supplier<List<String>>) invocation.getArgument(1)).get());
   }
 
   // ========================================================================
@@ -998,6 +1010,149 @@ class WorkflowServiceTest {
       verify(stepService).syncScopeAssetsOnStepTemplates(workflow, List.of("asset-123"));
     }
 
+    private WorkflowScopeRule assetRuleOn(String ruleId, String assetId) {
+      return WorkflowScopeRule.builder()
+          .id(ruleId)
+          .selectedMode(ScopeRuleSelectedMode.ALLOWLIST)
+          .ruleSource(ScopeRuleSource.ASSET)
+          .valueType(ScopeRuleValueType.ASSET_ID)
+          .ruleValue(assetId)
+          .build();
+    }
+
+    @Test
+    @DisplayName("should keep the rule of an asset the writer cannot see when the list is saved")
+    void given_ruleOnHiddenAsset_should_keepItWhenTheListIsSaved() {
+      // Arrange: the read dropped the red rule, so the saved list holds only the green one
+      String workflowId = UUID.randomUUID().toString();
+      WorkflowScopeRule green = assetRuleOn("rule-green", "green-asset");
+      WorkflowScopeRule red = assetRuleOn("rule-red", "red-asset");
+      WorkflowScopeRule gone = assetRuleOn("rule-gone", "gone-asset");
+      Workflow workflow =
+          Workflow.builder()
+              .id(workflowId)
+              .status(WorkflowStatus.TEMPLATE)
+              .version(0)
+              .workflowScopeRules(new ArrayList<>(List.of(green, red, gone)))
+              .build();
+      WorkflowConfigurationInput input = new WorkflowConfigurationInput();
+      input.setWorkflowScopeRules(
+          List.of(
+              WorkflowScopeRuleInput.builder()
+                  .id("rule-green")
+                  .selectedMode(ScopeRuleSelectedMode.ALLOWLIST)
+                  .ruleSource(ScopeRuleSource.ASSET)
+                  .ruleValue("green-asset")
+                  .build()));
+      when(workflowRepository.findByIdAndStatus(workflowId, WorkflowStatus.TEMPLATE))
+          .thenReturn(Optional.of(workflow));
+      when(workflowRepository.save(any(Workflow.class))).thenAnswer(i -> i.getArgument(0));
+      when(scopeSnapshotService.hiddenAssetIds(any(), any())).thenReturn(Set.of("red-asset"));
+
+      // Act
+      Workflow result = workflowService.updateWorkflowConfiguration(workflowId, input);
+
+      // Assert
+      assertEquals(
+          List.of("rule-green", "rule-red"),
+          result.getWorkflowScopeRules().stream().map(WorkflowScopeRule::getId).toList(),
+          "the hidden rule survives, a visible rule absent from the list is removed");
+    }
+
+    @Test
+    @DisplayName("should keep the rules of hidden assets when the writer empties the list")
+    void given_emptiedList_should_keepTheRulesOnHiddenAssets() {
+      // Arrange
+      String workflowId = UUID.randomUUID().toString();
+      WorkflowScopeRule green = assetRuleOn("rule-green", "green-asset");
+      WorkflowScopeRule red = assetRuleOn("rule-red", "red-asset");
+      Workflow workflow =
+          Workflow.builder()
+              .id(workflowId)
+              .status(WorkflowStatus.TEMPLATE)
+              .version(0)
+              .workflowScopeRules(new ArrayList<>(List.of(green, red)))
+              .build();
+      WorkflowConfigurationInput input = new WorkflowConfigurationInput();
+      input.setWorkflowScopeRules(List.of());
+      when(workflowRepository.findByIdAndStatus(workflowId, WorkflowStatus.TEMPLATE))
+          .thenReturn(Optional.of(workflow));
+      when(workflowRepository.save(any(Workflow.class))).thenAnswer(i -> i.getArgument(0));
+      when(scopeSnapshotService.hiddenAssetIds(any(), any())).thenReturn(Set.of("red-asset"));
+
+      // Act
+      Workflow result = workflowService.updateWorkflowConfiguration(workflowId, input);
+
+      // Assert
+      assertEquals(
+          List.of("rule-red"),
+          result.getWorkflowScopeRules().stream().map(WorkflowScopeRule::getId).toList());
+    }
+
+    @Test
+    @DisplayName("should not let an input rewrite a rule on a hidden asset through its id")
+    void given_inputWithTheIdOfAHiddenRule_should_notRewriteIt() {
+      // Arrange
+      String workflowId = UUID.randomUUID().toString();
+      WorkflowScopeRule red = assetRuleOn("rule-red", "red-asset");
+      Workflow workflow =
+          Workflow.builder()
+              .id(workflowId)
+              .status(WorkflowStatus.TEMPLATE)
+              .version(0)
+              .workflowScopeRules(new ArrayList<>(List.of(red)))
+              .build();
+      WorkflowConfigurationInput input = new WorkflowConfigurationInput();
+      input.setWorkflowScopeRules(
+          List.of(
+              WorkflowScopeRuleInput.builder()
+                  .id("rule-red")
+                  .selectedMode(ScopeRuleSelectedMode.DENYLIST)
+                  .ruleSource(ScopeRuleSource.ASSET)
+                  .ruleValue("other-asset")
+                  .build()));
+      when(workflowRepository.findByIdAndStatus(workflowId, WorkflowStatus.TEMPLATE))
+          .thenReturn(Optional.of(workflow));
+      when(workflowRepository.save(any(Workflow.class))).thenAnswer(i -> i.getArgument(0));
+      when(scopeSnapshotService.hiddenAssetIds(any(), any())).thenReturn(Set.of("red-asset"));
+
+      // Act
+      workflowService.updateWorkflowConfiguration(workflowId, input);
+
+      // Assert
+      assertEquals("red-asset", red.getRuleValue());
+      assertEquals(ScopeRuleSelectedMode.ALLOWLIST, red.getSelectedMode());
+    }
+
+    @Test
+    @DisplayName("should realign the templates from the saved scope at the system clearance")
+    void given_tenantWorkflow_should_realignFromTheScopeResolvedAtSystemClearance() {
+      // Arrange
+      String workflowId = UUID.randomUUID().toString();
+      Workflow workflow =
+          Workflow.builder()
+              .id(workflowId)
+              .tenant(new Tenant("tenant-1"))
+              .status(WorkflowStatus.TEMPLATE)
+              .version(0)
+              .build();
+      WorkflowConfigurationInput input = new WorkflowConfigurationInput();
+      input.setWorkflowScopeRules(WorkflowFixture.getDefaultWorkflowScopeRuleInputList());
+      Asset inScope = new Asset();
+      inScope.setId("asset-123");
+      when(workflowRepository.findByIdAndStatus(workflowId, WorkflowStatus.TEMPLATE))
+          .thenReturn(Optional.of(workflow));
+      when(workflowRepository.save(any(Workflow.class))).thenAnswer(i -> i.getArgument(0));
+      when(scopeService.getValidAssets(workflowId)).thenReturn(List.of(inScope));
+      stubScopeResolutionRunsInline();
+
+      // Act
+      workflowService.updateWorkflowConfiguration(workflowId, input);
+
+      // Assert: the templates follow the scope, not the assets they carried before
+      verify(stepService).syncScopeAssetsOnStepTemplates(workflow, List.of("asset-123"));
+    }
+
     @Test
     @DisplayName("should not realign step templates when no scope rule changed")
     void given_unchangedScopeRules_should_notRealignStepTemplates() {
@@ -1177,6 +1332,54 @@ class WorkflowServiceTest {
       // Assert
       verify(workflowRepository).flush();
       verify(stepService).syncScopeAssetsOnStepTemplates(template, List.of("asset-1"));
+    }
+
+    @Test
+    @DisplayName(
+        "cleanScopeRulesSimulation should keep the rule of an asset hidden from the caller")
+    void cleanScopeRulesSimulation_should_keepRule_whenAssetExistsButIsHidden() {
+      // Arrange
+      Workflow template =
+          Workflow.builder()
+              .id("wf-template")
+              .status(WorkflowStatus.TEMPLATE)
+              .version(0)
+              .simulation(new Exercise())
+              .tenant(new Tenant("tenant-1"))
+              .build();
+      WorkflowScopeRule hiddenRule =
+          WorkflowScopeRule.builder()
+              .id("rule-red")
+              .selectedMode(ScopeRuleSelectedMode.ALLOWLIST)
+              .ruleSource(ScopeRuleSource.ASSET)
+              .ruleValue("asset-red")
+              .workflow(template)
+              .build();
+      WorkflowScopeRule ghostRule =
+          WorkflowScopeRule.builder()
+              .id("rule-ghost")
+              .selectedMode(ScopeRuleSelectedMode.ALLOWLIST)
+              .ruleSource(ScopeRuleSource.ASSET)
+              .ruleValue("asset-ghost")
+              .workflow(template)
+              .build();
+      template.getWorkflowScopeRules().addAll(List.of(hiddenRule, ghostRule));
+
+      when(workflowRepository.findBySimulation_IdAndStatus("sim-1", WorkflowStatus.TEMPLATE))
+          .thenReturn(template);
+      // Both read as "not found" in the caller's scope; only the first one still exists.
+      when(scopeSnapshotService.buildCurrentSnapshot(hiddenRule)).thenReturn(null);
+      when(scopeSnapshotService.buildCurrentSnapshot(ghostRule)).thenReturn(null);
+      when(scopeSnapshotService.hiddenAssetIds(any(), any())).thenReturn(Set.of("asset-red"));
+      when(workflowRepository.save(any(Workflow.class))).thenAnswer(i -> i.getArgument(0));
+      when(scopeService.getValidAssets("wf-template")).thenReturn(List.of());
+      stubScopeResolutionRunsInline();
+
+      // Act
+      workflowService.cleanScopeRulesSimulation("sim-1");
+
+      // Assert
+      assertEquals(List.of(hiddenRule), template.getWorkflowScopeRules());
     }
   }
 
@@ -1359,6 +1562,7 @@ class WorkflowServiceTest {
               stepDelayQueueService,
               scopeSnapshotService,
               scopeService,
+              faithfulCopy,
               lessonsService,
               workflowRepository,
               workflowScopeRuleRepository,
@@ -1815,6 +2019,7 @@ class WorkflowServiceTest {
               stepDelayQueueService,
               scopeSnapshotService,
               scopeService,
+              faithfulCopy,
               lessonsService,
               workflowRepository,
               workflowScopeRuleRepository,
@@ -2005,6 +2210,7 @@ class WorkflowServiceTest {
               stepDelayQueueService,
               scopeSnapshotService,
               scopeService,
+              faithfulCopy,
               lessonsService,
               workflowRepository,
               workflowScopeRuleRepository,
@@ -2027,6 +2233,7 @@ class WorkflowServiceTest {
               .status(WorkflowStatus.TEMPLATE)
               .version(0)
               .timeoutSeconds(WorkflowService.DEFAULT_TIMEOUT_SECONDS)
+              .tenant(new Tenant(TENANT))
               .build();
       when(workflowRepository.findByIdAndStatus(workflowId, WorkflowStatus.TEMPLATE))
           .thenReturn(Optional.of(workflow));
@@ -2056,16 +2263,12 @@ class WorkflowServiceTest {
       when(asset.getName()).thenReturn("Prod DB");
       when(assetRepository.findByIdAndTenantId("asset-1", TENANT)).thenReturn(Optional.of(asset));
 
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
+      Workflow result =
+          service.updateWorkflowConfiguration(
+              workflow.getId(), ruleInput(ScopeRuleSource.ASSET, "asset-1"));
 
-        Workflow result =
-            service.updateWorkflowConfiguration(
-                workflow.getId(), ruleInput(ScopeRuleSource.ASSET, "asset-1"));
-
-        assertEquals(1, result.getAllowlist().size());
-        assertEquals("Prod DB", result.getAllowlist().getFirst().getRuleValueLabel());
-      }
+      assertEquals(1, result.getAllowlist().size());
+      assertEquals("Prod DB", result.getAllowlist().getFirst().getRuleValueLabel());
     }
 
     @Test
@@ -2077,16 +2280,12 @@ class WorkflowServiceTest {
       when(assetGroupRepository.findByIdAndTenantId("group-1", TENANT))
           .thenReturn(Optional.of(group));
 
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
+      Workflow result =
+          service.updateWorkflowConfiguration(
+              workflow.getId(), ruleInput(ScopeRuleSource.ASSET_GROUP, "group-1"));
 
-        Workflow result =
-            service.updateWorkflowConfiguration(
-                workflow.getId(), ruleInput(ScopeRuleSource.ASSET_GROUP, "group-1"));
-
-        assertEquals(1, result.getAllowlist().size());
-        assertEquals("Crown jewels", result.getAllowlist().getFirst().getRuleValueLabel());
-      }
+      assertEquals(1, result.getAllowlist().size());
+      assertEquals("Crown jewels", result.getAllowlist().getFirst().getRuleValueLabel());
     }
 
     @Test
@@ -2098,16 +2297,12 @@ class WorkflowServiceTest {
       team.setName("It team");
       when(teamRepository.findByIdAndTenantId("team-1", TENANT)).thenReturn(Optional.of(team));
 
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
+      Workflow result =
+          service.updateWorkflowConfiguration(
+              workflow.getId(), ruleInput(ScopeRuleSource.TEAM, "team-1"));
 
-        Workflow result =
-            service.updateWorkflowConfiguration(
-                workflow.getId(), ruleInput(ScopeRuleSource.TEAM, "team-1"));
-
-        assertEquals(1, result.getAllowlist().size());
-        assertEquals("It team", result.getAllowlist().getFirst().getRuleValueLabel());
-      }
+      assertEquals(1, result.getAllowlist().size());
+      assertEquals("It team", result.getAllowlist().getFirst().getRuleValueLabel());
     }
 
     @Test
@@ -2122,16 +2317,12 @@ class WorkflowServiceTest {
       when(userRepository.findAllByIdInAndTenantId(List.of("player-1"), TENANT))
           .thenReturn(List.of(user));
 
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
+      Workflow result =
+          service.updateWorkflowConfiguration(
+              workflow.getId(), ruleInput(ScopeRuleSource.PLAYER, "player-1"));
 
-        Workflow result =
-            service.updateWorkflowConfiguration(
-                workflow.getId(), ruleInput(ScopeRuleSource.PLAYER, "player-1"));
-
-        assertEquals(1, result.getAllowlist().size());
-        assertEquals("John Doe", result.getAllowlist().getFirst().getRuleValueLabel());
-      }
+      assertEquals(1, result.getAllowlist().size());
+      assertEquals("John Doe", result.getAllowlist().getFirst().getRuleValueLabel());
     }
 
     @Test
@@ -2139,16 +2330,12 @@ class WorkflowServiceTest {
     void given_manualRule_should_notSnapshotLabel() {
       Workflow workflow = buildTemplate();
 
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
+      Workflow result =
+          service.updateWorkflowConfiguration(
+              workflow.getId(), ruleInput(ScopeRuleSource.MANUAL, "10.0.0.1"));
 
-        Workflow result =
-            service.updateWorkflowConfiguration(
-                workflow.getId(), ruleInput(ScopeRuleSource.MANUAL, "10.0.0.1"));
-
-        assertEquals(1, result.getAllowlist().size());
-        assertNull(result.getAllowlist().getFirst().getRuleValueLabel());
-      }
+      assertEquals(1, result.getAllowlist().size());
+      assertNull(result.getAllowlist().getFirst().getRuleValueLabel());
       verifyNoInteractions(assetRepository, assetGroupRepository);
     }
 
@@ -2158,16 +2345,12 @@ class WorkflowServiceTest {
       Workflow workflow = buildTemplate();
       when(assetRepository.findByIdAndTenantId("asset-x", TENANT)).thenReturn(Optional.empty());
 
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
+      Workflow result =
+          service.updateWorkflowConfiguration(
+              workflow.getId(), ruleInput(ScopeRuleSource.ASSET, "asset-x"));
 
-        Workflow result =
-            service.updateWorkflowConfiguration(
-                workflow.getId(), ruleInput(ScopeRuleSource.ASSET, "asset-x"));
-
-        assertEquals(1, result.getAllowlist().size());
-        assertNull(result.getAllowlist().getFirst().getRuleValueLabel());
-      }
+      assertEquals(1, result.getAllowlist().size());
+      assertNull(result.getAllowlist().getFirst().getRuleValueLabel());
     }
 
     @Test
@@ -2202,14 +2385,10 @@ class WorkflowServiceTest {
                           .build()))
               .build();
 
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
+      Workflow result = service.updateWorkflowConfiguration(workflow.getId(), input);
 
-        Workflow result = service.updateWorkflowConfiguration(workflow.getId(), input);
-
-        assertEquals(1, result.getWorkflowScopeRules().size());
-        assertEquals("New name", result.getWorkflowScopeRules().getFirst().getRuleValueLabel());
-      }
+      assertEquals(1, result.getWorkflowScopeRules().size());
+      assertEquals("New name", result.getWorkflowScopeRules().getFirst().getRuleValueLabel());
     }
 
     @Test
@@ -2244,15 +2423,11 @@ class WorkflowServiceTest {
                           .build()))
               .build();
 
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
+      Workflow result = service.updateWorkflowConfiguration(workflow.getId(), input);
 
-        Workflow result = service.updateWorkflowConfiguration(workflow.getId(), input);
-
-        assertEquals(1, result.getWorkflowScopeRules().size());
-        assertEquals(
-            "Snapshotted name", result.getWorkflowScopeRules().getFirst().getRuleValueLabel());
-      }
+      assertEquals(1, result.getWorkflowScopeRules().size());
+      assertEquals(
+          "Snapshotted name", result.getWorkflowScopeRules().getFirst().getRuleValueLabel());
     }
   }
 
@@ -2275,6 +2450,7 @@ class WorkflowServiceTest {
               stepDelayQueueService,
               scopeSnapshotService,
               scopeService,
+              faithfulCopy,
               lessonsService,
               workflowRepository,
               workflowScopeRuleRepository,
@@ -2448,7 +2624,7 @@ class WorkflowServiceTest {
       // Assert - returned untouched, and no step ever readied / enqueued on the ended run.
       assertSame(workflowRun, result);
       verify(stepService, never()).findAllStepTemplateByWorkflow(any());
-      verify(stepService, never()).createReadySteps(any(), any(), any(), anyInt());
+      verify(stepService, never()).readySteps(any(), any(), any());
       verify(stepService, never()).enqueueReadySteps(any(), any());
     }
 
@@ -2494,8 +2670,8 @@ class WorkflowServiceTest {
           .thenReturn(List.of(stepTemplate));
       // Active steps (RUN or READY) exist
       when(stepService.countActiveSteps(workflowRunId)).thenReturn(2L);
-      when(stepService.createReadySteps(stepTemplate, workflowRun, null, 0))
-          .thenReturn(Collections.emptyList());
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(), false));
 
       // Act
       Workflow result = workflowService.evaluateWorkflowProgress(workflowRun);
@@ -2530,8 +2706,8 @@ class WorkflowServiceTest {
           .thenReturn(List.of(stepTemplate));
       // No active steps
       when(stepService.countActiveSteps(workflowRunId)).thenReturn(0L);
-      when(stepService.createReadySteps(stepTemplate, workflowRun, null, 0))
-          .thenReturn(Collections.emptyList());
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(), false));
       // Delay queue has entries
       StepDelayQueue delayedEntry = mock(StepDelayQueue.class);
       when(stepDelayQueueService.findAllByWorkflowRun(workflowRun))
@@ -2570,9 +2746,9 @@ class WorkflowServiceTest {
           .thenReturn(List.of(stepTemplate));
       // No pre-existing active steps
       when(stepService.countActiveSteps(workflowRunId)).thenReturn(0L);
-      // But createReadySteps produces a new ready step
-      when(stepService.createReadySteps(stepTemplate, workflowRun, null, 0))
-          .thenReturn(List.of(stepReady));
+      // But readySteps produces a new ready step
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(stepReady), false));
 
       // Act
       Workflow result = workflowService.evaluateWorkflowProgress(workflowRun);
@@ -2582,6 +2758,37 @@ class WorkflowServiceTest {
       assertEquals(WorkflowStatus.RUN, result.getStatus());
       verify(stepService).enqueueReadySteps(List.of(stepReady), workflowRun);
       verify(stepDelayQueueService, never()).findAllByWorkflowRun(any());
+    }
+
+    @Test
+    @DisplayName("given a pass lowered a marking should evaluate the templates again")
+    void given_passLoweredAMarking_should_evaluateTheTemplatesAgain() throws Exception {
+      // Arrange
+      String workflowRunId = UUID.randomUUID().toString();
+      String workflowTemplateId = UUID.randomUUID().toString();
+      Workflow workflowTemplate = Workflow.builder().id(workflowTemplateId).build();
+      Workflow workflowRun =
+          Workflow.builder()
+              .id(workflowRunId)
+              .status(WorkflowStatus.RUN)
+              .workflowTemplate(workflowTemplate)
+              .build();
+      stubReload(workflowRunId, workflowRun);
+      Step stepTemplate = mock(Step.class);
+      when(workflowRepository.existsByIdAndStatus(workflowRunId, WorkflowStatus.END))
+          .thenReturn(false);
+      when(stepService.findAllStepTemplateByWorkflow(workflowTemplateId))
+          .thenReturn(List.of(stepTemplate));
+      when(stepService.countActiveSteps(workflowRunId)).thenReturn(1L);
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(), true))
+          .thenReturn(new StepService.ReadySteps(List.of(), false));
+
+      // Act
+      workflowService.evaluateWorkflowProgress(workflowRun);
+
+      // Assert: a second pass, then none once nothing is lowered
+      verify(stepService, times(2)).readySteps(stepTemplate, workflowRun, null);
     }
 
     @Test
@@ -2608,8 +2815,8 @@ class WorkflowServiceTest {
           .thenReturn(List.of(stepTemplate));
       // No active steps
       when(stepService.countActiveSteps(workflowRunId)).thenReturn(0L);
-      when(stepService.createReadySteps(stepTemplate, workflowRun, null, 0))
-          .thenReturn(Collections.emptyList());
+      when(stepService.readySteps(stepTemplate, workflowRun, null))
+          .thenReturn(new StepService.ReadySteps(List.of(), false));
       // Delay queue is empty
       when(stepDelayQueueService.findAllByWorkflowRun(workflowRun))
           .thenReturn(Collections.emptyList());
@@ -3110,10 +3317,7 @@ class WorkflowServiceTest {
               .build();
 
       // Act
-      try (MockedStatic<TenantContext> tc = mockStatic(TenantContext.class)) {
-        tc.when(TenantContext::getCurrentTenant).thenReturn(TENANT);
-        workflowService.cancelSimulationEndWorkflowRun(List.of(run));
-      }
+      workflowService.cancelSimulationEndWorkflowRun(List.of(run));
 
       // Assert
       assertEquals(WorkflowStatus.END, run.getStatus());

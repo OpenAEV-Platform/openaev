@@ -3,7 +3,6 @@ package io.openaev.processor.core;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
@@ -60,7 +59,7 @@ public class V20260725_Fix_starter_pack_payload_contractsTest extends Integratio
   private InjectorContract persistBrokenContract(String labelEn) {
     InjectorContract contract = new InjectorContract();
     contract.setId(UUID.randomUUID().toString());
-    contract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    contract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     contract.setContent("{}");
     contract.setLabels(Map.of("en", labelEn, "fr", labelEn));
     contract.setCustom(false);
@@ -81,7 +80,7 @@ public class V20260725_Fix_starter_pack_payload_contractsTest extends Integratio
     InjectorContract brokenContract = persistBrokenContract(BROKEN_PAYLOAD_NAME);
 
     // -- EXECUTE --
-    Tenant tenant = new Tenant(TenantContext.getCurrentTenant());
+    Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
     MigrationProcessingResult result = migration.process(tenant);
 
     // -- ASSERT --
@@ -112,8 +111,7 @@ public class V20260725_Fix_starter_pack_payload_contractsTest extends Integratio
     InjectorContract brokenContract = persistBrokenContract(BROKEN_PAYLOAD_NAME);
 
     // -- EXECUTE --
-    MigrationProcessingResult result =
-        migration.process(new Tenant(TenantContext.getCurrentTenant()));
+    MigrationProcessingResult result = migration.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // -- ASSERT: payload attached, adoption happens later at injector registration --
     assertEquals(MigrationProcessingResult.PROCESSED, result);
@@ -133,8 +131,7 @@ public class V20260725_Fix_starter_pack_payload_contractsTest extends Integratio
     InjectorContract staticContract = persistBrokenContract("Nuclei - CVE Scan");
 
     // -- EXECUTE --
-    MigrationProcessingResult result =
-        migration.process(new Tenant(TenantContext.getCurrentTenant()));
+    MigrationProcessingResult result = migration.process(new Tenant(Tenant.DEFAULT_TENANT_UUID));
 
     // -- ASSERT --
     assertEquals(MigrationProcessingResult.PROCESSED, result);

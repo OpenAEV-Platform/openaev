@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.Tenant;
 import io.openaev.importer.V1_DataImporter;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.exception.TenantWriteScopeException;
@@ -25,17 +25,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The importer creates kill chain phases on the scenario/simulation import paths. It must attribute
- * them from the request scope: {@code TenantContext} is unset off the {@code /api/tenants} route
- * and falls back to the default tenant, which would write the phase outside the scope its own reads
- * are filtered by.
+ * them from the request scope, so the phase lands in the scope its own reads are filtered by and
+ * not in the default tenant.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=kill_chain_phases")
 @WithMockUser(isAdmin = true)
 @DisplayName("kill_chain_phases write attribution on the import path")
 class KillChainPhaseImportAttributionTest extends IntegrationTest {
@@ -51,20 +48,20 @@ class KillChainPhaseImportAttributionTest extends IntegrationTest {
   @Autowired private EntityManager entityManager;
   @Autowired private OpenaevInjectorIntegrationFactory openaevInjectorIntegrationFactory;
 
-  private String contextTenant;
+  private String defaultTenant;
   private String tenantA;
   private String tenantB;
 
   @BeforeEach
   void seedTwoTenants() throws Exception {
-    contextTenant = TenantContext.getCurrentTenant();
+    defaultTenant = Tenant.DEFAULT_TENANT_UUID;
     tenantA = tenantHelper.createTenantWithCurrentUser("kcp-import-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("kcp-import-b").getId();
-    builtinConnectorRegistration.register(openaevInjectorIntegrationFactory, contextTenant);
+    builtinConnectorRegistration.register(openaevInjectorIntegrationFactory, defaultTenant);
   }
 
   @Test
-  @DisplayName("the phase is attributed to the scoped tenant, not to the TenantContext one")
+  @DisplayName("the phase is attributed to the scoped tenant, not to the default one")
   void importAttributesThePhaseToTheScopedTenant() throws Exception {
     importer.importData(
         TxCtx.forTenant(tenantB),
@@ -83,8 +80,8 @@ class KillChainPhaseImportAttributionTest extends IntegrationTest {
         "the phase must belong to the tenant the request is scoped to");
     assertEquals(
         0,
-        countByExternalIdAndTenant(PHASE_EXTERNAL_ID, contextTenant),
-        "the phase must not follow TenantContext into the default tenant");
+        countByExternalIdAndTenant(PHASE_EXTERNAL_ID, defaultTenant),
+        "the phase must not land in the default tenant");
   }
 
   @Test

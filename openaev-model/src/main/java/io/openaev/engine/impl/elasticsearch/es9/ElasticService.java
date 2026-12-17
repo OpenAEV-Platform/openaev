@@ -1,5 +1,6 @@
 package io.openaev.engine.impl.elasticsearch.es9;
 
+import static io.openaev.engine.EsUtils.toEngineDate;
 import static io.openaev.engine.impl.elasticsearch.es9.ElasticUtils.*;
 import static io.openaev.utils.CustomDashboardQueryUtils.*;
 import static java.util.Optional.ofNullable;
@@ -18,6 +19,7 @@ import io.openaev.config.EngineConfig;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboardParameters;
 import io.openaev.database.model.Filters;
+import io.openaev.database.model.Grant;
 import io.openaev.database.model.IndexingStatus;
 import io.openaev.database.raw.RawGrant;
 import io.openaev.database.raw.RawUserAuth;
@@ -33,6 +35,7 @@ import io.openaev.engine.model.EsBase;
 import io.openaev.engine.model.EsSearch;
 import io.openaev.engine.query.*;
 import io.openaev.exception.AnalyticsEngineException;
+import io.openaev.exception.UnknownEngineFieldException;
 import io.openaev.schema.PropertySchema;
 import io.openaev.service.CommonSearchService;
 import io.openaev.service.EsIndexingUtils;
@@ -52,7 +55,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 
 @Slf4j
-public class ElasticService implements EngineService {
+public class ElasticService implements EngineService, AutoCloseable {
 
   private final ElasticDriver driver;
   private final EngineContext searchEngine;
@@ -78,6 +81,12 @@ public class ElasticService implements EngineService {
     this.commonSearchService = commonSearchService;
   }
 
+  /** Stops the client I/O threads when the Spring context closes (inferred destroy method). */
+  @Override
+  public void close() throws IOException {
+    elasticClient._transport().close();
+  }
+
   private FieldValue toVal(String field, String value, Map<String, String> parameters) {
     FieldValue.Builder builder = new FieldValue.Builder();
     String target = ofNullable(parameters.getOrDefault(value, value)).orElse("");
@@ -89,7 +98,7 @@ public class ElasticService implements EngineService {
       // (e.g. the asset expectation list search box) works. Any other unknown field stays a hard
       // error.
       if (!BASE_FIELDS.contains(field)) {
-        throw new AnalyticsEngineException("Unknown field: " + field);
+        throw new UnknownEngineFieldException(field);
       }
       builder.stringValue(target);
       return builder.build();
@@ -208,6 +217,37 @@ public class ElasticService implements EngineService {
                 .toList();
         boolQuery.mustNot(notContainsQueries);
         break;
+      case starts_with:
+      case not_starts_with:
+      case ends_with:
+      case not_ends_with:
+        // Prefix / suffix on a keyword or text field: a wildcard anchored on one side
+        boolean prefix =
+            operator == Filters.FilterOperator.starts_with
+                || operator == Filters.FilterOperator.not_starts_with;
+        List<Query> affixQueries =
+            filter.getValues().stream()
+                .filter(v -> v != null && !v.isEmpty())
+                .map(
+                    v -> {
+                      String escaped = escapeWildcard(toVal(field, v, parameters).stringValue());
+                      String pattern = prefix ? escaped + "*" : "*" + escaped;
+                      return WildcardQuery.of(
+                              w -> w.field(elasticField).value(pattern).caseInsensitive(true))
+                          ._toQuery();
+                    })
+                .toList();
+        if (!affixQueries.isEmpty()) {
+          if (operator == Filters.FilterOperator.not_starts_with
+              || operator == Filters.FilterOperator.not_ends_with) {
+            boolQuery.mustNot(affixQueries);
+          } else if (filterMode == Filters.FilterMode.and) {
+            boolQuery.must(affixQueries);
+          } else {
+            boolQuery.should(affixQueries).minimumShouldMatch("1");
+          }
+        }
+        break;
       case gt:
       case gte:
       case lt:
@@ -231,12 +271,22 @@ public class ElasticService implements EngineService {
         }
         break;
       case empty:
-        boolQuery
-            .should(List.of(notExistsQuery(elasticField), emptyFieldQuery(elasticField)))
-            .minimumShouldMatch("1");
+        if (isStringField(propertyField)) {
+          boolQuery
+              .should(List.of(notExistsQuery(elasticField), emptyFieldQuery(elasticField)))
+              .minimumShouldMatch("1");
+        } else {
+          // A boolean or number field has no empty-string value: the term "" would be coerced
+          // (to false on a boolean field), so emptiness is the absence of the field alone.
+          boolQuery.must(notExistsQuery(elasticField));
+        }
         break;
       case not_empty:
-        boolQuery.must(List.of(existsQuery(elasticField), notEmptyFieldQuery(elasticField)));
+        if (isStringField(propertyField)) {
+          boolQuery.must(List.of(existsQuery(elasticField), notEmptyFieldQuery(elasticField)));
+        } else {
+          boolQuery.must(existsQuery(elasticField));
+        }
         break;
       default:
         throw new UnsupportedOperationException("Filter operator " + operator + " not supported");
@@ -268,6 +318,105 @@ public class ElasticService implements EngineService {
         .should(compliantField, emptyRestrictQuery)
         .minimumShouldMatch("1")
         .build()
+        ._toQuery();
+  }
+
+  /**
+   * The grant scope of the global search, for a user who does not read every scenario and
+   * simulation: a scenario or a simulation matches when the user holds a grant of that type on its
+   * own id. An inject, an expectation, a finding or an observation follows the simulation it
+   * belongs to; one that belongs to no simulation follows its scenario; one that belongs to neither
+   * matches. This method scopes these entities; the restriction of the others follows the markings
+   * work, issue/3768. An admin user is not scoped. The callers that read everything use {@link
+   * #searchUnscoped}.
+   *
+   * @return the scope, or null when the user is an admin
+   */
+  private Query searchGrantScope(RawUserAuth user) {
+    if (user.getUser_admin()) {
+      return null;
+    }
+    List<FieldValue> scenarios = grantedResources(user, Grant.GRANT_RESOURCE_TYPE.SCENARIO);
+    List<FieldValue> simulations = grantedResources(user, Grant.GRANT_RESOURCE_TYPE.SIMULATION);
+    Query notGrantScoped =
+        BoolQuery.of(
+                b ->
+                    b.mustNot(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(EsBase.GRANT_SCOPED_ENTITIES))))
+            ._toQuery();
+    Query grantedScenario =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(List.of(EsBase.SCENARIO_ENTITY))),
+                        termsOnField("base_id.keyword", scenarios)))
+            ._toQuery();
+    Query grantedSimulation =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField(
+                            "base_entity.keyword", entityValues(List.of(EsBase.SIMULATION_ENTITY))),
+                        termsOnField("base_id.keyword", simulations)))
+            ._toQuery();
+    Query inScenarioOrNone =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            notExistsQuery("base_scenario_side.keyword"),
+                            termsOnField("base_scenario_side.keyword", scenarios))
+                        .minimumShouldMatch("1"))
+            ._toQuery();
+    Query followsScenario =
+        BoolQuery.of(
+                b -> b.filter(notExistsQuery("base_simulation_side.keyword"), inScenarioOrNone))
+            ._toQuery();
+    Query tiedRule =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            termsOnField("base_simulation_side.keyword", simulations),
+                            followsScenario)
+                        .minimumShouldMatch("1"))
+            ._toQuery();
+    Query tiedToScenarioOrSimulation =
+        BoolQuery.of(
+                b ->
+                    b.filter(
+                        termsOnField("base_entity.keyword", entityValues(EsBase.TIED_ENTITIES)),
+                        tiedRule))
+            ._toQuery();
+    Query scope =
+        BoolQuery.of(
+                b ->
+                    b.should(
+                            notGrantScoped,
+                            grantedScenario,
+                            grantedSimulation,
+                            tiedToScenarioOrSimulation)
+                        .minimumShouldMatch("1"))
+            ._toQuery();
+    return scope;
+  }
+
+  private static List<FieldValue> grantedResources(
+      RawUserAuth user, Grant.GRANT_RESOURCE_TYPE resourceType) {
+    return user.getUser_grants().stream()
+        .filter(grant -> grant.getGrant_resource_type() == resourceType)
+        .map(RawGrant::getGrant_resource)
+        .distinct()
+        .map(FieldValue::of)
+        .toList();
+  }
+
+  private static List<FieldValue> entityValues(List<String> entities) {
+    return entities.stream().map(FieldValue::of).toList();
+  }
+
+  private static Query termsOnField(String field, List<FieldValue> values) {
+    return TermsQuery.of(t -> t.field(field).terms(TermsQueryField.of(tq -> tq.value(values))))
         ._toQuery();
   }
 
@@ -308,8 +457,8 @@ public class ElasticService implements EngineService {
       Map<String, CustomDashboardParameters> definitionParameters) {
     BoolQuery.Builder mainQuery = new BoolQuery.Builder();
     List<Query> mainMust = new ArrayList<>();
-    // TODO removing user specific restrictions -> issue/3768 will refactor this logic to have
-    // restriction based on markings
+    // TODO issue/3768: widget queries use the tenant filter; their restriction follows the
+    // markings work.
     /*Query restrictionQuery = buildQueryRestrictions(user);
     if (restrictionQuery != null) {
       mainMust.add(restrictionQuery);
@@ -1142,14 +1291,8 @@ public class ElasticService implements EngineService {
   }
 
   public EsEntities entities(TxCtx ctx, RawUserAuth user, ListRuntime runtime) {
+    String entityName = commonSearchService.getListEntityName(runtime.getWidget());
     Filters.FilterGroup searchFilters = runtime.getWidget().getPerspective().getFilter();
-    String entityName =
-        searchFilters.getFilters().stream()
-            .filter(filter -> "base_entity".equals(filter.getKey()))
-            .findAny()
-            .orElseThrow()
-            .getValues()
-            .getFirst();
     List<EngineSortField> sorts = runtime.getWidget().getSorts();
 
     List<SortOptions> engineSorts;
@@ -1210,7 +1353,7 @@ public class ElasticService implements EngineService {
                       // By default the engine stops counting at 10,000 and reports it as a lower
                       // bound, which froze the pagination total of large result sets at "10000".
                       .trackTotalHits(tth -> tth.enabled(true)),
-              getClassForEntity(entityName));
+              commonSearchService.getModelClass(entityName));
       long total = response.hits().total() != null ? response.hits().total().value() : 0;
       return new EsEntities(
           response.hits().hits().stream()
@@ -1226,14 +1369,6 @@ public class ElasticService implements EngineService {
       log.error("query exception: {}", e.getMessage(), e);
     }
     return new EsEntities(new ArrayList<>(), 0, 0, 0, 0);
-  }
-
-  private Class<?> getClassForEntity(String entity_name) {
-    Optional<EsModel<EsBase>> model =
-        searchEngine.getModels().stream()
-            .filter(esBaseEsModel -> entity_name.equals(esBaseEsModel.getName()))
-            .findAny();
-    return model.get().getModel();
   }
 
   @Override
@@ -1256,6 +1391,8 @@ public class ElasticService implements EngineService {
 
     // Every Instant bound is truncated here, once, so the query cannot disagree with the
     // millisecond resolution of the engine's `date` field (base_updated_at is not date_nanos).
+    // Each bound is sent through toEngineDate, fraction always written: Instant.toString drops a
+    // zero fraction, and the engine rounds a whole-second lte bound up to .999 (issue/9095).
     Instant windowEnd = query.windowEnd().truncatedTo(ChronoUnit.MILLIS);
     Instant since = query.since() != null ? query.since().truncatedTo(ChronoUnit.MILLIS) : null;
     CursorPageQuery.Keyset after = query.after();
@@ -1266,12 +1403,12 @@ public class ElasticService implements EngineService {
     filters.add(
         TermQuery.of(t -> t.field("base_tenant_side.keyword").value(query.tenantId()))._toQuery());
     filters.add(
-        DateRangeQuery.of(d -> d.field("base_updated_at").lte(String.valueOf(windowEnd)))
+        DateRangeQuery.of(d -> d.field("base_updated_at").lte(toEngineDate(windowEnd)))
             ._toRangeQuery()
             ._toQuery());
     if (since != null) {
       filters.add(
-          DateRangeQuery.of(d -> d.field("base_updated_at").gte(String.valueOf(since)))
+          DateRangeQuery.of(d -> d.field("base_updated_at").gte(toEngineDate(since)))
               ._toRangeQuery()
               ._toQuery());
     }
@@ -1359,9 +1496,45 @@ public class ElasticService implements EngineService {
     return listConfiguration;
   }
 
+  @Override
   public List<EsSearch> search(
       TxCtx ctx, RawUserAuth user, String search, Filters.FilterGroup filter) {
-    Query query = buildQuery(ctx, user, search, filter, new HashMap<>(), new HashMap<>());
+    return execute(buildQuery(ctx, user, search, filter, new HashMap<>(), new HashMap<>()));
+  }
+
+  @Override
+  public List<EsSearch> searchUnscoped(TxCtx ctx, String search, Filters.FilterGroup filter) {
+    return execute(buildQuery(ctx, null, search, filter, new HashMap<>(), new HashMap<>()));
+  }
+
+  @Override
+  public List<EsSearch> searchInScopes(
+      TxCtx ctx, List<SearchScope> scopes, String search, Filters.FilterGroup filter) {
+    if (scopes.isEmpty()) {
+      return List.of();
+    }
+    Query built = buildQuery(ctx, null, search, filter, new HashMap<>(), new HashMap<>());
+    List<Query> inScope =
+        SearchScope.merged(scopes).stream()
+            .map(
+                scope -> {
+                  List<Query> parts = new ArrayList<>();
+                  Query tenants = tenantFilter(scope.ctx());
+                  if (tenants != null) {
+                    parts.add(tenants);
+                  }
+                  Query grants = scope.user() == null ? null : searchGrantScope(scope.user());
+                  if (grants != null) {
+                    parts.add(grants);
+                  }
+                  return BoolQuery.of(b -> b.filter(parts))._toQuery();
+                })
+            .toList();
+    Query anyScope = BoolQuery.of(b -> b.should(inScope).minimumShouldMatch("1"))._toQuery();
+    return execute(BoolQuery.of(b -> b.must(built).filter(anyScope))._toQuery());
+  }
+
+  private List<EsSearch> execute(Query query) {
     try {
       SearchResponse<EsSearch> response =
           elasticClient.search(
@@ -1453,6 +1626,14 @@ public class ElasticService implements EngineService {
 
   // endregion
 
+  /**
+   * Whether a filter field holds strings, so that the empty string is a value it can carry. The
+   * base fields absent from the indexing schema (base_representative & co.) are strings.
+   */
+  private static boolean isStringField(PropertySchema propertyField) {
+    return propertyField == null || propertyField.isStringValued();
+  }
+
   private String toElasticField(@NotBlank final String field) {
     PropertySchema propertyField = commonSearchService.getIndexingSchema().get(field);
     if (propertyField == null) {
@@ -1461,7 +1642,7 @@ public class ElasticService implements EngineService {
       // throwing a NullPointerException that 500s the whole search request. Other unknown fields
       // stay a hard error.
       if (!BASE_FIELDS.contains(field)) {
-        throw new AnalyticsEngineException("Unknown field: " + field);
+        throw new UnknownEngineFieldException(field);
       }
       return field;
     }

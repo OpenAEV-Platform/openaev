@@ -4,6 +4,7 @@ import type { Dispatch } from 'redux';
 import * as Constants from '../../constants/ActionTypes';
 import { store } from '../../store';
 import { putReferential, simpleCall, simplePostCall, simplePutCall } from '../../utils/Action';
+import type { XtmHubRegisterInput } from '../../utils/api-types';
 import * as schema from '../Schema';
 
 const XTM_HUB_URI = '/api/xtmhub';
@@ -44,20 +45,34 @@ const handleRegistrationError = (dispatch: Dispatch) => (error: unknown) => {
   });
 };
 
-export const fetchXtmHubRegistration = () => (dispatch: Dispatch) => {
+/**
+ * Resolves `true` once the registration is known (200 or 204) and `false` when the lookup failed, so a caller
+ * can tell "not registered" from "unknown" — the store is empty in both cases.
+ */
+export const fetchXtmHubRegistration = () => (dispatch: Dispatch): Promise<boolean> => {
   const uri = `${XTM_HUB_URI}/registration`;
   dispatch({ type: Constants.DATA_FETCH_SUBMITTED });
   return simpleCall(uri, undefined, false)
-    .then(handleRegistrationResponse(dispatch))
-    .catch(handleRegistrationError(dispatch));
+    .then((response) => {
+      handleRegistrationResponse(dispatch)(response);
+      return true;
+    })
+    .catch((error) => {
+      handleRegistrationError(dispatch)(error);
+      return false;
+    });
 };
 
-export const registerPlatform = (token: string) => (dispatch: Dispatch) => {
+export const registerPlatform = (token: string, organizationName?: string) => (dispatch: Dispatch) => {
   const uri = `${XTM_HUB_URI}/register`;
+  const input: XtmHubRegisterInput = {
+    token,
+    organization_name: organizationName,
+  };
   return putReferential(
     schema.tenantXtmHubRegistration,
     uri,
-    { token },
+    input,
     false,
   )(dispatch);
 };

@@ -5,6 +5,9 @@ import static io.openaev.utils.mapper.AgentMapper.toAgentOutput;
 import io.openaev.database.model.*;
 import io.openaev.rest.atomic_testing.form.*;
 import io.openaev.rest.inject.output.InjectTestStatusOutput;
+import io.openaev.service.InjectVisibleStatusService;
+import io.openaev.service.InjectVisibleStatusService.VisibleStatus;
+import io.openaev.utils.InjectStatusUtils;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -14,34 +17,47 @@ import org.springframework.stereotype.Component;
 public class InjectStatusMapper {
 
   private final AgentMapper agentMapper;
+  private final InjectVisibleStatusService injectVisibleStatusService;
 
+  /**
+   * Builds the status output with the global traces only, when the reader gets them ({@link
+   * InjectStatusUtils#showsGlobalTraces}).
+   */
   public InjectStatusOutput toInjectStatusOutput(Optional<InjectStatus> injectStatus) {
     return injectStatus
         .map(
-            status ->
-                this.<InjectStatusOutput>buildInjectStatusOutput(
-                    InjectStatusOutput.builder().build(),
-                    status,
-                    status.getTraces().stream()
-                        .filter(
-                            trace -> trace.getAgent() == null && trace.getIdentifiers().isEmpty())
-                        .toList()))
+            status -> {
+              VisibleStatus visible = injectVisibleStatusService.visibleStatus(status);
+              return this.<InjectStatusOutput>buildInjectStatusOutput(
+                  InjectStatusOutput.builder().build(),
+                  status,
+                  visible.status(),
+                  status.getTraces().stream()
+                      .filter(trace -> trace.isGlobal() && visible.showsGlobalTraces())
+                      .toList());
+            })
         .orElseGet(() -> InjectStatusOutput.builder().build());
   }
 
   /**
    * Builds the status output with EVERY execution trace (global orchestration traces plus each
    * agent's own traces), for the complete execution log. Callers that only want the orchestration
-   * traces should use {@link #toInjectStatusOutput}.
+   * traces should use {@link #toInjectStatusOutput}. Both leave out the global traces for a reader
+   * who does not get them.
    */
   public InjectStatusOutput toInjectStatusOutputWithAllTraces(Optional<InjectStatus> injectStatus) {
     return injectStatus
         .map(
             status -> {
+              VisibleStatus visible = injectVisibleStatusService.visibleStatus(status);
               InjectStatusOutput output = InjectStatusOutput.builder().build();
               output.setId(status.getId());
-              output.setName(status.getName().name());
-              output.setTraces(toExecutionTracesOutput(status.getTraces()));
+              output.setName(visible.status().name());
+              output.setTraces(
+                  toExecutionTracesOutput(
+                      status.getTraces().stream()
+                          .filter(trace -> !trace.isGlobal() || visible.showsGlobalTraces())
+                          .toList()));
               output.setTrackingSentDate(status.getTrackingSentDate());
               output.setTrackingEndDate(status.getTrackingEndDate());
               return output;
@@ -59,6 +75,7 @@ public class InjectStatusMapper {
     buildInjectStatusOutput(
         output,
         injectTestStatus,
+        injectTestStatus.getName(),
         injectTestStatus.getTraces().stream().filter(trace -> trace.getAgent() == null).toList());
 
     output.setInjectId(injectTestStatus.getInject().getId());
@@ -69,9 +86,9 @@ public class InjectStatusMapper {
   }
 
   private <T extends InjectStatusOutput> T buildInjectStatusOutput(
-      T output, BaseInjectStatus status, List<ExecutionTrace> mainTraces) {
+      T output, BaseInjectStatus status, ExecutionStatus name, List<ExecutionTrace> mainTraces) {
     output.setId(status.getId());
-    output.setName(status.getName().name());
+    output.setName(name.name());
     output.setTraces(toExecutionTracesOutput(mainTraces));
     output.setTrackingSentDate(status.getTrackingSentDate());
     output.setTrackingEndDate(status.getTrackingEndDate());
@@ -84,7 +101,7 @@ public class InjectStatusMapper {
             status ->
                 InjectStatusSimple.builder()
                     .id(status.getId())
-                    .name(status.getName().name())
+                    .name(injectVisibleStatusService.visibleStatus(status).status().name())
                     .trackingSentDate(status.getTrackingSentDate())
                     .trackingEndDate(status.getTrackingEndDate())
                     .build())
@@ -101,6 +118,7 @@ public class InjectStatusMapper {
                     .message(trace.getMessage())
                     .action(trace.getAction())
                     .agent(trace.getAgent() != null ? toAgentOutput(trace.getAgent()) : null)
+                    .structuredOutput(trace.getStructuredOutput())
                     .build())
         .toList();
   }

@@ -394,8 +394,10 @@ class MarkingLinkedTablesTest {
               "assets",
               "injects_assets",
               "asset_groups_assets",
-              "findings_assets",
+              "assets_links",
+              "finding_locations",
               "findings",
+              "finding_occurrences",
               "injects_expectations",
               "agents",
               "execution_traces"),
@@ -436,12 +438,19 @@ class MarkingLinkedTablesTest {
     }
 
     @Test
-    @DisplayName("a finding is filtered through its findings_assets rows")
+    @DisplayName("a finding follows the asset of its location")
     void findingPredicate() {
       MarkingDimension registry =
           new MarkingDimension(
               fromSchema.restrictTo(List.of("assets")).withDerived(MarkingDerivedTables.ALL));
-      assertEquals(FINDINGS_PREDICATE, registry.readPredicate("findings", "f"));
+      assertEquals(
+          "(f.finding_location_id IS NULL OR EXISTS (SELECT 1 FROM finding_locations"
+              + " mkp0_finding_locations WHERE mkp0_finding_locations.finding_location_id ="
+              + " f.finding_location_id AND (mkp0_finding_locations.finding_location_asset_id IS"
+              + " NULL OR EXISTS (SELECT 1 FROM assets mkp1_assets"
+              + " WHERE mkp1_assets.asset_id = mkp0_finding_locations.finding_location_asset_id"
+              + " AND is_marking_set_allowed(mkp1_assets.marking_ids)))))",
+          registry.readPredicate("findings", "f"));
     }
 
     @Test
@@ -451,11 +460,14 @@ class MarkingLinkedTablesTest {
           new MarkingDimension(
               fromSchema.restrictTo(List.of("assets")).withDerived(MarkingDerivedTables.ALL));
       assertEquals(
-          "(t.execution_agent_id IS NULL OR EXISTS (SELECT 1 FROM agents mkp0_agents"
+          "((t.execution_agent_id IS NULL OR EXISTS (SELECT 1 FROM agents mkp0_agents"
               + " WHERE mkp0_agents.agent_id = t.execution_agent_id"
               + " AND (mkp0_agents.agent_asset IS NULL OR EXISTS (SELECT 1 FROM assets mkp1_assets"
               + " WHERE mkp1_assets.asset_id = mkp0_agents.agent_asset"
-              + " AND is_marking_set_allowed(mkp1_assets.marking_ids)))))",
+              + " AND is_marking_set_allowed(mkp1_assets.marking_ids)))))"
+              + " AND NOT EXISTS (SELECT 1 FROM assets mka0_assets"
+              + " WHERE mka0_assets.asset_id = ANY(t.execution_context_identifiers)"
+              + " AND NOT is_marking_set_allowed(mka0_assets.marking_ids)))",
           registry.readPredicate("execution_traces", "t"));
     }
 

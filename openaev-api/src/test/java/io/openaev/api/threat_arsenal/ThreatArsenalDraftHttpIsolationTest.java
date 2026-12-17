@@ -15,7 +15,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.threat_arsenal.dto.PayloadDraftInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
-import io.openaev.config.ProductionActiveTables;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Command;
 import io.openaev.database.model.Endpoint;
@@ -37,8 +37,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,15 +58,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @WithMockUser(isAdmin = true)
+@CoversTenantIsolation("payload_drafts")
 @DisplayName("payload_drafts read and write isolation through the real HTTP endpoints")
 class ThreatArsenalDraftHttpIsolationTest extends IntegrationTest {
-
-  // The production list, as other round-trip scope tests arm it: one shared cached context.
-  @DynamicPropertySource
-  static void productionActiveTables(DynamicPropertyRegistry registry) {
-    registry.add(
-        "openaev.tenant.active-tables", () -> String.join(",", ProductionActiveTables.names()));
-  }
 
   private static final String TENANT_DRAFTS =
       "/api/tenants/{tenantId}/threat_arsenals/{actionId}/drafts";

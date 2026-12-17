@@ -4,6 +4,8 @@ import static io.openaev.api.credentials.CredentialApi.*;
 import static io.openaev.database.model.AwsAssumeRoleSecret.AWS_SOURCE_IDENTITY_TYPE.STATIC_ACCESS_KEY;
 import static io.openaev.database.model.SecretReference.SECRET_STATUS.*;
 import static io.openaev.integration.impl.secrets.local.LocalSecretsProviderIntegration.LOCAL_SECRETS_PROVIDER_ID;
+import static io.openaev.service.credential.CredentialService.AWS_ACCOUNT_ID_DESCRIPTION;
+import static io.openaev.service.credential.CredentialService.AZURE_SCOPE_DESCRIPTION;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.SecretStoreRequestFixture.*;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
@@ -37,15 +39,15 @@ import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
@@ -55,7 +57,6 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=CREDENTIAL_ASSET")
 @DisplayName("Credential API integration tests")
 class CredentialApiTest extends IntegrationTest {
 
@@ -127,6 +128,130 @@ class CredentialApiTest extends IntegrationTest {
       List<String> keyFieldTypes =
           JsonPath.read(response, String.format(fieldPath, "gcp_private_key_json") + ".field_type");
       assertThat(keyFieldTypes).containsExactly("file");
+    }
+
+    private static final Set<String> ENDPOINT_FIELDS =
+        Set.of(
+            "aws_endpoint_url",
+            "azure_authority_host_uri",
+            "azure_scope",
+            "gcp_custom_resource_manager_uri",
+            "gcp_custom_projects_uri",
+            "gcp_custom_token_uri",
+            "gcp_custom_iam_uri");
+
+    static Stream<Arguments> sovereignCloudFields() {
+      Map<String, String> aws = new LinkedHashMap<>();
+      aws.put("aws_account_id", "text");
+      aws.put("aws_endpoint_url", "text");
+      Map<String, String> azure = new LinkedHashMap<>();
+      azure.put("azure_authority_host_uri", "text");
+      azure.put("azure_scope", "text");
+      azure.put("azure_requests_certificate", "file");
+      Map<String, String> gcpServiceAccount = new LinkedHashMap<>();
+      gcpServiceAccount.put("gcp_custom_resource_manager_uri", "text");
+      gcpServiceAccount.put("gcp_custom_projects_uri", "text");
+      Map<String, String> gcpOAuth2 = new LinkedHashMap<>();
+      gcpOAuth2.put("gcp_custom_token_uri", "text");
+      gcpOAuth2.put("gcp_custom_projects_uri", "text");
+      gcpOAuth2.put("gcp_custom_iam_uri", "text");
+      gcpOAuth2.put("gcp_custom_oauth_access_token", "password");
+      return Stream.of(
+          Arguments.of(CredentialSecretReference.CREDENTIAL_AUTH_METHOD.AWS_ACCESS_KEY, aws),
+          Arguments.of(CredentialSecretReference.CREDENTIAL_AUTH_METHOD.AWS_ASSUME_ROLE, aws),
+          Arguments.of(
+              CredentialSecretReference.CREDENTIAL_AUTH_METHOD.AZURE_SERVICE_PRINCIPAL, azure),
+          Arguments.of(
+              CredentialSecretReference.CREDENTIAL_AUTH_METHOD.AZURE_MANAGED_IDENTITY, azure),
+          Arguments.of(
+              CredentialSecretReference.CREDENTIAL_AUTH_METHOD.GCP_SERVICE_ACCOUNT,
+              gcpServiceAccount),
+          Arguments.of(CredentialSecretReference.CREDENTIAL_AUTH_METHOD.GCP_OAUTH2, gcpOAuth2));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("sovereignCloudFields")
+    @DisplayName("given_cloudContract_should_exposeSovereignCloudFieldsLastAndOptional")
+    void given_cloudContract_should_exposeSovereignCloudFieldsLastAndOptional(
+        CredentialSecretReference.CREDENTIAL_AUTH_METHOD authMethod,
+        Map<String, String> expectedTypesByField)
+        throws Exception {
+      // Arrange
+      Tenant tenant = tenantIsolationTestHelper.createTenantWithCurrentUser("credential-sovereign");
+      String uri = tenantCredentialsUri(tenant.getId()) + "/contracts";
+
+      // Act
+      String response =
+          mvc.perform(get(uri).accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      String contractPath = "$[?(@.credential_auth_method == '" + authMethod.name() + "')]";
+      List<String> fieldNames = JsonPath.read(response, contractPath + ".fields[*].field_name");
+      List<String> expectedFields = new ArrayList<>(expectedTypesByField.keySet());
+      assertThat(fieldNames.subList(fieldNames.size() - expectedFields.size(), fieldNames.size()))
+          .containsExactlyElementsOf(expectedFields);
+      expectedTypesByField.forEach(
+          (fieldName, fieldType) -> {
+            String fieldPath = contractPath + ".fields[?(@.field_name == '" + fieldName + "')]";
+            List<String> types = JsonPath.read(response, fieldPath + ".field_type");
+            List<Boolean> required = JsonPath.read(response, fieldPath + ".required");
+            assertThat(types).as(fieldName).containsExactly(fieldType);
+            assertThat(required).as(fieldName).containsExactly(false);
+            // Every field holding a URL, URI, authority host or scope is an endpoint, whichever
+            // auth method declares it.
+            List<Boolean> endpoint = JsonPath.read(response, fieldPath + ".endpoint");
+            assertThat(endpoint).as(fieldName).containsExactly(ENDPOINT_FIELDS.contains(fieldName));
+          });
+    }
+
+    @Test
+    @DisplayName("given_awsContracts_should_describeAccountIdField")
+    void given_awsContracts_should_describeAccountIdField() throws Exception {
+      // Arrange
+      Tenant tenant = tenantIsolationTestHelper.createTenantWithCurrentUser("credential-aws-desc");
+      String uri = tenantCredentialsUri(tenant.getId()) + "/contracts";
+
+      // Act
+      String response =
+          mvc.perform(get(uri).accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      List<String> descriptions =
+          JsonPath.read(
+              response, "$[*].fields[?(@.field_name == 'aws_account_id')].field_description");
+      assertThat(descriptions)
+          .containsExactly(AWS_ACCOUNT_ID_DESCRIPTION, AWS_ACCOUNT_ID_DESCRIPTION);
+    }
+
+    @Test
+    @DisplayName("given_azureContracts_should_describeScopeField")
+    void given_azureContracts_should_describeScopeField() throws Exception {
+      // Arrange
+      Tenant tenant =
+          tenantIsolationTestHelper.createTenantWithCurrentUser("credential-azure-desc");
+      String uri = tenantCredentialsUri(tenant.getId()) + "/contracts";
+
+      // Act
+      String response =
+          mvc.perform(get(uri).accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      List<String> descriptions =
+          JsonPath.read(
+              response, "$[*].fields[?(@.field_name == 'azure_scope')].field_description");
+      assertThat(descriptions).containsExactly(AZURE_SCOPE_DESCRIPTION, AZURE_SCOPE_DESCRIPTION);
     }
   }
 
@@ -402,6 +527,7 @@ class CredentialApiTest extends IntegrationTest {
       String tenantId = tenant.getId();
       String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8);
       String credentialName = "cred-a-" + uniqueSuffix;
+      // The secret and its reference take the tenant of the request, not the default tenant.
 
       // Act
       CredentialInput input =
@@ -452,7 +578,11 @@ class CredentialApiTest extends IntegrationTest {
       Tenant tenant = createCommittedTenantWithCurrentUser("credential-create-aws-ak");
       CredentialInput input = awsAccessKeyInput("aws-ak-create");
       when(awsCredentialConnectivityCheck.validateAccessKey(
-              eq(AWS_DEFAULT_REGION), eq(AWS_ACCESS_KEY_ID), eq(AWS_SECRET_ACCESS_KEY), eq(null)))
+              eq(AWS_DEFAULT_REGION),
+              eq(AWS_ACCESS_KEY_ID),
+              eq(AWS_SECRET_ACCESS_KEY),
+              eq(null),
+              eq(null)))
           .thenReturn(SecretConnectionResult.active());
 
       // Act
@@ -468,7 +598,8 @@ class CredentialApiTest extends IntegrationTest {
 
       // Assert
       verify(awsCredentialConnectivityCheck)
-          .validateAccessKey(AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, null);
+          .validateAccessKey(
+              AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, null, null);
       assertThatJson(response).node("credential_status").isEqualTo(ACTIVE.name());
       assertThatJson(response).node("credential_last_verified_at").isPresent();
 
@@ -495,7 +626,8 @@ class CredentialApiTest extends IntegrationTest {
               eq(AWS_EXTERNAL_ID),
               eq(STATIC_ACCESS_KEY),
               eq(AWS_SOURCE_PROFILE_ACCESS_KEY_ID),
-              eq(AWS_SOURCE_PROFILE_SECRET_ACCESS_KEY)))
+              eq(AWS_SOURCE_PROFILE_SECRET_ACCESS_KEY),
+              eq(null)))
           .thenReturn(SecretConnectionResult.authFailed());
 
       // Act
@@ -517,7 +649,8 @@ class CredentialApiTest extends IntegrationTest {
               AWS_EXTERNAL_ID,
               STATIC_ACCESS_KEY,
               AWS_SOURCE_PROFILE_ACCESS_KEY_ID,
-              AWS_SOURCE_PROFILE_SECRET_ACCESS_KEY);
+              AWS_SOURCE_PROFILE_SECRET_ACCESS_KEY,
+              null);
       assertThatJson(response).node("credential_status").isEqualTo(AUTH_FAILED.name());
       assertThatJson(response).node("credential_last_verified_at").isPresent();
 
@@ -942,6 +1075,185 @@ class CredentialApiTest extends IntegrationTest {
       mvc.perform(multipartCreate(tenantCredentialsUri(tenant.getId()), input))
           .andExpect(status().isBadRequest());
     }
+
+    @Test
+    @DisplayName("given_uriLongerThanItsColumn_should_failCreation")
+    void given_uriLongerThanItsColumn_should_failCreation() throws Exception {
+      // Arrange: the override columns are VARCHAR(255), a longer value must not reach the insert
+      Tenant tenant =
+          tenantIsolationTestHelper.createTenantWithCurrentUser("credential-uri-too-long");
+      CredentialInput input =
+          CredentialInputFixture.azureServicePrincipalInputWithAuthorityHost(
+              "azure-uri-too-long", "https://" + "a".repeat(256) + ".example.com");
+
+      // Act & Assert
+      mvc.perform(multipartCreate(tenantCredentialsUri(tenant.getId()), input))
+          .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("given_azureInputWithCertificatePart_should_storeEncryptedCertificate")
+    void given_azureInputWithCertificatePart_should_storeEncryptedCertificate() throws Exception {
+      // Arrange
+      Tenant tenant = createCommittedTenantWithCurrentUser("credential-azure-certificate");
+      CredentialInput input =
+          CredentialInputFixture.azureServicePrincipalInputWithAuthorityHost(
+              "azure-certificate", AZURE_AUTHORITY_HOST_URI);
+
+      // Act
+      String response =
+          mvc.perform(
+                  multipartCreateWithCertificate(
+                          tenantCredentialsUri(tenant.getId()),
+                          input,
+                          azureRequestsCertificateBytes())
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      CredentialSecretReference credential =
+          credentialSecretReferenceRepository
+              .findById(JsonPath.read(response, "$.credential_id"))
+              .orElseThrow();
+      Secret secret = secretRepository.findById(credential.getLocation()).orElseThrow();
+      assertThat(secret).isInstanceOf(AzureServicePrincipalSecret.class);
+      AzureServicePrincipalSecret azureSecret = (AzureServicePrincipalSecret) secret;
+      assertThat(azureSecret.getAzureAuthorityHostUri()).isEqualTo(AZURE_AUTHORITY_HOST_URI);
+      // The certificate is stored encrypted, never as the uploaded bytes
+      assertThat(azureSecret.getAzureRequestsCertificate())
+          .isNotNull()
+          .isNotEqualTo(azureRequestsCertificateBytes());
+    }
+
+    @Test
+    @DisplayName("given_azureInputWithScope_should_storeAndReturnScope")
+    void given_azureInputWithScope_should_storeAndReturnScope() throws Exception {
+      // Arrange
+      Tenant tenant = createCommittedTenantWithCurrentUser("credential-azure-scope");
+      CredentialInput input =
+          CredentialInputFixture.azureServicePrincipalInputWithScope("azure-scope", AZURE_SCOPE);
+
+      // Act
+      String created =
+          mvc.perform(
+                  multipartCreate(tenantCredentialsUri(tenant.getId()), input)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      String credentialId = JsonPath.read(created, "$.credential_id");
+      // The creation answers with the short output: the scope is a field of the detail.
+      String detail =
+          mvc.perform(get(tenantCredentialsUri(tenant.getId()) + "/" + credentialId))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThatJson(detail).node("credential_azure_scope").isEqualTo(AZURE_SCOPE);
+      CredentialSecretReference credential =
+          credentialSecretReferenceRepository.findById(credentialId).orElseThrow();
+      Secret secret = secretRepository.findById(credential.getLocation()).orElseThrow();
+      assertThat(((AzureServicePrincipalSecret) secret).getAzureScope()).isEqualTo(AZURE_SCOPE);
+    }
+
+    @Test
+    @DisplayName("given_oversizedAzureCertificate_should_failCreation")
+    void given_oversizedAzureCertificate_should_failCreation() throws Exception {
+      // Arrange
+      Tenant tenant =
+          tenantIsolationTestHelper.createTenantWithCurrentUser("credential-azure-big-cert");
+      CredentialInput input = CredentialInputFixture.azureServicePrincipalInput("azure-big-cert");
+      byte[] oversizedCertificate = new byte[(int) MAX_CREDENTIAL_FILE_SIZE_BYTES + 1];
+
+      // Act
+      String errorResponse =
+          mvc.perform(
+                  multipartCreateWithCertificate(
+                      tenantCredentialsUri(tenant.getId()), input, oversizedCertificate))
+              .andExpect(status().isBadRequest())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThat(errorResponse).containsIgnoringCase("The provided file must not exceed");
+    }
+
+    @Test
+    @DisplayName("given_emptyAzureCertificate_should_failCreation")
+    void given_emptyAzureCertificate_should_failCreation() throws Exception {
+      // Arrange
+      Tenant tenant =
+          tenantIsolationTestHelper.createTenantWithCurrentUser("credential-azure-empty-cert");
+      CredentialInput input = CredentialInputFixture.azureServicePrincipalInput("azure-empty-cert");
+
+      // Act: a present but empty part is a client error, never a silent "keep the stored one"
+      String errorResponse =
+          mvc.perform(
+                  multipartCreateWithCertificate(
+                      tenantCredentialsUri(tenant.getId()), input, new byte[0]))
+              .andExpect(status().isBadRequest())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThat(errorResponse).containsIgnoringCase("must not be empty");
+    }
+
+    @Test
+    @DisplayName("given_updateWithoutCertificatePart_should_keepStoredCertificate")
+    void given_updateWithoutCertificatePart_should_keepStoredCertificate() throws Exception {
+      // Arrange
+      Tenant tenant = createCommittedTenantWithCurrentUser("credential-azure-cert-update");
+      CredentialInput input = CredentialInputFixture.azureServicePrincipalInput("azure-cert-keep");
+      String credentialId =
+          JsonPath.read(
+              mvc.perform(
+                      multipartCreateWithCertificate(
+                              tenantCredentialsUri(tenant.getId()),
+                              input,
+                              azureRequestsCertificateBytes())
+                          .accept(MediaType.APPLICATION_JSON))
+                  .andExpect(status().is2xxSuccessful())
+                  .andReturn()
+                  .getResponse()
+                  .getContentAsString(),
+              "$.credential_id");
+      CredentialSecretReference created =
+          credentialSecretReferenceRepository.findById(credentialId).orElseThrow();
+      byte[] storedCertificate =
+          ((AzureServicePrincipalSecret)
+                  secretRepository.findById(created.getLocation()).orElseThrow())
+              .getAzureRequestsCertificate();
+
+      // Act: no certificate part on the update
+      String response =
+          mvc.perform(
+                  multipartUpdate(tenantCredentialsUri(tenant.getId()) + "/" + credentialId, input)
+                      .accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      CredentialSecretReference updated =
+          credentialSecretReferenceRepository.findById(credentialId).orElseThrow();
+      AzureServicePrincipalSecret updatedSecret =
+          (AzureServicePrincipalSecret)
+              secretRepository.findById(updated.getLocation()).orElseThrow();
+      assertThat(updatedSecret.getAzureRequestsCertificate()).isEqualTo(storedCertificate);
+      assertThatJson(response)
+          .node("credential_azure_requests_certificate_defined")
+          .isEqualTo(true);
+    }
   }
 
   @Nested
@@ -1114,7 +1426,6 @@ class CredentialApiTest extends IntegrationTest {
     void given_existingCredential_should_updateMetadataAndSecret() throws Exception {
       // Arrange
       Tenant tenant = createCommittedTenantWithCurrentUser("credential-update");
-      tenantIsolationTestHelper.switchToTenantNoFlush(tenant.getId());
 
       UsernamePasswordSecret initialSecret = new UsernamePasswordSecret();
       initialSecret.setTenant(tenant);
@@ -1189,7 +1500,11 @@ class CredentialApiTest extends IntegrationTest {
 
       CredentialInput updateInput = awsAccessKeyInput("aws-ak-update");
       when(awsCredentialConnectivityCheck.validateAccessKey(
-              eq(AWS_DEFAULT_REGION), eq(AWS_ACCESS_KEY_ID), eq(AWS_SECRET_ACCESS_KEY), eq(null)))
+              eq(AWS_DEFAULT_REGION),
+              eq(AWS_ACCESS_KEY_ID),
+              eq(AWS_SECRET_ACCESS_KEY),
+              eq(null),
+              eq(null)))
           .thenReturn(SecretConnectionResult.timeout());
 
       // Act
@@ -1206,7 +1521,8 @@ class CredentialApiTest extends IntegrationTest {
 
       // Assert
       verify(awsCredentialConnectivityCheck)
-          .validateAccessKey(AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, null);
+          .validateAccessKey(
+              AWS_DEFAULT_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, null, null);
       assertThatJson(response).node("credential_status").isEqualTo(TIMEOUT.name());
       assertThatJson(response).node("credential_last_verified_at").isPresent();
 
@@ -1222,7 +1538,6 @@ class CredentialApiTest extends IntegrationTest {
         throws Exception {
       // Arrange
       Tenant tenant = createCommittedTenantWithCurrentUser("credential-update");
-      tenantIsolationTestHelper.switchToTenantNoFlush(tenant.getId());
 
       UsernamePasswordSecret initialSecret = new UsernamePasswordSecret();
       initialSecret.setTenant(tenant);
@@ -1281,7 +1596,6 @@ class CredentialApiTest extends IntegrationTest {
         throws Exception {
       // Arrange
       Tenant tenant = createCommittedTenantWithCurrentUser("credential-update");
-      tenantIsolationTestHelper.switchToTenantNoFlush(tenant.getId());
 
       UsernamePasswordSecret initialSecret = new UsernamePasswordSecret();
       initialSecret.setTenant(tenant);
@@ -1813,13 +2127,22 @@ class CredentialApiTest extends IntegrationTest {
         null,
         null,
         null,
+        null,
+        null,
         // AZURE
         null,
         null,
         null,
         null,
         null,
+        null,
+        null,
         // GCP
+        null,
+        null,
+        null,
+        null,
+        null,
         null,
         null,
         null,
@@ -1849,13 +2172,22 @@ class CredentialApiTest extends IntegrationTest {
         STATIC_ACCESS_KEY,
         AWS_SOURCE_PROFILE_ACCESS_KEY_ID,
         AWS_SOURCE_PROFILE_SECRET_ACCESS_KEY,
+        null,
+        null,
         // AZURE
         null,
         null,
         null,
         null,
         null,
+        null,
+        null,
         // GCP
+        null,
+        null,
+        null,
+        null,
+        null,
         null,
         null,
         null,
@@ -1886,6 +2218,19 @@ class CredentialApiTest extends IntegrationTest {
   private MockMultipartHttpServletRequestBuilder multipartCreate(
       String uri, CredentialInput input) {
     return multipartCreate(uri, input, null);
+  }
+
+  /** Same as {@link #multipartCreate}, with the Azure requests certificate as its own part. */
+  private MockMultipartHttpServletRequestBuilder multipartCreateWithCertificate(
+      String uri, CredentialInput input, byte[] azureRequestsCertificate) {
+    MockMultipartHttpServletRequestBuilder builder = multipartCreate(uri, input);
+    builder.file(
+        new MockMultipartFile(
+            AZURE_REQUESTS_CERTIFICATE_PART,
+            "ca.pem",
+            "application/x-pem-file",
+            azureRequestsCertificate));
+    return builder;
   }
 
   /** Same as {@link #multipartCreate}, forced to PUT: MockMvc's multipart defaults to POST. */

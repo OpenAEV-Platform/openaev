@@ -1,55 +1,83 @@
+import { type SxProps, type Theme } from '@mui/material/styles';
 import { type CSSProperties } from 'react';
 
-// FDS-WORKAROUND: MUI Table dressed as the Figma DS Table (8582:34772) — remove when the library ships Table — see sf-approval-card-ooux.md §7
+import LIB_SURFACE_BORDER from './libSurfaceBorder';
 
-const BORDER = '1px solid var(--border-elevation-subtle-soft)';
+// FDS-WORKAROUND: MUI Table dressed as the Figma DS Table — remove when the library ships Table
+// The frame carries LIB_SURFACE_LAYER: the border needs its scope.
 
-// DS tokens only, no custom strength: rows, group rows and banners sit on the surface behind them
-// (drawer, dialog, page), separated by the DS border; selection shows in the checkbox.
+/** Row heights of the library Table spec, in pixels. */
+const ROW_HEIGHT = 40;
+const GROUP_ROW_HEIGHT = 44;
 
-/** `sx` of a MUI Table: compact rows (40px), header cells content-compact-bold, DS hover and selected. */
-export const FDS_TABLE_SX = {
+/** `sx` of a MUI Table: compact rows, header cells content-compact-bold. */
+export const FDS_TABLE_SX: SxProps<Theme> = {
   '& .MuiTableCell-root': {
-    padding: '8px',
-    borderBottom: BORDER,
+    p: 1,
+    borderBottom: LIB_SURFACE_BORDER,
     color: 'var(--text-default-primary)',
     fontFamily: 'var(--font-content-compact)',
     fontSize: 'var(--text-content-compact)',
     lineHeight: 'var(--leading-content-compact)',
   },
   '& .MuiTableHead-root .MuiTableCell-root': {
-    height: 40,
+    height: ROW_HEIGHT,
     fontWeight: 'var(--font-weight-content-compact-bold)',
   },
-  // A pinned header (dialogs) needs a fill: the surface it sits on (the DS Dialog is layer 2).
-  '& .MuiTableCell-stickyHeader': { backgroundColor: 'var(--bg-elevation-default)' },
-  '& .MuiTableBody-root .MuiTableRow-root': { height: 40 },
-  '& .MuiTableBody-root .MuiTableRow-hover:hover': { backgroundColor: 'transparent' },
-  '& .MuiTableBody-root .MuiTableRow-root.Mui-selected, & .MuiTableBody-root .MuiTableRow-root.Mui-selected:hover': { backgroundColor: 'transparent' },
+  '& .MuiTableBody-root .MuiTableRow-root': { height: ROW_HEIGHT },
 };
 
-/** The frame around a table (and its group rows): one soft border, rounded. */
+/** The frame around a table and its group rows. */
+export const fdsTableFrameStyle = (theme: Theme): CSSProperties => ({
+  border: LIB_SURFACE_BORDER,
+  borderRadius: theme.shape.borderRadius,
+  overflow: 'hidden',
+});
+
+/** Table group row: bold label, count in the secondary ink, chevron on the right. */
+export const fdsGroupRowStyle = (theme: Theme): CSSProperties => ({
+  display: 'flex',
+  alignItems: 'center',
+  gap: theme.spacing(1),
+  width: '100%',
+  minHeight: GROUP_ROW_HEIGHT,
+  padding: theme.spacing(1.25, 2),
+  boxSizing: 'border-box',
+  background: 'none',
+  border: 'none',
+  borderBottom: LIB_SURFACE_BORDER,
+  color: 'inherit',
+  textAlign: 'left',
+  cursor: 'pointer',
+});
+
+/** A line of text inside the table, aligned with its cells. */
+export const fdsTableSectionStyle = (theme: Theme): CSSProperties => ({
+  padding: theme.spacing(1.5, 2),
+  borderBottom: LIB_SURFACE_BORDER,
+});
+
+// Payload approval prototype: constant forms of the frame and group row, and the select all banner.
+
+/** The frame around a table, without the theme (border radius of the library `sm` radius). */
 export const FDS_TABLE_FRAME_STYLE: CSSProperties = {
-  border: BORDER,
-  borderRadius: 4,
+  border: LIB_SURFACE_BORDER,
+  borderRadius: 'var(--radius-sm)',
   overflow: 'hidden',
 };
 
-/** `sx` of the cell holding an opened row's detail (Table row detail). */
-export const FDS_ROW_DETAIL_CELL_SX = { padding: '16px !important' };
-
-/** Table group row: chevron, bold label, count in the secondary ink, on the surface (44px). Use as `style`, not `sx`. */
+/** Table group row as a plain `style`: chevron, bold label, count in the secondary ink. */
 export const FDS_GROUP_ROW_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
-  minHeight: 44,
+  minHeight: GROUP_ROW_HEIGHT,
   padding: '10px 16px',
   boxSizing: 'border-box',
-  borderBottom: BORDER,
+  borderBottom: LIB_SURFACE_BORDER,
 };
 
-/** Select all banner: one line above the rows (36px). */
+/** Select all banner: one line above the rows. */
 export const FDS_SELECT_ALL_BANNER_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
@@ -57,5 +85,5 @@ export const FDS_SELECT_ALL_BANNER_STYLE: CSSProperties = {
   minHeight: 36,
   padding: '0 24px',
   boxSizing: 'border-box',
-  borderBottom: BORDER,
+  borderBottom: LIB_SURFACE_BORDER,
 };

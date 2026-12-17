@@ -235,7 +235,7 @@ public class PresetTenantData {
               Capability.DELETE_THREAT_ARSENALS,
               Capability.REVOKE_THREAT_ARSENALS,
               // Authors approve their own payloads by default: maker-checker is opt-in, by removing
-              // it from the role (same as the roles upgraded by V6_20261102100300000)
+              // it from the role (same as the roles upgraded by V6_20261217100300000)
               Capability.APPROVE_THREAT_ARSENALS,
               Capability.ACCESS_DASHBOARDS,
               Capability.MANAGE_DASHBOARDS,

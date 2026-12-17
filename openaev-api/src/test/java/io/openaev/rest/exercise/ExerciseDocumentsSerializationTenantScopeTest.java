@@ -12,7 +12,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -28,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -40,16 +38,14 @@ import org.springframework.test.web.servlet.MockMvc;
  * exist, and the response of the very endpoint that manages those links no longer reflects them.
  * The association must be initialized inside the scoped transaction.
  *
- * <p>The header route is covered with an exercise of the default tenant: the exercise lookup still
- * runs under the ambient tenant, which is the default one on that route, so only a default-tenant
- * exercise is reachable there until {@code exercises} activates. The documents side of the request
- * (the by-id lookups and the collection load) follows the header scope either way.
+ * <p>The header route is covered with an exercise of the default tenant, which the header then
+ * selects: the exercise lookup runs in the request's tenant scope, and so does the documents side
+ * of the request (the by-id lookups and the collection load).
  *
  * <p>The class is deliberately NOT {@code @Transactional}: a rolled-back test transaction never
  * commits, so the scope would still be set during serialization and mask the failure. Rows are
  * seeded through an auto-committing {@link JdbcTemplate} and removed on teardown.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=documents")
 @WithMockUser(isAdmin = true)
 @DisplayName("Exercise document endpoints serialize the exercise documents with documents active")
 class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
@@ -81,7 +77,6 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
     }
     seededRows.clear();
     tenantHelper.deleteCommittedTenants(tenant);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -198,16 +193,12 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Header route, ambient tenant on the default one")
+  @DisplayName("Header route, rows in the default tenant")
   class HeaderRoute {
 
     @BeforeEach
     void joinDefaultTenant() {
       tenantHelper.attachCurrentUserToTenant(DEFAULT_TENANT);
-      // The tenant fixtures leave a tenant on the test thread; the request thread of the header
-      // route carries none, so the ambient tenant falls back to the default one.
-      TenantContext.clearCurrentTenant();
-      assertEquals(DEFAULT_TENANT, TenantContext.getCurrentTenant());
     }
 
     @Test
@@ -280,8 +271,7 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
   private String seedExercise(String tenantId) {
     String id = UUID.randomUUID().toString();
     jdbc.update(
-        "INSERT INTO exercises (exercise_id, exercise_name, exercise_mail_from, tenant_id)"
-            + " VALUES (?, ?, 'noreply@openaev.io', ?)",
+        "INSERT INTO exercises (exercise_id, exercise_name, tenant_id) VALUES (?, ?, ?)",
         id,
         "exercise-documents-" + id,
         tenantId);
@@ -292,8 +282,8 @@ class ExerciseDocumentsSerializationTenantScopeTest extends IntegrationTest {
   private String seedExerciseWithLogos(String tenantId, String logoId) {
     String id = UUID.randomUUID().toString();
     jdbc.update(
-        "INSERT INTO exercises (exercise_id, exercise_name, exercise_mail_from, exercise_logo_dark,"
-            + " exercise_logo_light, tenant_id) VALUES (?, ?, 'noreply@openaev.io', ?, ?, ?)",
+        "INSERT INTO exercises (exercise_id, exercise_name, exercise_logo_dark,"
+            + " exercise_logo_light, tenant_id) VALUES (?, ?, ?, ?, ?)",
         id,
         "exercise-documents-" + id,
         logoId,

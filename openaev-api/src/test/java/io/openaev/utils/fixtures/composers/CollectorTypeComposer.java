@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.CollectorType;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.CollectorTypeRepository;
@@ -20,12 +19,17 @@ public class CollectorTypeComposer extends ComposerBase<CollectorType> {
       this.collectorType = collectorType;
     }
 
+    public Composer withTenant(Tenant tenant) {
+      this.collectorType.setTenant(tenant);
+      return this;
+    }
+
     @Override
     public Composer persist() {
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
+      // An unattributed write fails on the not-null tenant column: a row the test left without a
+      // tenant takes the default one. withTenant, or a tenant set on the entity, attributes it.
       if (this.collectorType.getTenant() == null) {
-        this.collectorType.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+        this.collectorType.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       }
       String tenantId = this.collectorType.getTenant().getId();
       this.collectorType =

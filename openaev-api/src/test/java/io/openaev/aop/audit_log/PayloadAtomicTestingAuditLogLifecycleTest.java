@@ -15,8 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.collectors.expectations_expiration_manager.ExpectationsExpirationManagerCollector;
-import io.openaev.context.TenantContext;
+import io.openaev.database.model.Tenant;
 import io.openaev.engine.model.log.LogEvent;
 import io.openaev.injectors.email.service.ImapService;
 import io.openaev.integration.impl.injectors.email.EmailInjectorIntegrationFactory;
@@ -69,9 +68,6 @@ class PayloadAtomicTestingAuditLogLifecycleTest extends IntegrationTest {
 
   @MockitoBean private ImapService imapService;
 
-  @MockitoBean
-  private ExpectationsExpirationManagerCollector expectationsExpirationManagerCollector;
-
   @MockitoSpyBean private AuditLogger auditLogger;
 
   @MockitoSpyBean private LogService logService;
@@ -102,9 +98,9 @@ class PayloadAtomicTestingAuditLogLifecycleTest extends IntegrationTest {
       // Register built-in injector under the active mock user context for deterministic tenant
       // scope.
       builtinConnectorRegistration.register(
-          emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+          emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
       builtinConnectorRegistration.register(
-          openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+          openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
       // Use unique labels to avoid collisions with existing data in integration environments.
       String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8);
@@ -140,6 +136,7 @@ class PayloadAtomicTestingAuditLogLifecycleTest extends IntegrationTest {
       // 2) Create atomic testing linked to the previously created payload.
       AtomicTestingInput atomicCreateInput = InjectFixture.createAtomicTesting(injectTitle, null);
       atomicCreateInput.getContent().put("payload_id", payloadId);
+      fillMandatoryEmailFields(atomicCreateInput);
 
       String atomicCreateResponse =
           mvc.perform(
@@ -158,6 +155,7 @@ class PayloadAtomicTestingAuditLogLifecycleTest extends IntegrationTest {
       AtomicTestingInput addAssetsInput = InjectFixture.createAtomicTesting(injectTitle, null);
       addAssetsInput.setAssets(List.of(assetId));
       addAssetsInput.getContent().put("payload_id", payloadId);
+      fillMandatoryEmailFields(addAssetsInput);
 
       mvc.perform(
               put(AtomicTestingApi.ATOMIC_TESTING_URI + "/" + atomicTestingId)
@@ -170,6 +168,7 @@ class PayloadAtomicTestingAuditLogLifecycleTest extends IntegrationTest {
       AtomicTestingInput removeAssetsInput = InjectFixture.createAtomicTesting(injectTitle, null);
       removeAssetsInput.setAssets(List.of());
       removeAssetsInput.getContent().put("payload_id", payloadId);
+      fillMandatoryEmailFields(removeAssetsInput);
 
       mvc.perform(
               put(AtomicTestingApi.ATOMIC_TESTING_URI + "/" + atomicTestingId)
@@ -272,6 +271,13 @@ class PayloadAtomicTestingAuditLogLifecycleTest extends IntegrationTest {
       assertThat(resolveParentLink(addAssetEvent)).isEqualTo(atomicTestingId);
       assertThat(resolveParentLink(removeAssetEvent)).isEqualTo(atomicTestingId);
     }
+  }
+
+  // The launch gate refuses an atomic testing whose mandatory contract fields are empty: the
+  // email contract of the fixture requires a subject and a body.
+  private static void fillMandatoryEmailFields(AtomicTestingInput input) {
+    input.getContent().put("subject", "audit lifecycle subject");
+    input.getContent().put("body", "audit lifecycle body");
   }
 
   // Returns the first event matching the predicate, or fails with a clear missing-event message.

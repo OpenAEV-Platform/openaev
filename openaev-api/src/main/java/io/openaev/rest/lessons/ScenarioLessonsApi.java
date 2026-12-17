@@ -1,21 +1,22 @@
 package io.openaev.rest.lessons;
 
-import static io.openaev.helper.StreamHelper.fromIterable;
+import static io.openaev.api.lessons.LessonsMapper.toQuestion;
 import static io.openaev.rest.lessons.LessonsCategoryHydration.hydrateForResponse;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.context.TenantContext;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.database.specification.LessonsCategorySpecification;
-import io.openaev.database.specification.LessonsQuestionSpecification;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.lessons.form.*;
+import io.openaev.service.LessonsService;
+import io.openaev.service.scenario.ScenarioService;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -26,13 +27,11 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class ScenarioLessonsApi extends RestBehavior {
 
-  private final ScenarioRepository scenarioRepository;
-  private final TeamRepository teamRepository;
+  private final ScenarioService scenarioService;
+  private final LessonsService lessonsService;
   private final LessonsTemplateRepository lessonsTemplateRepository;
   private final LessonsCategoryRepository lessonsCategoryRepository;
   private final LessonsQuestionRepository lessonsQuestionRepository;
-  private final LessonsAnswerRepository lessonsAnswerRepository;
-  private final UserRepository userRepository;
 
   @GetMapping({
     SCENARIO_URI + "/{scenarioId}/lessons_categories",
@@ -45,8 +44,7 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<LessonsCategory> scenarioLessonsCategories(
       TxCtx ctx, @PathVariable String scenarioId) {
-    return hydrateForResponse(
-        lessonsCategoryRepository.findAll(LessonsCategorySpecification.fromScenario(scenarioId)));
+    return hydrateForResponse(lessonsService.categoriesOfScenario(ctx, scenarioId));
   }
 
   @PostMapping({
@@ -60,11 +58,11 @@ public class ScenarioLessonsApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   // TxCtx scopes the template lookup so a cross-tenant template is not found. Not used directly.
   public Iterable<LessonsCategory> applyScenarioLessonsTemplate(
-      TxCtx ctx, @PathVariable String scenarioId, @PathVariable String lessonsTemplateId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String scenarioId,
+      @PathVariable String lessonsTemplateId) {
     Scenario scenario =
-        scenarioRepository
-            .findByIdAndTenantId(scenarioId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
+        scenarioService.findInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     LessonsTemplate lessonsTemplate =
         lessonsTemplateRepository
             .findById(lessonsTemplateId)
@@ -106,13 +104,11 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory createScenarioLessonsCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
       @Valid @RequestBody LessonsCategoryCreateInput input) {
     Scenario scenario =
-        scenarioRepository
-            .findByIdAndTenantId(scenarioId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
+        scenarioService.findInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     LessonsCategory lessonsCategory = new LessonsCategory();
     lessonsCategory.setUpdateAttributes(input);
     lessonsCategory.setScenario(scenario);
@@ -129,7 +125,8 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public Iterable<LessonsCategory> emptyScenarioLessons(
-      TxCtx ctx, @PathVariable String scenarioId) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx, @PathVariable String scenarioId) {
+    scenarioService.findByIdInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     List<LessonsCategory> lessonsCategories =
         lessonsCategoryRepository
             .findAll(LessonsCategorySpecification.fromScenario(scenarioId))
@@ -154,17 +151,12 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory updateScenarioLessonsCategory(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsCategoryUpdateInput input) {
-    LessonsCategory lessonsTemplateCategory =
-        lessonsCategoryRepository
-            .findById(lessonsCategoryId)
-            .orElseThrow(ElementNotFoundException::new);
-    lessonsTemplateCategory.setUpdateAttributes(input);
-    lessonsTemplateCategory.setUpdated(now());
-    return hydrateForResponse(lessonsCategoryRepository.save(lessonsTemplateCategory));
+    return hydrateForResponse(
+        lessonsService.updateCategoryOfScenario(ctx, scenarioId, lessonsCategoryId, input));
   }
 
   @DeleteMapping({
@@ -177,8 +169,10 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public void deleteScenarioLessonsCategory(
-      TxCtx ctx, @PathVariable String scenarioId, @PathVariable String lessonsCategoryId) {
-    lessonsCategoryRepository.deleteById(lessonsCategoryId);
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String scenarioId,
+      @PathVariable String lessonsCategoryId) {
+    lessonsService.deleteCategoryOfScenario(ctx, scenarioId, lessonsCategoryId);
   }
 
   @PutMapping({
@@ -191,17 +185,13 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public LessonsCategory updateScenarioLessonsCategoryTeams(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsCategoryTeamsInput input) {
-    LessonsCategory lessonsCategory =
-        lessonsCategoryRepository
-            .findById(lessonsCategoryId)
-            .orElseThrow(ElementNotFoundException::new);
-    Iterable<Team> lessonsCategoryTeams = teamRepository.findAllById(input.getTeamIds());
-    lessonsCategory.setTeams(fromIterable(lessonsCategoryTeams));
-    return hydrateForResponse(lessonsCategoryRepository.save(lessonsCategory));
+    return hydrateForResponse(
+        lessonsService.updateTeamsOfScenarioCategory(
+            ctx, scenarioId, lessonsCategoryId, input.getTeamIds()));
   }
 
   @GetMapping({
@@ -215,15 +205,7 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<LessonsQuestion> scenarioLessonsQuestions(
       TxCtx ctx, @PathVariable String scenarioId) {
-    return lessonsCategoryRepository
-        .findAll(LessonsCategorySpecification.fromScenario(scenarioId))
-        .stream()
-        .flatMap(
-            lessonsCategory ->
-                lessonsQuestionRepository
-                    .findAll(LessonsQuestionSpecification.fromCategory(lessonsCategory.getId()))
-                    .stream())
-        .toList();
+    return lessonsService.questionsOfScenario(ctx, scenarioId);
   }
 
   @GetMapping({
@@ -237,8 +219,7 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<LessonsQuestion> scenarioLessonsCategoryQuestions(
       TxCtx ctx, @PathVariable String scenarioId, @PathVariable String lessonsCategoryId) {
-    return lessonsQuestionRepository.findAll(
-        LessonsQuestionSpecification.fromCategory(lessonsCategoryId));
+    return lessonsService.questionsOfScenarioCategory(ctx, scenarioId, lessonsCategoryId);
   }
 
   @PostMapping({
@@ -251,18 +232,12 @@ public class ScenarioLessonsApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public LessonsQuestion createScenarioLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
       @PathVariable String lessonsCategoryId,
       @Valid @RequestBody LessonsQuestionCreateInput input) {
-    LessonsCategory lessonsCategory =
-        lessonsCategoryRepository
-            .findById(lessonsCategoryId)
-            .orElseThrow(ElementNotFoundException::new);
-    LessonsQuestion lessonsQuestion = new LessonsQuestion();
-    lessonsQuestion.setUpdateAttributes(input);
-    lessonsQuestion.setCategory(lessonsCategory);
-    return lessonsQuestionRepository.save(lessonsQuestion);
+    return lessonsService.createQuestionOfScenarioCategory(
+        ctx, scenarioId, lessonsCategoryId, toQuestion(input));
   }
 
   @PutMapping({
@@ -277,14 +252,14 @@ public class ScenarioLessonsApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public LessonsQuestion updateScenarioLessonsQuestion(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String scenarioId,
+      @PathVariable String lessonsCategoryId,
       @PathVariable String lessonsQuestionId,
       @Valid @RequestBody LessonsQuestionUpdateInput input) {
+    scenarioService.findByIdInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
     LessonsQuestion lessonsQuestion =
-        lessonsQuestionRepository
-            .findById(lessonsQuestionId)
-            .orElseThrow(ElementNotFoundException::new);
+        questionOfCategory(scenarioId, lessonsCategoryId, lessonsQuestionId);
     lessonsQuestion.setUpdateAttributes(input);
     lessonsQuestion.setUpdated(now());
     return lessonsQuestionRepository.save(lessonsQuestion);
@@ -302,7 +277,26 @@ public class ScenarioLessonsApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   @Transactional(rollbackFor = Exception.class)
   public void deleteScenarioLessonsQuestion(
-      TxCtx ctx, @PathVariable String scenarioId, @PathVariable String lessonsQuestionId) {
-    lessonsQuestionRepository.deleteById(lessonsQuestionId);
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String scenarioId,
+      @PathVariable String lessonsCategoryId,
+      @PathVariable String lessonsQuestionId) {
+    scenarioService.findByIdInScope(ctx, scenarioId).orElseThrow(ElementNotFoundException::new);
+    lessonsQuestionRepository.delete(
+        questionOfCategory(scenarioId, lessonsCategoryId, lessonsQuestionId));
+  }
+
+  /** The question, only when it belongs to the category of the path, itself in the scenario. */
+  private LessonsQuestion questionOfCategory(
+      String scenarioId, String lessonsCategoryId, String lessonsQuestionId) {
+    return lessonsQuestionRepository
+        .findById(lessonsQuestionId)
+        .filter(
+            question ->
+                question.getCategory() != null
+                    && lessonsCategoryId.equals(question.getCategory().getId())
+                    && question.getCategory().getScenario() != null
+                    && scenarioId.equals(question.getCategory().getScenario().getId()))
+        .orElseThrow(ElementNotFoundException::new);
   }
 }

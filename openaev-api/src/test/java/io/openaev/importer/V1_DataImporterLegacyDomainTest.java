@@ -9,7 +9,6 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Base;
 import io.openaev.database.model.Domain;
 import io.openaev.database.model.Tenant;
@@ -20,8 +19,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,16 +38,6 @@ class V1_DataImporterLegacyDomainTest {
   private final DomainRepository domainRepository = mock(DomainRepository.class);
   @Spy private DomainService domainService = new DomainService(domainRepository);
   @InjectMocks private V1_DataImporter importer;
-
-  @BeforeEach
-  void setTenant() {
-    TenantContext.setCurrentTenant(TENANT_ID);
-  }
-
-  @AfterEach
-  void clearTenant() {
-    TenantContext.clearCurrentTenant();
-  }
 
   private static Domain tenantDomain(String name, String color) {
     return Domain.builder()
@@ -89,7 +76,8 @@ class V1_DataImporterLegacyDomainTest {
             "importDomains",
             contractWithDomain("Table-Top"),
             "injector_contract_",
-            baseIds);
+            baseIds,
+            TENANT_ID);
 
     // Assert
     assertThat(imported).containsExactly(tabletop);
@@ -117,7 +105,8 @@ class V1_DataImporterLegacyDomainTest {
             "importDomains",
             contractWithDomain("Satellite Ops"),
             "injector_contract_",
-            baseIds);
+            baseIds,
+            TENANT_ID);
 
     // Assert
     assertThat(imported)

@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
@@ -55,8 +54,11 @@ import org.springframework.test.web.servlet.MockMvc;
 @DisplayName("GET /injector_contracts attack pattern aggregation across tenants")
 class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
 
+  // The list carries no tenant predicate of its own: the statement inspector is what scopes it to
+  // the tenant of the path.
   private static final String PATTERN_A = "T9001.001";
   private static final String PATTERN_B = "T9002.002";
+  private static final String PATTERN_SHARED = "T9003.003";
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;
@@ -77,8 +79,8 @@ class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
   void seedTheSameContractIdInTwoTenants() throws Exception {
     tenantAId = tenantHelper.createTenantWithCurrentUser("ic-raw-join-a").getId();
     tenantBId = tenantHelper.createTenantWithCurrentUser("ic-raw-join-b").getId();
-    seedContract(tenantAId, PATTERN_A);
-    seedContract(tenantBId, PATTERN_B);
+    seedContract(tenantAId, PATTERN_A, PATTERN_SHARED);
+    seedContract(tenantBId, PATTERN_B, PATTERN_SHARED);
   }
 
   @AfterEach
@@ -87,9 +89,8 @@ class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
     cleanupTenant(tenantBId);
     // The class is not @Transactional, so the two tenants and their membership rows are committed.
     // Deleting only the test entities would leave them in the shared integration database for every
-    // later class, so the onboarded tenants go too, and the ambient tenant is cleared after them.
+    // later class, so the onboarded tenants go too.
     tenantHelper.deleteCommittedTenants(tenantAId, tenantBId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -106,7 +107,33 @@ class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
 
     // Assert
     List<String> aggregated = attackPatternsOf(body, sharedContractId);
-    assertThat(aggregated).containsExactly(PATTERN_A);
+    assertThat(aggregated).containsExactlyInAnyOrder(PATTERN_A, PATTERN_SHARED);
+  }
+
+  @Test
+  @DisplayName("A caller of both tenants and no header gets the contract once, with the union")
+  void given_callerOfTwoTenantsAndNoHeader_should_listTheContractOnceWithTheUnionOfItsPatterns()
+      throws Exception {
+    // Arrange: no header, as on the non-prefixed route
+
+    // Act
+    String body =
+        mvc.perform(get("/api/injector_contracts"))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    // Assert
+    long rows = 0;
+    for (JsonNode contract : mapper.readTree(body)) {
+      if (sharedContractId.equals(contract.get("injector_contract_id").asText())) {
+        rows++;
+      }
+    }
+    assertThat(rows).isEqualTo(1);
+    assertThat(attackPatternsOf(body, sharedContractId))
+        .containsExactlyInAnyOrder(PATTERN_A, PATTERN_B, PATTERN_SHARED);
   }
 
   private List<String> attackPatternsOf(String body, String contractId) throws Exception {
@@ -122,7 +149,7 @@ class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
     return patterns;
   }
 
-  private void seedContract(String tenantId, String patternExternalId) {
+  private void seedContract(String tenantId, String... patternExternalIds) {
     tenantTx.execute(
         TxCtx.forTenant(tenantId),
         () -> {
@@ -132,18 +159,22 @@ class InjectorContractRawAttackPatternJoinTest extends IntegrationTest {
           injector.setUpdatedAt(Instant.now());
           injectorIds.add(injectorRepository.save(injector).getId());
 
-          AttackPattern pattern =
-              AttackPatternFixture.createAttackPatternsWithExternalId(patternExternalId);
-          pattern.setTenant(new Tenant(tenantId));
-          AttackPattern savedPattern = attackPatternRepository.save(pattern);
-          patternIds.add(savedPattern.getId());
+          List<AttackPattern> savedPatterns = new ArrayList<>();
+          for (String patternExternalId : patternExternalIds) {
+            AttackPattern pattern =
+                AttackPatternFixture.createAttackPatternsWithExternalId(patternExternalId);
+            pattern.setTenant(new Tenant(tenantId));
+            AttackPattern savedPattern = attackPatternRepository.save(pattern);
+            patternIds.add(savedPattern.getId());
+            savedPatterns.add(savedPattern);
+          }
 
           InjectorContract contract = InjectorContractFixture.createDefaultInjectorContract();
           contract.setId(sharedContractId);
           contract.setTenant(new Tenant(tenantId));
           contract.clearInjectors();
           contract.addInjector(injector);
-          contract.setAttackPatterns(new ArrayList<>(List.of(savedPattern)));
+          contract.setAttackPatterns(new ArrayList<>(savedPatterns));
           injectorContractRepository.save(contract);
           entityManager.flush();
         });

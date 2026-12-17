@@ -7,8 +7,8 @@ import static lombok.AccessLevel.NONE;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.openaev.annotation.Queryable;
-import io.openaev.context.TenantContext;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.helper.*;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -21,8 +21,11 @@ import java.util.*;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.Hibernate;
 import org.hibernate.annotations.Fetch;
 import org.hibernate.annotations.FetchMode;
+import org.hibernate.annotations.Immutable;
+import org.hibernate.annotations.Type;
 import org.hibernate.annotations.UuidGenerator;
 
 @Getter
@@ -32,7 +35,7 @@ import org.hibernate.annotations.UuidGenerator;
 @NamedEntityGraphs({
   @NamedEntityGraph(
       name = "Player.tags-organization",
-      attributeNodes = {@NamedAttributeNode("tags"), @NamedAttributeNode("organization")})
+      attributeNodes = {@NamedAttributeNode("tags"), @NamedAttributeNode("organizations")})
 })
 public class User implements Base {
 
@@ -106,6 +109,12 @@ public class User implements Base {
         ofNullable(homeDashboard).map(String::trim).filter(v -> !v.isEmpty()).orElse(null);
   }
 
+  @Setter
+  @Type(StringArrayType.class)
+  @Column(name = "user_unsubscribed_news_feed_types", columnDefinition = "text[]")
+  @JsonIgnore
+  private String[] unsubscribedNewsFeedTypes = new String[0];
+
   @Getter(NONE)
   @Setter(NONE)
   @Column(name = "user_email")
@@ -170,15 +179,123 @@ public class User implements Base {
   @Schema(description = "Update date of the user", accessMode = Schema.AccessMode.READ_ONLY)
   private Instant updatedAt = now();
 
-  @Setter
-  @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "user_organization")
-  @JsonSerialize(using = MonoIdSerializer.class)
-  @JsonProperty("user_organization")
-  @Queryable(dynamicValues = true, filterable = true, sortable = true, path = "organization.id")
-  @Schema(description = "Organization ID of the user", type = "string")
-  private Organization organization;
+  /**
+   * A user is platform-level while an organization belongs to one tenant, so a user holds at most
+   * one organization per tenant.
+   *
+   * <p>Inverse side of {@code users_organizations}: Hibernate never writes it, this set is only a
+   * read view. A flush of the owning collection would delete every row of the user as soon as the
+   * organizations in scope are all removed, wiping the ones of the tenants out of scope. The table
+   * is written by {@link io.openaev.database.repository.UserRepository#assignOrganization}.
+   */
+  @ManyToMany(mappedBy = "users", fetch = FetchType.LAZY)
+  @Fetch(FetchMode.SUBSELECT)
+  @JsonIgnore
+  @Getter(NONE)
+  private Set<Organization> organizations = new HashSet<>();
 
+  /**
+   * Serialized as {@code user_organization}: the single organization of the user in the tenant of
+   * the view, or {@code null} when the user has none there (or when the organization is out of the
+   * caller's tenant scope). A user with no view answers {@code null}.
+   */
+  @JsonProperty("user_organization")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @Queryable(dynamicValues = true, filterable = true, path = "organizations.id")
+  @Schema(description = "Organization ID of the user", type = "string")
+  public Organization getOrganization() {
+    String tenantId = organizationTenantId != null ? organizationTenantId : scopedTenantId();
+    if (tenantId == null) {
+      // The user has no tenant to answer for, but the organizations are read all the same: the
+      // stream serializes the user of an event after its session is closed, for the consumer of
+      // each tenant, and a collection that is never read cannot be read there.
+      loadOrganizations();
+      return null;
+    }
+    return organizationOfTenant(tenantId);
+  }
+
+  /**
+   * The tenant whose organization {@link #getOrganization()} answers for, when it differs from
+   * {@link #scopedTenantId()}. Only ever set on a response view built by {@code
+   * UserMapper#toResponseView}, never on an entity the persistence context or a lifecycle event
+   * holds. Never persisted, never serialized.
+   */
+  @Transient
+  @JsonIgnore
+  @Getter(NONE)
+  private String organizationTenantId;
+
+  /**
+   * The tenant whose groups count next to the platform groups, on a view built by {@code
+   * UserMapper#withRightsIn} for one decision; null on any other instance. Never set on an entity
+   * the persistence context or a lifecycle event holds. Never persisted, never serialized.
+   */
+  @Transient
+  @JsonIgnore
+  @Getter(NONE)
+  private String rightsTenantId;
+
+  /**
+   * True on a view built by {@code UserMapper#withPlatformRightsOnly} for the decision of a request
+   * whose scope names no tenant: only the platform groups count, and no tenant stands in for the
+   * missing one. Never set on an entity the persistence context or a lifecycle event holds. Never
+   * persisted, never serialized.
+   */
+  @Transient
+  @JsonIgnore
+  @Getter(NONE)
+  private boolean platformRightsOnly;
+
+  /**
+   * Loads the organizations of the user. Call it inside the scoped transaction of an endpoint that
+   * returns the raw user: {@code user_organization} is otherwise read after the commit, where the
+   * tenant scope is gone and a lazy load of the v2-active {@code organizations} fails closed to
+   * nothing.
+   */
+  public void loadOrganizations() {
+    Hibernate.initialize(organizations);
+  }
+
+  /**
+   * Returns the organization the user holds in the given tenant, or {@code null}.
+   *
+   * @param tenantId the tenant the organization must belong to
+   */
+  public Organization organizationOfTenant(final String tenantId) {
+    if (tenantId == null) {
+      return null;
+    }
+    return organizations.stream()
+        .filter(org -> org.getTenant() != null && tenantId.equals(org.getTenant().getId()))
+        .findFirst()
+        .orElse(null);
+  }
+
+  /**
+   * Updates the in-memory view of the organization of the user in the given tenant, so the entity
+   * answers {@link #getOrganization()} correctly for the rest of the request. It does not persist
+   * anything: use {@link io.openaev.database.repository.UserRepository#assignOrganization}, which
+   * calls it. Organizations of the other tenants are left untouched.
+   *
+   * @param tenantId the tenant whose organization is replaced
+   * @param organization the new organization of that tenant, or {@code null} to clear it
+   */
+  public void setOrganizationForTenant(final String tenantId, final Organization organization) {
+    Objects.requireNonNull(tenantId, "tenantId must not be null");
+    organizations.removeIf(
+        org -> org.getTenant() != null && tenantId.equals(org.getTenant().getId()));
+    if (organization != null) {
+      organizations.add(organization);
+    }
+  }
+
+  /**
+   * Global RBAC bypass, reserved to the root user ({@link #ADMIN_UUID}). Only {@code
+   * UserRepository.createSuperAdmin} sets it to {@code true}, once, when that user is first
+   * created. Never set it to {@code true} anywhere else: grant a role holding {@code BYPASS}
+   * instead.
+   */
   @Setter
   @Column(name = "user_admin")
   @JsonProperty("user_admin")
@@ -216,6 +333,7 @@ public class User implements Base {
    * cleanup before delete). Never serialize this — use {@link #getScopedGroups()} for API
    * responses.
    */
+  @JsonIgnore
   public List<Group> getUnscopedGroups() {
     return groups;
   }
@@ -245,8 +363,19 @@ public class User implements Base {
   @Queryable(dynamicValues = true, filterable = true, path = "teams.id")
   private List<Team> teams = new ArrayList<>();
 
+  /**
+   * Owning side of {@code users_tags}, but a user is platform-level and its tags may belong to
+   * several tenants, so the collection only holds the ones in the scope of the transaction. The
+   * tags of an existing user are never written through it: a flush of this collection deletes every
+   * row of the user as soon as it is empty, the links to the tags out of scope included. The links
+   * of an existing user are written by {@code UserService#replaceTags}; {@link #setTags} is for a
+   * user that is not saved yet and refuses a saved one. {@link Immutable} makes a change of the
+   * loaded collection in place ({@code clear}, {@code add}, {@code remove}) fail at flush instead
+   * of deleting links; Hibernate does not check a collection that is replaced, which is why the
+   * setter does.
+   */
   @ArraySchema(schema = @Schema(description = "Tag IDs of the user", implementation = String.class))
-  @Setter
+  @Immutable
   @ManyToMany(fetch = FetchType.LAZY)
   @JoinTable(
       name = "users_tags",
@@ -256,6 +385,20 @@ public class User implements Base {
   @JsonProperty("user_tags")
   @Queryable(dynamicValues = true, filterable = true, path = "tags.id")
   private Set<Tag> tags = new HashSet<>();
+
+  /**
+   * @throws IllegalStateException when the user is saved: replacing its collection deletes every
+   *     link of the user, the ones to the tags out of the scope of the transaction included
+   */
+  public void setTags(Set<Tag> tags) {
+    if (id != null) {
+      throw new IllegalStateException(
+          "The tags of the saved user "
+              + id
+              + " are changed with UserService#replaceTags, never by replacing the collection");
+    }
+    this.tags = tags;
+  }
 
   @ArraySchema(
       schema =
@@ -372,10 +515,13 @@ public class User implements Base {
     return !isAdmin() && !isManager();
   }
 
+  /**
+   * Checks BYPASS granted only via a group, since {@link #capabilitiesOf} always expands it away.
+   */
   @JsonProperty("user_is_admin_or_bypass")
   @Schema(description = "True if the user is admin or has bypass capa")
   public boolean isAdminOrBypass() {
-    return isAdmin() || getCapabilities().contains(Capability.BYPASS);
+    return isAdmin() || hasPlatformBypass() || hasTenantBypass();
   }
 
   /**
@@ -394,7 +540,7 @@ public class User implements Base {
    * access to tenant-scoped resources, not platform-only ones.
    */
   public boolean hasTenantBypass() {
-    String currentTenant = TenantContext.getCurrentTenant();
+    String currentTenant = scopedTenantId();
     if (currentTenant == null) {
       return false;
     }
@@ -412,18 +558,13 @@ public class User implements Base {
   }
 
   /**
-   * Returns the groups visible in the current tenant context: groups belonging to the current
-   * tenant plus platform-level groups (tenant IS NULL).
-   *
-   * <p>A request without an explicit tenant context - token/bearer API clients (Postman, httpx, the
-   * integrations) and Community Edition, where multi-tenancy is disabled - still operates on the
-   * default tenant. {@link TenantContext#getCurrentTenant()} falls back to the default tenant when
-   * none is set, so such requests resolve default-tenant groups plus platform groups. Without this,
-   * {@code getCapabilities()} was empty for those requests and {@code AccessControlAspect} denied
-   * them with 403 (issues #6331 / #6332).
+   * Returns the groups that count for this user: the groups of the tenant {@link #scopedTenantId()}
+   * names, plus the platform-level groups (tenant IS NULL). A user with no view counts its platform
+   * groups only, so a caller names the tenant of a decision through {@code
+   * UserMapper#withRightsIn}.
    */
   private List<Group> scopedGroups() {
-    String currentTenant = TenantContext.getCurrentTenant();
+    String currentTenant = scopedTenantId();
     return getUnscopedGroups().stream()
         .filter(
             group ->
@@ -432,26 +573,48 @@ public class User implements Base {
         .toList();
   }
 
+  /**
+   * The tenant whose groups count for this user, next to platform groups. Capabilities, {@code
+   * user_grants} and the grant checks of the backend all resolve against it, so a grant applies in
+   * the tenant of the group that holds it, and everywhere for a platform group. It is the tenant of
+   * a view built for one decision or one response. Null on any other instance, as on a view of
+   * platform rights only: the groups that count are the platform ones.
+   */
+  public String scopedTenantId() {
+    return platformRightsOnly ? null : rightsTenantId;
+  }
+
   @JsonProperty("user_capabilities")
   @Enumerated(EnumType.STRING)
   public Set<Capability> getCapabilities() {
     return capabilitiesOf(scopedGroups());
   }
 
+  /** The highest grant a user holds on one resource, with the type of that resource. */
+  public record UserGrant(
+      @JsonProperty("grant") @NotNull Grant.GRANT_TYPE grant,
+      @JsonProperty("type") @NotNull Grant.GRANT_RESOURCE_TYPE type) {}
+
   @JsonProperty("user_grants")
-  public Map<String, String> getGrants() {
+  public Map<String, UserGrant> getResourceGrants() {
     return scopedGroups().stream()
         .flatMap(group -> group.getGrants().stream())
         .filter(grant -> grant.getResourceId() != null)
         .collect(
             Collectors.toMap(
                 Grant::getResourceId,
-                grant -> grant.getName().toString(),
+                grant -> new UserGrant(grant.getName(), grant.getGrantResourceType()),
                 (grantA, grantB) ->
-                    Grant.GRANT_TYPE.valueOf(grantA).getPriority()
-                            >= Grant.GRANT_TYPE.valueOf(grantB).getPriority()
+                    grantA.grant().getPriority() >= grantB.grant().getPriority()
                         ? grantA
                         : grantB));
+  }
+
+  /** The highest grant name a user holds on each resource, by resource id. */
+  @JsonIgnore
+  public Map<String, String> getGrants() {
+    return getResourceGrants().entrySet().stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().grant().name()));
   }
 
   @Override

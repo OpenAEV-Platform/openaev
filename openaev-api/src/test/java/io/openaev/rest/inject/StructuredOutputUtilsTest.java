@@ -165,7 +165,7 @@ class StructuredOutputUtilsTest extends IntegrationTest {
         ContractOutputType.CVE,
         "CVE",
         regex,
-        "[{\"asset_id\":null,\"id\":\"\\\"vulnerability-2023-35078\\\"\",\"host\":\"192.168.56.23\",\"severity\":\"critical\"}]");
+        "[{\"asset_id\":null,\"id\":\"\\\"vulnerability-2023-35078\\\"\",\"host\":\"192.168.56.23\",\"severity\":\"critical\",\"observed_at\":null,\"observation\":null}]");
   }
 
   @Test
@@ -191,7 +191,7 @@ class StructuredOutputUtilsTest extends IntegrationTest {
         ContractOutputType.PortsScan,
         "PortScan",
         "^\\s*(TCP|UDP)\\s+([\\d\\.]+|\\*)?:?(\\d+)\\s+\\S+\\s+(\\S+)",
-        "[{\"asset_id\":null,\"host\":\"192.168.1.10\",\"port\":\"135\",\"service\":\"LISTENING\"},{\"asset_id\":null,\"host\":\"176.125.125.10\",\"port\":\"445\",\"service\":\"LISTENING\"},{\"asset_id\":null,\"host\":\"192.168.12.12\",\"port\":\"902\",\"service\":\"LISTENING\"}]");
+        "[{\"asset_id\":null,\"host\":\"192.168.1.10\",\"port\":\"135\",\"service\":\"LISTENING\",\"observed_at\":null,\"observation\":null},{\"asset_id\":null,\"host\":\"176.125.125.10\",\"port\":\"445\",\"service\":\"LISTENING\",\"observed_at\":null,\"observation\":null},{\"asset_id\":null,\"host\":\"192.168.12.12\",\"port\":\"902\",\"service\":\"LISTENING\",\"observed_at\":null,\"observation\":null}]");
   }
 
   @Test

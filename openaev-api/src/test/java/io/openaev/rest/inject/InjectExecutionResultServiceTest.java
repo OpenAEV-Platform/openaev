@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.api.inject_result.dto.InjectResultPayloadExecutionOutput;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.ExecutionTrace;
@@ -15,6 +17,7 @@ import io.openaev.rest.inject.service.ExecutableInjectService;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.utils.TargetType;
+import io.openaev.utils.mapper.InjectStatusMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -99,5 +102,40 @@ class InjectExecutionResultServiceTest {
         (Map<String, List<ExecutionTraceOutput>>) ReflectionTestUtils.getField(output, "traces");
     assertThat(traces).containsKey("agent-1");
     assertThat(traces.get("agent-1")).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("The trace output carries the structured output reported with the trace")
+  void given_traceWithStructuredOutput_should_exposeItOnTheOutput() {
+    // Arrange
+    ObjectNode report = new ObjectMapper().createObjectNode();
+    report.putObject("by_asset").putObject("asset-1").put("negotiated_group", "X25519MLKEM768");
+    ExecutionTrace withOutput =
+        new ExecutionTrace(
+            new InjectStatus(),
+            ExecutionTraceStatus.EXECUTED,
+            null,
+            "measured",
+            ExecutionTraceAction.EXECUTION,
+            null,
+            Instant.now());
+    withOutput.setStructuredOutput(report);
+    ExecutionTrace withoutOutput =
+        new ExecutionTrace(
+            new InjectStatus(),
+            ExecutionTraceStatus.EXECUTED,
+            null,
+            "done",
+            ExecutionTraceAction.COMPLETE,
+            null,
+            Instant.now());
+
+    // Act
+    List<ExecutionTraceOutput> outputs =
+        InjectStatusMapper.toExecutionTracesOutput(List.of(withOutput, withoutOutput));
+
+    // Assert
+    assertThat(outputs.get(0).getStructuredOutput()).isEqualTo(report);
+    assertThat(outputs.get(1).getStructuredOutput()).isNull();
   }
 }

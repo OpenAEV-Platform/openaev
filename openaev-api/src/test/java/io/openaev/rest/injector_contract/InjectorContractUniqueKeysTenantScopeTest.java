@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Injector;
@@ -96,7 +95,6 @@ class InjectorContractUniqueKeysTenantScopeTest extends IntegrationTest {
     // Not @Transactional, so the tenants are committed: remove them after the table-specific
     // cleanup, or every later class in the fork inherits them.
     tenantHelper.deleteCommittedTenants(tenantAId, tenantBId);
-    TenantContext.clearCurrentTenant();
   }
 
   @Nested
@@ -174,8 +172,15 @@ class InjectorContractUniqueKeysTenantScopeTest extends IntegrationTest {
   }
 
   private void persistContract(String tenantId, String externalId, String payloadId) {
+    // A contract that points at the payload of tenant A is written for its own tenant, but saving
+    // it loads that payload: the scope holds the payload's owner as well, the row carries the
+    // contract's own tenant.
+    TxCtx scope =
+        payloadId == null
+            ? TxCtx.forTenant(tenantId)
+            : TxCtx.forTenants(List.of(tenantAId, tenantId));
     tenantTx.execute(
-        TxCtx.forTenant(tenantId),
+        scope,
         () -> {
           Injector injector = InjectorFixture.createDefaultPayloadInjector();
           injector.setTenantId(tenantId);

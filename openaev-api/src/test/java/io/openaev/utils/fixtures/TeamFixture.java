@@ -1,6 +1,5 @@
 package io.openaev.utils.fixtures;
 
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
@@ -76,15 +75,14 @@ public class TeamFixture {
   }
 
   /**
-   * Stamps the ambient tenant, which is what {@code TenantBaseListener} did for every team fixture
-   * until teams moved to v2. The listener is gone from {@code Team}, so an unattributed team now
-   * fails on the not-null tenant column instead; a test that needs another tenant overrides it.
+   * Stamps the default tenant: an unattributed team fails on the not-null tenant column. A test
+   * that needs another tenant sets it on the result.
    */
   public static Team createTeamWithName(String name) {
     String new_name = name == null ? "team-%s".formatted(UUID.randomUUID()) : name;
     Team team = new Team();
     team.setName(new_name);
-    team.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    team.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return team;
   }
 }

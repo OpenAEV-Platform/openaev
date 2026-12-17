@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.sql.PreparedStatement;
@@ -23,7 +24,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,10 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
  * PlaywrightReportingRenderer}) is never exercised here: generations and schedules are seeded
  * directly, and only endpoints that do not dispatch a render are called.
  */
+@CoversTenantIsolation("reportings")
 @Transactional
-@TestPropertySource(
-    properties =
-        "openaev.tenant.active-tables=reportings,reporting_generations,reporting_schedules")
 @WithMockUser(isAdmin = true)
 @DisplayName(
     "reportings, reporting_generations and reporting_schedules isolation through the real HTTP"

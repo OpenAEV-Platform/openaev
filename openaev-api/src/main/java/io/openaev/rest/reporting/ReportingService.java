@@ -1,6 +1,6 @@
 package io.openaev.rest.reporting;
 
-import static io.openaev.helper.StreamHelper.fromIterable;
+import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import io.openaev.config.TenantWriteScopeResolver;
@@ -20,7 +20,6 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.ReportingGenerationRepository;
 import io.openaev.database.repository.ReportingRepository;
 import io.openaev.database.repository.ReportingScheduleRepository;
-import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
@@ -29,6 +28,7 @@ import io.openaev.rest.reporting.service.ReportingRenderer;
 import io.openaev.service.GrantService;
 import io.openaev.service.PermissionService;
 import io.openaev.service.UserService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.constraints.NotBlank;
@@ -77,8 +77,8 @@ public class ReportingService {
   private final ReportingRepository reportingRepository;
   private final ReportingGenerationRepository reportingGenerationRepository;
   private final ReportingScheduleRepository reportingScheduleRepository;
-  private final UserRepository userRepository;
   private final UserService userService;
+  private final TenantUserService tenantUserService;
   private final DocumentService documentService;
   private final ReportingRenderer reportingRenderer;
   private final PermissionService permissionService;
@@ -91,15 +91,17 @@ public class ReportingService {
    * Retrieves a paginated list of {@link Reporting} entities according to the provided pagination
    * input.
    *
+   * @param ctx the request scope
    * @param searchPaginationInput the pagination and filtering input
    * @return a {@link Page} of {@link Reporting} entities
    */
   @Transactional(readOnly = true)
-  public Page<Reporting> reportings(@NotNull final SearchPaginationInput searchPaginationInput) {
+  public Page<Reporting> reportings(
+      @NotNull final TxCtx ctx, @NotNull final SearchPaginationInput searchPaginationInput) {
     // RBAC: never list a reporting whose subject the user cannot read (a scenario reporting
     // must stay invisible to users without access to that scenario).
     Specification<Reporting> accessSpecification =
-        subjectAccessSpecification(this.userService.currentUser());
+        subjectAccessSpecification(ctx, this.userService.currentUser());
     Page<Reporting> reportings =
         buildPaginationJPA(
             (specification, pageable) ->
@@ -113,14 +115,18 @@ public class ReportingService {
   /**
    * Lists the reportings built around a given subject, most recently updated first.
    *
+   * @param ctx the request scope
    * @param contextType the subject type
    * @param contextId the subject id; null for PLATFORM-wide reportings
    * @return the matching {@link Reporting} entities
    */
   @Transactional(readOnly = true)
   public List<Reporting> reportingsByContext(
-      @NotNull final ReportingContextType contextType, final String contextId) {
-    checkSubjectAccess(contextType, contextId);
+      @NotNull final TxCtx ctx,
+      @NotNull final ReportingContextType contextType,
+      final String contextId) {
+    // Checked before the read, so the reportings can come from any tenant of the scope.
+    checkSubjectAccessInScope(ctx, contextType, contextId);
     if (contextId == null || contextId.isBlank()) {
       return withHistoryLoaded(
           this.reportingRepository.findAllByContextTypeAndContextIdIsNullOrderByUpdatedAtDesc(
@@ -135,8 +141,7 @@ public class ReportingService {
 
   /**
    * Creates a new {@link Reporting} template, attributed to the single tenant of the request's
-   * write scope (reportings has no v1 listener attribution left: the tenant must be set explicitly
-   * before save).
+   * write scope (the tenant is set explicitly before save).
    *
    * @param ctx the request's tenant write scope
    * @param reporting the {@link Reporting} to save
@@ -144,8 +149,8 @@ public class ReportingService {
    */
   @Transactional
   public Reporting createReporting(final TxCtx ctx, @NotNull final Reporting reporting) {
-    checkSubjectAccess(reporting.getContextType(), reporting.getContextId());
     reporting.setTenant(new Tenant(writeScopeResolver.tenantForWrite(ctx, null)));
+    checkSubjectAccess(reporting);
     return this.reportingRepository.save(reporting);
   }
 
@@ -161,7 +166,7 @@ public class ReportingService {
   @Transactional(readOnly = true)
   public Reporting reporting(@NotBlank final String id) {
     Reporting reporting = resolveReporting(id);
-    checkSubjectAccess(reporting.getContextType(), reporting.getContextId());
+    checkSubjectAccess(reporting);
     withHistoryLoaded(List.of(reporting));
     return reporting;
   }
@@ -178,7 +183,7 @@ public class ReportingService {
   public Reporting updateReporting(@NotNull final Reporting reporting) {
     // The context may have been repointed by the update input: the NEW subject must be
     // readable too (the previous one was checked when the reporting was resolved).
-    checkSubjectAccess(reporting.getContextType(), reporting.getContextId());
+    checkSubjectAccess(reporting);
     return this.reportingRepository.save(reporting);
   }
 
@@ -193,7 +198,7 @@ public class ReportingService {
   @Transactional
   public void deleteReporting(@NotBlank final String id) {
     Reporting reporting = resolveReporting(id);
-    checkSubjectAccess(reporting.getContextType(), reporting.getContextId());
+    checkSubjectAccess(reporting);
     this.reportingRepository.delete(reporting);
   }
 
@@ -251,12 +256,12 @@ public class ReportingService {
     // fetch), so the subject must be readable by that user - both for manual generations and
     // for scheduled ones (owner identity), including owners whose access was revoked since.
     if (actingUser != null) {
-      checkSubjectAccess(reporting.getContextType(), reporting.getContextId(), actingUser);
+      checkSubjectAccess(reporting, actingUser);
     }
     ReportingGeneration generation = new ReportingGeneration();
     generation.setReporting(reporting);
-    // reporting_generations has no v1 listener attribution left: a generation always belongs to
-    // its parent reporting's tenant, never a possibly different write scope.
+    // A generation always belongs to its parent reporting's tenant, never a possibly different
+    // write scope.
     generation.setTenant(reporting.getTenant());
     generation.setFormat(format != null ? format : reporting.getDefaultFormat());
     generation.setGenerationTrigger(trigger);
@@ -275,7 +280,7 @@ public class ReportingService {
   @Transactional(readOnly = true)
   public List<ReportingGeneration> generations(@NotBlank final String reportingId) {
     Reporting reporting = resolveReporting(reportingId);
-    checkSubjectAccess(reporting.getContextType(), reporting.getContextId());
+    checkSubjectAccess(reporting);
     return this.reportingGenerationRepository.findAllByReportingIdOrderByCreatedAtDesc(reportingId);
   }
 
@@ -289,8 +294,7 @@ public class ReportingService {
   @Transactional(readOnly = true)
   public ReportingGeneration generation(@NotBlank final String generationId) {
     ReportingGeneration generation = resolveGeneration(generationId);
-    checkSubjectAccess(
-        generation.getReporting().getContextType(), generation.getReporting().getContextId());
+    checkSubjectAccess(generation.getReporting());
     return generation;
   }
 
@@ -303,8 +307,7 @@ public class ReportingService {
   @Transactional
   public void deleteGeneration(@NotBlank final String generationId) {
     ReportingGeneration generation = resolveGeneration(generationId);
-    checkSubjectAccess(
-        generation.getReporting().getContextType(), generation.getReporting().getContextId());
+    checkSubjectAccess(generation.getReporting());
     Document document = generation.getDocument();
     this.reportingGenerationRepository.delete(generation);
     if (document != null) {
@@ -341,8 +344,7 @@ public class ReportingService {
     ReportingGeneration generation = resolveGeneration(generationId);
     // The produced document contains the subject's actual data: downloading it requires read
     // access to the subject, exactly like reading the reporting itself.
-    checkSubjectAccess(
-        generation.getReporting().getContextType(), generation.getReporting().getContextId());
+    checkSubjectAccess(generation.getReporting());
     if (!ReportingGenerationStatus.SUCCESS.equals(generation.getStatus())) {
       throw new BadRequestException("Generation is not successful: " + generationId);
     }
@@ -378,11 +380,11 @@ public class ReportingService {
   public ReportingSchedule createSchedule(
       @NotBlank final String reportingId, @NotNull final ReportingScheduleInput input) {
     Reporting reporting = resolveReporting(reportingId);
-    checkSubjectAccess(reporting.getContextType(), reporting.getContextId());
+    checkSubjectAccess(reporting);
     ReportingSchedule schedule = new ReportingSchedule();
     schedule.setReporting(reporting);
-    // reporting_schedules has no v1 listener attribution left: a schedule always belongs to its
-    // parent reporting's tenant, never a possibly different write scope.
+    // A schedule always belongs to its parent reporting's tenant, never a possibly different write
+    // scope.
     schedule.setTenant(reporting.getTenant());
     schedule.setOwner(this.userService.currentUser());
     applyScheduleInput(schedule, input);
@@ -394,7 +396,8 @@ public class ReportingService {
    *
    * @param reportingId the parent reporting id
    * @param scheduleId the schedule id
-   * @param input the new schedule definition
+   * @param input the new schedule definition; without recipient ids, the stored recipients who are
+   *     not members of the schedule's tenant are removed
    * @return the updated {@link ReportingSchedule}
    * @throws ElementNotFoundException if the schedule does not exist or belongs to another reporting
    */
@@ -404,8 +407,7 @@ public class ReportingService {
       @NotBlank final String scheduleId,
       @NotNull final ReportingScheduleInput input) {
     ReportingSchedule schedule = resolveSchedule(reportingId, scheduleId);
-    checkSubjectAccess(
-        schedule.getReporting().getContextType(), schedule.getReporting().getContextId());
+    checkSubjectAccess(schedule.getReporting());
     applyScheduleInput(schedule, input);
     return this.reportingScheduleRepository.save(schedule);
   }
@@ -421,8 +423,7 @@ public class ReportingService {
   public void deleteSchedule(
       @NotBlank final String reportingId, @NotBlank final String scheduleId) {
     ReportingSchedule schedule = resolveSchedule(reportingId, scheduleId);
-    checkSubjectAccess(
-        schedule.getReporting().getContextType(), schedule.getReporting().getContextId());
+    checkSubjectAccess(schedule.getReporting());
     this.reportingScheduleRepository.delete(schedule);
   }
 
@@ -432,30 +433,64 @@ public class ReportingService {
    * Enforces that the current user can read the subject a reporting is built around: a user without
    * access to a scenario must never see (or generate, or download) a reporting about that scenario.
    * Platform-wide reportings (no subject) are gated by the REPORTINGS capabilities alone, which the
-   * API layer already verified.
+   * API layer already verified. The check is taken in the reporting's own tenant, which can be any
+   * tenant of the request scope.
    *
-   * @param contextType the reporting subject type
-   * @param contextId the reporting subject id; null/blank for platform-wide reportings
+   * @param reporting the reporting whose subject is checked
    * @throws AccessDeniedException when the subject is not readable by the current user
    */
-  private void checkSubjectAccess(final ReportingContextType contextType, final String contextId) {
-    checkSubjectAccess(contextType, contextId, this.userService.currentUser());
+  private void checkSubjectAccess(final Reporting reporting) {
+    checkSubjectAccess(reporting, this.userService.currentUser());
   }
 
   /**
-   * Same as {@link #checkSubjectAccess(ReportingContextType, String)} for an explicit user
-   * (scheduled generations run under the schedule owner's identity).
+   * Same as {@link #checkSubjectAccess(Reporting)} for an explicit user (scheduled generations run
+   * under the schedule owner's identity).
    */
-  private void checkSubjectAccess(
+  private void checkSubjectAccess(final Reporting reporting, @NotNull final User user) {
+    ReportingContextType contextType = reporting.getContextType();
+    String contextId = reporting.getContextId();
+    requireSubjectAccess(
+        this.permissionService.holdsInTenant(
+            reporting.getTenant().getId(),
+            user,
+            caller -> subjectReadable(contextType, contextId, caller)),
+        contextType,
+        contextId);
+  }
+
+  /**
+   * Same as {@link #checkSubjectAccess(Reporting)} before any reporting is read: the reportings can
+   * then come from any tenant of the scope, so the subject must be readable in each of them.
+   */
+  private void checkSubjectAccessInScope(
+      final TxCtx ctx, final ReportingContextType contextType, final String contextId) {
+    requireSubjectAccess(
+        this.permissionService.holdsInScope(
+            ctx,
+            this.userService.currentUser(),
+            caller -> subjectReadable(contextType, contextId, caller)),
+        contextType,
+        contextId);
+  }
+
+  /** Whether the user can read the subject; a platform-wide reporting has none to check. */
+  private boolean subjectReadable(
       final ReportingContextType contextType, final String contextId, @NotNull final User user) {
     ResourceType subjectType = contextType == null ? null : SUBJECT_RESOURCE_TYPES.get(contextType);
     if (subjectType == null || !StringUtils.hasText(contextId)) {
-      // PLATFORM reporting (or subject-less legacy row): capability gate only.
-      return;
+      // PLATFORM reporting (or subject-less legacy row): no subject to check, but the caller
+      // needs the REPORTINGS capability in this reporting's own tenant. The caller decides
+      // inside holdsInTenant/holdsInScope, which give the user with its rights in the tenant under
+      // decision, so the capability check below lands there.
+      return this.permissionService.hasCapabilityPermission(user, ResourceType.REPORT, Action.READ);
     }
-    boolean allowed =
-        this.permissionService.hasPermission(
-            user, Optional.empty(), contextId, subjectType, Action.READ);
+    return this.permissionService.hasPermission(
+        user, Optional.empty(), contextId, subjectType, Action.READ);
+  }
+
+  private static void requireSubjectAccess(
+      final boolean allowed, final ReportingContextType contextType, final String contextId) {
     if (!allowed) {
       throw new AccessDeniedException(
           "Access denied to the subject of this reporting: " + contextType + " " + contextId);
@@ -463,15 +498,32 @@ public class ReportingService {
   }
 
   /**
-   * Search-time counterpart of {@link #checkSubjectAccess(ReportingContextType, String)}: a JPA
-   * specification keeping only the reportings whose subject the user can read. Mirrors the platform
-   * RBAC model: admin/BYPASS see everything; capability holders see every reporting of the covered
+   * Search-time counterpart of {@link #checkSubjectAccess(Reporting)}: a JPA specification keeping
+   * only the reportings whose subject the user can read in the reporting's own tenant, one branch
+   * per tenant of the request scope.
+   */
+  private Specification<Reporting> subjectAccessSpecification(
+      @NotNull final TxCtx ctx, @NotNull final User user) {
+    Specification<Reporting> readable = (root, query, cb) -> cb.disjunction();
+    for (String tenantId : tenantIdsFromHTTPCtx(ctx)) {
+      readable = readable.or(subjectAccessSpecification(tenantId, user));
+    }
+    return readable;
+  }
+
+  /**
+   * The reportings of one tenant whose subject the user can read there. Mirrors the platform RBAC
+   * model: admin/BYPASS see everything; capability holders see every reporting of the covered
    * subject type; open subject types (players, teams) are visible to all; grant-based subject types
    * (scenario, simulation, atomic testing) fall back to the user's read grants.
    */
-  private Specification<Reporting> subjectAccessSpecification(@NotNull final User user) {
-    if (user.isAdminOrBypass()) {
-      return (root, query, cb) -> cb.conjunction();
+  private Specification<Reporting> subjectAccessSpecification(
+      @NotNull final String tenantId, @NotNull final User user) {
+    Specification<Reporting> inTenant =
+        (root, query, cb) -> cb.equal(root.get("tenant").get("id"), tenantId);
+    if (this.permissionService.holdsInTenant(
+        tenantId, user, this.permissionService::hasUserAdminPrivileges)) {
+      return inTenant;
     }
     List<ReportingContextType> visibleTypes = new ArrayList<>();
     List<ReportingContextType> grantFilteredTypes = new ArrayList<>();
@@ -479,7 +531,12 @@ public class ReportingService {
       ReportingContextType contextType = entry.getKey();
       ResourceType subjectType = entry.getValue();
       if (PermissionService.isOpenResource(subjectType, Action.READ)
-          || this.permissionService.hasCapabilityPermission(user, subjectType, Action.READ)) {
+          || this.permissionService.holdsInTenant(
+              tenantId,
+              user,
+              caller ->
+                  this.permissionService.hasCapabilityPermission(
+                      caller, subjectType, Action.READ))) {
         visibleTypes.add(contextType);
       } else if (GRANT_MANAGED_CONTEXT_TYPES.contains(contextType)) {
         grantFilteredTypes.add(contextType);
@@ -489,21 +546,39 @@ public class ReportingService {
         grantFilteredTypes.isEmpty()
             ? List.of()
             : this.grantService.findReadGrantedResourceIds(user);
-    return (root, query, cb) -> {
-      List<Predicate> anyOf = new ArrayList<>();
-      // Platform-wide reportings carry no subject: the capability gate suffices.
-      anyOf.add(cb.isNull(root.get("contextId")));
-      if (!visibleTypes.isEmpty()) {
-        anyOf.add(root.get("contextType").in(visibleTypes));
-      }
-      if (!grantFilteredTypes.isEmpty() && !grantedIds.isEmpty()) {
-        anyOf.add(
-            cb.and(
-                root.get("contextType").in(grantFilteredTypes),
-                root.get("contextId").in(grantedIds)));
-      }
-      return cb.or(anyOf.toArray(new Predicate[0]));
-    };
+    // Platform-wide reportings carry no subject: visible only where the user holds the
+    // REPORTINGS capability in this tenant, decided here once rather than inside the predicate
+    // once per matched row.
+    boolean platformWideVisible =
+        this.permissionService.holdsInTenant(
+            tenantId,
+            user,
+            caller ->
+                this.permissionService.hasCapabilityPermission(
+                    caller, ResourceType.REPORT, Action.SEARCH));
+    return inTenant.and(
+        (root, query, cb) -> {
+          List<Predicate> anyOf = new ArrayList<>();
+          if (platformWideVisible) {
+            anyOf.add(cb.isNull(root.get("contextId")));
+          }
+          if (!visibleTypes.isEmpty()) {
+            // A subject-less row (no contextId) of an otherwise-visible type is not a real
+            // subject the type's own visibility decides: subjectReadable decides it like a
+            // platform-wide reporting instead, on platformWideVisible above, so it must not also
+            // match here through an open or capability-visible subject type.
+            anyOf.add(
+                cb.and(
+                    root.get("contextType").in(visibleTypes), cb.isNotNull(root.get("contextId"))));
+          }
+          if (!grantFilteredTypes.isEmpty() && !grantedIds.isEmpty()) {
+            anyOf.add(
+                cb.and(
+                    root.get("contextType").in(grantFilteredTypes),
+                    root.get("contextId").in(grantedIds)));
+          }
+          return cb.or(anyOf.toArray(new Predicate[0]));
+        });
   }
 
   // -- INTERNAL --
@@ -524,9 +599,7 @@ public class ReportingService {
 
   private Reporting resolveReporting(final String id) {
     // Plain findById: reportings is tenant-active, so the statement inspector already scopes
-    // this read to the request's TxCtx on both routes. An explicit tenantId predicate taken from
-    // TenantContext would be wrong on the X-Tenant-Ids route, where that ambient value is never
-    // set by the request and falls back to the default tenant.
+    // this read to the request's TxCtx on both routes.
     return this.reportingRepository
         .findById(id)
         .orElseThrow(() -> new ElementNotFoundException("Reporting not found with id: " + id));
@@ -565,11 +638,15 @@ public class ReportingService {
     if (input.getEnabled() != null) {
       schedule.setEnabled(input.getEnabled());
     }
-    if (input.getRecipientUserIds() != null) {
-      schedule.setRecipientUsers(
-          new ArrayList<>(
-              fromIterable(this.userRepository.findAllById(input.getRecipientUserIds()))));
-    }
+    // The recipients are members of the schedule's tenant: the ones the input names, or else the
+    // stored ones.
+    List<String> recipientIds =
+        input.getRecipientUserIds() != null
+            ? input.getRecipientUserIds()
+            : schedule.getRecipientUsers().stream().map(User::getId).toList();
+    schedule.setRecipientUsers(
+        new ArrayList<>(
+            this.tenantUserService.findMembers(schedule.getTenant().getId(), recipientIds)));
     if (input.getRecipientEmails() != null) {
       schedule.setRecipientEmails(new ArrayList<>(input.getRecipientEmails()));
     }

@@ -1,7 +1,6 @@
 package io.openaev.scheduler.jobs;
 
 import static io.openaev.database.model.CollectExecutionStatus.COMPLETED;
-import static io.openaev.scheduler.jobs.InjectsExecutionJob.DEFAULT_EXECUTION_THRESHOLD_TIME_IN_MINUTES;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.hasValidResults;
 import static java.time.Instant.now;
 
@@ -21,13 +20,16 @@ import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.NotificationEventService;
 import io.openaev.service.SecurityCoverageSendJobService;
 import io.openaev.service.chaining.WorkflowService;
+import io.openaev.service.settings.InjectExecutionThresholdService;
 import io.openaev.utils.ExecutionTraceUtils;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.DisallowConcurrentExecution;
@@ -46,10 +48,6 @@ public class InjectsFinalizationJob implements Job {
   @Value("${openaev.notification.simulation-completed-delay-seconds:3600}")
   private long delayForSimulationCompletedEvent;
 
-  @Value(
-      "${inject.execution.threshold.minutes:" + DEFAULT_EXECUTION_THRESHOLD_TIME_IN_MINUTES + "}")
-  private Integer injectExecutionThreshold;
-
   private final InjectHelper injectHelper;
   private final InjectRepository injectRepository;
   private final InjectService injectService;
@@ -60,6 +58,7 @@ public class InjectsFinalizationJob implements Job {
   private final WorkflowService workflowService;
   private final TenantScopedJobRunner tenantScopedJobRunner;
   private final InjectAgentResolverService injectAgentResolverService;
+  private final InjectExecutionThresholdService injectExecutionThresholdService;
 
   @Override
   @LogExecutionTime
@@ -83,9 +82,17 @@ public class InjectsFinalizationJob implements Job {
     // inject's
     // injector contract: once that table is tenant-isolated, an unscoped merge cannot load it and
     // throws, which stops execute() before the phases below, for every tenant.
+    //
+    // The sweep selects in SQL only the injects with nothing left to collect, as ids: the injects
+    // that keep collecting, most of them on every run, are never loaded. The ones it returns are
+    // checked again below on the loaded entities before they are completed.
     Map<String, List<String>> collectingIdsByTenant =
         tenantScopedJobRunner.supplyAcrossTenants(
-            () -> idsByTenant(injectService.getExecutedAndNotFinished()));
+            () ->
+                idsByTenant(
+                    injectService.findFinishedCollections(),
+                    InjectRepository.InjectTenantRef::getTenantId,
+                    InjectRepository.InjectTenantRef::getId));
     collectingIdsByTenant.forEach(
         (tenantId, injectIds) ->
             tenantScopedJobRunner.runInTenant(
@@ -179,6 +186,9 @@ public class InjectsFinalizationJob implements Job {
                                       .timestamp(Instant.now())
                                       .build(),
                                   delayForSimulationCompletedEvent));
+
+                  // the same event on the simulation itself, for its own triggers
+                  exercisesFinished.forEach(notificationEventService::sendSimulationCompleted);
                 }));
   }
 
@@ -194,39 +204,81 @@ public class InjectsFinalizationJob implements Job {
     // (PendingInjectAssetGroupScopeTest). Carrying the entities over instead would keep the eager
     // Inject.assets collection the sweep loaded, which comes back empty once assets is isolated,
     // and the finalization would see an agentless inject where there are agents.
+    //
+    // The threshold is a platform setting an administrator changes at runtime: it is read once per
+    // run (no restart). An inject may override it, or inherit its injector contract's default: the
+    // sweep returns those injects early and each one is kept only past its own effective threshold,
+    // which also names its timeout traces.
+    int thresholdMinutes = injectExecutionThresholdService.thresholdMinutes();
     Map<String, List<String>> pendingIdsByTenant =
         tenantScopedJobRunner.supplyAcrossTenants(
             () ->
                 idsByTenant(
-                    injectHelper.getAllPendingInjectsWithThresholdMinutes(
-                        this.injectExecutionThreshold)));
+                    injectHelper.getAllPendingInjectsWithThresholdMinutes(thresholdMinutes)));
 
     pendingIdsByTenant.forEach(
         (tenantId, injectIds) ->
             tenantScopedJobRunner.runInTenant(
                 tenantId,
                 () ->
-                    injectRepository.findAllById(injectIds).forEach(this::finalizePendingInject)));
+                    injectRepository.findAllById(injectIds).stream()
+                        .filter(inject -> isPastEffectiveThreshold(inject, thresholdMinutes, now()))
+                        .forEach(
+                            inject ->
+                                finalizePendingInject(
+                                    inject,
+                                    inject.effectiveExecutionThresholdMinutes(thresholdMinutes)))));
+  }
+
+  /**
+   * Whether a pending inject was sent longer ago than its effective threshold: its own override,
+   * else its injector contract's default, else the platform value.
+   */
+  @VisibleForTesting
+  static boolean isPastEffectiveThreshold(Inject inject, int platformMinutes, Instant now) {
+    Instant sentAt = inject.getStatus().map(InjectStatus::getTrackingSentDate).orElse(null);
+    if (sentAt == null) {
+      return false;
+    }
+    int effectiveMinutes = inject.effectiveExecutionThresholdMinutes(platformMinutes);
+    return sentAt.isBefore(now.minus(Duration.ofMinutes(effectiveMinutes)));
   }
 
   private static Map<String, List<String>> idsByTenant(List<? extends TenantBase> rows) {
+    return idsByTenant(rows, row -> row.getTenant().getId(), TenantBase::getId);
+  }
+
+  private static <T> Map<String, List<String>> idsByTenant(
+      List<T> rows, Function<T, String> tenantId, Function<T, String> id) {
     Map<String, List<String>> idsByTenant = new LinkedHashMap<>();
-    for (TenantBase row : rows) {
-      idsByTenant
-          .computeIfAbsent(row.getTenant().getId(), key -> new ArrayList<>())
-          .add(row.getId());
+    for (T row : rows) {
+      idsByTenant.computeIfAbsent(tenantId.apply(row), key -> new ArrayList<>()).add(id.apply(row));
     }
     return idsByTenant;
   }
 
-  private void finalizePendingInject(Inject inject) {
+  private void finalizePendingInject(Inject inject, int thresholdMinutes) {
     InjectStatus status = inject.getStatus().orElseThrow(ElementNotFoundException::new);
-    // Find agents that already have a COMPLETE trace
+    Set<String> sentAssetIds = ExecutionTraceUtils.getSentAssetIds(status.getTraces());
+    if (sentAssetIds.isEmpty()) {
+      addAgentTimeoutTraces(inject, status, thresholdMinutes);
+    } else {
+      Set<String> completedIds = ExecutionTraceUtils.getCompletedTargetIds(status.getTraces());
+      sentAssetIds.stream()
+          .filter(assetId -> !completedIds.contains(assetId))
+          .forEach(
+              assetId ->
+                  ExecutionTraceUtils.addAssetTimeoutTrace(status, assetId, thresholdMinutes));
+    }
+    injectStatusService.updateFinalInjectStatus(status, null);
+    // Save + stream one by one: the timeout finalization must reach the execution screens in
+    // real time (an inject stuck PENDING would otherwise stay "in flight" until a reload).
+    injectStatusService.saveAndStreamInject(status);
+  }
+
+  private void addAgentTimeoutTraces(Inject inject, InjectStatus status, int thresholdMinutes) {
     Set<String> completedAgentIds = ExecutionTraceUtils.getCompletedAgentIds(status.getTraces());
-
-    // Get all agents expected to execute this inject
     List<Agent> allAgents = injectAgentResolverService.getAgentsByInject(inject);
-
     if (allAgents.isEmpty()) {
       // Agentless inject: network scanners (e.g. Nuclei) target assets that have no agent, so the
       // per-agent timeout loop below can never record anything. Without an explicit trace,
@@ -234,22 +286,20 @@ public class InjectsFinalizationJob implements Job {
       // the execution details show only the initial "waiting to be consumed" info trace - a red
       // inject with no reason. Add a clear agentless timeout trace instead, unless a terminal
       // COMPLETE trace was already recorded (e.g. the injector reported the timeout itself).
+      // A not-targeted trace is written at dispatch, it says nothing about the execution outcome
       boolean hasCompleteTrace =
-          ExecutionTraceUtils.completeTraces(status.getTraces()).findAny().isPresent();
+          ExecutionTraceUtils.completeTraces(status.getTraces())
+              .anyMatch(t -> !t.getStatus().isNotCounted());
       if (!hasCompleteTrace) {
-        ExecutionTraceUtils.addAgentlessTimeoutTrace(status, this.injectExecutionThreshold);
+        ExecutionTraceUtils.addAgentlessTimeoutTrace(status, thresholdMinutes);
       }
     } else {
       // Add a COMPLETE/TIMEOUT trace for each agent that never responded
       for (Agent agent : allAgents) {
         if (!completedAgentIds.contains(agent.getId())) {
-          ExecutionTraceUtils.addTimeoutTrace(status, agent, this.injectExecutionThreshold);
+          ExecutionTraceUtils.addTimeoutTrace(status, agent, thresholdMinutes);
         }
       }
     }
-    injectStatusService.updateFinalInjectStatus(status, null);
-    // Save + stream one by one: the timeout finalization must reach the execution screens in
-    // real time (an inject stuck PENDING would otherwise stay "in flight" until a reload).
-    injectStatusService.saveAndStreamInject(status);
   }
 }

@@ -18,7 +18,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.api.custom_domain.CustomDomainService;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.ContractOutputType;
@@ -199,8 +198,8 @@ public class PhishingLandingPageService {
   /**
    * Resolves and sets the dark/light logo documents of a landing page, keeping document resolution
    * in the service layer so the controller depends on services only. A {@code null} id clears the
-   * corresponding logo; a non-null id that does not resolve is rejected by {@code
-   * DocumentService.document}.
+   * corresponding logo; a non-null id that does not resolve within the landing page's own tenant is
+   * rejected by {@code DocumentService.documentInTenant}, the same as a wholly unknown id.
    */
   public PhishingLandingPage updateLogos(
       final TxCtx ctx,
@@ -208,8 +207,11 @@ public class PhishingLandingPageService {
       final String logoDarkId,
       final String logoLightId) {
     PhishingLandingPage landingPage = landingPage(id);
-    landingPage.setLogoDark(logoDarkId != null ? documentService.document(logoDarkId) : null);
-    landingPage.setLogoLight(logoLightId != null ? documentService.document(logoLightId) : null);
+    String tenantId = landingPage.getTenant().getId();
+    landingPage.setLogoDark(
+        logoDarkId != null ? documentService.documentInTenant(logoDarkId, tenantId) : null);
+    landingPage.setLogoLight(
+        logoLightId != null ? documentService.documentInTenant(logoLightId, tenantId) : null);
     return upsert(ctx, landingPage);
   }
 
@@ -336,10 +338,8 @@ public class PhishingLandingPageService {
    * Rebuilds the Threat Arsenal contract for every landing page of the given tenant. Safe to call
    * after injector registration and after email-template mutations that change select choices.
    *
-   * <p>Explicitly tenant-scoped rather than a plain {@code findAll()}: a plain {@code findAll()}
-   * with no scope of its own (this table's v1 {@code @Filter} is gone, and a caller running before
-   * the table is v2-active in its own context carries no scope either) would resync every other
-   * tenant's landing pages too, re-inserting join rows that already exist for them.
+   * <p>Explicitly tenant-scoped: it resyncs the landing pages of {@code tenantId} only, not those
+   * of every tenant the caller's scope covers.
    */
   public void resyncAllContracts(@NotBlank final String tenantId) {
     landingPageRepository.findAllByTenantId(tenantId).forEach(this::synchroniseInjectorContract);
@@ -354,7 +354,7 @@ public class PhishingLandingPageService {
    */
   public InjectorContract synchroniseInjectorContract(
       @NotNull final PhishingLandingPage landingPage) {
-    String tenantId = resolveTenantId(landingPage);
+    String tenantId = landingPage.getTenant().getId();
     List<Injector> injectors =
         injectorRepository.findByPhishingContractTypeByTenantId(PhishingContract.TYPE, tenantId);
     if (injectors.isEmpty()) {
@@ -369,10 +369,8 @@ public class PhishingLandingPageService {
                 () -> {
                   InjectorContract created = new InjectorContract();
                   created.setId(landingPage.getId());
-                  // Explicit, not left to InjectorContract's own v1 TenantBaseListener: that
-                  // listener reads TenantContext.getCurrentTenant(), which onboarding never
-                  // updates (it sets the v2 scope only), so it would stamp the ambient/default
-                  // tenant here while every other write in this method already uses tenantId.
+                  // A contract lives in the tenant of its landing page: InjectorContract has no
+                  // tenant listener, so the write names tenantId like every other write here.
                   created.setTenant(new Tenant(tenantId));
                   return created;
                 });
@@ -430,7 +428,7 @@ public class PhishingLandingPageService {
   }
 
   public void deleteInjectorContract(@NotNull final PhishingLandingPage landingPage) {
-    String tenantId = resolveTenantId(landingPage);
+    String tenantId = landingPage.getTenant().getId();
     InjectorContractId contractId = new InjectorContractId(landingPage.getId(), tenantId);
     if (injectorContractRepository.existsById(contractId)) {
       // The injects FK on injectors_contracts is ON DELETE CASCADE: deleting the landing page's
@@ -450,12 +448,6 @@ public class PhishingLandingPageService {
       chainingStepCleanupService.deleteTemplateStepsByInjectorContractIds(
           List.of(landingPage.getId()), tenantId);
     }
-  }
-
-  private String resolveTenantId(final PhishingLandingPage landingPage) {
-    return landingPage.getTenant() != null
-        ? landingPage.getTenant().getId()
-        : TenantContext.getCurrentTenant();
   }
 
   private Contract buildContract(final PhishingLandingPage landingPage) {
@@ -574,13 +566,14 @@ public class PhishingLandingPageService {
         prevention,
         buildPhishingStep(
             PhishingTrackingService.STEP_OPENED,
-            "Red once the recipient opens the lure email (tracking pixel loaded); green while the"
-                + " email is never opened.",
+            "Red once the recipient interacts with the phishing landing page, which proves they"
+                + " opened the lure email; the tracking image alone is not counted, as mail"
+                + " scanners load it too.",
             1),
         buildPhishingStep(
             PhishingTrackingService.STEP_CLICKED,
-            "Red once the recipient opens the phishing landing page; green while the link is never"
-                + " followed.",
+            "Red once the recipient interacts with the phishing landing page (mouse, touch,"
+                + " keyboard or scroll); green while the link is never followed.",
             2),
         buildPhishingStep(
             PhishingTrackingService.STEP_SUBMITTED,

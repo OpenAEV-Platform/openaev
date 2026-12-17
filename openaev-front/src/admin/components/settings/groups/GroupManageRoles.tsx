@@ -61,14 +61,15 @@ const GroupManageRoles: FunctionComponent<Props> = ({
 
   const selectedIds = useMemo(() => selectedRoleValues.map(role => role.role_id), [selectedRoleValues]);
 
-  // The API validates the resulting role set, so a restricted role can be detached but never added.
+  // The API checks the roles that join and the roles that leave, so a restricted role can be
+  // neither added nor removed.
   const isRoleRestricted = useCallback(
     (role: RoleOutput) => missingCapabilities(role.role_capabilities ?? []).length > 0,
     [missingCapabilities],
   );
 
   const toggleRole = (roleId: string, role: RoleOutput) => {
-    if (isRoleRestricted(role) && !selectedIds.includes(roleId)) {
+    if (isRoleRestricted(role)) {
       return;
     }
     if (selectedIds.includes(roleId)) {
@@ -78,9 +79,7 @@ const GroupManageRoles: FunctionComponent<Props> = ({
     }
   };
 
-  const restrictedTooltip = t(
-    'The current user does not have all the capabilities of this role: it can only be removed, not added',
-  );
+  const restrictedTooltip = t('The current user does not have all the capabilities of this role: it cannot be added or removed');
 
   const elements: SelectListPickerElements<RoleOutput> = useMemo(() => ({
     icon: { value: () => <SecurityOutlined /> },
@@ -133,14 +132,9 @@ const GroupManageRoles: FunctionComponent<Props> = ({
 
   const disabledIds = useMemo(
     () => roleValues
-      .filter(role => isRoleRestricted(role) && !selectedIds.includes(role.role_id))
+      .filter(isRoleRestricted)
       .map(role => role.role_id),
-    [roleValues, isRoleRestricted, selectedIds],
-  );
-
-  const restrictedSelectedRoles = useMemo(
-    () => selectedRoleValues.filter(isRoleRestricted),
-    [selectedRoleValues, isRoleRestricted],
+    [roleValues, isRoleRestricted],
   );
 
   const handleClose = () => {
@@ -154,35 +148,12 @@ const GroupManageRoles: FunctionComponent<Props> = ({
     handleClose();
   };
 
-  let headerActions;
-  if (restrictedSelectedRoles.length > 0) {
-    headerActions = (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-            }}
-          >
-            <LockOutlined sx={{ color: 'text.disabled' }} />
-          </Box>
-        </TooltipTrigger>
-        <TooltipContent>
-          {t('The current user must remove the restricted roles before saving: {roles}',
-            { roles: restrictedSelectedRoles.map(role => role.role_name).join(', ') })}
-        </TooltipContent>
-      </Tooltip>
-    );
-  }
-
   return (
     <SelectListPicker<RoleOutput>
       open={open}
       onClose={handleClose}
       onSubmit={handleSubmit}
       title={title ?? t('Manage roles for group: {groupName}', { groupName })}
-      headerActions={headerActions}
       headerComponent={paginationComponent}
       values={roleValues}
       elements={elements}
@@ -192,7 +163,6 @@ const GroupManageRoles: FunctionComponent<Props> = ({
       onToggle={toggleRole}
       getId={element => element.role_id}
       isLoading={isLoading}
-      submitDisabled={restrictedSelectedRoles.length > 0}
     />
   );
 };

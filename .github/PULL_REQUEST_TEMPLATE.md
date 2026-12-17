@@ -17,8 +17,15 @@ Thus already a BIG THANK YOU upfront to you for choosing to help with your PR.
 
 ### Related issues
 
+<!--
+Keep one line per issue:
+"Closes #n" when this PR finishes the issue: it is closed at merge.
+"Related #n" when this PR is only one step of it (sub-task, epic, feature-flag issue before the flag is removed): it stays open.
+-->
+* Closes #ISSUE-NUMBER
 * Related #ISSUE-NUMBER
-*
+
+<!-- If the related issue is in a private repository, do not link or reference it here. Use "* N/A" and link this public PR from the private issue instead. Agents use "* N/A" only when the author explicitly says the issue is private. If there is no issue, leave this section empty: the title check fails on purpose, do not add "* N/A" or an invented issue to turn it green. -->
 
 ### Checklist
 
@@ -47,12 +54,39 @@ new commit is redeployed; untick it to stop. The deployment panel shows the
 state of the latest commit: while it is being deployed, the previous one stays
 live. Only users with write access can deploy: a box
 ticked by anyone else, or a commit pushed by anyone else, unticks it again.
-Fork PRs cannot be deployed: a maintainer pushes the branch to this repository
-and deploys from a PR on it. Keep the trailing marker comment on the checkbox
-line.
+Fork PRs cannot be deployed, and the box does nothing on them: a maintainer
+pushes the branch to this repository and deploys from a PR on it. While a PR
+has a merge conflict, the box does nothing either: solve the conflict, or
+comment `/deploy`. Keep the trailing marker comment on the checkbox line.
+
+The env block below is the exact environment of the deployment: add, change or
+remove variables there. This PR is public: never put a secret in it. Allowed:
+SPRING_PROFILES_ACTIVE (comma-separated profile names) and OPENAEV_* keys,
+except those the staging platform sets (license, base URL, admin, RabbitMQ, S3,
+healthcheck and metrics keys, instance id, OpenCTI, IMAP) and keys containing
+TOKEN, PASSWORD or SECRET: secrets cannot be passed to a feature branch yet
+(#10486). Values: letters, digits and _ . , : / @ * + = - only (no spaces),
+256 characters at most; 20 variables at most.
+Changing the block while the box is ticked redeploys. The line written under
+the block says whether these variables are the ones live. Keep the marker
+comment above the block.
 -->
 
 - [ ] 🚀 Deploy this branch to a staging environment <!-- feature-deploy -->
+
+Environment variables of the deployment (public, no secrets): <!-- feature-deploy-env -->
+
+```env
+SPRING_PROFILES_ACTIVE=ci,test-feature-branch
+OPENAEV_ENABLED-DEV-FEATURES=*
+```
+
+### Slack handle (optional)
+<!--
+If you are on the Filigran Community Slack (https://community.filigran.io), you can add your handle
+so reviewers can reach you if they have questions about this PR. Note that this PR is public.
+-->
+*
 
 ### Further comments
 

@@ -15,7 +15,8 @@ import { useHelper } from '../../../../store';
 import { type Exercise as ExerciseType, type SimulationDetails } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import { INHERITED_CONTEXT } from '../../../../utils/permissions/types';
+import { useAbility } from '../../../../utils/permissions/permissionsContext';
+import { ACTIONS, INHERITED_CONTEXT, SUBJECTS } from '../../../../utils/permissions/types';
 import useSimulationPermissions from '../../../../utils/permissions/useSimulationPermissions';
 import { AutonomousContext } from '../../autonomous/AutonomousContext';
 import AutonomousOverview from '../../autonomous/AutonomousOverview';
@@ -24,8 +25,9 @@ import { isAutonomousRunActive } from '../../autonomous/autonomousStatus';
 import useAutonomousPanelWidth from '../../autonomous/useAutonomousPanelWidth';
 import useAutonomousRunForSimulation from '../../autonomous/useAutonomousRunForSimulation';
 import { DocumentContext, type DocumentContextType, InjectContext, PermissionsContext, type PermissionsContextType } from '../../common/Context';
-import injectContextForExercise from './ExerciseContext';
+import EntityGraph from '../../graph/EntityGraph';
 import SimulationShell from './SimulationShell';
+import useInjectContextForExercise from './useInjectContextForExercise';
 
 const Simulation = lazy(() => import('./overview/SimulationComponent'));
 const SimulationStatistics = lazy(() => import('./analysis/SimulationAnalysis'));
@@ -57,6 +59,9 @@ const IndexComponent: FunctionComponent<{
 }> = ({ exercise, autonomousRun, onAutonomousRunUpdate }) => {
   const location = useLocation();
   const permissions = useSimulationPermissions(exercise.exercise_id, exercise);
+  const ability = useAbility();
+  // The Graph tab reads the graph routes, which need READ on assets (ACCESS_ASSETS).
+  const canAccessAssets = ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS);
   const isAutonomous = !!autonomousRun;
   // Lifted so the overview shares the cockpit's stream instead of starting a second
   // full-from-cursor-0 poll of the same endpoint (#7472).
@@ -150,6 +155,8 @@ const IndexComponent: FunctionComponent<{
                   {hasWorkflow && <Route path="attack-path" element={errorWrapper(SimulationAttackPath)()} />}
                   {/* Simulation-scoped custom dashboard, surfaced as the Statistics tab. */}
                   <Route path="statistics" element={errorWrapper(SimulationStatistics)()} />
+                  {/* The simulation's graph: its injects, their targets and the run's results. */}
+                  {canAccessAssets && <Route path="graph" element={<EntityGraph type="SIMULATION" entityId={exercise.exercise_id} variant="embedded" />} />}
                   {/* Statistics replaced the hero dashboard quick action and the old
                     Analysis tab; keep redirects for old links. */}
                   <Route path="dashboard" element={<Navigate to={`/admin/simulations/${exercise.exercise_id}/statistics`} replace />} />
@@ -233,7 +240,7 @@ const Index = () => {
     }
   }, [exercise, dispatch]);
 
-  const exerciseInjectContext = injectContextForExercise(exercise);
+  const exerciseInjectContext = useInjectContextForExercise(exercise);
 
   // avoid to show loader if something trigger useDataLoader
   if ((pristine && loading) || !autonomousResolved) {

@@ -87,7 +87,7 @@ export const searchAssetGroupAsOption = (searchText: string = '', sourceId: stri
   return simpleCall(`${ASSET_GROUP_URI}/options`, { params });
 };
 
-export const searchAssetGroupLinkedToFindingsAsOption = (searchText: string = '', sourceId: string = '') => {
+export const searchAssetGroupForFindingsAsOption = (searchText: string = '', sourceId: string = '') => {
   const params = {
     searchText,
     sourceId,

@@ -5,33 +5,48 @@ import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 import static java.time.Instant.now;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.context.TenantContext;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ComcheckRepository;
-import io.openaev.database.repository.ComcheckStatusRepository;
-import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.TeamRepository;
+import io.openaev.database.specification.ComcheckSpecification;
 import io.openaev.rest.comcheck.form.ComcheckInput;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.comcheck.ComcheckAnswerService;
+import io.openaev.service.comcheck.ComcheckPublicLookupService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 public class ComcheckApi extends RestBehavior {
 
+  /** The public route a comcheck mail links to. It carries no tenant: the status id names it. */
+  public static final String COMCHECK_URI = "/api/comcheck";
+
   private ComcheckRepository comcheckRepository;
   private TeamRepository teamRepository;
-  private ExerciseRepository exerciseRepository;
-  private ComcheckStatusRepository comcheckStatusRepository;
+  private ExerciseService exerciseService;
+  private ComcheckPublicLookupService comcheckPublicLookupService;
+  private ComcheckAnswerService comcheckAnswerService;
 
   @Autowired
-  public void setComcheckStatusRepository(ComcheckStatusRepository comcheckStatusRepository) {
-    this.comcheckStatusRepository = comcheckStatusRepository;
+  public void setComcheckPublicLookupService(
+      ComcheckPublicLookupService comcheckPublicLookupService) {
+    this.comcheckPublicLookupService = comcheckPublicLookupService;
+  }
+
+  @Autowired
+  public void setComcheckAnswerService(ComcheckAnswerService comcheckAnswerService) {
+    this.comcheckAnswerService = comcheckAnswerService;
   }
 
   @Autowired
@@ -45,32 +60,27 @@ public class ComcheckApi extends RestBehavior {
   }
 
   @Autowired
-  public void setExerciseRepository(ExerciseRepository exerciseRepository) {
-    this.exerciseRepository = exerciseRepository;
+  public void setExerciseService(ExerciseService exerciseService) {
+    this.exerciseService = exerciseService;
   }
 
-  @GetMapping("/api/comcheck/{comcheckStatusId}")
+  @GetMapping(COMCHECK_URI + "/{comcheckStatusId}")
   @AccessControl(skipRBAC = true)
-  @Transactional(rollbackFor = Exception.class)
+  @Transactional(propagation = Propagation.SUPPORTS)
   public ComcheckStatus checkValidation(TxCtx ctx, @PathVariable String comcheckStatusId) {
-    ComcheckStatus comcheckStatus =
-        comcheckStatusRepository
-            .findById(comcheckStatusId)
-            .orElseThrow(ElementNotFoundException::new);
-    Comcheck comcheck = comcheckStatus.getComcheck();
-    if (!comcheck.getState().equals(Comcheck.COMCHECK_STATUS.RUNNING)) {
-      throw new UnsupportedOperationException("This comcheck is closed.");
-    }
-    comcheckStatus.setReceiveDate(now());
-    ComcheckStatus status = comcheckStatusRepository.save(comcheckStatus);
-    boolean finishedComcheck =
-        comcheck.getComcheckStatus().stream()
-            .noneMatch(st -> st.getState().equals(ComcheckStatus.CHECK_STATUS.RUNNING));
-    if (finishedComcheck) {
-      comcheck.setState(Comcheck.COMCHECK_STATUS.FINISHED);
-      comcheckRepository.save(comcheck);
-    }
-    return status;
+    // The scope of this route holds no tenant: the events of the status and of its comcheck go to
+    // the consumers of the tenant of their simulation. The route opens no transaction: the tenant
+    // is
+    // read first, in a scope of its own, and the answer then runs in one transaction of its own,
+    // so the route holds one connection at a time.
+    comcheckPublicLookupService
+        .tenantOfStatus(comcheckStatusId)
+        .ifPresent(
+            tenantId -> {
+              BaseEvent.attributeRequestEventsTo(tenantId, ComcheckStatus.class);
+              BaseEvent.attributeRequestEventsTo(tenantId, Comcheck.class);
+            });
+    return comcheckAnswerService.answer(ctx, comcheckStatusId);
   }
 
   @DeleteMapping({
@@ -83,8 +93,14 @@ public class ComcheckApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public void deleteComcheck(
-      TxCtx ctx, @PathVariable String exerciseId, @PathVariable String comcheckId) {
-    comcheckRepository.deleteById(comcheckId);
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @PathVariable String comcheckId) {
+    exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
+    Specification<Comcheck> ofExercise =
+        ComcheckSpecification.fromExercise(exerciseId).and(ComcheckSpecification.id(comcheckId));
+    comcheckRepository.delete(
+        comcheckRepository.findOne(ofExercise).orElseThrow(ElementNotFoundException::new));
   }
 
   @PostMapping({
@@ -97,21 +113,24 @@ public class ComcheckApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @Transactional(rollbackFor = Exception.class)
   public Comcheck communicationCheck(
-      TxCtx ctx, @PathVariable String exerciseId, @Valid @RequestBody ComcheckInput comCheck) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String exerciseId,
+      @Valid @RequestBody ComcheckInput comCheck) {
     // 01. Create the comcheck and get the ID
     Comcheck check = new Comcheck();
     check.setUpdateAttributes(comCheck);
     check.setName(comCheck.getName());
     check.setStart(now());
     Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(exerciseId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
+        exerciseService.findInScope(ctx, exerciseId).orElseThrow(ElementNotFoundException::new);
     check.setExercise(exercise);
     // 02. Get users
     List<String> teamIds = comCheck.getTeamIds();
     List<Team> teams =
-        teamIds.isEmpty() ? exercise.getTeams() : fromIterable(teamRepository.findAllById(teamIds));
+        teamIds.isEmpty()
+            ? exercise.getTeams()
+            : fromIterable(
+                teamRepository.findAllByIdInTenant(teamIds, exercise.getTenant().getId()));
     List<User> users = teams.stream().flatMap(team -> team.getUsers().stream()).distinct().toList();
     List<ComcheckStatus> comcheckStatuses =
         users.stream()

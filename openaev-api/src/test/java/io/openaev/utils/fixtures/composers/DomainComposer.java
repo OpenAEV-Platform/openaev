@@ -12,11 +12,16 @@ public class DomainComposer extends ComposerBase<Domain> {
 
   @Autowired private DomainRepository domainRepository;
 
-  public class Composer extends InnerComposerBase<Domain> {
+  public class Composer extends TenantInnerComposerBase<Domain> {
     private Domain domain;
 
     public Composer(Domain domain) {
       this.domain = domain;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     @Override

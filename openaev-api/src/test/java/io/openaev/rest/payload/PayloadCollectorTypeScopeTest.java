@@ -26,7 +26,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
@@ -43,12 +42,10 @@ import org.springframework.test.web.servlet.MockMvc;
  * serialization. Seed and clean through auto-committed saves, same shape as {@code
  * CollectorServiceMultiTenantScopeTest} and {@code HostedPublicApiTest}.
  */
-@TestPropertySource(properties = "openaev.tenant.active-tables=collector_types")
 @WithMockUser(isAdmin = true)
 @DisplayName("PayloadApi#payloads serializes the collector type name outside the request scope")
 class PayloadCollectorTypeScopeTest extends IntegrationTest {
 
-  @Autowired private io.openaev.utils.helpers.PayloadVersionTestHelper payloadVersionTestHelper;
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
@@ -91,7 +88,10 @@ class PayloadCollectorTypeScopeTest extends IntegrationTest {
     tenantTx.execute(
         TxCtx.forTenant(tenantId),
         () -> {
-          payloadVersionTestHelper.delete(payloadId);
+          payloadRepository.deleteById(payloadId);
+          // The database deletes the identity with its last version: drop the session's copy.
+          entityManager.flush();
+          entityManager.clear();
           collectorTypeRepository.deleteById(collectorTypeId);
         });
   }

@@ -13,13 +13,14 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.payload.PayloadIdentity;
 import io.openaev.database.repository.*;
 import io.openaev.ee.EnterpriseEditionException;
 import io.openaev.ee.EnterpriseEditionService;
+import io.openaev.helper.CompositeIdResolvableI;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.domain.DomainService;
 import io.openaev.rest.domain.enums.PresetDomain;
@@ -29,11 +30,11 @@ import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.fixtures.DocumentFixture;
 import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.KillChainPhaseFixture;
-import io.openaev.utils.fixtures.PayloadFixture;
 import io.openaev.utils.fixtures.TagFixture;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.RowTenantScope;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.validation.constraints.NotNull;
@@ -43,14 +44,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
-import org.hibernate.Session;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockitoAnnotations;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +64,7 @@ import org.springframework.transaction.annotation.Transactional;
 class V1_DataImporterTest extends IntegrationTest {
 
   @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
+  @Autowired private RowTenantScope rowTenantScope;
   @Autowired private V1_DataImporter importer;
   @Autowired private ExerciseRepository exerciseRepository;
   @Autowired private TeamRepository teamRepository;
@@ -67,6 +73,7 @@ class V1_DataImporterTest extends IntegrationTest {
   @Autowired private TagRepository tagRepository;
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private PayloadRepository payloadRepository;
+  @Autowired private PayloadIdentityRepository payloadIdentityRepository;
   @Autowired private AttackPatternRepository attackPatternRepository;
   @Autowired private KillChainPhaseRepository killChainPhaseRepository;
   @Autowired private InjectorRepository injectorRepository;
@@ -95,9 +102,9 @@ class V1_DataImporterTest extends IntegrationTest {
   public static final String PAYLOAD_EXTERNAL_ID = "PAYLOAD_EXTERNAL_ID";
   public static final String NMAP_DUMMY_INJECTOR_TYPE = "openaev_nmap_dummy";
 
-  /** Same scope the HTTP import endpoints resolve: the tenant the test session runs in. */
+  /** Same scope the HTTP import endpoints resolve: the default tenant the test session runs in. */
   private TxCtx txCtx() {
-    return TxCtx.forTenant(TenantContext.getCurrentTenant());
+    return TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
   }
 
   @BeforeEach
@@ -152,12 +159,13 @@ class V1_DataImporterTest extends IntegrationTest {
 
     Optional<User> user = this.userRepository.findByEmailIgnoreCase(USER_EMAIL);
     assertTrue(user.isPresent());
-    assertEquals(ORGANIZATION_NAME, user.get().getOrganization().getName());
+    assertEquals(
+        ORGANIZATION_NAME, user.get().organizationOfTenant(Tenant.DEFAULT_TENANT_UUID).getName());
     assertEquals(1, user.get().getTags().size());
 
     List<Organization> organization =
         this.organizationRepository.findByNameIgnoreCaseAndTenantId(
-            ORGANIZATION_NAME, TenantContext.getCurrentTenant());
+            ORGANIZATION_NAME, Tenant.DEFAULT_TENANT_UUID);
     assertFalse(organization.isEmpty());
     assertEquals(ORGANIZATION_NAME, organization.getFirst().getName());
 
@@ -212,7 +220,7 @@ class V1_DataImporterTest extends IntegrationTest {
   @Transactional
   void testScenario_with_attackpattern() throws Exception {
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     MockitoAnnotations.openMocks(this);
     ObjectMapper mapper = new ObjectMapper();
     String jsonContent =
@@ -255,7 +263,7 @@ class V1_DataImporterTest extends IntegrationTest {
     entityManager.flush();
     entityManager.clear();
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     this.importer.importData(
         txCtx(),
@@ -310,7 +318,7 @@ class V1_DataImporterTest extends IntegrationTest {
     assertTrue(importedContract.getInjectors().isEmpty());
     assertFalse(
         this.injectorRepository.existsByTypeAndTenantId(
-            NMAP_DUMMY_INJECTOR_TYPE, TenantContext.getCurrentTenant()));
+            NMAP_DUMMY_INJECTOR_TYPE, Tenant.DEFAULT_TENANT_UUID));
   }
 
   @Test
@@ -1271,7 +1279,7 @@ class V1_DataImporterTest extends IntegrationTest {
     String existingContractId = UUID.randomUUID().toString();
     InjectorContract existingContract = new InjectorContract();
     existingContract.setId(existingContractId);
-    existingContract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    existingContract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     existingContract.setContent("{}");
     existingContract.setLabels(Map.of("en", "existing"));
     existingContract.setCustom(false);
@@ -1292,7 +1300,11 @@ class V1_DataImporterTest extends IntegrationTest {
     // -- Act --
     Boolean shouldResolve =
         ReflectionTestUtils.invokeMethod(
-            importer, "shouldResolveContractFromStepData", injectContractNode, existingContractId);
+            importer,
+            "shouldResolveContractFromStepData",
+            injectContractNode,
+            existingContractId,
+            Tenant.DEFAULT_TENANT_UUID);
 
     // -- Assert --
     assertEquals(Boolean.TRUE, shouldResolve);
@@ -1384,7 +1396,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // on
     // the target, otherwise importWorkflowSteps now skips the step (no step_data persisted).
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     persistResolvableStepContract("dddddddd-0001-0001-0001-000000000098");
     String sourceUserId = "ffffffff-ffff-ffff-ffff-ffffffffffff";
     assertTrue(
@@ -1787,7 +1799,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // the nested step_data must be rewritten to that existing id (no duplicate domain created).
     String domainName = "v1-import-domain-existing-" + UUID.randomUUID();
     Domain existing =
-        domainService.upsert(domainName, "#389CFF", new Tenant(TenantContext.getCurrentTenant()));
+        domainService.upsert(domainName, "#389CFF", new Tenant(Tenant.DEFAULT_TENANT_UUID));
     String targetDomainId = existing.getId();
     String sourceDomainId = UUID.randomUUID().toString();
     assertNotEquals(targetDomainId, sourceDomainId);
@@ -1835,7 +1847,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // format that crashes at run time) is used here.
     String domainName = "v1-import-domain-sameid-" + UUID.randomUUID();
     Domain existing =
-        domainService.upsert(domainName, "#66CCFF", new Tenant(TenantContext.getCurrentTenant()));
+        domainService.upsert(domainName, "#66CCFF", new Tenant(Tenant.DEFAULT_TENANT_UUID));
     String existingId = existing.getId();
     long domainCountBefore = domainRepository.count();
 
@@ -2149,7 +2161,7 @@ class V1_DataImporterTest extends IntegrationTest {
     Team existingTeam = new Team();
     existingTeam.setName(teamName);
     existingTeam.setContextual(false);
-    existingTeam.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    existingTeam.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     existingTeam = teamRepository.save(existingTeam);
 
     User existingPlayer = new User();
@@ -2157,6 +2169,8 @@ class V1_DataImporterTest extends IntegrationTest {
     existingPlayer.setLastname("Player");
     existingPlayer.setEmail("scope.player@" + UUID.randomUUID().toString().substring(0, 8) + ".io");
     existingPlayer = userRepository.save(existingPlayer);
+    // A player is found by its name among the members of the write tenant.
+    tenantRepository.addUserToTenant(existingPlayer.getId(), Tenant.DEFAULT_TENANT_UUID);
 
     ObjectMapper om = new ObjectMapper();
     ObjectNode workflowNode = om.createObjectNode();
@@ -2244,7 +2258,7 @@ class V1_DataImporterTest extends IntegrationTest {
     User createdPlayer = userRepository.findByEmailIgnoreCase(playerEmail).orElseThrow();
     assertEquals(playerEmail, createdPlayer.getEmail());
     assertEquals(1, createdPlayer.getTenants().size());
-    assertEquals(TenantContext.getCurrentTenant(), createdPlayer.getTenants().getFirst().getId());
+    assertEquals(Tenant.DEFAULT_TENANT_UUID, createdPlayer.getTenants().getFirst().getId());
 
     WorkflowScopeRule teamRule =
         workflow.getWorkflowScopeRules().stream()
@@ -2265,7 +2279,7 @@ class V1_DataImporterTest extends IntegrationTest {
 
   @Test
   @Transactional
-  @WithMockUser
+  @WithMockUser(withCapabilities = Capability.MANAGE_TEAMS_AND_PLAYERS)
   void given_chainedWorkflowScopeRuleWithTeamMembers_when_importing_should_recreateTeamMembership()
       throws Exception {
     // -- Arrange --
@@ -2331,7 +2345,7 @@ class V1_DataImporterTest extends IntegrationTest {
             .anyMatch(user -> existingMemberEmail.equalsIgnoreCase(user.getEmail())));
     User createdMember = userRepository.findByEmailIgnoreCase(createdMemberEmail).orElseThrow();
     assertEquals(1, createdMember.getTenants().size());
-    assertEquals(TenantContext.getCurrentTenant(), createdMember.getTenants().getFirst().getId());
+    assertEquals(Tenant.DEFAULT_TENANT_UUID, createdMember.getTenants().getFirst().getId());
 
     WorkflowScopeRule teamRuleResult =
         workflow.getWorkflowScopeRules().stream()
@@ -2369,7 +2383,7 @@ class V1_DataImporterTest extends IntegrationTest {
     AttackPattern existing =
         attackPatternRepository.save(
             AttackPatternFixture.createAttackPatternsWithExternalId(
-                externalId, TenantContext.getCurrentTenant()));
+                externalId, Tenant.DEFAULT_TENANT_UUID));
     String targetId = existing.getId();
     String sourceId = UUID.randomUUID().toString();
     assertNotEquals(targetId, sourceId);
@@ -2398,7 +2412,7 @@ class V1_DataImporterTest extends IntegrationTest {
         1,
         attackPatternRepository
             .findAllByExternalIdInIgnoreCaseAndTenantId(
-                List.of(externalId), TenantContext.getCurrentTenant())
+                List.of(externalId), Tenant.DEFAULT_TENANT_UUID)
             .size(),
         "No duplicate attack pattern must be created for an existing external id");
     JsonNode storedData = readStoredStepData(scenarioName, om);
@@ -2423,7 +2437,7 @@ class V1_DataImporterTest extends IntegrationTest {
     assertTrue(
         attackPatternRepository
             .findAllByExternalIdInIgnoreCaseAndTenantId(
-                List.of(externalId), TenantContext.getCurrentTenant())
+                List.of(externalId), Tenant.DEFAULT_TENANT_UUID)
             .isEmpty());
     String sourceId = UUID.randomUUID().toString();
 
@@ -2447,7 +2461,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // -- Assert --
     List<AttackPattern> created =
         attackPatternRepository.findAllByExternalIdInIgnoreCaseAndTenantId(
-            List.of(externalId), TenantContext.getCurrentTenant());
+            List.of(externalId), Tenant.DEFAULT_TENANT_UUID);
     assertEquals(1, created.size(), "A new attack pattern must have been created");
     String newId = created.getFirst().getId();
     assertNotEquals(sourceId, newId, "The new attack pattern must not reuse the source id");
@@ -2568,7 +2582,7 @@ class V1_DataImporterTest extends IntegrationTest {
         contractIds.getFirst(),
         attackPatternRepository
             .findAllByExternalIdInIgnoreCaseAndTenantId(
-                List.of(contractExternalId), TenantContext.getCurrentTenant())
+                List.of(contractExternalId), Tenant.DEFAULT_TENANT_UUID)
             .getFirst()
             .getId(),
         "Contract array must reference the resolved target attack pattern id");
@@ -2576,7 +2590,7 @@ class V1_DataImporterTest extends IntegrationTest {
         payloadIds.getFirst(),
         attackPatternRepository
             .findAllByExternalIdInIgnoreCaseAndTenantId(
-                List.of(payloadExternalId), TenantContext.getCurrentTenant())
+                List.of(payloadExternalId), Tenant.DEFAULT_TENANT_UUID)
             .getFirst()
             .getId(),
         "Nested payload array must reference the resolved target attack pattern id");
@@ -2594,7 +2608,7 @@ class V1_DataImporterTest extends IntegrationTest {
     AttackPattern existing =
         attackPatternRepository.save(
             AttackPatternFixture.createAttackPatternsWithExternalId(
-                "T1105-" + UUID.randomUUID(), TenantContext.getCurrentTenant()));
+                "T1105-" + UUID.randomUUID(), Tenant.DEFAULT_TENANT_UUID));
     ObjectMapper om = new ObjectMapper();
     ObjectNode contractNode = om.createObjectNode();
     contractNode.set("injector_contract_attack_patterns", tagIdArray(om, existing.getId()));
@@ -2828,11 +2842,10 @@ class V1_DataImporterTest extends IntegrationTest {
     // TTP-less ("Other" tactic) by the chaining UI (#7577).
     KillChainPhase targetPhase =
         killChainPhaseRepository.save(
-            KillChainPhaseFixture.getKillChainPhase(
-                "execution", 2L, TenantContext.getCurrentTenant()));
+            KillChainPhaseFixture.getKillChainPhase("execution", 2L, Tenant.DEFAULT_TENANT_UUID));
     AttackPattern targetAttackPattern =
         AttackPatternFixture.createAttackPatternsWithExternalId(
-            "T1059.001", TenantContext.getCurrentTenant());
+            "T1059.001", Tenant.DEFAULT_TENANT_UUID);
     targetAttackPattern.setKillChainPhases(new ArrayList<>(List.of(targetPhase)));
     targetAttackPattern = attackPatternRepository.save(targetAttackPattern);
 
@@ -2941,7 +2954,7 @@ class V1_DataImporterTest extends IntegrationTest {
     String existingContractId = UUID.randomUUID().toString();
     InjectorContract existingContract = new InjectorContract();
     existingContract.setId(existingContractId);
-    existingContract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
+    existingContract.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     existingContract.setContent("{}");
     existingContract.setLabels(Map.of("en", "existing step contract"));
     existingContract.setCustom(false);
@@ -3013,7 +3026,7 @@ class V1_DataImporterTest extends IntegrationTest {
     targetInjector.setType(NMAP_DUMMY_INJECTOR_TYPE);
     // injectors is v2-active: tenant_id is part of the composite PK (NOT NULL). Attribute the
     // fixture injector to the current tenant, like InjectorFixture, or the insert fails.
-    targetInjector.setTenantId(TenantContext.getCurrentTenant());
+    targetInjector.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     targetInjector = injectorRepository.save(targetInjector);
 
     InjectorContract contract = injectorContractRepository.findById(contractId).orElseThrow();
@@ -3086,7 +3099,7 @@ class V1_DataImporterTest extends IntegrationTest {
           throws Exception {
     // -- Arrange --
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     // -- Act --
     this.importer.importData(
@@ -3133,7 +3146,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // (Regression: it used to be wrongly skipped because the read-only external-id lookup found
     // nothing and the contract was absent.)
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     ObjectMapper mapper = new ObjectMapper();
     JsonNode importData =
@@ -3199,7 +3212,7 @@ class V1_DataImporterTest extends IntegrationTest {
           throws Exception {
     // -- Arrange --
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     ObjectNode importData = (ObjectNode) readMissingContractWithPayloadFixture();
     String injectorType =
         importData
@@ -3244,226 +3257,47 @@ class V1_DataImporterTest extends IntegrationTest {
         "no missing action must be reported when at least one injector of the type exists");
   }
 
-  @Test
-  @Transactional
-  @WithMockUser
-  void
-      given_sameSimulationImportedTwiceWithReadableContract_when_importing_should_reuseExistingPayload()
-          throws Exception {
-    // -- Arrange --
-    // Re-importing the same chaining simulation must NOT pile up duplicate payloads: the embedded
-    // Command payload is recreated once, then reused on the second import — provided the current
-    // user can read its injector contract (RBAC on THREAT_ARSENAL grants).
-    builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    long payloadCountBefore = payloadRepository.count();
+  enum Reimport {
+    SAME_CONTENT(true, true, node -> {}),
+    OTHER_DESCRIPTION(false, true, node -> node.put("payload_description", "another description")),
+    OTHER_COMMAND(false, true, node -> node.put("command_content", "echo other")),
+    OTHER_PLATFORM(
+        false,
+        true,
+        node -> node.set("payload_platforms", new ObjectMapper().createArrayNode().add("Windows"))),
+    UNREADABLE(false, false, node -> {}),
+    NO_CURRENT_USER(false, true, node -> {});
 
-    // First import: creates the payload + its injector contract.
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-    Payload created = findSinglePayloadByName("step missing contract payload");
-    assertEquals(
-        payloadCountBefore + 1, payloadRepository.count(), "first import creates one payload");
-    InjectorContract createdContract =
-        injectorContractRepository.findInjectorContractByPayload(created).orElseThrow();
+    final boolean reused;
+    final boolean readable;
+    final Consumer<ObjectNode> change;
 
-    // Grant the current user read access on the created contract so the dedup RBAC check passes.
-    addGrantToCurrentUser(
-        Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
-        Grant.GRANT_TYPE.OBSERVER,
-        createdContract.getId());
-    long payloadCountAfterFirst = payloadRepository.count();
-
-    // -- Act --
-    // Second import of the SAME simulation.
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountAfterFirst,
-        payloadRepository.count(),
-        "the second import must reuse the existing readable payload, not create a duplicate");
-    assertEquals(
-        1,
-        countPayloadsByName("step missing contract payload"),
-        "there must remain exactly one payload with that name after re-import");
+    Reimport(boolean reused, boolean readable, Consumer<ObjectNode> change) {
+      this.reused = reused;
+      this.readable = readable;
+      this.change = change;
+    }
   }
 
-  private Payload importOnceAndMarkManaged() throws Exception {
-    openaevInjectorIntegrationFactory.registerConnectorForTenant(TenantContext.getCurrentTenant());
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-    Payload payload = findSinglePayloadByName("step missing contract payload");
-    addGrantToCurrentUser(
-        Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
-        Grant.GRANT_TYPE.OBSERVER,
-        injectorContractRepository.findInjectorContractByPayload(payload).orElseThrow().getId());
-    payload.setExternalId("PAYLOAD_STEP_MISSING_CONTRACT");
-    payload.setVersion("1.0.0");
-    return payloadRepository.save(payload);
-  }
-
-  @Test
+  @ParameterizedTest
+  @EnumSource(Reimport.class)
   @Transactional
   @WithMockUser
-  void given_zipClaimingManagedVersionWithOtherContent_when_importing_should_createLocalCopy()
+  void given_payloadImportedTwice_should_reuseItOnlyForSameReadableContent(Reimport reimport)
       throws Exception {
-    // -- Arrange --
-    importOnceAndMarkManaged();
-    ObjectNode tampered = (ObjectNode) readMissingContractWithPayloadFixture();
-    ((ObjectNode)
-            tampered.at(
-                "/scenario_workflow/workflow_steps/0/step_data/inject_injector_contract"
-                    + "/injector_contract_payload"))
-        .put("command_content", "echo tampered");
-    long payloadCountBefore = payloadRepository.count();
-
-    // -- Act --
-    this.importer.importData(
-        txCtx(), tampered, Map.of(), null, null, null, null, Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountBefore + 1,
-        payloadRepository.count(),
-        "a zip reusing a managed version's external ID with other content must not link to it");
-  }
-
-  @Test
-  @Transactional
-  @WithMockUser
-  void given_zipWithSameContentAsManagedVersion_when_importing_should_linkToIt() throws Exception {
-    // -- Arrange --
-    importOnceAndMarkManaged();
-    long payloadCountBefore = payloadRepository.count();
-
-    // -- Act --
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountBefore,
-        payloadRepository.count(),
-        "a zip whose payload content matches the managed version must link to it");
-  }
-
-  @Test
-  @Transactional
-  @WithMockUser
-  void
-      given_sameSimulationImportedTwiceWithUnreadableContract_when_importing_should_recreatePayload()
-          throws Exception {
-    // -- Arrange --
-    // RBAC is a priority filter but must NEVER block the import: when the equivalent existing
-    // payload's contract is NOT readable by the current user, the dedup cascade falls through and a
-    // fresh payload is recreated (product goal: maximise the chance the imported simulation runs).
+    // Arrange
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-
-    // First import: creates the payload + contract, WITHOUT granting the user any read access.
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-    long payloadCountAfterFirst = payloadRepository.count();
-    assertEquals(1, countPayloadsByName("step missing contract payload"));
-
-    // -- Act --
-    // Second import: the existing payload's contract is unreadable (no grant) -> RBAC denied.
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountAfterFirst + 1,
-        payloadRepository.count(),
-        "an unreadable equivalent must not stop the cascade: a fresh payload is recreated");
-    assertEquals(
-        2,
-        countPayloadsByName("step missing contract payload"),
-        "the denied candidate is skipped and the payload is duplicated (RBAC never blocks import)");
-  }
-
-  @Test
-  @Transactional
-  @WithMockUser
-  void
-      given_equivalentPayloadWithDifferentExecutionSemantics_when_reimporting_should_notReuseCandidate()
-          throws Exception {
-    // -- Arrange --
-    // The name + type-specific content match is only a coarse pre-filter: a candidate sharing the
-    // command name/executor/content but differing on an execution-relevant field (here: platforms)
-    // must NOT be reused - reusing it would silently change the runtime behaviour of the imported
-    // chain. The dedup must fall through and create a fresh payload.
-    builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-
-    // First import: creates the payload (Linux) + its injector contract, readable by the user so
-    // only the semantics check can block reuse.
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    importChainedFixture(readMissingContractWithPayloadFixture());
     Payload created = findSinglePayloadByName("step missing contract payload");
-    InjectorContract createdContract =
-        injectorContractRepository.findInjectorContractByPayload(created).orElseThrow();
-    addGrantToCurrentUser(
-        Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
-        Grant.GRANT_TYPE.OBSERVER,
-        createdContract.getId());
-    long payloadCountAfterFirst = payloadRepository.count();
-
-    // Second import: same name/executor/content but Windows platforms in the export.
-    ObjectMapper om = new ObjectMapper();
+    if (reimport.readable) {
+      addGrantToCurrentUser(
+          Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
+          Grant.GRANT_TYPE.OBSERVER,
+          injectorContractRepository.findInjectorContractByPayload(created).orElseThrow().getId());
+    }
     ObjectNode importData = (ObjectNode) readMissingContractWithPayloadFixture();
-    ObjectNode payloadNode =
+    reimport.change.accept(
         (ObjectNode)
             importData
                 .get("scenario_workflow")
@@ -3471,12 +3305,27 @@ class V1_DataImporterTest extends IntegrationTest {
                 .get(0)
                 .get("step_data")
                 .get("inject_injector_contract")
-                .get("injector_contract_payload");
-    ArrayNode windowsOnly = om.createArrayNode();
-    windowsOnly.add("Windows");
-    payloadNode.set("payload_platforms", windowsOnly);
+                .get("injector_contract_payload"));
+    SecurityContext user = SecurityContextHolder.getContext();
 
-    // -- Act --
+    // Act
+    if (reimport == Reimport.NO_CURRENT_USER) {
+      SecurityContextHolder.clearContext();
+    }
+    try {
+      importChainedFixture(importData);
+    } finally {
+      SecurityContextHolder.setContext(user);
+    }
+
+    // Assert
+    assertEquals(
+        reimport.reused ? 1 : 2,
+        countPayloadsByName("step missing contract payload"),
+        reimport + ": identical readable content is reused, anything else gets its own copy");
+  }
+
+  private void importChainedFixture(JsonNode importData) throws Exception {
     this.importer.importData(
         txCtx(),
         importData,
@@ -3486,16 +3335,6 @@ class V1_DataImporterTest extends IntegrationTest {
         null,
         null,
         Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountAfterFirst + 1,
-        payloadRepository.count(),
-        "a candidate differing on platforms must not be reused: a fresh payload is created");
-    assertEquals(
-        2,
-        countPayloadsByName("step missing contract payload"),
-        "both the Linux original and the Windows import must exist after the second import");
   }
 
   @Test
@@ -3509,7 +3348,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // mandatory fields (payload_type/name/source/status) and roll back the whole import. Such a
     // partial shape must take the skip path and be reported as a missing action instead.
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     ObjectMapper om = new ObjectMapper();
     ObjectNode importData = (ObjectNode) readMissingContractWithPayloadFixture();
     ObjectNode contractNode =
@@ -3558,188 +3397,6 @@ class V1_DataImporterTest extends IntegrationTest {
   @Test
   @Transactional
   @WithMockUser
-  void given_equivalentPayloadWithDifferentOutputParsers_when_reimporting_should_notReuseCandidate()
-      throws Exception {
-    // -- Arrange --
-    // Output parsers drive runtime result processing: a candidate sharing name/executor/content
-    // but differing on parsers must not be reused.
-    builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-
-    // First import: creates the payload WITHOUT parsers, readable by the user.
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-    Payload created = findSinglePayloadByName("step missing contract payload");
-    InjectorContract createdContract =
-        injectorContractRepository.findInjectorContractByPayload(created).orElseThrow();
-    addGrantToCurrentUser(
-        Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
-        Grant.GRANT_TYPE.OBSERVER,
-        createdContract.getId());
-    long payloadCountAfterFirst = payloadRepository.count();
-
-    // Second import: identical content but WITH an output parser.
-    ObjectMapper om = new ObjectMapper();
-    ObjectNode importData = (ObjectNode) readMissingContractWithPayloadFixture();
-    ObjectNode payloadNode = fixtureEmbeddedPayloadNode(importData);
-    ArrayNode parsers = om.createArrayNode();
-    parsers.add(fixtureOutputParserNode(om));
-    payloadNode.set("payload_output_parsers", parsers);
-
-    // -- Act --
-    this.importer.importData(
-        txCtx(),
-        importData,
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountAfterFirst + 1,
-        payloadRepository.count(),
-        "a candidate differing on output parsers must not be reused: a fresh payload is created");
-  }
-
-  @Test
-  @Transactional
-  @WithMockUser
-  void given_equivalentPayloadWithIdenticalOutputParsers_when_reimporting_should_reuseCandidate()
-      throws Exception {
-    // -- Arrange --
-    // Counterpart of the mismatch test: identical parsers must still deduplicate, proving the
-    // normalized signature comparison aligns the export JSON shape with the entity shape
-    // (ids/timestamps/tags never break the equivalence).
-    builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    ObjectMapper om = new ObjectMapper();
-
-    ObjectNode firstImport = (ObjectNode) readMissingContractWithPayloadFixture();
-    ArrayNode firstParsers = om.createArrayNode();
-    firstParsers.add(fixtureOutputParserNode(om));
-    fixtureEmbeddedPayloadNode(firstImport).set("payload_output_parsers", firstParsers);
-    this.importer.importData(
-        txCtx(),
-        firstImport,
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-    Payload created = findSinglePayloadByName("step missing contract payload");
-    InjectorContract createdContract =
-        injectorContractRepository.findInjectorContractByPayload(created).orElseThrow();
-    addGrantToCurrentUser(
-        Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
-        Grant.GRANT_TYPE.OBSERVER,
-        createdContract.getId());
-    long payloadCountAfterFirst = payloadRepository.count();
-
-    ObjectNode secondImport = (ObjectNode) readMissingContractWithPayloadFixture();
-    ArrayNode secondParsers = om.createArrayNode();
-    secondParsers.add(fixtureOutputParserNode(om));
-    fixtureEmbeddedPayloadNode(secondImport).set("payload_output_parsers", secondParsers);
-
-    // -- Act --
-    this.importer.importData(
-        txCtx(),
-        secondImport,
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountAfterFirst,
-        payloadRepository.count(),
-        "identical output parsers must still deduplicate: no new payload on re-import");
-    assertEquals(
-        1,
-        countPayloadsByName("step missing contract payload"),
-        "the second import must reuse the parser-carrying payload");
-  }
-
-  @Test
-  @Transactional
-  @WithMockUser
-  void
-      given_sameTenantPayloadUuidCollisionWithDifferentContent_when_importing_should_notReuseUnrelatedPayload()
-          throws Exception {
-    // -- Arrange --
-    // The import file's payload_id collides with a SAME-TENANT payload that is semantically
-    // unrelated (different name/content). The Step 1 UUID fast path must not trust the id alone:
-    // the candidate has to pass the same name + content + semantics equivalence as Step 2,
-    // otherwise the imported chain would execute an unrelated existing payload.
-    builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    String sourcePayloadId = "cccccccc-0003-0003-0003-000000000004";
-    Command colliding = PayloadFixture.createCommand("sh", "rm -f /tmp/unrelated", null, null);
-    colliding.setId(sourcePayloadId);
-    colliding.setName("unrelated colliding payload");
-    colliding.setTenant(new Tenant(TenantContext.getCurrentTenant()));
-    payloadRepository.save(colliding);
-    InjectorContract collidingContract = new InjectorContract();
-    collidingContract.setId(UUID.randomUUID().toString());
-    collidingContract.setTenant(new Tenant(TenantContext.getCurrentTenant()));
-    collidingContract.setContent("{}");
-    collidingContract.setLabels(Map.of("en", "unrelated colliding contract"));
-    collidingContract.setCustom(false);
-    collidingContract.setManual(false);
-    collidingContract.setNeedsExecutor(false);
-    collidingContract.setPlatforms(new Endpoint.PLATFORM_TYPE[0]);
-    collidingContract.setPayload(colliding);
-    injectorContractRepository.save(collidingContract);
-    // Make the RBAC check pass on the colliding contract, so only the semantics gate protects.
-    addGrantToCurrentUser(
-        Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
-        Grant.GRANT_TYPE.OBSERVER,
-        collidingContract.getId());
-    long payloadCountBefore = payloadRepository.count();
-
-    // -- Act --
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountBefore + 1,
-        payloadRepository.count(),
-        "a same-tenant UUID collision with different content must not be reused: a fresh payload"
-            + " is created");
-    assertEquals(
-        1,
-        countPayloadsByName("step missing contract payload"),
-        "the embedded payload must be recreated under its own name");
-    assertEquals(
-        1,
-        countPayloadsByName("unrelated colliding payload"),
-        "the unrelated colliding payload must be left untouched");
-  }
-
-  @Test
-  @Transactional
-  @WithMockUser
   void
       given_missingContractWithElevatedPayloadAndExpectedPlatforms_when_importing_should_preserveRuntimeFieldsOnRecreation()
           throws Exception {
@@ -3748,7 +3405,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // (elevation requirement, expected security platform map) must survive, otherwise a recreated
     // elevated payload runs unelevated and expectation collectors are pre-seeded differently.
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     ObjectMapper om = new ObjectMapper();
     ObjectNode importData = (ObjectNode) readMissingContractWithPayloadFixture();
     ObjectNode payloadNode = fixtureEmbeddedPayloadNode(importData);
@@ -3791,63 +3448,6 @@ class V1_DataImporterTest extends IntegrationTest {
   @Transactional
   @WithMockUser
   void
-      given_equivalentPayloadWithDifferentExpectedSecurityPlatforms_when_reimporting_should_notReuseCandidate()
-          throws Exception {
-    // -- Arrange --
-    // Same name/executor/content, but the second import carries an expected security platform map
-    // the candidate does not have: the dedup must not reuse it (different runtime expectation
-    // behaviour).
-    builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
-    this.importer.importData(
-        txCtx(),
-        readMissingContractWithPayloadFixture(),
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-    Payload created = findSinglePayloadByName("step missing contract payload");
-    InjectorContract createdContract =
-        injectorContractRepository.findInjectorContractByPayload(created).orElseThrow();
-    addGrantToCurrentUser(
-        Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
-        Grant.GRANT_TYPE.OBSERVER,
-        createdContract.getId());
-    long payloadCountAfterFirst = payloadRepository.count();
-
-    ObjectMapper om = new ObjectMapper();
-    ObjectNode importData = (ObjectNode) readMissingContractWithPayloadFixture();
-    ObjectNode payloadNode = fixtureEmbeddedPayloadNode(importData);
-    ObjectNode expectedPlatforms = om.createObjectNode();
-    ArrayNode detectionPlatforms = om.createArrayNode();
-    detectionPlatforms.add("SIEM");
-    expectedPlatforms.set("DETECTION", detectionPlatforms);
-    payloadNode.set("payload_expected_security_platforms", expectedPlatforms);
-
-    // -- Act --
-    this.importer.importData(
-        txCtx(),
-        importData,
-        Map.of(),
-        null,
-        null,
-        null,
-        null,
-        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
-
-    // -- Assert --
-    assertEquals(
-        payloadCountAfterFirst + 1,
-        payloadRepository.count(),
-        "a candidate differing on expected security platforms must not be reused");
-  }
-
-  @Test
-  @Transactional
-  @WithMockUser
-  void
       given_classicInjectContractIdExistingOnlyInAnotherTenant_when_importing_should_notReuseForeignContract()
           throws Exception {
     // -- Arrange --
@@ -3857,7 +3457,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // tenant-scoped lookup must miss and fall through to recreating the embedded payload/contract
     // in the current tenant.
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     Tenant foreignTenant =
         tenantRepository.save(TenantFixture.getTenant("v1-import-foreign-tenant-classic"));
     String sourceContractId = "bb128f18-c5ad-4f1a-b08b-93582ff0ae1c";
@@ -3870,11 +3470,9 @@ class V1_DataImporterTest extends IntegrationTest {
                 Paths.get(
                     "src/test/resources/importer-v1/import-scenario-with-attack-pattern.json")));
 
-    // Simulate a session WITHOUT the Hibernate tenant filter (the filter aspect only arms it
-    // around @Transactional entry points): the tenant-scoped repository query must protect on its
-    // own.
+    // Write the foreign tenant's rows to the database first: the import must miss them because
+    // of its tenant predicate, not because they never reached the database.
     entityManager.flush();
-    entityManager.unwrap(Session.class).disableFilter("tenantFilter");
 
     // -- Act --
     this.importer.importData(
@@ -3906,7 +3504,7 @@ class V1_DataImporterTest extends IntegrationTest {
         "the inject must never be linked to a contract id that only exists in another tenant");
     assertTrue(
         injectorContractRepository.existsByContractIdAndTenant(
-            linkedContract.getId(), TenantContext.getCurrentTenant()),
+            linkedContract.getId(), Tenant.DEFAULT_TENANT_UUID),
         "the inject must point to a contract recreated in the current tenant");
   }
 
@@ -3960,7 +3558,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // "already present" and persist step_data pointing at another tenant's contract. The embedded
     // payload must instead be recreated locally, exactly as if the contract did not exist at all.
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     Tenant foreignTenant =
         tenantRepository.save(TenantFixture.getTenant("v1-import-foreign-tenant-contract"));
     String sourceContractId = "cccccccc-0003-0003-0003-000000000003";
@@ -3975,10 +3573,9 @@ class V1_DataImporterTest extends IntegrationTest {
     scenario.setId(UUID.randomUUID().toString());
     Workflow workflow = Workflow.builder().scenario(scenario).build();
 
-    // Simulate a session WITHOUT the Hibernate tenant filter (the filter aspect only arms it around
-    // @Transactional entry points): the tenant-scoped repository query must protect on its own.
+    // Write the foreign tenant's rows to the database first: the lookup must miss them because
+    // of its tenant predicate, not because they never reached the database.
     entityManager.flush();
-    entityManager.unwrap(Session.class).disableFilter("tenantFilter");
 
     // -- Act --
     V1_DataImporter.StepDataResolution resolution =
@@ -4004,70 +3601,8 @@ class V1_DataImporterTest extends IntegrationTest {
         "step_data must never keep a contract id that only exists in another tenant");
     assertTrue(
         injectorContractRepository.existsByContractIdAndTenant(
-            rewrittenContractId, TenantContext.getCurrentTenant()),
+            rewrittenContractId, Tenant.DEFAULT_TENANT_UUID),
         "the step must point to a contract recreated in the current tenant");
-  }
-
-  @Test
-  @Transactional
-  @WithMockUser
-  void
-      given_importedPayloadUuidExistingOnlyInAnotherTenant_when_deduplicating_should_notReuseForeignPayload()
-          throws Exception {
-    // -- Arrange --
-    // The imported payload carries a source UUID that collides with a payload belonging to ANOTHER
-    // tenant. findById is a PK load that bypasses the Hibernate tenant filter, so the dedup lookup
-    // must be tenant-scoped: the foreign payload (and its contract) must never be reused, even when
-    // the current user would pass the RBAC check on the foreign contract.
-    Tenant foreignTenant =
-        tenantRepository.save(TenantFixture.getTenant("v1-import-foreign-tenant-payload"));
-    String sourcePayloadId = "cccccccc-0003-0003-0003-000000000004";
-    Command foreignPayload = PayloadFixture.createCommand("sh", "echo hello", null, null);
-    foreignPayload.setId(sourcePayloadId);
-    foreignPayload.setName("step missing contract payload");
-    foreignPayload.setTenant(foreignTenant);
-    payloadRepository.save(foreignPayload);
-    InjectorContract foreignContract = new InjectorContract();
-    foreignContract.setId(UUID.randomUUID().toString());
-    foreignContract.setTenant(foreignTenant);
-    foreignContract.setContent("{}");
-    foreignContract.setLabels(Map.of("en", "foreign tenant contract"));
-    foreignContract.setCustom(false);
-    foreignContract.setManual(false);
-    foreignContract.setNeedsExecutor(false);
-    foreignContract.setPlatforms(new Endpoint.PLATFORM_TYPE[0]);
-    foreignContract.setPayload(foreignPayload);
-    injectorContractRepository.save(foreignContract);
-    // Make the RBAC check pass on the foreign contract, so only tenant scoping protects.
-    addGrantToCurrentUser(
-        Grant.GRANT_RESOURCE_TYPE.THREAT_ARSENAL,
-        Grant.GRANT_TYPE.OBSERVER,
-        foreignContract.getId());
-
-    JsonNode payloadNode =
-        readMissingContractWithPayloadFixture()
-            .get("scenario_workflow")
-            .get("workflow_steps")
-            .get(0)
-            .get("step_data")
-            .get("inject_injector_contract")
-            .get("injector_contract_payload");
-
-    // Simulate a session WITHOUT the Hibernate tenant filter (background paths): the tenant-scoped
-    // lookup must protect on its own.
-    entityManager.flush();
-    entityManager.unwrap(Session.class).disableFilter("tenantFilter");
-
-    // -- Act --
-    Optional<InjectorContract> reusable =
-        ReflectionTestUtils.invokeMethod(
-            importer, "findReusableContractForImportedPayload", payloadNode);
-
-    // -- Assert --
-    assertNotNull(reusable);
-    assertTrue(
-        reusable.isEmpty(),
-        "a payload UUID colliding with another tenant's payload must never be reused by dedup");
   }
 
   @Test
@@ -4104,7 +3639,10 @@ class V1_DataImporterTest extends IntegrationTest {
     foreignContract.setNeedsExecutor(false);
     foreignContract.setPlatforms(new Endpoint.PLATFORM_TYPE[0]);
     foreignContract.addInjector(foreignInjector);
-    injectorContractRepository.save(foreignContract);
+    // The contract's injector join row belongs to the foreign tenant, so it is written in that
+    // tenant's scope, as a write for that tenant runs in production.
+    rowTenantScope.write(
+        foreignTenant.getId(), () -> injectorContractRepository.save(foreignContract));
 
     ObjectMapper om = new ObjectMapper();
     ObjectNode dataObject = om.createObjectNode();
@@ -4113,14 +3651,15 @@ class V1_DataImporterTest extends IntegrationTest {
     dataObject.set("inject_injector_contract", contractNode);
     dataObject.put("inject_injector", UUID.randomUUID().toString());
 
-    // Simulate a session WITHOUT the Hibernate tenant filter (the filter aspect only arms it
-    // around @Transactional entry points): the tenant-scoped query must protect on its own.
+    // Write the foreign tenant's contract to the database first: the lookup must miss it because
+    // of its tenant predicate, not because it never reached the database.
     entityManager.flush();
-    entityManager.unwrap(Session.class).disableFilter("tenantFilter");
 
     // -- Act --
     assertDoesNotThrow(
-        () -> ReflectionTestUtils.invokeMethod(importer, "rewriteInjectInjector", dataObject));
+        () ->
+            ReflectionTestUtils.invokeMethod(
+                importer, "rewriteInjectInjector", dataObject, Tenant.DEFAULT_TENANT_UUID));
 
     // -- Assert --
     assertFalse(
@@ -4140,7 +3679,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // bare tag ids (no root tag object seeds baseIds on this path); an id that already exists on
     // the target tenant must land on the recreated payload's contract instead of being dropped.
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     Tag existing =
         tagRepository.save(
             TagFixture.getTagWithTextAndColour(
@@ -4192,11 +3731,11 @@ class V1_DataImporterTest extends IntegrationTest {
     // ignore; an id that still exists on the target tenant must land on the recreated payload's
     // contract instead of being dropped.
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     AttackPattern existing =
         attackPatternRepository.save(
             AttackPatternFixture.createAttackPatternsWithExternalId(
-                "T1105-" + UUID.randomUUID(), TenantContext.getCurrentTenant()));
+                "T1105-" + UUID.randomUUID(), Tenant.DEFAULT_TENANT_UUID));
     String existingAttackPatternId = existing.getId();
 
     ObjectMapper om = new ObjectMapper();
@@ -4245,7 +3784,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // unresolvable dependency is the injector contract itself: the step must be skipped and the
     // missing action reported (the "keep current behaviour" branch of the resolvability check).
     builtinConnectorRegistration.register(
-        openaevInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     ObjectMapper mapper = new ObjectMapper();
     ObjectNode importData =
@@ -4499,7 +4038,8 @@ class V1_DataImporterTest extends IntegrationTest {
             dataObject,
             fallback,
             null,
-            new HashMap<String, Base>());
+            new HashMap<String, Base>(),
+            Tenant.DEFAULT_TENANT_UUID);
     assertEquals(fallback, nullWorkflowResult, "null workflow -> fallback returned unchanged");
 
     Scenario scenario = new Scenario();
@@ -4513,7 +4053,8 @@ class V1_DataImporterTest extends IntegrationTest {
             om.getNodeFactory().textNode("not-an-object"),
             fallback,
             workflow,
-            new HashMap<String, Base>());
+            new HashMap<String, Base>(),
+            Tenant.DEFAULT_TENANT_UUID);
     assertEquals(fallback, nonObjectResult, "non-object step_data -> fallback returned unchanged");
   }
 
@@ -4539,7 +4080,12 @@ class V1_DataImporterTest extends IntegrationTest {
 
     // -- Act --
     ReflectionTestUtils.invokeMethod(
-        importer, "rewriteImportedTagIds", parent, "inject_tags", baseIds);
+        importer,
+        "rewriteImportedTagIds",
+        parent,
+        "inject_tags",
+        baseIds,
+        Tenant.DEFAULT_TENANT_UUID);
 
     // -- Assert --
     assertEquals(
@@ -4550,7 +4096,12 @@ class V1_DataImporterTest extends IntegrationTest {
     // Missing field must be a no-op (no NPE, node stays absent).
     ObjectNode empty = om.createObjectNode();
     ReflectionTestUtils.invokeMethod(
-        importer, "rewriteImportedTagIds", empty, "inject_tags", baseIds);
+        importer,
+        "rewriteImportedTagIds",
+        empty,
+        "inject_tags",
+        baseIds,
+        Tenant.DEFAULT_TENANT_UUID);
     assertFalse(empty.has("inject_tags"), "Absent field must be left untouched");
   }
 
@@ -4611,7 +4162,7 @@ class V1_DataImporterTest extends IntegrationTest {
     // importWorkflow must associate the workflow with the exercise instead of a scenario.
     Exercise exercise = new Exercise();
     exercise.setName("wf simulation " + UUID.randomUUID());
-    exercise.setFrom("test@openaev.io");
+    exercise.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     exercise = exerciseRepository.save(exercise);
 
     ObjectMapper om = new ObjectMapper();
@@ -4972,8 +4523,7 @@ class V1_DataImporterTest extends IntegrationTest {
    * resolvable by importWorkflowSteps (contract present on the target instance).
    */
   private void persistResolvableStepContract(String contractId) {
-    persistResolvableStepContractForTenant(
-        contractId, new Tenant(TenantContext.getCurrentTenant()));
+    persistResolvableStepContractForTenant(contractId, new Tenant(Tenant.DEFAULT_TENANT_UUID));
   }
 
   /**
@@ -5111,6 +4661,112 @@ class V1_DataImporterTest extends IntegrationTest {
                     "src/test/resources/importer-v1/import-scenario-workflow-step-missing-contract-with-payload.json")));
   }
 
+  enum ExportedVersion {
+    IDENTICAL_TO_AN_OLD_ONE(node -> {}),
+    OTHER_CONTENT(node -> node.put("command_content", "whoami /all")),
+    OTHER_CONTENT_OLDER_FORMAT(
+        node -> {
+          node.put("command_content", "whoami /all");
+          node.remove("payload_cleanup_command");
+        });
+
+    final Consumer<ObjectNode> change;
+
+    ExportedVersion(Consumer<ObjectNode> change) {
+      this.change = change;
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(ExportedVersion.class)
+  @Transactional
+  @WithMockUser
+  void given_payloadWithSeveralVersions_should_linkTheIdenticalOneElseCopyOrTakeTheHighest(
+      ExportedVersion exported) throws Exception {
+    // Arrange
+    builtinConnectorRegistration.register(
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+    Payload oldVersion = importWhoami(node -> {});
+    Payload newVersion =
+        importWhoami(
+            node -> {
+              node.put("command_content", "whoami /priv");
+              node.put("payload_external_id", PAYLOAD_EXTERNAL_ID + "-2");
+            });
+    makeCatalogueVersions(oldVersion, newVersion);
+    long payloads = payloadRepository.count();
+
+    // Act
+    Payload linked = importWhoami(exported.change);
+
+    // Assert
+    switch (exported) {
+      case IDENTICAL_TO_AN_OLD_ONE -> assertEquals(oldVersion.getId(), linked.getId());
+      case OTHER_CONTENT -> {
+        assertEquals(payloads + 1, payloadRepository.count(), "the zip's content is kept");
+        assertNull(linked.getIdentity().getRepository(), "as a local copy");
+      }
+      case OTHER_CONTENT_OLDER_FORMAT -> assertEquals(newVersion.getId(), linked.getId());
+    }
+  }
+
+  // Imports the whoami scenario alone; returns the payload its inject runs.
+  private Payload importWhoami(Consumer<ObjectNode> change) throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    ObjectNode importData =
+        (ObjectNode)
+            mapper.readTree(
+                Files.readAllBytes(
+                    Paths.get(
+                        "src/test/resources/importer-v1/import-scenario-with-attack-pattern.json")));
+    ObjectNode contract =
+        (ObjectNode) importData.get("scenario_injects").get(0).get("inject_injector_contract");
+    contract.put("injector_contract_id", UUID.randomUUID().toString());
+    ObjectNode payload = (ObjectNode) contract.get("injector_contract_payload");
+    // Every hashed field, as a recent export writes them.
+    payload.set("payload_detection_remediations", mapper.createArrayNode());
+    payload.set("payload_output_parsers", mapper.createArrayNode());
+    payload.set("payload_expectations", mapper.createArrayNode());
+    payload.set("payload_expected_security_platforms", mapper.createObjectNode());
+    change.accept(payload);
+    injectRepository.deleteAll();
+    this.importer.importData(
+        txCtx(),
+        importData,
+        Map.of(),
+        null,
+        null,
+        null,
+        null,
+        Constants.IMPORTED_OBJECT_NAME_SUFFIX);
+    entityManager.flush();
+    entityManager.clear();
+    Inject inject = injectRepository.findAll().iterator().next();
+    return inject.getInjectorContract().orElseThrow().getPayload();
+  }
+
+  // Both payloads become versions of one catalogue payload, the second the highest.
+  private void makeCatalogueVersions(Payload oldVersion, Payload newVersion) {
+    PayloadIdentity identity = oldVersion.getIdentity();
+    oldVersion.setVersion("1.0.0");
+    newVersion.setIdentity(identity);
+    newVersion.setVersion("2.0.0");
+    payloadRepository.saveAll(List.of(oldVersion, newVersion));
+    entityManager.flush();
+    identity.setExternalId(PAYLOAD_EXTERNAL_ID);
+    identity.setLatestVersion(newVersion);
+    payloadIdentityRepository.save(identity);
+    entityManager.flush();
+    // The repository is set once, when the catalogue creates the identity.
+    entityManager
+        .createNativeQuery(
+            "UPDATE payload_identities SET payload_identity_repository = 'filigran/openaev-payloads'"
+                + " WHERE payload_identity_id = :id")
+        .setParameter("id", identity.getId())
+        .executeUpdate();
+    entityManager.clear();
+  }
+
   private Payload findSinglePayloadByName(String name) {
     List<Payload> matches = new ArrayList<>();
     payloadRepository
@@ -5146,7 +4802,9 @@ class V1_DataImporterTest extends IntegrationTest {
             .setInjectableValues(
                 new InjectableValues.Std().addValue(EntityManager.class, this.entityManager))
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-    return om.readValue(data, Inject.class);
+    return om.readerFor(Inject.class)
+        .withAttribute(CompositeIdResolvableI.TENANT_ATTRIBUTE, Tenant.DEFAULT_TENANT_UUID)
+        .readValue(data);
   }
 
   private static boolean hasCause(Throwable throwable, Class<? extends Throwable> type) {

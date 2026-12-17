@@ -5,7 +5,6 @@ import static io.openaev.helper.StreamHelper.iterableToSet;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.AmbientTenantBridge;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.jsonapi.*;
@@ -13,18 +12,13 @@ import io.openaev.rest.attack_pattern.form.AttackPatternCreateInput;
 import io.openaev.rest.attack_pattern.service.AttackPatternService;
 import io.openaev.rest.domain.DomainService;
 import io.openaev.rest.domain.form.DomainBaseInput;
-import io.openaev.rest.payload.form.PayloadUpsertInput;
 import io.openaev.rest.payload.service.PayloadService;
-import io.openaev.rest.payload.service.PayloadUpsertService;
 import io.openaev.rest.tag.TagService;
 import io.openaev.rest.tag.form.TagCreateInput;
 import io.openaev.service.UserService;
 import io.openaev.service.ZipJsonService;
-import io.openaev.service.payload.PayloadVersionService;
 import io.openaev.service.payload_approval.PayloadApprovalService;
-import jakarta.annotation.Nullable;
 import jakarta.annotation.Resource;
-import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
@@ -47,9 +41,6 @@ public class PayloadImportService {
   private final DomainService domainService;
   private final TagService tagService;
   private final TenantWriteScopeResolver writeScopeResolver;
-  private final AmbientTenantBridge ambientTenantBridge;
-  private final PayloadVersionService payloadVersionService;
-  private final PayloadUpsertService payloadUpsertService;
   private final UserService userService;
   private final PayloadApprovalService payloadApprovalService;
 
@@ -75,105 +66,32 @@ public class PayloadImportService {
    * synchronization method.
    *
    * @param file the ZIP file containing the JSON:API payload document
+   * @param types the resource types the import may rebuild
    * @return the import result containing the persisted payload and the synchronised injector
    *     contract
    */
-  public PayloadImportResult importPayload(TxCtx ctx, MultipartFile file) throws Exception {
-    // A payload bundle can carry documents (file drop, executable). Attribute any imported
-    // document to the request's write tenant, so an active documents table gets a valid tenant_id
-    // whatever the ambient TenantContext of the import.
-    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    // The attack patterns, domains and injector contract derived from the bundle are attributed
-    // through the ambient tenant, like the payload itself: keep the whole import in the write
-    // tenant, not only the reflective persist.
-    return ambientTenantBridge.callInTenantChecked(
-        tenantId, () -> importPayloadInTenant(ctx, file, tenantId));
-  }
-
-  /**
-   * Imports a catalogue payload package straight into its managed identity as this version, name
-   * and content untouched; the caller checks its hash against the release (F3).
-   */
-  public PayloadImportResult importCatalogPayload(
-      TxCtx ctx, byte[] archive, PayloadIdentity identity, String version) throws Exception {
-    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    return ambientTenantBridge.callInTenantChecked(
-        tenantId,
-        () ->
-            synchronise(
-                ctx,
-                zipJsonApi.handleImportAsExported(
-                    archive,
-                    "payload_name",
-                    IMPORT_OPTIONS,
-                    payload -> asCatalogVersion(payload, identity, version),
-                    tenantId)));
-  }
-
-  /** Same, from the JSON version file a release carries next to its archives. */
-  public Payload importCatalogVersionFile(
-      TxCtx ctx, byte[] file, PayloadIdentity identity, String version) throws Exception {
-    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    PayloadUpsertInput input = mapper.readValue(file, PayloadUpsertInput.class);
-    // Taken as written: the input's default expectations would change the content and its hash.
-    if (!mapper.readTree(file).has("payload_expectations")) {
-      input.setExpectations(new BaseInjectExpectation.EXPECTATION_TYPE[0]);
-    }
-    return ambientTenantBridge.callInTenantChecked(
-        tenantId,
-        () -> payloadUpsertService.createCatalogVersion(tenantId, input, identity, version));
-  }
-
-  /** A catalogue version: the identity and number come from the release, not from the package. */
-  public static Payload asCatalogVersion(
-      Payload payload, PayloadIdentity identity, String version) {
-    payload.setIdentity(identity);
-    payload.setVersion(version);
-    payload.setContentHash(null);
-    payload.setOriginId(null);
-    payload.setStatus(Payload.PAYLOAD_STATUS.VERIFIED);
-    // The package carries the dates of the platform that built it; versions are ordered by ours.
-    Instant installedAt = Instant.now();
-    payload.setCreatedAt(installedAt);
-    payload.setUpdatedAt(installedAt);
-    return payload;
-  }
-
-  /** An imported file is a new local payload: its external ID is only claimed (F4). */
-  public static Payload asLocalImport(Payload payload) {
-    payload.setVersion(Payload.FIRST_VERSION);
-    payload.setContentHash(null);
-    payload.setOriginId(null);
-    return payload;
-  }
-
-  private PayloadImportResult importPayloadInTenant(TxCtx ctx, MultipartFile file, String tenantId)
+  public PayloadImportResult importPayload(TxCtx ctx, MultipartFile file, ImportTypes types)
       throws Exception {
+    // A payload bundle can carry documents (file drop, executable). Attribute any imported
+    // document to the request's write tenant, so an active documents table gets a valid tenant_id.
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     // The imported payload is a write of the importing user; the export never carries it.
     User importingUser = userService.currentUserOrNull();
-    return synchronise(
-        ctx,
+    ZipJsonService.ImportOutput<Payload> response =
         zipJsonApi.handleImport(
             file,
             "payload_name",
             IMPORT_OPTIONS,
             payload -> {
-              asLocalImport(payload).setLastModifiedBy(importingUser);
+              payload.setLastModifiedBy(importingUser);
               return payload;
             },
-            tenantId),
-        importingUser);
-  }
-
-  private PayloadImportResult synchronise(
-      TxCtx ctx, ZipJsonService.ImportOutput<Payload> response) {
-    return synchronise(ctx, response, null);
-  }
-
-  // A local import is a new version written by the importing user; a catalogue version is decided
-  // by its install (trusted source).
-  private PayloadImportResult synchronise(
-      TxCtx ctx, ZipJsonService.ImportOutput<Payload> response, @Nullable User importingUser) {
+            tenantId,
+            types);
+    // Decided before the contract is synchronised: the synchronisation leaves the payload
+    // detached, so a later status change would not be written.
+    payloadApprovalService.onWrite(
+        response.persistedData(), importingUser, PayloadApproval.ORIGIN.IMPORT);
 
     List<AttackPattern> attackPatterns =
         extractRelationshipObjects(
@@ -181,16 +99,12 @@ public class PayloadImportService {
             object -> handleAttackPatternImport(ctx, object),
             response.sourceDocument());
     List<Domain> domains =
-        extractRelationshipObjects("domains", this::handleDomainImport, response.sourceDocument());
+        extractRelationshipObjects(
+            "domains", object -> handleDomainImport(object, tenantId), response.sourceDocument());
     List<Tag> tags =
         extractRelationshipObjects(
             "tags", object -> handleTagImport(ctx, object), response.sourceDocument());
 
-    if (importingUser != null) {
-      payloadApprovalService.onWrite(
-          response.persistedData(), importingUser, PayloadApproval.ORIGIN.IMPORT);
-    }
-    payloadVersionService.refreshLatest(response.persistedData().getIdentity());
     InjectorContract injectorContract =
         payloadService.synchroniseInjectorContractBasedOnPayload(
             response.persistedData(),
@@ -222,11 +136,11 @@ public class PayloadImportService {
     return attackPatternService.findOrCreate(ctx, input);
   }
 
-  private Domain handleDomainImport(ResourceObject object) {
+  private Domain handleDomainImport(ResourceObject object, String tenantId) {
     DomainBaseInput input = new DomainBaseInput();
     input.setName(object.attributes().get("domain_name").toString());
     input.setColor(object.attributes().get("domain_color").toString());
-    return domainService.upsert(input);
+    return domainService.upsert(input, tenantId);
   }
 
   private Tag handleTagImport(TxCtx ctx, ResourceObject object) {

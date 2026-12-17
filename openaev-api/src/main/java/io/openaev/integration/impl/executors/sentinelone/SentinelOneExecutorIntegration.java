@@ -5,13 +5,11 @@ import static java.util.Optional.ofNullable;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.database.model.ConnectorType;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Executor;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.exception.ExecutorException;
 import io.openaev.executors.sentinelone.client.SentinelOneExecutorClient;
@@ -43,7 +41,7 @@ public class SentinelOneExecutorIntegration extends Integration {
   public static final String SENTINELONE_EXECUTOR_TYPE = "openaev_sentinelone_executor";
   public static final String SENTINELONE_EXECUTOR_NAME = "SentinelOne";
   private static final String SENTINELONE_EXECUTOR_DOCUMENTATION_LINK =
-      "https://docs.openaev.io/latest/deployment/ecosystem/executors/#sentinelone-agent";
+      "https://filigran.io/docs/openaev/use/executors/sentinelone/";
   private static final String SENTINELONE_EXECUTOR_BACKGROUND_COLOR = "#6001FC";
 
   @QualifiedComponent(identifier = SENTINELONE_EXECUTOR_NAME)
@@ -58,8 +56,6 @@ public class SentinelOneExecutorIntegration extends Integration {
   private final EndpointService endpointService;
   private final AssetGroupService assetGroupService;
   private final ExecutorService executorService;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
   private final ThreadPoolTaskScheduler taskScheduler;
   private final ConnectorInstanceService connectorInstanceService;
   private final HttpClientFactory httpClientFactory;
@@ -72,11 +68,10 @@ public class SentinelOneExecutorIntegration extends Integration {
   public SentinelOneExecutorIntegration(
       ConnectorInstance connectorInstance,
       ConnectorInstanceService connectorInstanceService,
+      String tenantId,
       EndpointService endpointService,
       AgentService agentService,
       AssetGroupService assetGroupService,
-      EnterpriseEditionService enterpriseEditionService,
-      LicenseCacheManager licenseCacheManager,
       ComponentRequestEngine componentRequestEngine,
       ExecutorService executorService,
       ThreadPoolTaskScheduler taskScheduler,
@@ -84,12 +79,10 @@ public class SentinelOneExecutorIntegration extends Integration {
       HttpClientFactory httpClientFactory,
       OpenAEVConfig openAEVConfig,
       TenantScopedTransaction tenantTx) {
-    super(componentRequestEngine, connectorInstance, connectorInstanceService);
+    super(componentRequestEngine, connectorInstance, connectorInstanceService, tenantId);
     this.endpointService = endpointService;
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
-    this.enterpriseEditionService = enterpriseEditionService;
-    this.licenseCacheManager = licenseCacheManager;
     this.executorService = executorService;
     this.taskScheduler = taskScheduler;
     this.connectorInstanceService = connectorInstanceService;
@@ -141,16 +134,16 @@ public class SentinelOneExecutorIntegration extends Integration {
 
     client = new SentinelOneExecutorClient(config, httpClientFactory);
     sentinelOneExecutorContextService =
-        new SentinelOneExecutorContextService(
-            config,
-            client,
-            enterpriseEditionService,
-            licenseCacheManager,
-            executorService,
-            openAEVConfig);
+        new SentinelOneExecutorContextService(config, client, executorService, openAEVConfig);
     sentinelOneExecutorService =
         new SentinelOneExecutorService(
-            executor, client, endpointService, agentService, assetGroupService, tenantTx);
+            executor,
+            client,
+            endpointService,
+            agentService,
+            assetGroupService,
+            tenantTx,
+            executorService);
 
     sentinelOneGarbageCollectorService =
         new SentinelOneGarbageCollectorService(
@@ -201,5 +194,8 @@ public class SentinelOneExecutorIntegration extends Integration {
   protected void innerStop() {
     timers.forEach(timer -> timer.cancel(true));
     timers.clear();
+    if (sentinelOneExecutorContextService != null) {
+      sentinelOneExecutorContextService.shutdown();
+    }
   }
 }

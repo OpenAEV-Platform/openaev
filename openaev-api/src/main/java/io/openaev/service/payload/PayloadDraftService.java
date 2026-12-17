@@ -2,7 +2,7 @@ package io.openaev.service.payload;
 
 import io.openaev.database.model.Payload;
 import io.openaev.database.model.PayloadDraft;
-import io.openaev.database.model.PayloadIdentity;
+import io.openaev.database.model.payload.PayloadIdentity;
 import io.openaev.database.repository.PayloadDraftRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import jakarta.validation.constraints.NotNull;

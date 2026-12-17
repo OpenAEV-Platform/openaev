@@ -10,12 +10,13 @@ import static io.openaev.injector_contract.ContractCardinality.Multiple;
 import static io.openaev.injector_contract.ContractDef.contractBuilder;
 import static io.openaev.injector_contract.fields.ContractAsset.assetField;
 import static io.openaev.injector_contract.fields.ContractAssetGroup.assetGroupField;
+import static io.openaev.injector_contract.fields.ContractDocument.documentField;
 import static io.openaev.injector_contract.fields.ContractExpectations.expectationsField;
 import static io.openaev.injector_contract.fields.ContractSelect.selectFieldWithDefault;
 import static io.openaev.injector_contract.fields.ContractText.textField;
 import static io.openaev.service.stix.SecurityCoverageInjectService.ALL_PLATFORMS;
 import static io.openaev.utils.ArchitectureFilterUtils.handleArchitectureFilter;
-import static io.openaev.utils.mapper.PayloadMapper.toPayloadOutput;
+import static io.openaev.utils.TxCtxScopeUtils.tenantIdsFromHTTPCtx;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -49,28 +50,32 @@ import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.rest.injector_contract.form.InjectorContractDomainDTO;
 import io.openaev.rest.payload.PayloadUtils;
 import io.openaev.rest.payload.output.PayloadOutput;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.tag.TagService;
+import io.openaev.service.AuthorService;
+import io.openaev.service.PermissionService;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.UserService;
 import io.openaev.service.chaining.ChainingStepCleanupService;
-import io.openaev.service.content.ContentHistoryService;
 import io.openaev.service.payload.PayloadContentHashService;
-import io.openaev.service.payload.PayloadRevocationService;
-import io.openaev.service.payload.PayloadVersionService;
 import io.openaev.service.payload_approval.PayloadApprovalService;
+import io.openaev.service.vulnerability.InstalledProductMatcher;
+import io.openaev.service.vulnerability.InstalledVersionCheckScripts;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
+import io.openaev.utils.mapper.PayloadMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.Resource;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
-import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -86,15 +91,21 @@ public class PayloadService {
   public static final String DYNAMIC_DNS_RESOLUTION_HOSTNAME_VARIABLE =
       "#{" + DYNAMIC_DNS_RESOLUTION_HOSTNAME_KEY + "}";
   private static final String DYNAMIC_DNS_RESOLUTION_UUID = "ff16dc60-ea6f-4925-8509-20557e09c676";
+  private static final String INSTALLED_VERSION_CHECK_UUID = "5b7c3f0e-2a6d-4e7b-9a51-0c8e1f4d2b63";
 
   @Resource protected ObjectMapper mapper;
 
   private final PayloadRepository payloadRepository;
+  private final PayloadContentHashService payloadContentHashService;
   private final InjectorRepository injectorRepository;
   private final InjectorContractRepository injectorContractRepository;
   private final ExpectationBuilderService expectationBuilderService;
   private final UserService userService;
+  private final AuthorService authorService;
   private final PayloadApprovalService payloadApprovalService;
+  // PermissionService reaches the inject services, which reach this service through the threat
+  // arsenal services: @Lazy setter injection breaks the cycle, as in TenantGroupService.
+  private PermissionService permissionService;
   private final DocumentService documentService;
   private final PayloadUtils payloadUtils;
   private final ResultsMetricCollector resultsMetricCollector;
@@ -104,28 +115,28 @@ public class PayloadService {
   private final ChainingStepCleanupService chainingStepCleanupService;
   private final InjectorContractService injectorContractService;
   private final TenantWriteScopeResolver writeScopeResolver;
-  private final ContentHistoryService contentHistoryService;
-  private final PayloadVersionService payloadVersionService;
-  private final PayloadContentHashService payloadContentHashService;
-  private final PayloadRevocationService payloadRevocationService;
+  private final PreviewFeatureService previewFeatureService;
+
+  private final PayloadMapper payloadMapper;
+
+  @Autowired
+  public void setPermissionService(@Lazy PermissionService permissionService) {
+    this.permissionService = permissionService;
+  }
+
+  // -- INJECTOR CONTRACT --
 
   public InjectorContract synchroniseInjectorContractBasedOnPayload(
       Payload payload, List<AttackPattern> attackPatterns, Set<Domain> domains, Set<Tag> tags) {
-    // Every payload write passes here; a managed version keeps the hash of its release manifest.
-    if (!PayloadVersionService.isManaged(payload)) {
-      payload.setContentHash(payloadContentHashService.hash(payload, attackPatterns));
-    }
+    // Every payload write passes here.
+    payload.setContentHash(payloadContentHashService.hash(payload, attackPatterns).orElse(null));
     // A contract lives in its payload's tenant. findAllByPayloads is scoped only by the ambient
     // TxCtx, which for a global (non-selector) request authorizes every tenant the caller can see -
     // built-in payload injectors repeat across tenants, so the raw result can mix several tenants'
     // rows. Narrow to the payload's own tenant before picking the reference injector and building
     // the injector links, otherwise the contract (stamped on the payload's tenant) could reference
     // another tenant's injector or fail on the injectors_injector_contracts FK.
-    String payloadTenantId = payload.getTenant().getId();
-    List<Injector> injectors =
-        this.injectorRepository.findAllByPayloads(true).stream()
-            .filter(injector -> payloadTenantId.equals(injector.getTenantId()))
-            .toList();
+    List<Injector> injectors = payloadInjectors(payload.getTenant().getId());
 
     Injector referenceInjector = injectors.isEmpty() ? null : injectors.getFirst();
     if (referenceInjector == null) {
@@ -140,6 +151,9 @@ public class PayloadService {
                   String contractId = String.valueOf(UUID.randomUUID());
                   InjectorContract newContract = new InjectorContract();
                   newContract.setId(contractId);
+                  // InjectorContract has no listener that stamps a tenant, so the new contract
+                  // takes its payload's tenant here: a contract lives in its payload's tenant.
+                  newContract.setTenant(payload.getTenant());
                   return newContract;
                 });
 
@@ -154,6 +168,34 @@ public class PayloadService {
         injectorIds, injectorContractSaved.getCompositeId().getId());
 
     return injectorContractSaved;
+  }
+
+  /** Without an injector running payloads in the tenant, no payload contract can be rebuilt. */
+  public boolean hasPayloadInjector(String tenantId) {
+    return !payloadInjectors(tenantId).isEmpty();
+  }
+
+  private List<Injector> payloadInjectors(String tenantId) {
+    return this.injectorRepository.findAllByPayloads(true).stream()
+        .filter(injector -> tenantId.equals(injector.getTenantId()))
+        .toList();
+  }
+
+  /**
+   * Saves the payload and rebuilds its contract, keeping the attack patterns, domains and tags of
+   * the contract. Empty when the payload has no contract, or no payload injector to rebuild it.
+   */
+  public Optional<InjectorContract> saveAndRebuildContract(Payload payload) {
+    Payload saved = payloadRepository.save(payload);
+    return injectorContractRepository
+        .findInjectorContractByPayload(saved)
+        .map(
+            contract ->
+                synchroniseInjectorContractBasedOnPayload(
+                    saved,
+                    contract.getAttackPatterns(),
+                    contract.getDomains(),
+                    contract.getTags()));
   }
 
   private void setInjectorContractPropertyBasedOnPayload(
@@ -254,6 +296,14 @@ public class PayloadService {
                   List<ContractElement> targetedAssetsFields =
                       targetedAssetFields(payloadArgument.getKey(), payloadArgument);
                   targetedAssetsFields.forEach(builder::mandatory);
+                } else if (PrimitiveType.Document == payloadArgument.getType()) {
+                  ContractElement documentField =
+                      documentField(
+                          payloadArgument.getKey(),
+                          payloadArgument.getKey(),
+                          payloadArgument.getDefaultValue());
+                  documentField.setArgumentType(payloadArgument.getType());
+                  builder.mandatory(documentField);
                 } else {
                   ContractElement textField =
                       textField(
@@ -293,6 +343,11 @@ public class PayloadService {
             this.expectationBuilderService.buildDetectionExpectation(),
             BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
             expectedSecurityPlatforms);
+    Expectation loggingExpectation =
+        withExpectedSecurityPlatforms(
+            this.expectationBuilderService.buildLoggingExpectation(),
+            BaseInjectExpectation.EXPECTATION_TYPE.LOGGING,
+            expectedSecurityPlatforms);
     Expectation vulnerableExpectation =
         withExpectedSecurityPlatforms(
             this.expectationBuilderService.buildVulnerabilityExpectation(),
@@ -304,74 +359,22 @@ public class PayloadService {
         switch (type) {
           case DETECTION -> detectionExpectation.setPredefined(true);
           case PREVENTION -> preventionExpectation.setPredefined(true);
+          case LOGGING -> loggingExpectation.setPredefined(true);
           case VULNERABILITY -> vulnerableExpectation.setPredefined(true);
           default -> throw new IllegalArgumentException("Unsupported expectation type: " + type);
         }
       }
     }
 
-    return expectationsField(
-        List.of(detectionExpectation, preventionExpectation, vulnerableExpectation));
-  }
-
-  public PayloadOutput convertPayloadInjectorContractCreationToPayloadOutput(
-      PayloadCreationService.PayloadInjectorContractCreationResult result) {
-    return toPayloadOutput(
-        result.payload(),
-        result.injectorContract().getAttackPatterns().stream()
-            .map(AttackPattern::getId)
-            .collect(Collectors.toList()),
-        result.injectorContract().getDomains().stream()
-            .map(Domain::getId)
-            .collect(Collectors.toList()),
-        result.injectorContract().getTags().stream().map(Tag::getId).collect(Collectors.toList()));
-  }
-
-  /**
-   * Re-synchronises the contract of a payload whose executable content changed outside an edit (an
-   * approved version), keeping its attack patterns, domains and tags.
-   */
-  public InjectorContract resynchroniseInjectorContract(Payload payload) {
-    Optional<InjectorContract> contract =
-        injectorContractRepository.findInjectorContractByPayload(payload);
-    return synchroniseInjectorContractBasedOnPayload(
-        payload,
-        // Copies: the synchronisation may rewrite the contract's own collections.
-        contract
-            .<List<AttackPattern>>map(c -> new ArrayList<>(c.getAttackPatterns()))
-            .orElse(List.of()),
-        contract.<Set<Domain>>map(c -> new HashSet<>(c.getDomains())).orElse(Set.of()),
-        contract.<Set<Tag>>map(c -> new HashSet<>(c.getTags())).orElse(Set.of()));
-  }
-
-  public record PayloadWithRelatedEntities(
-      Payload payload,
-      List<String> attackPatternIds,
-      List<String> domainIds,
-      List<String> tagIds) {}
-
-  public PayloadWithRelatedEntities findPayloadWithRelatedEntities(String payloadId) {
-    Payload payload =
-        payloadRepository.findById(payloadId).orElseThrow(ElementNotFoundException::new);
-    RawPayloadRelatedIds relatedIds =
-        injectorContractRepository.findRelatedIdsByPayloadId(payloadId).orElse(null);
-
-    List<String> attackPatternIds =
-        relatedIds != null ? relatedIds.getAttack_pattern_ids() : List.of();
-    List<String> domainIds = relatedIds != null ? relatedIds.getDomain_ids() : List.of();
-    List<String> tagIds = relatedIds != null ? relatedIds.getTag_ids() : List.of();
-
-    return new PayloadWithRelatedEntities(payload, attackPatternIds, domainIds, tagIds);
-  }
-
-  /**
-   * Applies the OpenAEV rule for available expectations: only MANUAL is multi-selectable, all other
-   * types are single-select.
-   */
-  private Expectation withExpectedMultiSelectableFlag(Expectation expectation) {
-    expectation.setMultiSelectable(
-        BaseInjectExpectation.EXPECTATION_TYPE.MANUAL.equals(expectation.getType()));
-    return expectation;
+    List<Expectation> expectations =
+        new ArrayList<>(List.of(detectionExpectation, preventionExpectation));
+    // The contract is stored at payload synchronisation: a contract built while the preview feature
+    // is off only offers LOGGING at its next synchronisation.
+    if (previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION)) {
+      expectations.add(loggingExpectation);
+    }
+    expectations.add(vulnerableExpectation);
+    return expectationsField(expectations);
   }
 
   /**
@@ -393,32 +396,98 @@ public class PayloadService {
     return expectation;
   }
 
-  /**
-   * Whether no other payload of the tenant uses this name (#3399). Versions of the same payload
-   * share their name on purpose; existing duplicates are left as they are.
-   */
-  @Transactional(readOnly = true)
-  public boolean isNameAvailable(String name, @Nullable String payloadId) {
-    return nameAvailable(name, payloadId);
+  // -- OUTPUT --
+
+  public PayloadOutput convertPayloadInjectorContractCreationToPayloadOutput(
+      PayloadCreationService.PayloadInjectorContractCreationResult result) {
+    return payloadMapper.toPayloadOutput(
+        result.payload(),
+        result.injectorContract().getAttackPatterns().stream()
+            .map(AttackPattern::getId)
+            .collect(Collectors.toList()),
+        result.injectorContract().getDomains().stream()
+            .map(Domain::getId)
+            .collect(Collectors.toList()),
+        result.injectorContract().getTags().stream().map(Tag::getId).collect(Collectors.toList()));
   }
 
-  private boolean nameAvailable(String name, @Nullable String payloadId) {
-    if (name == null || name.isBlank()) {
-      return true;
-    }
-    String identityId =
-        payloadId == null
-            ? null
-            : payloadRepository.findById(payloadId).map(p -> p.getIdentity().getId()).orElse(null);
-    return !payloadRepository.existsOtherPayloadWithName(name, payloadId, identityId);
+  // -- READ --
+
+  public record PayloadWithRelatedEntities(
+      Payload payload,
+      List<String> attackPatternIds,
+      List<String> domainIds,
+      List<String> tagIds) {}
+
+  public Payload payload(String tenantId, String payloadId) {
+    return payloadRepository
+        .findByIdAndTenantId(payloadId, tenantId)
+        .orElseThrow(() -> new ElementNotFoundException("Payload not found"));
   }
 
-  /** Refuses a name another payload of the tenant already uses (#3399). */
-  public void assertNameAvailable(String name, @Nullable String payloadId) {
-    if (!nameAvailable(name, payloadId)) {
+  public List<Payload> findAllBySource(String tenantId, Payload.PAYLOAD_SOURCE source) {
+    return payloadRepository.findAllByTenantIdAndIdentitySource(tenantId, source);
+  }
+
+  /** Every version of a payload in the tenant. */
+  public List<Payload> versions(String tenantId, String externalId) {
+    return payloadRepository.findAllByTenantIdAndIdentityExternalId(tenantId, externalId);
+  }
+
+  /** Every version of these catalogue payloads in the tenant. */
+  public List<Payload> versions(String tenantId, Collection<String> externalIds) {
+    return payloadRepository.findAllByTenantIdAndIdentityExternalIdIn(tenantId, externalIds);
+  }
+
+  /** Every version of this payload in the tenant, itself included. */
+  public List<Payload> versionsOf(String tenantId, Payload payload) {
+    return payloadRepository.findAllVersionsByTenantIdAndPayloadId(tenantId, payload.getId());
+  }
+
+  /** The customized copies built on one of these versions, at their latest version. */
+  public List<Payload> latestCopiesOf(String tenantId, Collection<Payload> bases) {
+    return payloadRepository.findAllByTenantIdAndBaseIn(tenantId, bases).stream()
+        .filter(Payload::isLatest)
+        .toList();
+  }
+
+  public PayloadWithRelatedEntities findPayloadWithRelatedEntities(String payloadId) {
+    Payload payload =
+        payloadRepository.findById(payloadId).orElseThrow(ElementNotFoundException::new);
+    RawPayloadRelatedIds relatedIds =
+        injectorContractRepository.findRelatedIdsByPayloadId(payloadId).orElse(null);
+
+    List<String> attackPatternIds =
+        relatedIds != null ? relatedIds.getAttack_pattern_ids() : List.of();
+    List<String> domainIds = relatedIds != null ? relatedIds.getDomain_ids() : List.of();
+    List<String> tagIds = relatedIds != null ? relatedIds.getTag_ids() : List.of();
+
+    return new PayloadWithRelatedEntities(payload, attackPatternIds, domainIds, tagIds);
+  }
+
+  // -- NAME --
+
+  /** No other payload of the tenant may use this name; the versions of a payload share it. */
+  public void assertNameAvailable(String tenantId, String name, @Nullable String payloadId) {
+    if (name != null
+        && !name.isBlank()
+        && payloadRepository.existsByTenantIdAndNameOutsideVersionsOf(tenantId, name, payloadId)) {
       throw new BadRequestException(PAYLOAD_NAME_TAKEN);
     }
   }
+
+  /** Keeping its name never fails: a tenant may already hold duplicates, e.g. from a catalogue. */
+  public void assertRenameAvailable(Payload payload, String name) {
+    if (!sameName(payload.getName(), name)) {
+      assertNameAvailable(payload.getTenant().getId(), name, payload.getId());
+    }
+  }
+
+  private static boolean sameName(String current, String name) {
+    return current != null && name != null && current.trim().equalsIgnoreCase(name.trim());
+  }
+
+  // -- APPROVAL --
 
   /**
    * Loads a payload with a row lock held until the end of the transaction, for an approval
@@ -430,15 +499,14 @@ public class PayloadService {
         .orElseThrow(() -> new ElementNotFoundException("Payload not found: " + payloadId));
   }
 
+  // -- DUPLICATE --
+
   public PayloadCreationService.PayloadInjectorContractCreationResult duplicate(
       @NotBlank final String payloadId) {
     Payload origin =
         this.payloadRepository
             .findById(payloadId)
             .orElseThrow(() -> new ElementNotFoundException("Payload not found: " + payloadId));
-    if (payloadRevocationService.isRevoked(origin)) {
-      throw new BadRequestException("A revoked payload cannot be duplicated");
-    }
     // Telemetry: one payload duplicated (community payload customization signal),
     // counted only once the origin payload is known to exist.
     resultsMetricCollector.recordPayloadDuplicated();
@@ -446,21 +514,17 @@ public class PayloadService {
         injectorContractRepository.findInjectorContractByPayload(origin);
 
     Payload duplicatedPayload = generateDuplicatedPayload(origin);
-    // A duplicate is a new manual payload: it is authored by the user performing the
-    // duplication. System flows without an authenticated user keep the author copied
-    // from the origin.
-    User duplicatingUser = userService.currentUserOrNull();
+    // A duplicate is a new manual payload, authored by the user duplicating it; without a user it
+    // keeps the author copied from the origin.
+    authorService.authorByCurrentUser(duplicatedPayload);
     // The copy is a new write of the duplicating user (null in system flows), never the origin's.
+    User duplicatingUser = userService.currentUserOrNull();
     duplicatedPayload.setLastModifiedBy(duplicatingUser);
-    if (duplicatingUser != null) {
-      duplicatedPayload.setAuthorUser(duplicatingUser);
-      duplicatedPayload.setAuthorTeam(null);
-      duplicatedPayload.setAuthorOrganization(null);
-    }
-    Payload duplicated = createFirstVersion(duplicatedPayload);
+    Payload duplicated = payloadRepository.save(duplicatedPayload);
     payloadApprovalService.onWrite(duplicated, duplicatingUser, PayloadApproval.ORIGIN.DUPLICATE);
-    InjectorContract injectorContract =
-        this.synchroniseInjectorContractBasedOnPayload(
+    return new PayloadCreationService.PayloadInjectorContractCreationResult(
+        duplicated,
+        synchroniseInjectorContractBasedOnPayload(
             duplicated,
             originInjectorContract.isPresent()
                 ? originInjectorContract.get().getAttackPatterns()
@@ -468,35 +532,16 @@ public class PayloadService {
             originInjectorContract.isPresent()
                 ? originInjectorContract.get().getDomains()
                 : Set.of(),
-            originInjectorContract.isPresent() ? originInjectorContract.get().getTags() : Set.of());
-    contentHistoryService.payloadDuplicated(origin, duplicated);
+            originInjectorContract.isPresent()
+                ? originInjectorContract.get().getTags()
+                : Set.of()));
+  }
+
+  public PayloadCreationService.PayloadInjectorContractCreationResult saveWithContract(
+      Payload payload, List<AttackPattern> attackPatterns, Set<Domain> domains, Set<Tag> tags) {
+    Payload saved = payloadRepository.save(payload);
     return new PayloadCreationService.PayloadInjectorContractCreationResult(
-        duplicated, injectorContract);
-  }
-
-  /** A new payload: its own local identity and first version (ADR-018). */
-  public <T extends Payload> T createFirstVersion(T payload) {
-    @SuppressWarnings("unchecked")
-    T saved =
-        (T)
-            payloadVersionService.addVersion(
-                payload.identityOrNew(),
-                payload,
-                PayloadVersionService.Numbering.fixed(Payload.FIRST_VERSION));
-    return saved;
-  }
-
-  /** A row with the content of this version, to change and add as the next one (ADR-018). */
-  public Payload copyForNewVersion(Payload current) {
-    Payload copy = generateDuplicatedPayload(current);
-    copy.setName(current.getName());
-    copy.setOriginId(current.getOriginId());
-    copy.setStatus(current.getStatus());
-    copy.setAuthorUser(current.getAuthorUser());
-    copy.setAuthorTeam(current.getAuthorTeam());
-    copy.setAuthorOrganization(current.getAuthorOrganization());
-    payloadUtils.copyDetectionRemediations(current, copy);
-    return copy;
+        saved, synchroniseInjectorContractBasedOnPayload(saved, attackPatterns, domains, tags));
   }
 
   public Payload generateDuplicatedPayload(Payload originalPayload) {
@@ -557,14 +602,19 @@ public class PayloadService {
     };
   }
 
+  // -- COLLECTOR --
+
   public void deprecateNonProcessedPayloadsByCollector(
-      String collectorId, List<String> processedPayloadExternalIds) {
+      TxCtx ctx, String collectorId, List<String> processedPayloadExternalIds) {
+    String writeTenant = writeScopeResolver.tenantForWrite(ctx, null);
     List<String> payloadExternalIds =
-        payloadRepository.findAllExternalIdsByCollectorId(collectorId);
+        payloadRepository.findAllExternalIdsByCollectorId(collectorId, writeTenant);
     List<String> payloadExternalIdsToDeprecate =
         getExternalIdsToDeprecate(payloadExternalIds, processedPayloadExternalIds);
     payloadRepository.setPayloadStatusByExternalIds(
-        String.valueOf(Payload.PAYLOAD_STATUS.DEPRECATED), payloadExternalIdsToDeprecate);
+        String.valueOf(Payload.PAYLOAD_STATUS.DEPRECATED),
+        payloadExternalIdsToDeprecate,
+        writeTenant);
     log.info("Number of deprecated Payloads: {}", payloadExternalIdsToDeprecate.size());
   }
 
@@ -575,32 +625,65 @@ public class PayloadService {
         .toList();
   }
 
+  // -- SEARCH --
+
   /**
    * Search payloads with pagination and architecture filter, where the user is granted. The user
    * must have at least OBSERVER grant on the payloads to see them OR have the access capability on
-   * payloads.
+   * payloads. The access capability is read in the tenant of each payload, so the payloads of a
+   * tenant are returned whole only when the user holds it there.
    *
+   * @param ctx the request scope
    * @param searchPaginationInput the input containing pagination and search criteria
    * @return a paginated list of Payloads
    */
-  public Page<Payload> searchPayloads(@NotNull final SearchPaginationInput searchPaginationInput) {
+  public Page<Payload> searchPayloads(
+      @NotNull final TxCtx ctx, @NotNull final SearchPaginationInput searchPaginationInput) {
     User currentUser = userService.currentUser();
-    BiFunction<Specification<Payload>, Pageable, Page<Payload>> grantFilteredFindAll =
-        SpecificationUtils.withGrantFilter(
-            this.payloadRepository,
-            Grant.GRANT_TYPE.OBSERVER,
-            currentUser.getId(),
-            currentUser.isAdminOrBypass(),
-            currentUser.getCapabilities().contains(Capability.ACCESS_PAYLOADS));
+    Set<String> tenantIds = tenantIdsFromHTTPCtx(ctx);
+    // An empty scope reads no payload of an active table, so the platform rights decide.
+    User platformRights = permissionService.platformRightsOf(currentUser);
+    Specification<Payload> readable =
+        tenantIds.isEmpty()
+            ? SpecificationUtils.hasGrantAccess(
+                currentUser.getId(),
+                platformRights.isAdminOrBypass(),
+                platformRights.getCapabilities().contains(Capability.ACCESS_PAYLOADS),
+                Grant.GRANT_TYPE.OBSERVER)
+            : null;
+    for (String tenantId : tenantIds) {
+      Specification<Payload> inTenant = readableInTenant(tenantId, currentUser);
+      readable = readable == null ? inTenant : readable.or(inTenant);
+    }
+    Specification<Payload> readableSpecification = readable;
     return buildPaginationJPA(
         (spec, pageable) ->
-            grantFilteredFindAll.apply(
+            this.payloadRepository.findAll(
                 (spec == null ? Specification.<Payload>unrestricted() : spec)
-                    .and(PayloadSpecification.withCollectorType()),
+                    .and(PayloadSpecification.withCollectorType())
+                    .and(readableSpecification),
                 pageable),
         handleArchitectureFilter(searchPaginationInput),
         Payload.class);
   }
+
+  /** The payloads of one tenant the user can read there: by capability, or by an OBSERVER grant. */
+  private Specification<Payload> readableInTenant(
+      @NotBlank final String tenantId, @NotNull final User user) {
+    boolean adminOrBypass = permissionService.holdsInTenant(tenantId, user, User::isAdminOrBypass);
+    boolean hasCapability =
+        permissionService.holdsInTenant(
+            tenantId,
+            user,
+            caller -> caller.getCapabilities().contains(Capability.ACCESS_PAYLOADS));
+    return ((Specification<Payload>)
+            (root, query, cb) -> cb.equal(root.get("tenant").get("id"), tenantId))
+        .and(
+            SpecificationUtils.hasGrantAccess(
+                user.getId(), adminOrBypass, hasCapability, Grant.GRANT_TYPE.OBSERVER));
+  }
+
+  // -- BUILT-IN PAYLOADS --
 
   /**
    * Retrieve the existing FileDrop Payload linked to the document id, or create a new one if it
@@ -661,7 +744,7 @@ public class PayloadService {
         });
     fileDrop.setTenant(new Tenant(writeTenant));
 
-    FileDrop saved = createFirstVersion(fileDrop);
+    FileDrop saved = payloadRepository.save(fileDrop);
     // Generated by the platform for a security coverage: system content, approved. A later human
     // edit of what it runs follows the normal rules.
     payloadApprovalService.onWrite(saved, null, PayloadApproval.ORIGIN.SYSTEM);
@@ -743,7 +826,7 @@ public class PayloadService {
           BaseInjectExpectation.EXPECTATION_TYPE.DETECTION
         });
 
-    DnsResolution saved = createFirstVersion(dynamicDnsResolutionPayload);
+    DnsResolution saved = payloadRepository.save(dynamicDnsResolutionPayload);
     // Fixed platform template (the hostname is an argument): built-in content.
     payloadApprovalService.onWrite(saved, null, PayloadApproval.ORIGIN.SYSTEM);
     synchroniseInjectorContractBasedOnPayload(
@@ -759,6 +842,110 @@ public class PayloadService {
     return saved;
   }
 
+  /**
+   * The contract of the read-only installed-version check of a platform in a tenant, its built-in
+   * payload created on first use. Like the Dynamic DNS Resolution payload, it is a per-tenant
+   * singleton whose id is derived from the tenant (and the platform), so creating it again finds
+   * the row already there instead of adding a second one.
+   *
+   * @param tenantId the tenant the injects using it are written into
+   * @param platform the platform the check runs on
+   * @return the contract, empty when the tenant has no injector running payloads
+   */
+  public Optional<InjectorContract> installedVersionCheckContract(
+      String tenantId, Endpoint.PLATFORM_TYPE platform) {
+    String payloadId = installedVersionCheckIdFor(tenantId, platform);
+    Optional<Payload> existing = payloadRepository.findById(payloadId);
+    if (existing.isPresent()
+        && existing.get() instanceof Command command
+        && !InstalledVersionCheckScripts.isCurrent(
+            command.getExecutor(), command.getContent(), platform)) {
+      // The check row is created once per tenant and platform: a tenant upgraded from a version
+      // with an older script would run it against a specification it cannot read (a single
+      // affected version read as a closed range concludes NOT_VULNERABLE). Bring it to the script
+      // of this version before any inject uses it.
+      command.setExecutor(InstalledVersionCheckScripts.executorFor(platform));
+      command.setContent(InstalledVersionCheckScripts.scriptFor(platform));
+      Optional<InjectorContract> rebuilt = saveAndRebuildContract(command);
+      if (rebuilt.isPresent()) {
+        return rebuilt;
+      }
+    }
+    Payload payload =
+        existing.orElseGet(() -> createInstalledVersionCheckPayload(tenantId, platform, payloadId));
+    return injectorContractRepository
+        .findInjectorContractByPayload(payload)
+        .or(
+            () ->
+                Optional.ofNullable(
+                    synchroniseInjectorContractBasedOnPayload(
+                        payload,
+                        List.of(),
+                        domainService.upsertDomainEntities(
+                            Set.of(PresetDomain.getEndpoint()), tenantId),
+                        Set.of())));
+  }
+
+  /**
+   * The ids of the installed-version check contracts a tenant already holds, without creating any:
+   * a security coverage re-sync removes the injects built on them before generating them again.
+   */
+  public List<String> existingInstalledVersionCheckContractIds(String tenantId) {
+    return InstalledProductMatcher.CHECK_PLATFORMS.stream()
+        .map(platform -> payloadRepository.findById(installedVersionCheckIdFor(tenantId, platform)))
+        .flatMap(Optional::stream)
+        .map(injectorContractRepository::findInjectorContractByPayload)
+        .flatMap(Optional::stream)
+        .map(InjectorContract::getId)
+        .toList();
+  }
+
+  private String installedVersionCheckIdFor(String tenantId, Endpoint.PLATFORM_TYPE platform) {
+    return UUID.nameUUIDFromBytes(
+            (INSTALLED_VERSION_CHECK_UUID + ":" + platform.name() + ":" + tenantId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8))
+        .toString();
+  }
+
+  private Command createInstalledVersionCheckPayload(
+      String tenantId, Endpoint.PLATFORM_TYPE platform, String payloadId) {
+    Command command = new Command();
+    command.setId(payloadId);
+    command.setTenant(new Tenant(tenantId));
+    command.setName("Installed version check - " + platform.name());
+    command.setDescription(
+        "Read-only check: reads the installed version of the products a vulnerability affects and"
+            + " compares it with the affected range stored for it. It changes nothing on the"
+            + " endpoint and prints VULNERABLE, NOT_VULNERABLE or INCONCLUSIVE per product.");
+    command.setStatus(Payload.PAYLOAD_STATUS.VERIFIED);
+    command.setSource(Payload.PAYLOAD_SOURCE.FILIGRAN);
+    command.setPlatforms(new Endpoint.PLATFORM_TYPE[] {platform});
+    command.setExecutionArch(Payload.PAYLOAD_EXECUTION_ARCH.ALL_ARCHITECTURES);
+    command.setExecutor(InstalledVersionCheckScripts.executorFor(platform));
+    command.setContent(InstalledVersionCheckScripts.scriptFor(platform));
+    command.setArguments(
+        new ArrayList<>(
+            List.of(
+                textArgument(InstalledVersionCheckScripts.SPEC_KEY),
+                textArgument(InstalledVersionCheckScripts.CVE_KEY))));
+    // No expectation: the check reports in its output and never claims a host is safe on its own.
+    command.setExpectations(new BaseInjectExpectation.EXPECTATION_TYPE[0]);
+    Command saved = payloadRepository.save(command);
+    // Generated by the platform for a vulnerability check: system content, approved.
+    payloadApprovalService.onWrite(saved, null, PayloadApproval.ORIGIN.SYSTEM);
+    return saved;
+  }
+
+  private static PayloadArgument textArgument(String key) {
+    PayloadArgument argument = new PayloadArgument();
+    argument.setType(PrimitiveType.Text);
+    argument.setKey(key);
+    argument.setDefaultValue("");
+    return argument;
+  }
+
+  // -- DELETE --
+
   // Transactional so the payload delete and the chaining step sweep commit or roll back together:
   // without it the deleteById commits first and a sweep failure would leave the ghost steps this
   // cleanup exists to prevent. Same pattern as InjectorService.deleteInjector.
@@ -768,7 +955,6 @@ public class PayloadService {
         payloadRepository
             .findById(payloadId)
             .orElseThrow(() -> new ElementNotFoundException("Payload not found: " + payloadId));
-    payloadVersionService.assertDeletable(payload);
     // Payload deletion cascades at the DB level to its injector contract and then to the injects
     // (both FKs are ON DELETE CASCADE): de-index the doomed injects explicitly, no JPA lifecycle
     // event fires for them. Chaining steps referencing that contract have no FK to cascade on
@@ -782,9 +968,7 @@ public class PayloadService {
         injectorContractService.findContractIdsByPayloadIdPerTenant(payloadId);
     List<String> cascadeDeletedInjectIds =
         injectIndexCleanupService.injectIdsByPayloadId(payloadId, tenantId);
-    PayloadIdentity identity = payload.getIdentity();
     payloadRepository.deleteById(payloadId);
-    payloadVersionService.afterVersionDeleted(identity);
     injectIndexCleanupService.notifyEngineOfDeletedInjects(cascadeDeletedInjectIds);
     cascadeDeletedContractIdsPerTenant.forEach(
         (contractTenantId, contractIds) ->

@@ -47,25 +47,13 @@ class JsonTypeDirtyOnLoadCoverageTest {
   private static final Set<String> LATENT_UNTIL_THEIR_TABLE_ACTIVATES =
       Set.of(
           "InjectExpectationResult.metadata",
+          "InjectExpectationTrace.metadata",
           "TechnicalInjectExpectation.expectedSecurityPlatforms",
-          "CatalogConnector.injectorContracts",
           "CatalogConnectorConfiguration.connectorConfigurationDefault",
-          "Condition.keyTypes",
           "ConnectorInstanceConfiguration.value",
-          "Inject.baseContent",
           "InjectDependency.injectDependencyCondition",
           "InjectStatus.payloadOutput",
-          "Step.baseContent",
-          "Step.conditionKeyTypes",
-          "Step.data",
-          "Step.input",
-          "Step.output",
-          "Step.outputParser",
-          "Scenario.autonomousConfig",
-          "Scenario.baseContent",
-          "UserEvent.payload",
-          "WorkflowScopeRule.snapshotEnd",
-          "WorkflowScopeRule.snapshotStart");
+          "UserEvent.payload");
 
   @Nested
   @DisplayName("the inventory it is built on")

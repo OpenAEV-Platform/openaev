@@ -17,13 +17,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Onboarding a tenant copies the platform's default injector contracts into it ({@code
  * InjectorContractService#createDependencyForTenant}), reading source rows that live in the default
- * tenant. With {@code domains} v2-active, the source contract's eagerly fetched {@code domains}
+ * tenant. With {@code domains} gated, the source contract's eagerly fetched {@code domains}
  * collection is a gated read, so the copy step cannot be what decides which domains the new
  * tenant's contracts end up with.
  *
@@ -36,9 +35,10 @@ import org.springframework.transaction.annotation.Transactional;
  * empty table look identical without the non-empty one.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=domains")
 @WithMockUser(isAdmin = true)
-@DisplayName("tenant onboarding links the provisioned contracts to the new tenant's own domains")
+@DisplayName(
+    "tenant onboarding with every tenant table gated links the provisioned contracts"
+        + " to the new tenant's own domains")
 class InjectorContractTenantProvisioningDomainTest extends IntegrationTest {
 
   @Autowired private TenantIsolationTestHelper tenantHelper;

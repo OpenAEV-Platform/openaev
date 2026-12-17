@@ -3,7 +3,6 @@ package io.openaev.service.chaining;
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 
 import io.openaev.api.chaining.ActionStep;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Step;
@@ -18,6 +17,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 /**
@@ -36,19 +36,15 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
   private final QueueChainingService queueChainingService;
 
   /**
-   * MT v2 background transaction primitive (activate-tenant-table skill, Phase 5b). The chaining
-   * queue consumers run on worker threads that carry no tenant scope; they open a per-event
-   * tenant-scoped transaction through this primitive rather than {@code @Transactional} or a raw
-   * {@code TransactionTemplate}. This sets the v2 GUC ({@code app.current_tenants}), scoping the
+   * MT v2 background transaction primitive (tenant isolation guide). The chaining queue consumers
+   * run on worker threads that carry no tenant scope; they open a per-event tenant-scoped
+   * transaction through this primitive rather than {@code @Transactional} or a raw {@code
+   * TransactionTemplate}. This sets the v2 GUC ({@code app.current_tenants}), scoping the
    * tenant-active tables the run writes (e.g. {@code attackpath_execution}).
    *
-   * <p>The GUC alone is not enough here: a step run also reads v1 {@code @Filter} entities that are
-   * not yet migrated to v2 (injector contract, endpoints, assets). Those are scoped by the
-   * thread-local {@link TenantContext} via {@link io.openaev.aop.HibernateFilterTransactionAspect},
-   * not by the GUC. Each consumer therefore also sets {@link TenantContext} to the run's tenant for
-   * the duration of the event (set-then-finally-clear on the pooled worker thread), mirroring the
-   * background scheduler jobs (e.g. {@code ScenarioExecutionJob}). Both scopes carry the same
-   * tenant and cohabit: the primitive covers v2, {@link TenantContext} covers v1.
+   * <p>Each consumer runs its event in a transaction scoped to the run's tenant: every row it
+   * writes names its tenant, and the entity events it publishes take the one tenant that scope
+   * pins.
    */
   private final TenantScopedTransaction tenantTx;
 
@@ -72,34 +68,37 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
    */
   @Override
   public void handleReadyStepEvent(StepEvent stepEvent) {
-    // #6357: the chaining worker thread carries no tenant scope. Scope the event to its run's
-    // tenant
-    // on both mechanisms so run() resolves the right rows: the MT v2 primitive sets the GUC for the
-    // tenant-active tables the run writes (attackpath_execution), and TenantContext scopes the v1
-    // @Filter entities the run reads (injector contract, endpoints, assets) that are not yet
-    // migrated to v2. TenantContext is set on the pooled worker thread and cleared in finally so it
-    // never leaks to the next event (mirrors ScenarioExecutionJob). A null tenantId
-    // (legacy/in-flight
-    // message) falls back to the default tenant, today's behaviour. Per-event scoping keeps a
-    // failing
-    // event from rolling the rest of the batch back.
+    // #6357: the chaining worker thread carries no tenant scope, so the event runs in a transaction
+    // scoped to its run's tenant, which covers the tenant-active tables the run reads and writes
+    // (injector contracts, endpoints and assets, attack path executions). A null tenantId
+    // (legacy/in-flight message) falls back to the default tenant. Per-event scoping stops a
+    // failing event from rolling the rest of the batch back.
     String tenantId =
         stepEvent.getTenantId() != null ? stepEvent.getTenantId() : DEFAULT_TENANT_UUID;
-    TenantContext.setCurrentTenant(tenantId);
+    AtomicReference<Workflow> toEvaluate = new AtomicReference<>();
     try {
-      AtomicReference<Workflow> toEvaluate = new AtomicReference<>();
       tenantTx.execute(
           TxCtx.forTenant(tenantId),
           () ->
               stepRepository
                   .findForUpdateById(stepEvent.getStepId())
                   .ifPresentOrElse(
-                      step -> run(step).ifPresent(toEvaluate::set),
+                      step -> {
+                        // A redelivered READY event must not run a step that already left READY:
+                        // the row lock above makes a concurrent duplicate see the committed status.
+                        if (step.getStatus() != StepStatus.READY) {
+                          log.info(
+                              "[Chaining] Ready consume: step {} is {}, not READY, event dropped.",
+                              step.getId(),
+                              step.getStatus());
+                          return;
+                        }
+                        run(step).ifPresent(toEvaluate::set);
+                      },
                       () ->
                           log.error(
                               "[Chaining] Ready consume: Step not found for StepEvent ID: {}",
                               stepEvent.getStepId())));
-      evaluateAfterCommit(toEvaluate.get(), tenantId, stepEvent.getStepId());
     } catch (Exception e) {
       if (stepEvent.getRetryCount() < chainingConfig.getMaxRetryCount()) {
         stepEvent.setRetryCount(stepEvent.getRetryCount() + 1);
@@ -129,7 +128,7 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
         endReadyStepWithoutEvent(stepEvent, tenantId);
       }
     } finally {
-      TenantContext.clearCurrentTenant();
+      evaluateAfterCommit(toEvaluate.get(), tenantId, stepEvent.getStepId());
     }
   }
 
@@ -154,9 +153,9 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
           "[Chaining] Could not end step {} after its event was dropped, it stays READY.",
           stepEvent.getStepId(),
           e);
-      return;
+    } finally {
+      evaluateAfterCommit(toEvaluate.get(), tenantId, stepEvent.getStepId());
     }
-    evaluateAfterCommit(toEvaluate.get(), tenantId, stepEvent.getStepId());
   }
 
   /** Ends a step and gives its workflow run, which is evaluated once this is committed. */
@@ -173,29 +172,44 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
    * steps ending at the same time sees the other ended, and a failed evaluation never puts a step
    * back to READY or RUN. A failed evaluation is tried again, each time in a new transaction, up to
    * the retry count of the chaining configuration: no later event may come to evaluate the run. A
-   * failure left is logged; nothing is thrown. The caller has set the tenant on the thread.
+   * failure left is logged; nothing is thrown. The evaluation runs in a transaction scoped to
+   * {@code tenantId}, which is all it needs.
    *
    * @param workflowRun the workflow run to evaluate, or {@code null} for none
    * @param tenantId the tenant of the run
    * @param cause the step, or delayed entry, whose change is evaluated, for the logs
    */
   public void evaluateAfterCommit(Workflow workflowRun, String tenantId, String cause) {
+    evaluate(workflowRun, tenantId, cause, false);
+  }
+
+  /** Runs in an after-commit callback, so the evaluation opens a new transaction. */
+  @EventListener
+  public void onReadyStepEnded(ReadyStepEndedEvent event) {
+    evaluate(event.workflowRun(), event.tenantId(), String.join(",", event.stepIds()), true);
+  }
+
+  private void evaluate(
+      Workflow workflowRun, String tenantId, String cause, boolean afterCommitCallback) {
     if (workflowRun == null) {
       return;
     }
+    Runnable evaluation =
+        () -> {
+          try {
+            workflowService.saveWorkflowRun(workflowService.evaluateWorkflowProgress(workflowRun));
+          } catch (ChainingException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+          }
+        };
     int attempts = 1 + chainingConfig.getMaxRetryCount();
     for (int attempt = 1; attempt <= attempts; attempt++) {
       try {
-        tenantTx.execute(
-            TxCtx.forTenant(tenantId),
-            () -> {
-              try {
-                workflowService.saveWorkflowRun(
-                    workflowService.evaluateWorkflowProgress(workflowRun));
-              } catch (ChainingException e) {
-                throw new IllegalStateException(e.getMessage(), e);
-              }
-            });
+        if (afterCommitCallback) {
+          tenantTx.executeNew(TxCtx.forTenant(tenantId), evaluation);
+        } else {
+          tenantTx.execute(TxCtx.forTenant(tenantId), evaluation);
+        }
         return;
       } catch (Exception e) {
         log.error(
@@ -272,15 +286,9 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
    * @param events list of events
    * @return consumed list of events
    */
-  // #6357: NOT @Transactional. A batch-level transaction would fire
-  // HibernateFilterTransactionAspect
-  // once with the (context-less) default tenant and pin the tenantFilter to it for every event in
-  // the
-  // batch, defeating the per-event tenant restore below. Each event runs in its own transaction
-  // with
-  // its tenant set first (mirrors handleReadyStepEvent), which also isolates a failing event from
-  // the
-  // rest of the batch.
+  // #6357: NOT @Transactional. A batch-level transaction runs once, with no tenant, for every event
+  // in the batch. Each event runs in its own transaction scoped to its tenant (as
+  // handleReadyStepEvent does), which also isolates a failing event from the rest of the batch.
   public List<ExternalUpdateEvent> handleExternalUpdateEvent(List<ExternalUpdateEvent> events) {
     events.forEach(this::handleExternalUpdateEvent);
     return events;
@@ -293,22 +301,15 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
    */
   @Override
   public void handleExternalUpdateEvent(ExternalUpdateEvent stepEvent) {
-    // #6357: same dual scoping as the ready path (see handleReadyStepEvent) - the MT v2 primitive
-    // for the tenant-active writes, TenantContext for the v1 @Filter reads, both on the run's
-    // tenant, set-then-finally-clear on the pooled worker thread. Null tenantId (legacy/in-flight
-    // message) falls back to the default tenant.
+    // #6357: same scoping as the ready path (see handleReadyStepEvent): a transaction scoped to the
+    // run's tenant. Null tenantId (legacy/in-flight message) falls back to the default tenant.
     String tenantId =
         stepEvent.getTenantId() != null ? stepEvent.getTenantId() : DEFAULT_TENANT_UUID;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      AtomicReference<Workflow> toEvaluate = new AtomicReference<>();
-      tenantTx.execute(
-          TxCtx.forTenant(tenantId),
-          () -> processExternalUpdateEvent(stepEvent).ifPresent(toEvaluate::set));
-      evaluateAfterCommit(toEvaluate.get(), tenantId, stepEvent.getStepId());
-    } finally {
-      TenantContext.clearCurrentTenant();
-    }
+    AtomicReference<Workflow> toEvaluate = new AtomicReference<>();
+    tenantTx.execute(
+        TxCtx.forTenant(tenantId),
+        () -> processExternalUpdateEvent(stepEvent).ifPresent(toEvaluate::set));
+    evaluateAfterCommit(toEvaluate.get(), tenantId, stepEvent.getStepId());
   }
 
   /**
@@ -320,7 +321,8 @@ public class StepEventService implements StepEventHandler, ExternalUpdateEventHa
   private Optional<Workflow> processExternalUpdateEvent(ExternalUpdateEvent stepEvent) {
     Step stepRun;
     try {
-      stepRun = stepService.findById(stepEvent.getStepId());
+      // Under the row lock: a marking replacement of this step is not lost by this save.
+      stepRun = stepService.findForUpdateById(stepEvent.getStepId());
       if (stepRun.getStatus() == StepStatus.END) {
         log.info(
             "[Chaining] Update consume: Step already in END state. Step ID: {}",

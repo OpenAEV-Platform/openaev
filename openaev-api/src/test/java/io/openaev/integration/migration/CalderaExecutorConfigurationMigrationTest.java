@@ -20,6 +20,7 @@ import io.openaev.service.connector_instances.EncryptionService;
 import io.openaev.utils.fixtures.CatalogConnectorFixture;
 import io.openaev.utils.fixtures.composers.CatalogConnectorComposer;
 import io.openaev.utils.mockConfig.executors.WithMockCalderaConfig;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import io.openaev.utilstest.RabbitMQTestListener;
 import java.util.Optional;
 import org.bouncycastle.openssl.EncryptionException;
@@ -37,7 +38,7 @@ public class CalderaExecutorConfigurationMigrationTest {
   @Nested
   @SpringBootTest
   @TestExecutionListeners(
-      value = {RabbitMQTestListener.class},
+      value = {DefaultTenantScopeTestListener.class, RabbitMQTestListener.class},
       mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
   @Transactional
   @WithMockCalderaConfig(
@@ -152,7 +153,7 @@ public class CalderaExecutorConfigurationMigrationTest {
   @SpringBootTest
   @Transactional
   @TestExecutionListeners(
-      value = {RabbitMQTestListener.class},
+      value = {DefaultTenantScopeTestListener.class, RabbitMQTestListener.class},
       mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
   @WithMockCalderaConfig(
       enable = false,

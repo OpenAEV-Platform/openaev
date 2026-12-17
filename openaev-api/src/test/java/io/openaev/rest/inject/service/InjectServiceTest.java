@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -20,6 +21,7 @@ import io.openaev.database.repository.*;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.executors.utils.ExecutorUtils;
+import io.openaev.expectation.ExpectationPropertiesConfig;
 import io.openaev.healthcheck.dto.HealthCheck;
 import io.openaev.healthcheck.enums.ExternalServiceDependency;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
@@ -29,6 +31,8 @@ import io.openaev.injectors.email.service.SmtpService;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
+import io.openaev.rest.exception.CredentialResolutionException;
+import io.openaev.rest.exception.CredentialResolutionException.ErrorCode;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.form.*;
 import io.openaev.rest.inject.output.AgentsAndAssetsAgentless;
@@ -39,9 +43,11 @@ import io.openaev.secrets.service.SecretReferenceService;
 import io.openaev.service.*;
 import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.StepTargetingService;
+import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.service.payload.PayloadRevocationService;
 import io.openaev.service.payload_approval.PayloadApprovalGate;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
+import io.openaev.telemetry.metric_collectors.CredentialMetricCollector;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.fixtures.AgentFixture;
@@ -70,6 +76,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.expression.method.MethodSecurityExpressionHandler;
@@ -89,12 +96,15 @@ class InjectServiceTest {
   @Mock private AgentRepository agentRepository;
   @Mock private SecretReferenceService secretReferenceService;
   @Mock private PreviewFeatureService previewFeatureService;
+  @Mock private PayloadRevocationService payloadRevocationService;
   @Mock private ExecutionTraceRepository executionTraceRepository;
   @Mock private InjectAuthorisationRepository injectAuthorisationRepository;
   @Mock private InjectStatusRepository injectStatusRepository;
   @Mock private InjectDocumentRepository injectDocumentRepository;
+  @Mock private GrantRepository grantRepository;
   @Mock private InjectUtils injectUtils;
   @Mock private InjectStatusMapper injectStatusMapper;
+  @Mock private InjectVisibleStatusService injectVisibleStatusService;
   @Mock private PayloadMapper payloadMapper;
   @Mock private InjectExpectationMapper injectExpectationMapper;
   @Mock private InjectorContractService injectorContractService;
@@ -115,6 +125,7 @@ class InjectServiceTest {
   @Mock private CollectorService collectorService;
   @Mock private InjectorService injectorService;
   @Mock private AssetAgentJobRepository assetAgentJobRepository;
+  @Mock private io.openaev.service.settings.RuntimeSettingsService runtimeSettingsService;
   @Mock private StepTargetingService stepTargetingService;
   @Mock private ConditionService conditionService;
   @Mock private ExecutionTraceRepositoryHelper executionTraceRepositoryHelper;
@@ -128,19 +139,29 @@ class InjectServiceTest {
 
   @Spy
   private InjectorContractContentUtils injectorContractContentUtils =
-      new InjectorContractContentUtils(ObjectMapperHelper.openAEVJsonMapper());
+      new InjectorContractContentUtils(
+          ObjectMapperHelper.openAEVJsonMapper(), new ExpectationPropertiesConfig());
 
   @Mock private ApplicationEventPublisher eventPublisher;
+  @Mock private ObjectProvider<PermissionService> permissionServiceProvider;
+  @Mock private PermissionService permissionService;
+  @Mock private CredentialMetricCollector credentialMetricCollector;
+  @Mock private FindingOccurrenceService findingOccurrenceService;
 
   ObjectMapper mapper;
 
-  @Mock private PayloadRevocationService payloadRevocationService;
   @InjectMocks private InjectService injectService;
 
   private InjectStatusService injectStatusService;
 
   @BeforeEach
   void setUp() {
+    // The grant filter is built tenant by tenant by PermissionService: a filter that keeps every
+    // row stands in for it here.
+    lenient().when(permissionServiceProvider.getObject()).thenReturn(permissionService);
+    lenient()
+        .when(permissionService.filterInEachTenant(any(), any(), any(), any()))
+        .thenReturn(Specification.unrestricted());
     // InjectStatusService serializes the inject (Instant / Optional fields) into the SSE
     // BaseEvent payload on status transitions, so the mapper needs the JSR-310/JDK8 modules.
     mapper = new ObjectMapper().findAndRegisterModules();
@@ -151,26 +172,26 @@ class InjectServiceTest {
                 agentRepository,
                 injectAgentResolverService,
                 injectUtils,
-                new io.openaev.service.payload.PayloadExecutionSnapshotService(
-                    org.mockito.Mockito.mock(
-                        io.openaev.service.payload.PayloadContentHashService.class)),
                 injectAuthorisationRepository,
                 injectStatusRepository,
                 executionTraceRepositoryHelper,
                 Optional.empty(),
                 eventPublisher,
                 mapper,
-                entityManager));
+                entityManager,
+                mock(io.openaev.service.finding.FindingRetestSettlement.class)));
     ReflectionTestUtils.setField(injectService, "mapper", mapper);
     ReflectionTestUtils.setField(injectService, "injectStatusService", injectStatusService);
     ReflectionTestUtils.setField(
         injectService,
         "healthCheckUtils",
         new HealthCheckUtils(
-            new ExecutorUtils(assetAgentJobRepository),
+            new ExecutorUtils(assetAgentJobRepository, runtimeSettingsService),
             stepTargetingService,
             conditionService,
-            previewFeatureService));
+            previewFeatureService,
+            payloadRevocationService,
+            injectorContractContentUtils));
     ReflectionTestUtils.setField(
         injectService,
         "injectMapper",
@@ -180,10 +201,14 @@ class InjectServiceTest {
             injectExpectationMapper,
             injectUtils,
             new HealthCheckUtils(
-                new ExecutorUtils(assetAgentJobRepository),
+                new ExecutorUtils(assetAgentJobRepository, runtimeSettingsService),
                 stepTargetingService,
                 conditionService,
-                previewFeatureService)));
+                previewFeatureService,
+                payloadRevocationService,
+                injectorContractContentUtils),
+            mapper,
+            injectVisibleStatusService));
     ReflectionTestUtils.setField(
         injectService, "injectorContractContentUtils", injectorContractContentUtils);
   }
@@ -245,6 +270,7 @@ class InjectServiceTest {
     assertNull(inject.getAuthorisation());
     assertNull(inject.getTriggerNowDate());
     assertEquals(CollectExecutionStatus.COLLECTING, inject.getCollectExecutionStatus());
+    verify(findingOccurrenceService).detachFromSimulation("exercise-reset");
     verify(injectRepository).saveAll(List.of(inject));
   }
 
@@ -282,7 +308,7 @@ class InjectServiceTest {
 
     // Act
     Specification<Inject> specification =
-        injectService.getInjectSpecification(input, Grant.GRANT_TYPE.OBSERVER);
+        injectService.getInjectSpecification(TxCtx.missing(), input, Grant.GRANT_TYPE.OBSERVER);
 
     // Assert
     assertNotNull(specification);
@@ -299,7 +325,7 @@ class InjectServiceTest {
 
     // Act
     Specification<Inject> specification =
-        injectService.getInjectSpecification(input, Grant.GRANT_TYPE.OBSERVER);
+        injectService.getInjectSpecification(TxCtx.missing(), input, Grant.GRANT_TYPE.OBSERVER);
 
     // Assert
     assertNotNull(specification);
@@ -317,7 +343,7 @@ class InjectServiceTest {
 
     // Act
     Specification<Inject> specification =
-        injectService.getInjectSpecification(input, Grant.GRANT_TYPE.OBSERVER);
+        injectService.getInjectSpecification(TxCtx.missing(), input, Grant.GRANT_TYPE.OBSERVER);
 
     // Assert
     assertNotNull(specification);
@@ -333,7 +359,9 @@ class InjectServiceTest {
     BadRequestException exception =
         assertThrows(
             BadRequestException.class,
-            () -> injectService.getInjectSpecification(input, Grant.GRANT_TYPE.OBSERVER));
+            () ->
+                injectService.getInjectSpecification(
+                    TxCtx.missing(), input, Grant.GRANT_TYPE.OBSERVER));
 
     // Assert
     assertEquals(
@@ -353,9 +381,11 @@ class InjectServiceTest {
         buildContractWithContentFields("teams", "assets", "asset_groups");
     Inject i1 = new Inject();
     i1.setId("inject1");
+    i1.setTenant(new Tenant("tenant-1"));
     i1.setInjectorContract(technicalContract);
     Inject i2 = new Inject();
     i2.setId("inject2");
+    i2.setTenant(new Tenant("tenant-1"));
     i2.setInjectorContract(technicalContract);
     i1.setTeams(new ArrayList<>(List.of(t0)));
     i1.setAssets(new ArrayList<>(List.of(a0)));
@@ -385,8 +415,8 @@ class InjectServiceTest {
     a2.setId("asset2");
     List<Asset> aList = List.of(a1, a2);
 
-    when(teamRepository.findAllById(any())).thenReturn(tList);
-    when(assetService.assets(anyList())).thenReturn(aList);
+    when(teamRepository.findAllByIdInTenant(any(), eq("tenant-1"))).thenReturn(tList);
+    when(assetService.assets(anyList(), eq("tenant-1"))).thenReturn(aList);
 
     // Expected results
     Inject i1updated = new Inject();
@@ -417,6 +447,72 @@ class InjectServiceTest {
     assertTrue(updatedInjects.getFirst().getAssets().containsAll(aList));
     assertTrue(updatedInjects.get(1).getTeams().containsAll(tList));
     assertTrue(updatedInjects.get(1).getAssets().containsAll(aList));
+  }
+
+  @DisplayName(
+      "Test bulk update injects of two tenants resolves the same relation ids separately in each"
+          + " tenant")
+  @Test
+  void given_injectsOfTwoTenants_should_resolveTheSameRelationIdsInEachTenantSeparately() {
+    // Arrange
+    InjectorContract technicalContract = buildContractWithContentFields("assets", "asset_groups");
+    Inject injectTenant1 = new Inject();
+    injectTenant1.setId("inject-tenant-1");
+    injectTenant1.setTenant(new Tenant("tenant-1"));
+    injectTenant1.setInjectorContract(technicalContract);
+    Inject injectTenant2 = new Inject();
+    injectTenant2.setId("inject-tenant-2");
+    injectTenant2.setTenant(new Tenant("tenant-2"));
+    injectTenant2.setInjectorContract(technicalContract);
+
+    List<Inject> injectsToUpdate = List.of(injectTenant1, injectTenant2);
+
+    InjectBulkUpdateOperation assetsOp = new InjectBulkUpdateOperation();
+    assetsOp.setField(InjectBulkUpdateSupportedFields.ASSETS);
+    assetsOp.setOperation(InjectBulkUpdateSupportedOperations.REPLACE);
+    assetsOp.setValues(List.of("shared-asset-id"));
+    InjectBulkUpdateOperation assetGroupsOp = new InjectBulkUpdateOperation();
+    assetGroupsOp.setField(InjectBulkUpdateSupportedFields.ASSET_GROUPS);
+    assetGroupsOp.setOperation(InjectBulkUpdateSupportedOperations.REPLACE);
+    assetGroupsOp.setValues(List.of("shared-asset-group-id"));
+    List<InjectBulkUpdateOperation> operations = List.of(assetsOp, assetGroupsOp);
+
+    // The same id resolves to a DIFFERENT entity instance in each tenant: an inject of tenant-1
+    // must get tenant-1's asset/asset group, never tenant-2's.
+    Asset assetOfTenant1 = new Asset();
+    assetOfTenant1.setId("shared-asset-id");
+    assetOfTenant1.setTenant(new Tenant("tenant-1"));
+    Asset assetOfTenant2 = new Asset();
+    assetOfTenant2.setId("shared-asset-id");
+    assetOfTenant2.setTenant(new Tenant("tenant-2"));
+    AssetGroup assetGroupOfTenant1 = new AssetGroup();
+    assetGroupOfTenant1.setId("shared-asset-group-id");
+    assetGroupOfTenant1.setTenant(new Tenant("tenant-1"));
+    AssetGroup assetGroupOfTenant2 = new AssetGroup();
+    assetGroupOfTenant2.setId("shared-asset-group-id");
+    assetGroupOfTenant2.setTenant(new Tenant("tenant-2"));
+
+    when(assetService.assets(anyList(), eq("tenant-1"))).thenReturn(List.of(assetOfTenant1));
+    when(assetService.assets(anyList(), eq("tenant-2"))).thenReturn(List.of(assetOfTenant2));
+    when(assetGroupService.assetGroups(anyList(), eq("tenant-1")))
+        .thenReturn(List.of(assetGroupOfTenant1));
+    when(assetGroupService.assetGroups(anyList(), eq("tenant-2")))
+        .thenReturn(List.of(assetGroupOfTenant2));
+    when(injectRepository.saveAll(injectsToUpdate)).thenReturn(injectsToUpdate);
+
+    // Act
+    List<Inject> updatedInjects =
+        injectService.bulkUpdateInject(TxCtx.allTenants(), injectsToUpdate, operations);
+
+    // Assert
+    Inject updatedTenant1 =
+        updatedInjects.stream().filter(i -> i.getId().equals("inject-tenant-1")).findFirst().get();
+    Inject updatedTenant2 =
+        updatedInjects.stream().filter(i -> i.getId().equals("inject-tenant-2")).findFirst().get();
+    assertEquals(List.of(assetOfTenant1), updatedTenant1.getAssets());
+    assertEquals(List.of(assetGroupOfTenant1), updatedTenant1.getAssetGroups());
+    assertEquals(List.of(assetOfTenant2), updatedTenant2.getAssets());
+    assertEquals(List.of(assetGroupOfTenant2), updatedTenant2.getAssetGroups());
   }
 
   @DisplayName(
@@ -476,9 +572,9 @@ class InjectServiceTest {
 
     List<InjectBulkUpdateOperation> operations = List.of(teamsOp, assetsOp, assetGroupsOp);
 
-    when(teamRepository.findAllById(any())).thenReturn(List.of(t1));
-    when(assetService.assets(anyList())).thenReturn(List.of(a1));
-    when(assetGroupService.assetGroups(anyList())).thenReturn(List.of(ag1));
+    when(teamRepository.findAllByIdInTenant(any(), eq("tenant-1"))).thenReturn(List.of(t1));
+    when(assetService.assets(anyList(), eq("tenant-1"))).thenReturn(List.of(a1));
+    when(assetGroupService.assetGroups(anyList(), eq("tenant-1"))).thenReturn(List.of(ag1));
     when(injectRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
     // Act
@@ -531,6 +627,7 @@ class InjectServiceTest {
       String id, InjectorContract contract, Asset initialAsset, AssetGroup initialAssetGroup) {
     Inject inject = new Inject();
     inject.setId(id);
+    inject.setTenant(new Tenant("tenant-1"));
     inject.setInjectorContract(contract);
     inject.setTeams(new ArrayList<>());
     inject.setAssets(new ArrayList<>(List.of(initialAsset)));
@@ -542,7 +639,11 @@ class InjectServiceTest {
   @Test
   void bulkUpdateInjectsWithEmptyOperations() {
     // Arrange
-    List<Inject> injectsToUpdate = List.of(new Inject(), new Inject());
+    Inject i1 = new Inject();
+    i1.setTenant(new Tenant("tenant-1"));
+    Inject i2 = new Inject();
+    i2.setTenant(new Tenant("tenant-1"));
+    List<Inject> injectsToUpdate = List.of(i1, i2);
     List<InjectBulkUpdateOperation> operations = List.of();
 
     when(injectRepository.saveAll(injectsToUpdate)).thenReturn(injectsToUpdate);
@@ -565,8 +666,10 @@ class InjectServiceTest {
     // Arrange
     Inject i1 = new Inject();
     i1.setId("inject1");
+    i1.setTenant(new Tenant("tenant-1"));
     Inject i2 = new Inject();
     i2.setId("inject2");
+    i2.setTenant(new Tenant("tenant-1"));
     List<Inject> injectsToUpdate = List.of(i1, i2);
 
     InjectBulkUpdateOperation ope = new InjectBulkUpdateOperation();
@@ -576,7 +679,7 @@ class InjectServiceTest {
 
     List<InjectBulkUpdateOperation> operations = List.of(ope);
 
-    when(teamRepository.findAllById(any())).thenReturn(List.of());
+    when(teamRepository.findAllByIdInTenant(any(), eq("tenant-1"))).thenReturn(List.of());
 
     // Expected results
     Inject i1updated = new Inject();
@@ -795,6 +898,8 @@ class InjectServiceTest {
   void given_inject_without_injectcontent_SHOULD_take_default() throws JsonProcessingException {
     InjectInput injectInput = new InjectInput();
     Scenario scenario = new Scenario();
+    String scenarioTenantId = "scenario-tenant-id";
+    scenario.setTenant(new Tenant(scenarioTenantId));
     String injectorContractId = "injectorContractId";
     String injectorContractString =
         """
@@ -824,9 +929,10 @@ class InjectServiceTest {
     injectorContract.setConvertedContent(injectorContractJson);
 
     injectInput.setInjectorContract(injectorContractId);
-    when(injectorContractService.injectorContract(injectorContractId)).thenReturn(injectorContract);
+    when(injectorContractService.injectorContractInTenant(injectorContractId, scenarioTenantId))
+        .thenReturn(injectorContract);
 
-    injectService.createAndSaveInject(null, scenario, injectInput);
+    injectService.createAndSaveInject(TxCtx.missing(), null, scenario, injectInput);
 
     ArgumentCaptor<Inject> injectCaptor = ArgumentCaptor.forClass(Inject.class);
     verify(injectRepository).save(injectCaptor.capture());
@@ -864,12 +970,15 @@ class InjectServiceTest {
     injectInput.setDependsDuration(0L);
 
     Scenario scenario = new Scenario();
+    String scenarioTenantId = "scenario-tenant-id";
+    scenario.setTenant(new Tenant(scenarioTenantId));
 
-    when(injectorContractService.injectorContract(injectorContractId)).thenReturn(injectorContract);
+    when(injectorContractService.injectorContractInTenant(injectorContractId, scenarioTenantId))
+        .thenReturn(injectorContract);
     when(injectUtils.resolveInjector(injectorId, injectorContract)).thenReturn(explicitInjector);
 
     // -- ACT --
-    injectService.createAndSaveInject(null, scenario, injectInput);
+    injectService.createAndSaveInject(TxCtx.missing(), null, scenario, injectInput);
 
     // -- ASSERT --
     ArgumentCaptor<Inject> injectCaptor = ArgumentCaptor.forClass(Inject.class);
@@ -908,12 +1017,15 @@ class InjectServiceTest {
     injectInput.setDependsDuration(0L);
 
     Scenario scenario = new Scenario();
+    String scenarioTenantId = "scenario-tenant-id";
+    scenario.setTenant(new Tenant(scenarioTenantId));
 
-    when(injectorContractService.injectorContract(injectorContractId)).thenReturn(injectorContract);
+    when(injectorContractService.injectorContractInTenant(injectorContractId, scenarioTenantId))
+        .thenReturn(injectorContract);
     when(injectUtils.resolveInjector(null, injectorContract)).thenReturn(contractInjector);
 
     // -- ACT --
-    injectService.createAndSaveInject(null, scenario, injectInput);
+    injectService.createAndSaveInject(TxCtx.missing(), null, scenario, injectInput);
 
     // -- ASSERT --
     ArgumentCaptor<Inject> injectCaptor = ArgumentCaptor.forClass(Inject.class);
@@ -946,8 +1058,11 @@ class InjectServiceTest {
     injectInput.setDependsDuration(0L);
 
     Scenario scenario = new Scenario();
+    String scenarioTenantId = "scenario-tenant-id";
+    scenario.setTenant(new Tenant(scenarioTenantId));
 
-    when(injectorContractService.injectorContract(injectorContractId)).thenReturn(injectorContract);
+    when(injectorContractService.injectorContractInTenant(injectorContractId, scenarioTenantId))
+        .thenReturn(injectorContract);
     when(injectUtils.resolveInjector(unknownInjectorId, injectorContract))
         .thenThrow(
             new ElementNotFoundException("Injector not found with id: " + unknownInjectorId));
@@ -955,7 +1070,7 @@ class InjectServiceTest {
     // -- ACT & ASSERT --
     assertThrows(
         ElementNotFoundException.class,
-        () -> injectService.createAndSaveInject(null, scenario, injectInput));
+        () -> injectService.createAndSaveInject(TxCtx.missing(), null, scenario, injectInput));
     verify(injectUtils).resolveInjector(unknownInjectorId, injectorContract);
     verify(injectRepository, never()).save(any());
   }
@@ -1351,6 +1466,94 @@ class InjectServiceTest {
   }
 
   /* ============================================================
+   * Asset group reference fields checked on write
+   * ============================================================ */
+  @Nested
+  @DisplayName("checkAssetGroupReferences")
+  class AssetGroupReferenceCheckTests {
+
+    private static final String TENANT_ID = "tenant-a";
+
+    private InjectorContract contractWithGroupReference(String cardinality) {
+      InjectorContract contract = new InjectorContract();
+      contract.setContent(
+          "{\"fields\":[{\"key\":\"target_group\",\"type\":\"asset-group-reference\","
+              + "\"cardinality\":\""
+              + cardinality
+              + "\"}]}");
+      return contract;
+    }
+
+    private AssetGroup group(String id) {
+      AssetGroup group = new AssetGroup();
+      group.setId(id);
+      return group;
+    }
+
+    @Test
+    @DisplayName("accepts a group of the inject's tenant")
+    void given_groupOfTheTenant_should_accept() {
+      ObjectNode content = mapper.createObjectNode().put("target_group", "group-1");
+      when(assetGroupService.assetGroups(List.of("group-1"), TENANT_ID))
+          .thenReturn(List.of(group("group-1")));
+
+      assertDoesNotThrow(
+          () ->
+              injectService.checkAssetGroupReferences(
+                  contractWithGroupReference("1"), content, TENANT_ID));
+    }
+
+    @Test
+    @DisplayName("refuses an unknown id with a 400 naming the field")
+    void given_unknownId_should_refuseNamingTheField() {
+      ObjectNode content = mapper.createObjectNode().put("target_group", "unknown");
+      when(assetGroupService.assetGroups(List.of("unknown"), TENANT_ID)).thenReturn(List.of());
+
+      BadRequestException error =
+          assertThrows(
+              BadRequestException.class,
+              () ->
+                  injectService.checkAssetGroupReferences(
+                      contractWithGroupReference("1"), content, TENANT_ID));
+      assertTrue(error.getMessage().contains("target_group"));
+      assertTrue(error.getMessage().contains("unknown"));
+    }
+
+    @Test
+    @DisplayName("refuses a group of another tenant like an unknown id")
+    void given_groupOfAnotherTenant_should_refuse() {
+      ObjectNode content = mapper.createObjectNode();
+      content.putArray("target_group").add("group-1").add("group-of-tenant-b");
+      // The tenant-scoped read leaves out the other tenant's group.
+      when(assetGroupService.assetGroups(List.of("group-1", "group-of-tenant-b"), TENANT_ID))
+          .thenReturn(List.of(group("group-1")));
+
+      BadRequestException error =
+          assertThrows(
+              BadRequestException.class,
+              () ->
+                  injectService.checkAssetGroupReferences(
+                      contractWithGroupReference("n"), content, TENANT_ID));
+      assertTrue(error.getMessage().contains("group-of-tenant-b"));
+      assertFalse(error.getMessage().contains("group-1,"));
+    }
+
+    @Test
+    @DisplayName("reads nothing when the field is empty or the contract has no such field")
+    void given_emptyFieldOrNoField_should_readNothing() {
+      ObjectNode content = mapper.createObjectNode();
+      content.putArray("target_group");
+
+      assertDoesNotThrow(
+          () ->
+              injectService.checkAssetGroupReferences(
+                  contractWithGroupReference("n"), content, TENANT_ID));
+      assertDoesNotThrow(() -> injectService.checkAssetGroupReferences(null, content, TENANT_ID));
+      verifyNoInteractions(assetGroupService);
+    }
+  }
+
+  /* ============================================================
    * Team deletion for a simulation
    * ============================================================ */
   @Nested
@@ -1394,22 +1597,29 @@ class InjectServiceTest {
   @Nested
   @DisplayName("InjectAuthorisation")
   class InjectAuthorisationTests {
-    @Test
-    @DisplayName("Inject with secret references should persist an authorisation code")
-    void given_secretReferences_should_persistInjectAuthorisation() {
-      Inject inject = mock(Inject.class);
-      when(inject.getId()).thenReturn("inject-1");
-      when(injectAuthorisationRepository.save(any()))
-          .thenAnswer(invocation -> invocation.getArgument(0));
 
+    private ExecutableInject executableInject(Inject inject, List<String> secretReferenceIds) {
       ExecutableInject executableInject = mock(ExecutableInject.class);
       Injection injection = mock(Injection.class);
       when(injection.getInject()).thenReturn(inject);
       when(executableInject.getInjection()).thenReturn(injection);
-      when(executableInject.getSecretReferenceIds()).thenReturn(List.of("secret-1"));
+      when(executableInject.getSecretReferenceIds()).thenReturn(secretReferenceIds);
+      return executableInject;
+    }
 
-      String code = injectService.getAuthorisationCodeIfNeeded(executableInject);
+    private Inject injectWithDocuments(Document... documents) {
+      Inject inject = new Inject();
+      inject.setId("inject-1");
+      for (Document document : documents) {
+        InjectDocument injectDocument = new InjectDocument();
+        injectDocument.setInject(inject);
+        injectDocument.setDocument(document);
+        inject.getDocuments().add(injectDocument);
+      }
+      return inject;
+    }
 
+    private void assertAuthorisationPersisted(String code) {
       assertThat(code).isNotBlank();
       verify(injectAuthorisationRepository).deleteAllByInjectId("inject-1");
       ArgumentCaptor<InjectAuthorisation> authorisationCaptor =
@@ -1419,13 +1629,46 @@ class InjectServiceTest {
     }
 
     @Test
-    @DisplayName("Inject without secret references should not persist an authorisation code")
-    void given_noSecretReferences_should_notPersistInjectAuthorisation() {
-      ExecutableInject executableInject = mock(ExecutableInject.class);
-      when(executableInject.getSecretReferenceIds()).thenReturn(List.of());
+    @DisplayName("Inject with secret references should persist an authorisation code")
+    void given_secretReferences_should_persistInjectAuthorisation() {
+      // Arrange
+      ExecutableInject executableInject =
+          executableInject(injectWithDocuments(), List.of("secret-1"));
 
+      // Act
       String code = injectService.getAuthorisationCodeIfNeeded(executableInject);
 
+      // Assert
+      assertAuthorisationPersisted(code);
+    }
+
+    @Test
+    @DisplayName(
+        "Inject with documents and no secret reference should persist an authorisation code")
+    void given_documentsWithoutSecretReferences_should_persistInjectAuthorisation() {
+      // Arrange
+      Document document = new Document();
+      document.setId("document-1");
+      ExecutableInject executableInject =
+          executableInject(injectWithDocuments(document), List.of());
+
+      // Act
+      String code = injectService.getAuthorisationCodeIfNeeded(executableInject);
+
+      // Assert
+      assertAuthorisationPersisted(code);
+    }
+
+    @Test
+    @DisplayName("Inject without secret references nor documents should not persist a code")
+    void given_noSecretReferencesNorDocuments_should_notPersistInjectAuthorisation() {
+      // Arrange
+      ExecutableInject executableInject = executableInject(injectWithDocuments(), List.of());
+
+      // Act
+      String code = injectService.getAuthorisationCodeIfNeeded(executableInject);
+
+      // Assert
       assertThat(code).isNull();
       verifyNoInteractions(injectAuthorisationRepository);
     }
@@ -1441,6 +1684,7 @@ class InjectServiceTest {
       // Arrange
       Inject inject = new Inject();
       inject.setId(INJECT_ID);
+      inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       when(injectRepository.findById(INJECT_ID)).thenReturn(Optional.of(inject));
       CredentialSecretReference credential = new CredentialSecretReference();
       credential.setId("credential-1");
@@ -1448,7 +1692,8 @@ class InjectServiceTest {
       input.setTitle("inject");
       input.setDependsDuration(0L);
       input.setSecretReferences(List.of("credential-1"));
-      when(secretReferenceService.secretReferences(List.of("credential-1")))
+      when(secretReferenceService.secretReferences(
+              List.of("credential-1"), Tenant.DEFAULT_TENANT_UUID))
           .thenReturn(List.of(credential));
 
       // Act
@@ -1466,6 +1711,7 @@ class InjectServiceTest {
       credential.setId("credential-1");
       Inject inject = new Inject();
       inject.setId(INJECT_ID);
+      inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       inject.setSecretReferences(new ArrayList<>(List.of(credential)));
       when(injectRepository.findById(INJECT_ID)).thenReturn(Optional.of(inject));
       InjectInput input = new InjectInput();
@@ -1478,7 +1724,7 @@ class InjectServiceTest {
 
       // Assert
       assertThat(result.getSecretReferences()).isEmpty();
-      verify(secretReferenceService).secretReferences(List.of());
+      verify(secretReferenceService).secretReferences(List.of(), Tenant.DEFAULT_TENANT_UUID);
     }
   }
 
@@ -1620,7 +1866,7 @@ class InjectServiceTest {
       when(userService.find(List.of("user-green"))).thenReturn(List.of(reloaded));
       doReturn(MarkingCtx.forMarkings(List.of("m-green")))
           .when(markingClearanceCacheManager)
-          .findClearance("user-green", "tenant-1", false);
+          .findClearance("user-green", "tenant-1");
 
       // -- ACT --
       List<AssetToExecute> resolved = injectService.resolveAllAssetsToExecute(inject);
@@ -1649,6 +1895,130 @@ class InjectServiceTest {
       // -- ASSERT --
       assertThat(resolved).isEmpty();
       verifyNoInteractions(markingClearanceCacheManager);
+    }
+  }
+
+  @Nested
+  @DisplayName("host name match with the access of the launcher")
+  class HostnameMatchForLauncherTests {
+
+    private Asset assetNamed(String id, String hostname, String tenantId, String... markings) {
+      Asset asset = new Asset();
+      asset.setId(id);
+      asset.setName(id);
+      asset.setHostname(hostname);
+      asset.setTenant(new Tenant(tenantId));
+      asset.setMarkingIds(markings);
+      return asset;
+    }
+
+    private Inject injectLaunchedBy(String launcherId) {
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setId(INJECT_ID);
+      inject.setTenant(new Tenant("tenant-1"));
+      User launcher = new User();
+      launcher.setId(launcherId);
+      stubLauncher(launcher);
+      return inject;
+    }
+
+    @BeforeEach
+    void markingEnabled() {
+      lenient()
+          .when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING))
+          .thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("given a RED asset and a GREEN launcher, should not match the host")
+    void given_assetAboveTheLauncherClearance_should_notMatch() {
+      // -- ARRANGE --
+      Inject inject = injectLaunchedBy("user-green");
+      doReturn(MarkingCtx.forMarkings(List.of("m-green")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-green", "tenant-1");
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
+          .thenReturn(List.of(assetNamed("asset-red", "host-x.test", "tenant-1", "m-red")));
+
+      // -- ACT --
+      List<Asset> matches = injectService.matchHostnamesForLauncher(inject, List.of("Host-X.test"));
+
+      // -- ASSERT --
+      assertThat(matches).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given a launcher cleared for the asset's markings, should match the host")
+    void given_launcherClearedForTheAsset_should_match() {
+      // -- ARRANGE --
+      Inject inject = injectLaunchedBy("user-red");
+      doReturn(MarkingCtx.forMarkings(List.of("m-green", "m-red")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-red", "tenant-1");
+      Asset red = assetNamed("asset-red", "host-x.test", "tenant-1", "m-red");
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
+          .thenReturn(List.of(red));
+
+      // -- ACT --
+      List<Asset> matches =
+          injectService.matchHostnamesForLauncher(inject, List.of(" host-x.test "));
+
+      // -- ASSERT --
+      assertThat(matches).containsExactly(red);
+    }
+
+    @Test
+    @DisplayName("given no launcher, should match only the unmarked assets")
+    void given_noLauncher_should_matchOnlyUnmarkedAssets() {
+      // -- ARRANGE --
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setId(INJECT_ID);
+      inject.setTenant(new Tenant("tenant-1"));
+      when(injectRepository.findLauncherId(INJECT_ID)).thenReturn(Optional.empty());
+      Asset open = assetNamed("asset-open", "open.test", "tenant-1");
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("open.test", "red.test")))
+          .thenReturn(List.of(open, assetNamed("asset-red", "red.test", "tenant-1", "m-red")));
+
+      // -- ACT --
+      List<Asset> matches =
+          injectService.matchHostnamesForLauncher(inject, List.of("open.test", "red.test"));
+
+      // -- ASSERT --
+      assertThat(matches).containsExactly(open);
+    }
+
+    @Test
+    @DisplayName("given an inject, should read only the assets of the inject's tenant")
+    void given_inject_should_readOnlyTheInjectTenant() {
+      // -- ARRANGE --
+      Inject inject = injectLaunchedBy("user-green");
+      lenient()
+          .doReturn(MarkingCtx.forMarkings(List.of("m-green")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-green", "tenant-1");
+      when(assetService.findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test")))
+          .thenReturn(List.of());
+
+      // -- ACT --
+      List<Asset> matches = injectService.matchHostnamesForLauncher(inject, List.of("host-x.test"));
+
+      // -- ASSERT --
+      assertThat(matches).isEmpty();
+      verify(assetService).findAllByTenantIdAndHostnameIn("tenant-1", Set.of("host-x.test"));
+      verify(assetService, never()).findAllByHostnameIn(any());
+    }
+
+    @Test
+    @DisplayName("given no host name, should not search the inventory")
+    void given_noHostname_should_notSearch() {
+      // -- ACT --
+      List<Asset> matches =
+          injectService.matchHostnamesForLauncher(
+              InjectFixture.getDefaultInject(), Arrays.asList(" ", null));
+
+      // -- ASSERT --
+      assertThat(matches).isEmpty();
+      verifyNoInteractions(assetService);
     }
   }
 
@@ -1696,6 +2066,25 @@ class InjectServiceTest {
       assertThat(resolved)
           .extracting(AssetToExecute::asset)
           .containsExactlyInAnyOrder(assetRed, assetPlain);
+      verifyNoInteractions(markingClearanceCacheManager);
+    }
+
+    @Test
+    @DisplayName(
+        "given MARKING off, should not return a marked target as without clearance, since it runs")
+    void given_markingOff_should_notReturnMarkedTargetAsWithoutClearance() {
+      // -- ARRANGE --
+      Asset assetRed = new Asset();
+      assetRed.setId("asset-red");
+      assetRed.setMarkingIds(new String[] {"m-red"});
+      Inject inject = injectTargeting(assetRed);
+
+      // -- ACT --
+      ResolvedAssetsToExecute resolved = injectService.resolveAssetsToExecuteByClearance(inject);
+
+      // -- ASSERT --
+      assertThat(resolved.cleared()).extracting(AssetToExecute::asset).containsExactly(assetRed);
+      assertThat(resolved.withoutClearance()).isEmpty();
       verifyNoInteractions(markingClearanceCacheManager);
     }
 
@@ -1759,7 +2148,7 @@ class InjectServiceTest {
       Inject inject = injectTargeting(launcher, assetGreen);
       doReturn(MarkingCtx.forMarkings(List.of("m-green")))
           .when(markingClearanceCacheManager)
-          .findClearance("user-1", "tenant-1", false);
+          .findClearance("user-1", "tenant-1");
 
       List<AssetToExecute> resolved = injectService.resolveAllAssetsToExecute(inject);
 
@@ -1776,7 +2165,7 @@ class InjectServiceTest {
       Inject inject = injectTargeting(launcher, assetGreen, assetRed);
       doReturn(MarkingCtx.forMarkings(List.of("m-green")))
           .when(markingClearanceCacheManager)
-          .findClearance("user-green", "tenant-1", false);
+          .findClearance("user-green", "tenant-1");
 
       List<AssetToExecute> resolved = injectService.resolveAllAssetsToExecute(inject);
 
@@ -1792,7 +2181,7 @@ class InjectServiceTest {
       Inject inject = injectTargeting(launcher, assetRed);
       doReturn(MarkingCtx.none())
           .when(markingClearanceCacheManager)
-          .findClearance("user-1", "tenant-1", false);
+          .findClearance("user-1", "tenant-1");
 
       List<AssetToExecute> resolved = injectService.resolveAllAssetsToExecute(inject);
 
@@ -1808,7 +2197,7 @@ class InjectServiceTest {
       Inject inject = injectTargeting(launcher, assetUnmarked);
       doReturn(MarkingCtx.none())
           .when(markingClearanceCacheManager)
-          .findClearance("user-1", "tenant-1", false);
+          .findClearance("user-1", "tenant-1");
 
       List<AssetToExecute> resolved = injectService.resolveAllAssetsToExecute(inject);
 
@@ -1816,37 +2205,48 @@ class InjectServiceTest {
     }
 
     @Test
-    @DisplayName("bypass actor: the marked target is resolved regardless of clearance")
-    void given_bypassActor_should_resolveTarget() {
-      User admin = new User();
-      admin.setId("user-admin");
-      admin.setAdmin(true);
+    @DisplayName("first admin: the marked target is resolved")
+    void given_firstAdmin_should_resolveTarget() {
+      User firstAdmin = new User();
+      firstAdmin.setId(User.ADMIN_UUID);
+      firstAdmin.setAdmin(true);
       Asset assetRed = assetWithMarking("asset-red", "m-red");
-      Inject inject = injectTargeting(admin, assetRed);
+      Inject inject = injectTargeting(firstAdmin, assetRed);
       doReturn(MarkingCtx.forMarkings(List.of("m-red")))
           .when(markingClearanceCacheManager)
-          .findClearance("user-admin", "tenant-1", true);
+          .findClearance(User.ADMIN_UUID, "tenant-1");
 
       List<AssetToExecute> resolved = injectService.resolveAllAssetsToExecute(inject);
 
       assertThat(resolved).extracting(AssetToExecute::asset).containsExactly(assetRed);
-      verify(markingClearanceCacheManager).findClearance("user-admin", "tenant-1", true);
     }
 
     @Test
-    @DisplayName(
-        "guardrail: AGENT_RUNTIME_ACCESS alone does not bypass here - only "
-            + "isAdminOrBypass() does. The HttpMarkingScopeSupplier agent-callback bypass must never "
-            + "leak into this path")
+    @DisplayName("another admin: only the targets within their markings are resolved")
+    void given_otherAdmin_should_resolveOnlyTargetsWithinTheirMarkings() {
+      User admin = new User();
+      admin.setId("user-admin");
+      admin.setAdmin(true);
+      Asset assetGreen = assetWithMarking("asset-green", "m-green");
+      Asset assetRed = assetWithMarking("asset-red", "m-red");
+      Inject inject = injectTargeting(admin, assetGreen, assetRed);
+      doReturn(MarkingCtx.forMarkings(List.of("m-green")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-admin", "tenant-1");
+
+      List<AssetToExecute> resolved = injectService.resolveAllAssetsToExecute(inject);
+
+      assertThat(resolved).extracting(AssetToExecute::asset).containsExactly(assetGreen);
+    }
+
+    @Test
+    @DisplayName("AGENT_RUNTIME_ACCESS does not widen the launch clearance")
     void given_agentRuntimeAccessOnlyActor_should_notBypass() {
       User agentCapableUser =
           new User() {
             @Override
             public Set<Capability> getCapabilities() {
-              // Deliberately holds AGENT_RUNTIME_ACCESS (the per-tenant agent/implant service
-              // account's capability) but is neither admin nor BYPASS - isAdminOrBypass() must
-              // still be false, and filterByMarkingClearance() must call findClearance with
-              // bypass=false, never consulting getCapabilities() for this decision.
+              // The agent account's capability: the clearance comes from its group's markings.
               return Set.of(Capability.AGENT_RUNTIME_ACCESS);
             }
           };
@@ -1855,12 +2255,12 @@ class InjectServiceTest {
       Inject inject = injectTargeting(agentCapableUser, assetRed);
       doReturn(MarkingCtx.none())
           .when(markingClearanceCacheManager)
-          .findClearance("user-agent", "tenant-1", false);
+          .findClearance("user-agent", "tenant-1");
 
       List<AssetToExecute> resolved = injectService.resolveAllAssetsToExecute(inject);
 
       assertThat(resolved).isEmpty();
-      verify(markingClearanceCacheManager).findClearance("user-agent", "tenant-1", false);
+      verify(markingClearanceCacheManager).findClearance("user-agent", "tenant-1");
     }
 
     @Test
@@ -1874,6 +2274,30 @@ class InjectServiceTest {
 
       assertThat(resolved).isEmpty();
       verifyNoInteractions(markingClearanceCacheManager);
+    }
+
+    @Test
+    @DisplayName(
+        "partial clearance: one resolution splits the targets, the restricted one is returned as"
+            + " without clearance so it can be traced as not targeted")
+    void given_partialClearance_should_splitTargetsByClearanceInOneResolution() {
+      User launcher = new User();
+      launcher.setId("user-green");
+      Asset assetGreen = assetWithMarking("asset-green", "m-green");
+      Asset assetRed = assetWithMarking("asset-red", "m-red");
+      Asset assetUnmarked = assetWithMarking("asset-plain");
+      Inject inject = injectTargeting(launcher, assetGreen, assetRed, assetUnmarked);
+      doReturn(MarkingCtx.forMarkings(List.of("m-green")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-green", "tenant-1");
+
+      ResolvedAssetsToExecute resolved = injectService.resolveAssetsToExecuteByClearance(inject);
+
+      assertThat(resolved.cleared())
+          .extracting(AssetToExecute::asset)
+          .containsExactlyInAnyOrder(assetGreen, assetUnmarked);
+      assertThat(resolved.withoutClearance()).containsExactly(assetRed);
+      verify(markingClearanceCacheManager, times(1)).findClearance("user-green", "tenant-1");
     }
   }
 
@@ -1926,7 +2350,7 @@ class InjectServiceTest {
       Inject inject = injectTargetingEndpoints(launcher, endpointGreen, endpointRed);
       doReturn(MarkingCtx.forMarkings(List.of("m-green")))
           .when(markingClearanceCacheManager)
-          .findClearance("user-green", "tenant-1", false);
+          .findClearance("user-green", "tenant-1");
 
       AgentsAndAssetsAgentless result = injectService.getAgentsAndAgentlessAssetsByInject(inject);
 
@@ -1936,17 +2360,44 @@ class InjectServiceTest {
     }
 
     @Test
-    @DisplayName("bypass actor: both agents are commanded to execute regardless of marking")
-    void given_bypassActor_should_includeBothAgentsInRealDispatch() {
+    @DisplayName(
+        "an already-resolved dispatch is split into agents without resolving the targets or the"
+            + " clearance again, into sets the launch can still filter")
+    void given_resolvedDispatch_should_splitIntoAgentsWithoutResolvingAgain() {
+      // -- ARRANGE --
+      Endpoint endpointGreen = endpointWithAgent("endpoint-green", "agent-green", "m-green");
+      Endpoint endpointRed = endpointWithAgent("endpoint-red", "agent-red", "m-red");
+      ResolvedAssetsToExecute resolved =
+          new ResolvedAssetsToExecute(
+              List.of(new AssetToExecute(endpointGreen)), Set.of(endpointRed));
+
+      // -- ACT --
+      AgentsAndAssetsAgentless result = injectService.toAgentsAndAgentlessAssets(resolved);
+
+      // -- ASSERT --
+      assertThat(result.agents())
+          .extracting(Agent::getExternalReference)
+          .containsExactly("agent-green");
+      assertThat(result.agentsWithoutClearance())
+          .extracting(Agent::getExternalReference)
+          .containsExactly("agent-red");
+      // launchExecutorContext removes inactive, executor-less and overloaded agents in place
+      result.agents().clear();
+      verifyNoInteractions(markingClearanceCacheManager, assetGroupService, injectRepository);
+    }
+
+    @Test
+    @DisplayName("first admin: both agents are commanded to execute")
+    void given_firstAdmin_should_includeBothAgentsInRealDispatch() {
       User admin = new User();
-      admin.setId("user-admin");
+      admin.setId(User.ADMIN_UUID);
       admin.setAdmin(true);
       Endpoint endpointGreen = endpointWithAgent("endpoint-green", "agent-green", "m-green");
       Endpoint endpointRed = endpointWithAgent("endpoint-red", "agent-red", "m-red");
       Inject inject = injectTargetingEndpoints(admin, endpointGreen, endpointRed);
       doReturn(MarkingCtx.forMarkings(List.of("m-green", "m-red")))
           .when(markingClearanceCacheManager)
-          .findClearance("user-admin", "tenant-1", true);
+          .findClearance(User.ADMIN_UUID, "tenant-1");
 
       AgentsAndAssetsAgentless result = injectService.getAgentsAndAgentlessAssetsByInject(inject);
 
@@ -1964,13 +2415,162 @@ class InjectServiceTest {
       Inject inject = injectTargetingEndpoints(launcher, endpointPlain);
       doReturn(MarkingCtx.none())
           .when(markingClearanceCacheManager)
-          .findClearance("user-1", "tenant-1", false);
+          .findClearance("user-1", "tenant-1");
 
       AgentsAndAssetsAgentless result = injectService.getAgentsAndAgentlessAssetsByInject(inject);
 
       assertThat(result.agents())
           .extracting(Agent::getExternalReference)
           .containsExactly("agent-plain");
+    }
+
+    @Test
+    @DisplayName(
+        "zero clearance: a restricted endpoint with an agent is traced through its agent, not at"
+            + " asset level")
+    void given_zeroClearance_should_returnRestrictedAgentOnly() {
+      User launcher = new User();
+      launcher.setId("user-1");
+      Endpoint endpointRed = endpointWithAgent("endpoint-red", "agent-red", "m-red");
+      Inject inject = injectTargetingEndpoints(launcher, endpointRed);
+      doReturn(MarkingCtx.none())
+          .when(markingClearanceCacheManager)
+          .findClearance("user-1", "tenant-1");
+
+      AgentsAndAssetsAgentless result = injectService.getAgentsAndAgentlessAssetsByInject(inject);
+
+      assertThat(result.agentsWithoutClearance())
+          .extracting(Agent::getExternalReference)
+          .containsExactly("agent-red");
+      assertThat(result.assetsWithoutClearance()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "zero clearance: a restricted endpoint without agent is returned as without clearance, not"
+            + " as agentless")
+    void given_zeroClearance_should_returnRestrictedAgentlessEndpointAsWithoutClearance() {
+      User launcher = new User();
+      launcher.setId("user-1");
+      Endpoint endpointRed = EndpointFixture.createEndpoint("endpoint-red");
+      endpointRed.setId("endpoint-red");
+      endpointRed.setMarkingIds(new String[] {"m-red"});
+      endpointRed.setAgents(List.of());
+      Inject inject = injectTargetingEndpoints(launcher, endpointRed);
+      doReturn(MarkingCtx.none())
+          .when(markingClearanceCacheManager)
+          .findClearance("user-1", "tenant-1");
+
+      AgentsAndAssetsAgentless result = injectService.getAgentsAndAgentlessAssetsByInject(inject);
+
+      assertThat(result.assetsWithoutClearance()).containsExactly(endpointRed);
+      assertThat(result.assetsAgentless()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("zero clearance: a restricted non-endpoint asset is returned as without clearance")
+    void given_zeroClearance_should_returnRestrictedNonEndpointAsWithoutClearance() {
+      Tenant tenant = new Tenant("tenant-1");
+      User launcher = new User();
+      launcher.setId("user-1");
+      launcher.setTenants(List.of(tenant));
+      Asset assetRed = new Asset();
+      assetRed.setId("asset-red");
+      assetRed.setMarkingIds(new String[] {"m-red"});
+      Inject inject = InjectFixture.getDefaultInject();
+      inject.setId(INJECT_ID);
+      inject.setTenant(tenant);
+      inject.setAssets(List.of(assetRed));
+      inject.setAssetGroups(List.of());
+      inject.setLaunchedBy(launcher);
+      stubLauncher(launcher);
+      doReturn(MarkingCtx.none())
+          .when(markingClearanceCacheManager)
+          .findClearance("user-1", "tenant-1");
+
+      AgentsAndAssetsAgentless result = injectService.getAgentsAndAgentlessAssetsByInject(inject);
+
+      assertThat(result.assetsWithoutClearance()).containsExactly(assetRed);
+      assertThat(result.agentsWithoutClearance()).isEmpty();
+      verify(markingClearanceCacheManager).findClearance("user-1", "tenant-1");
+    }
+
+    @Test
+    @DisplayName(
+        "partial clearance: a restricted endpoint reached through an asset group is split out like"
+            + " a directly targeted one")
+    void given_partialClearanceOnAssetGroup_should_splitRestrictedAgentFromDispatch() {
+      User launcher = new User();
+      launcher.setId("user-green");
+      Endpoint endpointGreen = endpointWithAgent("endpoint-green", "agent-green", "m-green");
+      Endpoint endpointRed = endpointWithAgent("endpoint-red", "agent-red", "m-red");
+      AssetGroup assetGroup = getAssetGroup("assetgroup-mixed");
+      Inject inject = injectTargetingEndpoints(launcher);
+      inject.setAssetGroups(List.of(assetGroup));
+      when(assetGroupService.assetsFromAssetGroup("assetgroup-mixed"))
+          .thenReturn(List.of(endpointGreen, endpointRed));
+      doReturn(MarkingCtx.forMarkings(List.of("m-green")))
+          .when(markingClearanceCacheManager)
+          .findClearance("user-green", "tenant-1");
+
+      AgentsAndAssetsAgentless result = injectService.getAgentsAndAgentlessAssetsByInject(inject);
+
+      assertThat(result.agents())
+          .extracting(Agent::getExternalReference)
+          .containsExactly("agent-green");
+      assertThat(result.agentsWithoutClearance())
+          .extracting(Agent::getExternalReference)
+          .containsExactly("agent-red");
+      assertThat(result.assetsWithoutClearance()).isEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("Credential resolution failure telemetry")
+  class CredentialResolutionFailureTelemetry {
+
+    private InjectAttachmentInput attachmentInput() {
+      InjectAttachmentInput input = new InjectAttachmentInput();
+      input.setAttachmentId("credential-id");
+      input.setAuthorisation("auth-code");
+      return input;
+    }
+
+    @Test
+    @DisplayName("given an inject not in progress, should count an access denied refusal")
+    void given_injectNotInProgress_should_countAccessDeniedRefusal() {
+      // -- ARRANGE --
+      Inject inject = new Inject();
+      inject.setId("inject-draft");
+      InjectStatus status = new InjectStatus();
+      status.setName(ExecutionStatus.DRAFT);
+      inject.setStatus(status);
+      when(injectRepository.findById("inject-draft")).thenReturn(Optional.of(inject));
+
+      // -- ACT --
+      CredentialResolutionException thrown =
+          assertThrows(
+              CredentialResolutionException.class,
+              () -> injectService.getSecretReferenceOrThrow("inject-draft", attachmentInput()));
+
+      // -- ASSERT --
+      assertEquals(ErrorCode.CREDENTIAL_ACCESS_DENIED, thrown.getErrorCode());
+      verify(credentialMetricCollector).addResolutionFailure(ErrorCode.CREDENTIAL_ACCESS_DENIED);
+    }
+
+    @Test
+    @DisplayName("given an unknown inject, should not count a credential refusal")
+    void given_unknownInject_should_notCountCredentialRefusal() {
+      // -- ARRANGE --
+      when(injectRepository.findById("inject-unknown")).thenReturn(Optional.empty());
+
+      // -- ACT --
+      assertThrows(
+          ElementNotFoundException.class,
+          () -> injectService.getSecretReferenceOrThrow("inject-unknown", attachmentInput()));
+
+      // -- ASSERT --
+      verifyNoInteractions(credentialMetricCollector);
     }
   }
 }

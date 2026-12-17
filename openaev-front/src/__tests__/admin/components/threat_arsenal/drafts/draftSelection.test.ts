@@ -16,7 +16,9 @@ import { type ContentHistoryOutput, type PayloadDraftOutput, type PayloadVersion
 const version = (actionId: string, number: string, status: PayloadVersionOutput['payload_approval_status']): PayloadVersionOutput => ({
   payload_action_id: actionId,
   payload_version: number,
-  payload_installed: true,
+  payload_is_latest: false,
+  payload_older_versions_kept: false,
+  payload_revoked_by_catalogue: false,
   payload_approval_status: status,
 } as PayloadVersionOutput);
 

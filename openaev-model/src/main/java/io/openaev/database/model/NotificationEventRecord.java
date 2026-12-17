@@ -24,9 +24,8 @@ import org.hibernate.annotations.UuidGenerator;
  * <p>Deliberately not listened ({@link #isListened()}): these rows are engine internals and must
  * not be broadcast over SSE.
  *
- * <p>Fully on multi-tenancy v2. The single writer ({@code NotificationEngineService.recordEvents})
- * stamps the trigger's tenant explicitly inside a per-tenant scoped transaction, so the v1
- * {@code @Filter} and {@code TenantBaseListener} are gone and must not come back.
+ * <p>The single writer ({@code NotificationEngineService.recordEvents}) stamps the trigger's tenant
+ * explicitly inside a per-tenant scoped transaction.
  */
 @Entity
 @Getter

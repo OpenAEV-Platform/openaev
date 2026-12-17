@@ -7,6 +7,7 @@ import static io.openaev.injectors.email.EmailContract.EMAIL_DEFAULT;
 import static io.openaev.rest.atomic_testing.AtomicTestingApi.ATOMIC_TESTING_URI;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.inject.InjectApi.INJECT_URI;
+import static io.openaev.rest.inject.InjectApi.TENANT_INJECT_URI;
 import static io.openaev.rest.inject.service.ExecutableInjectService.formatMultilineCommand;
 import static io.openaev.rest.inject.service.ExecutableInjectService.replaceCmdVariables;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
@@ -14,6 +15,7 @@ import static io.openaev.utils.ExpectationSignatureUtils.EXPECTATION_SIGNATURE_T
 import static io.openaev.utils.ExpectationSignatureUtils.EXPECTATION_SIGNATURE_TYPE_START_DATE;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.InjectFixture.getInjectForEmailContract;
+import static io.opentelemetry.api.common.AttributeKey.stringKey;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,7 +30,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.*;
+import io.openaev.database.model.payload.PayloadRevocation;
 import io.openaev.database.repository.*;
+import io.openaev.database.repository.PayloadRevocationRepository;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.executors.Executor;
 import io.openaev.injector_contract.ContractTargetedProperty;
@@ -43,19 +47,22 @@ import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.inject.form.*;
 import io.openaev.rest.inject.service.InjectExecutionCallbackService;
 import io.openaev.rest.inject.service.InjectStatusService;
-import io.openaev.scheduler.jobs.InjectsExecutionJob;
 import io.openaev.secrets.provider.SecretResolvedValue;
 import io.openaev.secrets.provider.SecretsProvider;
 import io.openaev.secrets.provider.SecretsProviderResolver;
 import io.openaev.service.inject.BatchingInjectStatusService;
 import io.openaev.service.queue.BatchQueueService;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.telemetry.metric_collectors.CredentialMetricCollector;
+import io.openaev.utils.InjectUtils;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
+import io.openaev.utils.fixtures.files.PlainTextFile;
 import io.openaev.utils.helpers.InjectTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.KeepRabbit;
+import io.opentelemetry.api.common.Attributes;
 import jakarta.annotation.Resource;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
@@ -76,6 +83,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -111,7 +120,6 @@ class InjectApiTest extends IntegrationTest {
   @MockitoSpyBean private InjectStatusService injectStatusService;
 
   @Autowired private InjectExecutionCallbackService injectExecutionCallbackService;
-  @Autowired private InjectsExecutionJob injectsExecutionJob;
 
   @Autowired private AgentComposer agentComposer;
   @Autowired private EndpointComposer endpointComposer;
@@ -135,6 +143,7 @@ class InjectApiTest extends IntegrationTest {
   @Autowired private EndpointRepository endpointRepository;
   @Autowired private ScenarioRepository scenarioRepository;
   @Autowired private InjectRepository injectRepository;
+  @Autowired private PayloadRevocationRepository payloadRevocationRepository;
   @Autowired private DocumentRepository documentRepository;
   @Autowired private InjectStatusRepository injectStatusRepository;
   @Autowired private CommunicationRepository communicationRepository;
@@ -149,6 +158,7 @@ class InjectApiTest extends IntegrationTest {
   @MockitoBean private SecretsProviderResolver secretsProviderResolver;
 
   @Autowired private InjectTestHelper injectTestHelper;
+  @Autowired private CredentialMetricCollector credentialMetricCollector;
   @Autowired private InjectExpectationComposer injectExpectationComposer;
   @Autowired private InjectorContractFixture injectorContractFixture;
   @Autowired private EmailInjectorIntegrationFactory emailInjectorIntegrationFactory;
@@ -173,14 +183,14 @@ class InjectApiTest extends IntegrationTest {
 
     Scenario scenario = new Scenario();
     scenario.setName("Scenario name");
-    scenario.setFrom("test@test.com");
     scenario.setReplyTos(new ArrayList<>(List.of("test@test.com")));
+    scenario.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     SCENARIO = scenarioService.createScenario(scenario);
 
     Exercise exercise = new Exercise();
     exercise.setName("Exercise name");
+    exercise.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     exercise.setStart(Instant.now());
-    exercise.setFrom("test@test.com");
     exercise.setReplyTos(new ArrayList<>(List.of("test@test.com")));
     exercise.setStatus(RUNNING);
     EXERCISE = exerciseService.createExercise(exercise);
@@ -208,6 +218,51 @@ class InjectApiTest extends IntegrationTest {
     AGENT = agentRepository.save(agent);
 
     domainComposer.reset();
+  }
+
+  @Nested
+  @Transactional
+  @DisplayName("Host name match for an inject")
+  class InjectHostnameMatchTest {
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a scanned host name, should answer the unmarked asset of that host name")
+    void given_scannedHostname_should_answerTheMatchingAsset() throws Exception {
+      // -- PREPARE --
+      Endpoint endpoint = EndpointFixture.createEndpoint("Hostname match endpoint");
+      endpoint.setHostname("hostname-match-10361.test");
+      Endpoint savedEndpoint = endpointRepository.save(endpoint);
+      Inject inject =
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withExercise(exerciseComposer.forExercise(EXERCISE))
+              .persist()
+              .get();
+      InjectHostnameMatchInput input = new InjectHostnameMatchInput();
+      input.setHostnames(List.of(" Hostname-Match-10361.test ", "unknown-10361.test"));
+      entityManager.flush();
+      entityManager.clear();
+
+      // -- EXECUTE --
+      String response =
+          mvc.perform(
+                  post(INJECT_URI + "/" + inject.getId() + "/assets/hostname-match")
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -- ASSERT --
+      List<String> assetIds = JsonPath.read(response, "$[*].asset_id");
+      assertEquals(List.of(savedEndpoint.getId()), assetIds);
+      assertEquals("hostname-match-10361.test", JsonPath.read(response, "$[0].hostname"));
+      assertEquals("Hostname match endpoint", JsonPath.read(response, "$[0].asset_name"));
+    }
   }
 
   @Nested
@@ -389,17 +444,19 @@ class InjectApiTest extends IntegrationTest {
         throws Exception {
       input.setAuthorisation("wrong-code");
 
-      mvc.perform(
-              post(INJECT_URI + "/" + inject.getId() + "/attachment/secret")
-                  .content(asJsonString(input))
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .accept(MediaType.APPLICATION_JSON)
-                  .with(csrf()))
-          .andExpect(status().isForbidden())
-          .andExpect(
-              result ->
-                  assertEquals(
-                      "CREDENTIAL_ACCESS_DENIED", result.getResolvedException().getMessage()));
+      String response =
+          mvc.perform(
+                  post(INJECT_URI + "/" + inject.getId() + "/attachment/secret")
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isForbidden())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      assertThatJson(response).node("message").isEqualTo("CREDENTIAL_ACCESS_DENIED");
     }
 
     @Test
@@ -479,16 +536,42 @@ class InjectApiTest extends IntegrationTest {
     void given_attachmentNotOnInject_should_returnNotFound() throws Exception {
       input.setAttachmentId("missing-attachment");
 
+      String response =
+          mvc.perform(
+                  post(INJECT_URI + "/" + inject.getId() + "/attachment/secret")
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isNotFound())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      assertThatJson(response).node("message").isEqualTo("CREDENTIAL_NOT_FOUND");
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("A refused resolution should be counted under its error code in the telemetry")
+    void given_refusedResolution_should_countErrorCodeInTelemetry() throws Exception {
+      credentialReference.setStatus(SecretReference.SECRET_STATUS.NETWORK_ERROR);
+      secretReferenceRepository.save(credentialReference);
+      credentialMetricCollector.collectResolutionFailures();
+      credentialMetricCollector.collectResolutionSuccesses();
+
       mvc.perform(
               post(INJECT_URI + "/" + inject.getId() + "/attachment/secret")
                   .content(asJsonString(input))
                   .contentType(MediaType.APPLICATION_JSON)
                   .accept(MediaType.APPLICATION_JSON)
                   .with(csrf()))
-          .andExpect(status().isNotFound())
-          .andExpect(
-              result ->
-                  assertEquals("CREDENTIAL_NOT_FOUND", result.getResolvedException().getMessage()));
+          .andExpect(status().isBadRequest());
+
+      assertThat(credentialMetricCollector.collectResolutionFailures())
+          .containsExactlyEntriesOf(
+              Map.of(Attributes.of(stringKey("error_code"), "CREDENTIAL_INACTIVE"), 1L));
+      assertThat(credentialMetricCollector.collectResolutionSuccesses()).isZero();
     }
 
     @Test
@@ -504,6 +587,261 @@ class InjectApiTest extends IntegrationTest {
                   .accept(MediaType.APPLICATION_JSON)
                   .with(csrf()))
           .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("A successful resolution should be counted as a success in the telemetry")
+    void given_successfulResolution_should_countSuccessInTelemetry() throws Exception {
+      SecretsProvider provider = mock(SecretsProvider.class);
+      when(provider.getResolvedSecret(any()))
+          .thenReturn(SecretResolvedValue.forUsernamePassword("alice", "secret123"));
+      when(secretsProviderResolver.resolveByConnectorInstanceId(
+              Tenant.DEFAULT_TENANT_UUID, "connector-instance-id"))
+          .thenReturn(provider);
+      credentialMetricCollector.collectResolutionSuccesses();
+      credentialMetricCollector.collectResolutionFailures();
+
+      mvc.perform(
+              post(INJECT_URI + "/" + inject.getId() + "/attachment/secret")
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      assertThat(credentialMetricCollector.collectResolutionSuccesses()).isEqualTo(1L);
+      assertThat(credentialMetricCollector.collectResolutionFailures()).isEmpty();
+    }
+  }
+
+  @Nested
+  @Transactional
+  @DisplayName("Resolve inject attachment document")
+  class ResolveInjectAttachmentDocumentTest {
+
+    private static final String AUTHORISATION_CODE = "auth-code";
+
+    private String documentUri(Inject inject) {
+      return TENANT_INJECT_URI.replace("{tenantId}", Tenant.DEFAULT_TENANT_UUID)
+          + "/"
+          + inject.getId()
+          + "/attachment/document";
+    }
+
+    private DocumentComposer.Composer documentWithFile() {
+      PlainTextFile file = FileFixture.getPlainTextFileContent();
+      return documentComposer.forDocument(DocumentFixture.getDocument(file)).withInMemoryFile(file);
+    }
+
+    private Inject persistInProgressInject(InjectComposer.Composer injectComposerWithLinks) {
+      Inject inject =
+          injectComposerWithLinks
+              .withInjectStatus(
+                  injectStatusComposer.forInjectStatus(
+                      InjectStatusFixture.createPendingInjectStatus()))
+              .persist()
+              .get();
+      InjectAuthorisation authorisation = new InjectAuthorisation();
+      authorisation.setInject(inject);
+      authorisation.setCode(io.openaev.helper.CryptoHelper.hashWithSHA256(AUTHORISATION_CODE));
+      authorisation.setIssuedAt(Instant.now());
+      injectAuthorisationRepository.save(authorisation);
+      return inject;
+    }
+
+    private Inject persistInjectWithAttachedDocument(DocumentComposer.Composer document) {
+      return persistInProgressInject(
+          injectComposer.forInject(InjectFixture.getDefaultInject()).withDocument(document));
+    }
+
+    private ResultActions resolve(Inject inject, String documentId, String code) throws Exception {
+      InjectAttachmentInput input = new InjectAttachmentInput();
+      input.setAttachmentId(documentId);
+      input.setAuthorisation(code);
+      return mvc.perform(
+          post(documentUri(inject))
+              .content(asJsonString(input))
+              .contentType(MediaType.APPLICATION_JSON)
+              .with(csrf()));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document attached to the inject, should download its file")
+    void given_attachedDocument_should_downloadFile() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+
+      // -- ACT --
+      byte[] content =
+          resolve(inject, document.get().getId(), AUTHORISATION_CODE)
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsByteArray();
+
+      // -- ASSERT --
+      assertArrayEquals(FileFixture.getPlainTextFileContent().getContentBytes(), content);
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given the file of the inject's payload, should download it")
+    void given_payloadFile_should_downloadFile() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject =
+          persistInProgressInject(
+              injectComposer
+                  .forInject(InjectFixture.getDefaultInject())
+                  .withInjectorContract(
+                      injectorContractComposer
+                          .forInjectorContract(
+                              InjectorContractFixture.createDefaultInjectorContract())
+                          .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()))
+                          .withPayload(
+                              payloadComposer
+                                  .forPayload(PayloadFixture.createDefaultFileDrop())
+                                  .withFileDrop(document))));
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    private Inject persistInjectWithDocumentArgument(
+        ObjectNode content, String argumentDefaultValue) {
+      Inject injectWithContent = InjectFixture.getDefaultInject();
+      injectWithContent.setContent(content);
+      return persistInProgressInject(
+          injectComposer
+              .forInject(injectWithContent)
+              .withInjectorContract(
+                  injectorContractComposer
+                      .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                      .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()))
+                      .withPayload(
+                          payloadComposer.forPayload(
+                              PayloadFixture.createDefaultCommandWithArguments(
+                                  List.of(
+                                      PayloadFixture.createPayloadArgument(
+                                          "text_arg", PrimitiveType.Text, "not-a-document", null),
+                                      PayloadFixture.createPayloadArgument(
+                                          "doc_arg",
+                                          PrimitiveType.Document,
+                                          argumentDefaultValue,
+                                          null)))))));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document argument set in the inject content, should download its file")
+    void given_documentArgumentInContent_should_downloadFile() throws Exception {
+      // -- ARRANGE --
+      Document document = documentWithFile().persist().get();
+      Inject inject =
+          persistInjectWithDocumentArgument(
+              mapper.createObjectNode().put("doc_arg", document.getId()), "");
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest(name = "argument value in content: [{0}]")
+    @NullSource
+    @ValueSource(strings = {""})
+    @WithMockUser(isAdmin = true)
+    @DisplayName(
+        "given a document argument with no value in the inject content, should download its"
+            + " default document")
+    void given_documentArgumentWithoutValue_should_downloadDefaultDocument(String value)
+        throws Exception {
+      // -- ARRANGE --
+      Document document = documentWithFile().persist().get();
+      ObjectNode content = value == null ? null : mapper.createObjectNode().put("doc_arg", value);
+      Inject inject = persistInjectWithDocumentArgument(content, document.getId());
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.RESOLVE_INJECT_DOCUMENT})
+    @DisplayName("given the resolve inject document capability, should download the file")
+    void given_resolveInjectDocumentCapability_should_downloadFile() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("given no resolve inject document capability, should be forbidden")
+    void given_missingResolveInjectDocumentCapability_should_beForbidden() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given an invalid authorisation code, should be forbidden")
+    void given_invalidAuthorisation_should_beForbidden() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), "wrong-code").andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given an inject not in progress, should be forbidden")
+    void given_injectNotInProgress_should_beForbidden() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      Inject inject = persistInjectWithAttachedDocument(document);
+      InjectStatus injectStatus = inject.getStatus().orElseThrow();
+      injectStatus.setName(ExecutionStatus.EXECUTED);
+      injectStatusRepository.save(injectStatus);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document of the tenant not linked to the inject, should be not found")
+    void given_documentNotLinkedToInject_should_returnNotFound() throws Exception {
+      // -- ARRANGE --
+      Inject inject = persistInjectWithAttachedDocument(documentWithFile());
+      Document otherDocument = documentWithFile().persist().get();
+
+      // -- ACT & ASSERT --
+      resolve(inject, otherDocument.getId(), AUTHORISATION_CODE).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given a document linked to the inject but not attached, should be not found")
+    void given_documentNotAttached_should_returnNotFound() throws Exception {
+      // -- ARRANGE --
+      DocumentComposer.Composer document = documentWithFile();
+      InjectComposer.Composer injectWithDocument =
+          injectComposer.forInject(InjectFixture.getDefaultInject()).withDocument(document);
+      injectWithDocument.get().getDocuments().getFirst().setAttached(false);
+      Inject inject = persistInProgressInject(injectWithDocument);
+
+      // -- ACT & ASSERT --
+      resolve(inject, document.get().getId(), AUTHORISATION_CODE).andExpect(status().isNotFound());
     }
   }
 
@@ -521,7 +859,7 @@ class InjectApiTest extends IntegrationTest {
 
     injectForScenario1.setInjectorContract(
         injectorContractFixture.getWellKnownSingleEmailContract());
-    injectForScenario1.setScenario(SCENARIO);
+    InjectUtils.attachToScenario(injectForScenario1, SCENARIO);
     Inject createdInject = injectRepository.save(injectForScenario1);
 
     InjectDocument injectDocument4 = new InjectDocument();
@@ -727,7 +1065,9 @@ class InjectApiTest extends IntegrationTest {
     injectInput.setTitle("Test inject");
     injectInput.setDependsDuration(0L);
     InjectorContract emailContract = injectorContractFixture.getWellKnownSingleEmailContract();
-    Inject inject = injectInput.toInject(emailContract, emailContract.getFirstInjector());
+    Inject inject =
+        injectInput.toInject(EXERCISE.getTenant(), emailContract, emailContract.getFirstInjector());
+    inject.setExercise(EXERCISE);
     Inject savedInject = injectRepository.save(inject);
 
     Inject injectToUpdate = injectRepository.findById(savedInject.getId()).orElseThrow();
@@ -960,14 +1300,14 @@ class InjectApiTest extends IntegrationTest {
     injectForExercise1.setCreatedAt(Instant.now());
     injectForExercise1.setUpdatedAt(Instant.now());
     injectForExercise1.setDependsDuration(1L);
-    injectForExercise1.setExercise(EXERCISE);
+    InjectUtils.attachToExercise(injectForExercise1, EXERCISE);
 
     Inject injectForExercise2 = new Inject();
     injectForExercise2.setTitle("Inject for exercise 2");
     injectForExercise2.setCreatedAt(Instant.now());
     injectForExercise2.setUpdatedAt(Instant.now());
     injectForExercise2.setDependsDuration(2L);
-    injectForExercise2.setExercise(EXERCISE);
+    InjectUtils.attachToExercise(injectForExercise2, EXERCISE);
 
     Inject createdInject1 = injectRepository.save(injectForExercise1);
     Inject createdInject2 = injectRepository.save(injectForExercise2);
@@ -1674,6 +2014,51 @@ class InjectApiTest extends IntegrationTest {
                   .accept(MediaType.APPLICATION_JSON)
                   .with(csrf()))
           .andExpect(status().isBadRequest());
+    }
+
+    @DisplayName("Should refuse a revoked payload version to the agent and trace why")
+    @Test
+    void given_revokedPayloadVersion_should_refuseItAndTraceTheReason() throws Exception {
+      // -- PREPARE --
+      AgentComposer.Composer targetAgentWrapper =
+          agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+      Command payloadCommand =
+          PayloadFixture.createCommand("bash", "echo Hello World", List.of(), "echo cleanup");
+      Inject injectSaved =
+          injectComposer
+              .forInject(InjectFixture.createInjectWithPayloadArg(new HashMap<>()))
+              .withInjectorContract(
+                  injectorContractComposer
+                      .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+                      .withDomain(domainComposer.forDomain(DomainFixture.getRandomDomain()))
+                      .withInjector(InjectorFixture.createDefaultPayloadInjector())
+                      .withPayload(payloadComposer.forPayload(payloadCommand)))
+              .withEndpoint(
+                  endpointComposer
+                      .forEndpoint(EndpointFixture.createEndpoint())
+                      .withAgent(targetAgentWrapper))
+              .persist()
+              .get();
+      PayloadRevocation revocation = new PayloadRevocation();
+      revocation.setTenant(payloadCommand.getTenant());
+      revocation.setPayload(payloadCommand);
+      revocation.setReason("Deletes user files");
+      payloadRevocationRepository.save(revocation);
+      String agentId = targetAgentWrapper.get().getId();
+
+      // -- EXECUTE --
+      mvc.perform(
+              get(INJECT_URI + "/" + injectSaved.getId() + "/" + agentId + "/executable-payload")
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isBadRequest());
+
+      // -- ASSERT --
+      verify(injectStatusService)
+          .setImplantErrorTrace(
+              injectSaved.getId(), agentId, "Payload revoked: Deletes user files");
+      verify(injectStatusService, never())
+          .addStartImplantExecutionTraceByInject(any(), any(), any(), any());
     }
 
     @DisplayName(
@@ -2587,10 +2972,8 @@ class InjectApiTest extends IntegrationTest {
         entityManager.clear();
         List<Finding> findings = findingRepository.findAllByInjectId(inject.getId());
         assertEquals(2, findings.size());
-        assertEquals(1, findings.getFirst().getAssets().size());
-        assertEquals(endpointSaved.getId(), findings.getFirst().getAssets().getFirst().getId());
-        assertEquals(1, findings.getLast().getAssets().size());
-        assertEquals(endpointSaved.getId(), findings.getLast().getAssets().getFirst().getId());
+        assertEquals(endpointSaved.getId(), findings.getFirst().getAsset().getId());
+        assertEquals(endpointSaved.getId(), findings.getLast().getAsset().getId());
       }
 
       // Deduplication
@@ -2739,8 +3122,8 @@ class InjectApiTest extends IntegrationTest {
 
       @Test
       @DisplayName(
-          "Should merge assets of duplicate PortsScan findings when two assets expose the same host/port/service")
-      void shouldMergeAssetsOfDuplicatePortScanFindingsWhenTwoAssetsHaveSameHostPortService()
+          "Should create one PortsScan finding per asset when two assets expose the same host/port/service")
+      void shouldCreateOnePortScanFindingPerAssetWhenTwoAssetsHaveSameHostPortService()
           throws Exception {
         // -- PREPARE --
         Endpoint endpointA = EndpointFixture.createEndpoint();
@@ -2802,18 +3185,16 @@ class InjectApiTest extends IntegrationTest {
         entityManager.clear();
 
         List<Finding> findings = findingRepository.findAllByInjectId(inject.getId());
-        assertEquals(
-            1,
-            findings.size(),
-            "Two PortsScan entries with same host/port/service must be consolidated into one finding");
-        Finding merged = findings.getFirst();
-        assertEquals(ContractOutputType.PortsScan, merged.getType());
-        assertEquals("192.168.1.10:8080 (http)", merged.getValue());
-        List<String> assetIds = merged.getAssets().stream().map(Asset::getId).toList();
-        assertTrue(
-            assetIds.contains(endpointASaved.getId()), "Merged finding must be linked to asset A");
-        assertTrue(
-            assetIds.contains(endpointBSaved.getId()), "Merged finding must be linked to asset B");
+        assertThat(findings)
+            .hasSize(2)
+            .allSatisfy(
+                finding -> {
+                  assertEquals(ContractOutputType.PortsScan, finding.getType());
+                  assertEquals("192.168.1.10:8080 (http)", finding.getValue());
+                });
+        assertThat(findings)
+            .extracting(finding -> finding.getAsset().getId())
+            .containsExactlyInAnyOrder(endpointASaved.getId(), endpointBSaved.getId());
       }
 
       // CVE

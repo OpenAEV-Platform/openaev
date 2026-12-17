@@ -3,6 +3,7 @@ package io.openaev.rest.cve.form;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.Vulnerability;
 import io.openaev.rest.vulnerability.form.CweInput;
+import io.openaev.rest.vulnerability.form.VulnerabilityAffectedProductInput;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -60,4 +61,11 @@ public class CveInput {
   @JsonProperty("cve_cwes")
   @Schema(description = "List of linked CWEs")
   private List<CweInput> cwes;
+
+  @JsonProperty("cve_affected_products")
+  @Schema(
+      description =
+          "Affected products and version ranges (NVD configurations). Absent: the stored ones are"
+              + " kept; empty: they are cleared")
+  private List<VulnerabilityAffectedProductInput> affectedProductInputs;
 }

@@ -8,11 +8,9 @@ import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Base for end-to-end tenant-isolation tests. A subclass activates one table with
- * {@code @SpringBootTest(properties = "openaev.tenant.active-tables=<table>")} and uses these
- * helpers to seed tenants, set the transaction scope, and read or delete rows under it. Every such
- * test makes the same point: with the table active, the scope alone decides what a query sees and
- * what a write can touch.
+ * Base for end-to-end tenant-isolation tests. A subclass uses these helpers to seed tenants, set
+ * the transaction scope, and read or delete rows under it. Every such test makes the same point:
+ * with the table gated, the scope alone decides what a query sees and what a write can touch.
  *
  * <p>This targets <b>data-layer</b> isolation (the inspector's SQL filtering, driven by the GUC
  * scope). It is deliberately separate from {@link io.openaev.utils.TenantIsolationTestHelper},

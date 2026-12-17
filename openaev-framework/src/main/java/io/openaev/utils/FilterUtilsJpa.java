@@ -7,6 +7,7 @@ import static io.openaev.schema.SchemaUtils.retrieveProperty;
 import static io.openaev.utils.JpaUtils.toPath;
 import static io.openaev.utils.OperationUtilsJpa.*;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.Base;
 import io.openaev.database.model.Filters.Filter;
 import io.openaev.database.model.Filters.FilterGroup;
@@ -46,6 +47,8 @@ import org.springframework.data.jpa.domain.Specification;
  *   <li>{@code not_contains} - Does not contain substring
  *   <li>{@code starts_with} - Starts with prefix
  *   <li>{@code not_starts_with} - Does not start with prefix
+ *   <li>{@code ends_with} - Ends with suffix
+ *   <li>{@code not_ends_with} - Does not end with suffix
  *   <li>{@code empty} - Is null or empty
  *   <li>{@code not_empty} - Is not null or empty
  *   <li>{@code gt}, {@code gte}, {@code lt}, {@code lte} - Date/time and numeric comparisons
@@ -184,6 +187,7 @@ public final class FilterUtilsJpa {
         if (filter.getOperator().equals(FilterOperator.not_contains)
             || filter.getOperator().equals(FilterOperator.not_eq)
             || filter.getOperator().equals(FilterOperator.not_starts_with)
+            || filter.getOperator().equals(FilterOperator.not_ends_with)
             || filter.getOperator().equals(FilterOperator.empty)) {
           return cb.and(predicates.toArray(Predicate[]::new));
         } else {
@@ -219,7 +223,44 @@ public final class FilterUtilsJpa {
     }
     BiFunction<Expression<U>, List<String>, Predicate> operation =
         computeOperation(operator, cb, type, filter, root, query, propertySchema);
-    return operation.apply(paths, filter.getValues());
+    return operation.apply(paths, toEnumConstantNames(type, filter.getValues()));
+  }
+
+  /**
+   * The values of a filter on an enum column, as the column stores them. An {@code
+   * Enumerated(EnumType.STRING)} column holds the constant name ({@code PortsScan}), while clients
+   * send the JSON value the API serializes ({@code portscan}); the comparison is case-insensitive
+   * but cannot reconcile the two when they differ by more than case. A value matching a constant's
+   * name or its {@link JsonProperty} value is replaced by the constant name; any other value (a
+   * partial text for {@code contains}) is kept as sent.
+   */
+  private static List<String> toEnumConstantNames(Class<?> type, List<String> values) {
+    if (type == null || !type.isEnum() || values == null || values.isEmpty()) {
+      return values;
+    }
+    return values.stream().map(value -> enumConstantName(type, value)).toList();
+  }
+
+  private static String enumConstantName(Class<?> type, String value) {
+    if (value == null) {
+      return null;
+    }
+    for (Object constant : type.getEnumConstants()) {
+      String name = ((Enum<?>) constant).name();
+      if (name.equalsIgnoreCase(value) || value.equalsIgnoreCase(jsonValueOf(type, name))) {
+        return name;
+      }
+    }
+    return value;
+  }
+
+  private static String jsonValueOf(Class<?> type, String constantName) {
+    try {
+      JsonProperty property = type.getField(constantName).getAnnotation(JsonProperty.class);
+      return property == null ? null : property.value();
+    } catch (NoSuchFieldException e) {
+      return null;
+    }
   }
 
   // -- OPERATOR --
@@ -257,14 +298,11 @@ public final class FilterUtilsJpa {
           (paths, texts) -> notStartWithTexts((Expression<String>) paths, cb, texts, type);
       case starts_with ->
           (paths, texts) -> startWithTexts((Expression<String>) paths, cb, texts, type);
-      case empty ->
-          isNumericType(type)
-              ? (paths, texts) -> emptyNumbers((Expression<? extends Number>) paths, cb)
-              : (paths, texts) -> empty((Expression<String>) paths, cb, type);
-      case not_empty ->
-          isNumericType(type)
-              ? (paths, texts) -> notEmptyNumbers((Expression<? extends Number>) paths, cb)
-              : (paths, texts) -> notEmpty((Expression<String>) paths, cb, type);
+      case not_ends_with ->
+          (paths, texts) -> notEndWithTexts((Expression<String>) paths, cb, texts, type);
+      case ends_with -> (paths, texts) -> endWithTexts((Expression<String>) paths, cb, texts, type);
+      case empty -> (paths, texts) -> empty((Expression<String>) paths, cb, type);
+      case not_empty -> (paths, texts) -> notEmpty((Expression<String>) paths, cb, type);
       case gt ->
           isNumericType(type)
               ? (paths, texts) ->
@@ -350,6 +388,12 @@ public final class FilterUtilsJpa {
     return cb.exists(subquery);
   }
 
+  /**
+   * "Any of these values" (mode or) is ONE correlated EXISTS with an {@code IN} list, never one
+   * EXISTS per value: a filter carrying hundreds of ids (the members of an asset group, #10346)
+   * otherwise builds hundreds of correlated subqueries, evaluated per row, in the count and the
+   * page query. "Every one of these values" (mode and) needs one EXISTS per value.
+   */
   private static <T> Predicate equalsTextsOnJoinRelation(
       Root<T> root,
       CriteriaQuery<?> query,
@@ -360,6 +404,15 @@ public final class FilterUtilsJpa {
       FilterMode mode) {
     if (texts == null || texts.isEmpty()) {
       return cb.conjunction();
+    }
+
+    if (!FilterMode.and.equals(mode)) {
+      // A blank value matches everything, as its own term did in the OR it was part of.
+      if (texts.stream().anyMatch(text -> text == null || text.isBlank())) {
+        return cb.conjunction();
+      }
+      List<String> values = loweredNonBlank(texts);
+      return cb.exists(inSubqueryOnJoinRelation(root, query, cb, joinRelation, labelPath, values));
     }
 
     Predicate[] predicates =
@@ -536,14 +589,6 @@ public final class FilterUtilsJpa {
     return cb.notEqual(paths, parseNumericValue(text, type));
   }
 
-  private static Predicate emptyNumbers(Expression<? extends Number> paths, CriteriaBuilder cb) {
-    return cb.isNull(paths);
-  }
-
-  private static Predicate notEmptyNumbers(Expression<? extends Number> paths, CriteriaBuilder cb) {
-    return cb.isNotNull(paths);
-  }
-
   static boolean isNumericType(Class<?> type) {
     return type != null
         && (Number.class.isAssignableFrom(type)
@@ -587,7 +632,8 @@ public final class FilterUtilsJpa {
 
   /**
    * Negative operators combine values with AND (NOT IN semantics): see {@link
-   * OperationUtilsJpa#notEqualsTexts(Expression, CriteriaBuilder, List, Class)}.
+   * OperationUtilsJpa#notEqualsTexts(Expression, CriteriaBuilder, List, Class)}. "None of these
+   * values" is ONE correlated NOT EXISTS with an {@code IN} list (#10346).
    */
   private static <T> Predicate notEqualsTextsOnJoinRelation(
       Root<T> root,
@@ -600,36 +646,52 @@ public final class FilterUtilsJpa {
       return cb.conjunction();
     }
 
-    Predicate[] predicates =
-        texts.stream()
-            .map(
-                text -> notEqualsTextOnJoinRelation(root, query, cb, joinRelation, labelPath, text))
-            .toArray(Predicate[]::new);
-
-    return cb.and(predicates);
+    List<String> values = loweredNonBlank(texts);
+    if (values.isEmpty()) {
+      return cb.conjunction();
+    }
+    return cb.not(
+        cb.exists(inSubqueryOnJoinRelation(root, query, cb, joinRelation, labelPath, values)));
   }
 
-  private static <T, U> Predicate notEqualsTextOnJoinRelation(
+  /** Largest {@code IN} list of one predicate; longer lists are OR'd chunks of this size. */
+  static final int IN_LIST_CHUNK = 1000;
+
+  /**
+   * {@code select 1 from <root> join <relation> where lower(<label>) in (<values>)}, correlated to
+   * the root, the values already lower-cased; a list over {@link #IN_LIST_CHUNK} is split in OR'd
+   * {@code IN} chunks inside the same subquery.
+   */
+  private static <T, U> Subquery<Integer> inSubqueryOnJoinRelation(
       Root<T> root,
       CriteriaQuery<?> query,
       CriteriaBuilder cb,
       String joinRelation,
       String labelPath,
-      String text) {
-    if (text == null || text.isBlank()) {
-      return cb.conjunction();
-    }
-
-    String expectedValue = text.toLowerCase();
-
+      List<String> loweredValues) {
     Subquery<Integer> subquery = query.subquery(Integer.class);
     Root<T> subRoot = subquery.correlate(root);
     Join<T, U> join = subRoot.join(joinRelation);
+    Expression<String> label = cb.lower(join.get(labelPath).as(String.class));
 
+    List<Predicate> chunks = new ArrayList<>();
+    for (int from = 0; from < loweredValues.size(); from += IN_LIST_CHUNK) {
+      List<String> chunk =
+          loweredValues.subList(from, Math.min(from + IN_LIST_CHUNK, loweredValues.size()));
+      chunks.add(label.in(chunk));
+    }
     subquery
         .select(cb.literal(1))
-        .where(cb.equal(cb.lower(join.get(labelPath).as(String.class)), expectedValue));
+        .where(chunks.size() == 1 ? chunks.getFirst() : cb.or(chunks.toArray(Predicate[]::new)));
+    return subquery;
+  }
 
-    return cb.not(cb.exists(subquery));
+  /** The non-blank values, lower-cased, without duplicates, in their first order. */
+  static List<String> loweredNonBlank(final List<String> texts) {
+    return texts.stream()
+        .filter(text -> text != null && !text.isBlank())
+        .map(String::toLowerCase)
+        .distinct()
+        .toList();
   }
 }

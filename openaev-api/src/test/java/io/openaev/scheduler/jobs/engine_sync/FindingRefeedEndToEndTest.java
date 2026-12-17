@@ -1,5 +1,6 @@
 package io.openaev.scheduler.jobs.engine_sync;
 
+import static io.openaev.migration.MigrationTestHelper.contextOn;
 import static io.openaev.scheduler.jobs.engine_sync.EngineSyncExecutionJob.ENGINE_CONTEXT_INSTANCE_KEY;
 import static io.openaev.scheduler.jobs.engine_sync.EngineSyncExecutionJob.ENGINE_SERVICE_INSTANCE_KEY;
 import static io.openaev.scheduler.jobs.engine_sync.EngineSyncExecutionJob.MODEL_NAME_KEY;
@@ -43,8 +44,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.awaitility.Awaitility;
-import org.flywaydb.core.api.configuration.Configuration;
-import org.flywaydb.core.api.migration.Context;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -55,7 +54,6 @@ import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * The upgrade path of index-time masking, end to end: documents written in cleartext by an instance
@@ -66,15 +64,13 @@ import org.springframework.test.context.TestPropertySource;
  * transaction through {@link TenantScopedTransaction}, which refuses to run inside an active one.
  * Rows are committed by the composers and the migration, and removed by auto-committed JDBC.
  *
- * <p>Findings are tenant-active here, as in production: in v2, a read without a tenant scope
- * silently returns nothing, so a re-feed reading without scope would rewrite nothing - which a test
- * with findings on v1 would not see.
+ * <p>Findings are tenant-scoped here, as in production: a read without a tenant scope silently
+ * returns nothing, so a re-feed reading without scope would rewrite nothing.
  *
  * <p>Engine-agnostic (es8, es9 and OpenSearch run it): documents are only written and read through
  * the {@link EngineService} facade.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@TestPropertySource(properties = "openaev.tenant.active-tables=findings,assets,asset_groups")
 @DisplayName("Finding re-feed after index-time masking, end to end")
 class FindingRefeedEndToEndTest extends IntegrationTest {
 
@@ -204,18 +200,7 @@ class FindingRefeedEndToEndTest extends IntegrationTest {
 
   private void runMigration() throws Exception {
     try (Connection connection = dataSource.getConnection()) {
-      migration.migrate(
-          new Context() {
-            @Override
-            public Configuration getConfiguration() {
-              return null;
-            }
-
-            @Override
-            public Connection getConnection() {
-              return connection;
-            }
-          });
+      migration.migrate(contextOn(connection));
     }
   }
 

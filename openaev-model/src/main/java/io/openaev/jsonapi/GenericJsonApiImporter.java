@@ -3,7 +3,9 @@ package io.openaev.jsonapi;
 import static io.openaev.jsonapi.GenericJsonApiIUtils.resolveType;
 import static io.openaev.utils.reflection.ClazzUtils.instantiate;
 import static io.openaev.utils.reflection.CollectionUtils.*;
+import static io.openaev.utils.reflection.FieldUtils.getAllFields;
 import static io.openaev.utils.reflection.FieldUtils.getAllFieldsAsMap;
+import static io.openaev.utils.reflection.FieldUtils.getField;
 import static io.openaev.utils.reflection.FieldUtils.setField;
 import static io.openaev.utils.reflection.RelationUtils.getAllRelationsAsMap;
 import static io.openaev.utils.reflection.RelationUtils.setInverseRelation;
@@ -12,16 +14,20 @@ import static org.springframework.util.StringUtils.hasText;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.openaev.context.AmbientTenantBridge;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Base;
+import io.openaev.database.model.Document;
 import io.openaev.database.model.DualScopeBase;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
+import io.openaev.database.model.TenantIdBase;
 import io.openaev.service.FileService;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.persistence.Id;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.metamodel.EntityType;
 import java.io.ByteArrayInputStream;
@@ -30,6 +36,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -48,31 +56,35 @@ public class GenericJsonApiImporter<T extends Base> {
   private final EntityManager entityManager;
   @Resource private final ObjectMapper objectMapper;
   private final FileService fileService;
-  private final AmbientTenantBridge ambientTenantBridge;
 
+  /** A related resource of a type {@code types} does not allow is skipped, not built nor bound. */
   @Transactional
   public T handleImportEntity(
       JsonApiDocument<ResourceObject> doc,
       IncludeOptions includeOptions,
       Function<T, T> sanityCheck,
-      String writeTenantId) {
+      String writeTenantId,
+      ImportTypes types) {
+    Objects.requireNonNull(writeTenantId, "writeTenantId must not be null");
     if (doc == null || doc.data() == null) {
       throw new IllegalArgumentException("Data is required to import document");
     }
+    if (!types.allowsRoot(doc.data().type())) {
+      throw new IllegalArgumentException(
+          "Unsupported resource type for this import: " + doc.data().type());
+    }
     IncludeOptions options =
         includeOptions == null ? IncludeOptions.of(emptyMap()) : includeOptions;
-    // The built entities are attributed explicitly below, but existing rows are still matched
-    // through the ambient tenant, as are the rows a cascade creates, so the whole import runs with
-    // the ambient tenant aligned on the write tenant: one request, one tenant.
-    return ambientTenantBridge.callInTenant(
-        writeTenantId, () -> importEntity(doc, options, sanityCheck, writeTenantId));
+    BaseEvent.attributeRequestEventsTo(writeTenantId, Base.class);
+    return importEntity(doc, options, sanityCheck, writeTenantId, types);
   }
 
   private T importEntity(
       JsonApiDocument<ResourceObject> doc,
       IncludeOptions includeOptions,
       Function<T, T> sanityCheck,
-      String writeTenantId) {
+      String writeTenantId,
+      ImportTypes types) {
     Map<String, ResourceObject> includedMap = toMap(doc.included());
     // Cache keyed by id, with a boolean indicating whether the entity should be persisted or not at
     // the end
@@ -88,25 +100,25 @@ public class GenericJsonApiImporter<T extends Base> {
             includeOptions,
             true,
             false,
-            writeTenantId);
+            writeTenantId,
+            types);
     T toPersist = Optional.ofNullable(sanityCheck).map(check -> check.apply(entity)).orElse(entity);
 
-    // An activated table has a non-nullable tenant_id and no TenantBaseListener to fill it, so a
+    // An activated table has a non-nullable tenant_id that nothing fills implicitly, so a
     // row built reflectively here would insert with a null tenant. Attribute every built entity to
     // the resolved write tenant (the request scope), which the bundle has no say in.
     stampTenant(toPersist, writeTenantId);
     entityCache.values().forEach(value -> stampTenant(value.getLeft(), writeTenantId));
 
-    // Persist included entities that not inner relationship
+    // Persist included entities that not inner relationship, each after the included entities it
+    // references: the cache iterates in the order of the id hashes, and an entity persisted before
+    // the row of a non-nullable reference fails (a file drop before its document).
+    Set<Base> pending = Collections.newSetFromMap(new IdentityHashMap<>());
+    entityCache.values().stream()
+        .filter(value -> !value.getRight())
+        .forEach(value -> pending.add(value.getLeft()));
     for (Pair<T, Boolean> value : entityCache.values()) {
-      if (!entityManager.contains(value.getLeft()) && !value.getRight()) {
-        T e = value.getLeft();
-        if (e.getId() != null && entityManager.find(e.getClass(), e.getId()) != null) {
-          entityManager.merge(e);
-        } else {
-          entityManager.persist(e);
-        }
-      }
+      persistAfterReferences(value.getLeft(), pending);
     }
 
     // Validate constraint
@@ -129,26 +141,74 @@ public class GenericJsonApiImporter<T extends Base> {
     return entity;
   }
 
+  /**
+   * Persists a pending included entity after the pending entities it references through a
+   * many-to-one or an owning one-to-one, so no reference points at a transient row. An entity is
+   * taken out of {@code pending} before its references are visited, which ends a cycle.
+   */
+  private void persistAfterReferences(Base entity, Set<Base> pending) {
+    if (!pending.remove(entity)) {
+      return;
+    }
+    for (Field field : getAllFields(entity.getClass())) {
+      if (isOwningSingleReference(field)
+          && getField(entity, field) instanceof Base referenced
+          && pending.contains(referenced)) {
+        persistAfterReferences(referenced, pending);
+      }
+    }
+    // A reference may have cascaded to this entity (a payload to its detection remediations)
+    if (entityManager.contains(entity)) {
+      return;
+    }
+    if (entity.getId() != null && entityManager.find(entity.getClass(), entity.getId()) != null) {
+      entityManager.merge(entity);
+    } else {
+      entityManager.persist(entity);
+    }
+  }
+
+  private static boolean isOwningSingleReference(Field field) {
+    OneToOne oneToOne = field.getAnnotation(OneToOne.class);
+    return field.isAnnotationPresent(ManyToOne.class)
+        || (oneToOne != null && oneToOne.mappedBy().isEmpty());
+  }
+
   public void handleImportDocument(
       JsonApiDocument<ResourceObject> doc, Map<String, byte[]> extras, String writeTenantId) {
+    handleImportDocument(doc, extras, writeTenantId, ImportTypes.ANY);
+  }
+
+  public void handleImportDocument(
+      JsonApiDocument<ResourceObject> doc,
+      Map<String, byte[]> extras,
+      String writeTenantId,
+      ImportTypes types) {
     if (doc.included() != null) {
       for (Object o : doc.included()) {
-        if (o instanceof ResourceObject ro && "document".equals(ro.type())) {
+        // Parsed from the archive, included resources are maps until converted.
+        ResourceObject ro = (ResourceObject) safeConvert(o, ResourceObject.class);
+        if (ro != null
+            && resolveType(Document.class).equals(ro.type())
+            && types.allowsRelated(ro.type())) {
           Map<String, Object> attrs = ro.attributes();
-          if (attrs != null && attrs.containsKey("document_name")) {
-            String target = String.valueOf(attrs.get("document_name"));
+          // The export keys the extras by document_target.
+          if (attrs != null && attrs.containsKey("document_target")) {
+            String target = String.valueOf(attrs.get("document_target"));
             byte[] fileBytes = extras.get(target);
-            if (fileBytes != null) {
+            if (fileBytes != null && !isContentAddressed(target, fileBytes)) {
+              // The archive is user input: a target that is not the hash of its bytes could
+              // overwrite the object of another document of the tenant.
+              log.warn("Skipping imported document file: target does not match its content");
+            } else if (fileBytes != null) {
               try (InputStream in = new ByteArrayInputStream(fileBytes)) {
                 String contentType = Files.probeContentType(Path.of(target));
-                // Store the object under the resolved write tenant, so it stays co-located with the
-                // document row attributed to the same tenant and a later read resolves it whatever
-                // the ambient TenantContext. A null write tenant keeps the ambient-path upload.
-                if (writeTenantId != null) {
-                  fileService.uploadFile(writeTenantId, target, in, fileBytes.length, contentType);
-                } else {
-                  fileService.uploadFile(target, in, fileBytes.length, contentType);
-                }
+                fileService.uploadFile(
+                    Objects.requireNonNull(writeTenantId, "writeTenantId"),
+                    target,
+                    in,
+                    fileBytes.length,
+                    contentType);
               } catch (Exception e) {
                 throw new RuntimeException(e);
               }
@@ -159,15 +219,23 @@ public class GenericJsonApiImporter<T extends Base> {
     }
   }
 
+  /** Whether {@code target} is the content-addressed name of {@code bytes}: {@code md5.ext}. */
+  private static boolean isContentAddressed(String target, byte[] bytes) {
+    try {
+      String md5 = HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(bytes));
+      return target.startsWith(md5 + ".") && target.indexOf('/') < 0 && target.indexOf('\\') < 0;
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   /**
    * Attributes a reflectively built tenant-scoped entity with no tenant to the resolved write
    * tenant. Only an unset tenant is stamped: an entity whose tenant a {@code sanityCheck} already
    * set (the imported root) or that was loaded from the database is left untouched.
    */
   private void stampTenant(Object entity, String writeTenantId) {
-    if (writeTenantId != null
-        && entity instanceof TenantBase tenantScoped
-        && tenantScoped.getTenant() == null) {
+    if (entity instanceof TenantBase tenantScoped && tenantScoped.getTenant() == null) {
       tenantScoped.setTenant(new Tenant(writeTenantId));
     }
   }
@@ -212,6 +280,7 @@ public class GenericJsonApiImporter<T extends Base> {
    *     (e.g. skip a DetectionRemediation if its Collector is not installed).
    * @param writeTenantId the tenant the import writes into; a relationship id that is not in the
    *     bundle is bound only to a row of that tenant
+   * @param types the resource types the import may build
    * @return the resolved or newly created entity, or {@code null} if the resource is null
    * @throws IllegalArgumentException if {@code ifExistsOnly} is true and the entity is not found
    */
@@ -223,7 +292,8 @@ public class GenericJsonApiImporter<T extends Base> {
       IncludeOptions includeOptions,
       boolean rootEntity,
       boolean ifExistsOnly,
-      String writeTenantId) {
+      String writeTenantId,
+      ImportTypes types) {
     // Sanity check
     if (resource == null) {
       return null;
@@ -253,13 +323,15 @@ public class GenericJsonApiImporter<T extends Base> {
               .toList();
 
       if (!businessIdFields.isEmpty()) {
+        String tenantClause = writeTenantClause(clazz);
         String jpql =
             "SELECT e FROM "
                 + clazz.getSimpleName()
                 + " e WHERE "
                 + businessIdFields.stream()
                     .map(f -> "e." + f.getName() + " = :" + f.getName())
-                    .collect(Collectors.joining(" AND "));
+                    .collect(Collectors.joining(" AND "))
+                + tenantClause;
 
         TypedQuery<T> query = entityManager.createQuery(jpql, clazz);
 
@@ -267,6 +339,9 @@ public class GenericJsonApiImporter<T extends Base> {
           JsonProperty annotation = field.getAnnotation(JsonProperty.class);
           Object value = resource.attributes().get(annotation.value());
           query.setParameter(field.getName(), value);
+        }
+        if (!tenantClause.isEmpty()) {
+          query.setParameter("writeTenantId", writeTenantId);
         }
         List<T> results = query.getResultList();
         if (!results.isEmpty()) {
@@ -304,7 +379,8 @@ public class GenericJsonApiImporter<T extends Base> {
         entityCache,
         entitiesNeedingRemapping,
         includeOptions,
-        writeTenantId);
+        writeTenantId,
+        types);
 
     return entity;
   }
@@ -338,7 +414,8 @@ public class GenericJsonApiImporter<T extends Base> {
       Map<String, Pair<T, Boolean>> entityCache,
       List<CanRemapWeakRelationships> entitiesNeedingRemapping,
       IncludeOptions includeOptions,
-      String writeTenantId) {
+      String writeTenantId,
+      ImportTypes types) {
     if (entity == null || rels == null || rels.isEmpty()) {
       return;
     }
@@ -372,7 +449,8 @@ public class GenericJsonApiImporter<T extends Base> {
                     entitiesNeedingRemapping,
                     includeOptions,
                     ifExistsOnly,
-                    writeTenantId);
+                    writeTenantId,
+                    types);
             if (child != null) {
               target.add(child);
               setInverseRelation(child, entity);
@@ -402,7 +480,8 @@ public class GenericJsonApiImporter<T extends Base> {
                     entitiesNeedingRemapping,
                     includeOptions,
                     ifExistsOnly,
-                    writeTenantId)
+                    writeTenantId,
+                    types)
                 : null;
         setField(entity, f, child);
         if (child != null) {
@@ -433,7 +512,8 @@ public class GenericJsonApiImporter<T extends Base> {
       List<CanRemapWeakRelationships> entitiesNeedingRemapping,
       IncludeOptions includeOptions,
       boolean ifExistsOnly,
-      String writeTenantId) {
+      String writeTenantId,
+      ImportTypes types) {
     if (resourceIdentifier == null) {
       return null;
     }
@@ -441,8 +521,15 @@ public class GenericJsonApiImporter<T extends Base> {
     String id = resourceIdentifier.id();
     String type = resourceIdentifier.type();
 
-    // Available in the bundle
     ResourceObject included = includedMap.get(id);
+    // A side-loaded resource is built with its own type, which may differ from the reference's.
+    String builtType = included != null ? included.type() : type;
+    if (!types.allowsRelated(builtType)) {
+      log.warn("Skipping resource of type '{}' (id='{}'): outside the import", builtType, id);
+      return null;
+    }
+
+    // Available in the bundle
     if (included != null) {
       return buildEntity(
           included,
@@ -452,7 +539,8 @@ public class GenericJsonApiImporter<T extends Base> {
           includeOptions,
           false,
           ifExistsOnly,
-          writeTenantId);
+          writeTenantId,
+          types);
     }
 
     // Not present in the bundle: a reference to a row of the target instance
@@ -466,10 +554,30 @@ public class GenericJsonApiImporter<T extends Base> {
     if (!hasText(id)) {
       return null;
     }
+    // A child row belongs to its parent row: it binds only when the bundle includes it.
     if (!isTenantScoped(clazz)) {
-      return entityManager.getReference(clazz, id);
+      log.warn("Skipping reference to a '{}' resource that is not in the bundle", type);
+      return null;
     }
     return existingRowOfWriteTenant(clazz, id, type, ifExistsOnly, writeTenantId);
+  }
+
+  /**
+   * A row found by its business key belongs to the write tenant. A dual-scope row of the platform
+   * (no tenant) is shared and also matches, after the rows of the tenant.
+   */
+  private static String writeTenantClause(Class<?> clazz) {
+    if (TenantBase.class.isAssignableFrom(clazz)) {
+      return " AND e.tenant.id = :writeTenantId";
+    }
+    if (DualScopeBase.class.isAssignableFrom(clazz)) {
+      return " AND (e.tenant.id = :writeTenantId OR e.tenant IS NULL)"
+          + " ORDER BY CASE WHEN e.tenant IS NULL THEN 1 ELSE 0 END";
+    }
+    if (TenantIdBase.class.isAssignableFrom(clazz)) {
+      return " AND e.tenantId = :writeTenantId";
+    }
+    return "";
   }
 
   private static boolean isTenantScoped(Class<?> clazz) {

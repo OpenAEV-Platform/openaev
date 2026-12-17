@@ -21,10 +21,9 @@ import io.openaev.api.threat_arsenal.dto.PayloadDraftRenameInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionUpdateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalRejectInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
-import io.openaev.notification.content.ContentNotificationEvents.PayloadApprovalChanged;
+import io.openaev.service.payload_approval.PayloadApprovalChanged;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -51,6 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 @DisplayName("Threat Arsenal payload drafts")
 class ThreatArsenalDraftApiTest extends IntegrationTest {
 
+  @Autowired private BuiltinConnectorRegistration builtinConnectorRegistration;
   @Autowired private MockMvc mvc;
   @Autowired private ApplicationEvents applicationEvents;
   @Autowired private ObjectMapper mapper;
@@ -67,7 +67,8 @@ class ThreatArsenalDraftApiTest extends IntegrationTest {
 
   @BeforeEach
   void beforeEach() throws Exception {
-    openaevInjectorIntegrationFactory.registerConnectorForTenant(TenantContext.getCurrentTenant());
+    builtinConnectorRegistration.register(
+        openaevInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     domainComposer.reset();
     injectorContractComposer.reset();
     tenantRepository.addUserToTenant(testUserHolder.get().getId(), Tenant.DEFAULT_TENANT_UUID);

@@ -17,6 +17,7 @@ import useDataLoader from '../../../utils/hooks/useDataLoader';
 import limitConcurrency from '../../../utils/limitConcurrency';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import { CustomDashboardContext, type CustomDashboardContextType, type WidgetResultsConf } from '../workspaces/custom_dashboards/CustomDashboardContext';
 import CustomDashboardReactLayout from '../workspaces/custom_dashboards/CustomDashboardReactLayout';
 import { getTimeRangeItems } from '../workspaces/custom_dashboards/widgets/configuration/common/TimeRangeUtils';
@@ -47,16 +48,15 @@ const DefaultHomeDashboard = () => {
   const { t, locale } = useFormatter();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-
-  // Connected security platforms power the orbiting nodes in the command center. Reading them
-  // needs "Access security platforms": without it the command center shows none.
   const ability = useAbility();
-  const canReadSecurityPlatforms = ability.can(ACTIONS.ACCESS, SUBJECTS.SECURITY_PLATFORMS);
+
+  // Connected security platforms power the orbiting nodes in the command center.
+  const canAccessSecurityPlatforms = ability.can(ACTIONS.ACCESS, SUBJECTS.SECURITY_PLATFORMS);
   useDataLoader(() => {
-    if (canReadSecurityPlatforms) {
+    if (canAccessSecurityPlatforms) {
       dispatch(fetchSecurityPlatforms());
     }
-  });
+  }, [canAccessSecurityPlatforms]);
 
   const [timeRange, setTimeRange] = useLocalStorage<DefaultTimeRange>('default-home-dashboard-time-range', 'LAST_QUARTER');
   const [refreshCount, setRefreshCount] = useState(0);
@@ -110,7 +110,11 @@ const DefaultHomeDashboard = () => {
   // context value and refetches all ~20 widgets (same rule as DefaultHomeResults).
   // `locale` is the stable signal that t's output actually changed, so a runtime
   // language switch still recomputes the titles (one refetch, but only then).
-  const widgets = useMemo(() => buildDefaultHomeWidgets(timeRange, t, humanResponsePresent === true), [timeRange, locale, humanResponsePresent]);
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
+  const widgets = useMemo(
+    () => buildDefaultHomeWidgets(timeRange, t, humanResponsePresent === true, isLoggingEnabled),
+    [timeRange, locale, humanResponsePresent, isLoggingEnabled],
+  );
 
   const widgetById = useMemo(() => {
     const map = new Map<string, Widget>();
@@ -280,7 +284,7 @@ const DefaultHomeDashboard = () => {
               <Loader variant="inElement" />
             </div>
           )
-        : <CustomDashboardReactLayout key={`default-grid-hr-${humanResponsePresent}`} readOnly />}
+        : <CustomDashboardReactLayout key={`default-grid-hr-${humanResponsePresent}-logging-${isLoggingEnabled}`} readOnly />}
     </CustomDashboardContext.Provider>
   );
 };

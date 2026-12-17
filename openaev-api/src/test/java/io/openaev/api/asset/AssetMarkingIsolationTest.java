@@ -13,11 +13,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.utils.fixtures.EndpointFixture;
@@ -101,7 +101,7 @@ class AssetMarkingIsolationTest extends IntegrationTest {
     endpointComposer.reset();
     markingDefinitionComposer.reset();
 
-    tenantId = TenantContext.getCurrentTenant();
+    tenantId = Tenant.DEFAULT_TENANT_UUID;
     User user = testUserHolder.get();
     userId = user.getId();
     tenantRepository.addUserToTenant(userId, tenantId);
@@ -132,6 +132,40 @@ class AssetMarkingIsolationTest extends IntegrationTest {
     mark(greenOnly, tlpGreen);
     mark(redOnly, tlpRed);
     mark(greenAndPapRed, tlpGreen, papRed);
+  }
+
+  @Nested
+  @DisplayName("with rights that used to skip markings, and only TLP:GREEN")
+  class RightsDoNotWiden {
+
+    @BeforeEach
+    void grantGreen() {
+      grant(tlpGreen);
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_ASSETS, Capability.BYPASS})
+    @DisplayName("given a BYPASS user, should hide RED")
+    void given_bypassUser_should_hideRed() throws Exception {
+      // -- ACT --
+      List<String> visible = searchEndpointIds();
+
+      // -- ASSERT --
+      assertTrue(visible.contains(greenOnly.getId()), "GREEN endpoint must be visible");
+      assertFalse(visible.contains(redOnly.getId()), "RED endpoint must be hidden");
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given an admin who is not the first admin, should hide RED")
+    void given_otherAdmin_should_hideRed() throws Exception {
+      // -- ACT --
+      List<String> visible = searchEndpointIds();
+
+      // -- ASSERT --
+      assertTrue(visible.contains(greenOnly.getId()), "GREEN endpoint must be visible");
+      assertFalse(visible.contains(redOnly.getId()), "RED endpoint must be hidden");
+    }
   }
 
   @Nested

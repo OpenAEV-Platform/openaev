@@ -17,9 +17,15 @@ import {
   type Variable,
 } from '../../../../../utils/api-types';
 import { type ContractElement, type EnhancedContractElement, type InjectorContractConverted } from '../../../../../utils/api-types-custom';
+import {
+  EXECUTION_THRESHOLD_MAX,
+  EXECUTION_THRESHOLD_MIN,
+  isValidExecutionThresholdMinutes,
+  parseExecutionThresholdMinutes,
+} from '../../../../../utils/executionThreshold';
 import { splitDuration } from '../../../../../utils/Time';
 import { PermissionsContext } from '../../Context';
-import { getValidatingRule, isInjectContentType, isRequiredField, isVisibleField } from '../utils';
+import { getValidatingRule, isInjectContentType, isRequiredField, isVisibleField, normalizeSingleSelectValue } from '../utils';
 import InjectContentForm from './InjectContentForm';
 import InjectFormSection from './InjectFormSection';
 import InjectInjectorSelector from './InjectInjectorSelector';
@@ -56,10 +62,12 @@ type FieldValue = string | number | boolean | string[] | AttackPattern[] | objec
   type?: string;
 }[];
 
-type InjectInputForm = Omit<InjectInput, 'inject_depends_duration'> & {
+type InjectInputForm = Omit<InjectInput, 'inject_depends_duration' | 'inject_execution_threshold_minutes'> & {
   inject_depends_duration_days?: string;
   inject_depends_duration_hours?: string;
   inject_depends_duration_minutes?: string;
+  // Typed as text by the number field; empty means "use the contract default, then the platform setting".
+  inject_execution_threshold_minutes?: string | number | null;
 };
 
 interface Props {
@@ -113,8 +121,12 @@ const InjectForm = ({
     'expectations',
   ];
 
-  const getInitialValues = (): Record<string, FieldValue> => {
+  // From the inject, or from what was typed: then only the contract's own arguments are kept.
+  const getInitialValues = (typed?: InjectInputForm): Record<string, FieldValue> => {
     const duration = splitDuration(defaultInject?.inject_depends_duration || 0);
+    const contractKeys = new Set(injectorContractContent?.fields.map(field => field.key));
+    const typedContent = Object.entries((typed?.inject_content ?? {}) as Record<string, FieldValue>)
+      .filter(([key]) => !injectorContractContent || contractKeys.has(key));
     const initialValues = {
       ...defaultInject,
       inject_content: (defaultInject?.inject_content ?? {}) as Record<string, FieldValue>,
@@ -122,9 +134,14 @@ const InjectForm = ({
       inject_depends_duration_days: duration.days,
       inject_depends_duration_hours: duration.hours,
       inject_depends_duration_minutes: duration.minutes,
+      inject_execution_threshold_minutes: defaultInject?.inject_execution_threshold_minutes ?? '',
       inject_all_teams: defaultInject?.inject_all_teams ?? false,
       inject_teams: defaultInject?.inject_teams ?? [],
       inject_injector: (defaultInject as Inject)?.inject_injector ?? (Object.keys(injectorNames).length > 0 ? Object.keys(injectorNames)[0] : ''),
+      ...(typed && {
+        ...(typed as Record<string, FieldValue>),
+        inject_content: Object.fromEntries(typedContent),
+      }),
     };
 
     // Enrich initialValues with default contract value
@@ -132,6 +149,9 @@ const InjectForm = ({
       injectorContractContent.fields
         .filter(f => !notDynamicFields.includes(f.key) && isInjectContentType(f.type))
         .forEach((field: ContractElement) => {
+          if (field.key in initialValues.inject_content) {
+            initialValues.inject_content[field.key] = normalizeSingleSelectValue(field, initialValues.inject_content[field.key]) as FieldValue;
+          }
           if (!initialValues.inject_content[field.key]) {
             initialValues.inject_content = {
               ...initialValues.inject_content,
@@ -182,6 +202,8 @@ const InjectForm = ({
     inject_depends_duration_days: z.string().min(1, { message: t('This field is required.') }).optional(),
     inject_depends_duration_hours: z.string().min(1, { message: t('This field is required.') }).optional(),
     inject_depends_duration_minutes: z.string().min(1, { message: t('This field is required.') }).optional(),
+    inject_execution_threshold_minutes: z.union([z.string(), z.number(), z.null()]).optional()
+      .refine(isValidExecutionThresholdMinutes, { message: t('The value must be between 1 and 1440') }),
   };
 
   const methods = useForm<InjectInputForm>({
@@ -249,35 +271,6 @@ const InjectForm = ({
 
   const { handleSubmit, reset, subscribe, getValues, setError, clearErrors, trigger, watch, formState: { isSubmitting } } = methods;
 
-  // Another version of the same payload: the values typed so far are kept, key by key.
-  const keepTypedValues = (initialValues: Record<string, FieldValue>) => {
-    const typed = getValues() as unknown as Record<string, FieldValue>;
-    if (!typed?.inject_injector_contract) {
-      return initialValues;
-    }
-    const keys = new Set(injectorContractContent?.fields.map(field => field.key) ?? []);
-    const content = { ...(initialValues.inject_content as Record<string, FieldValue>) };
-    Object.entries((typed.inject_content ?? {}) as Record<string, FieldValue>).forEach(([key, value]) => {
-      if (keys.has(key) && value !== undefined && value !== '') {
-        content[key] = value;
-      }
-    });
-    return {
-      ...initialValues,
-      inject_title: typed.inject_title ?? initialValues.inject_title,
-      inject_description: typed.inject_description ?? initialValues.inject_description,
-      inject_tags: typed.inject_tags ?? initialValues.inject_tags,
-      inject_teams: typed.inject_teams ?? initialValues.inject_teams,
-      inject_all_teams: typed.inject_all_teams ?? initialValues.inject_all_teams,
-      inject_assets: typed.inject_assets ?? initialValues.inject_assets,
-      inject_asset_groups: typed.inject_asset_groups ?? initialValues.inject_asset_groups,
-      inject_depends_duration_days: typed.inject_depends_duration_days ?? initialValues.inject_depends_duration_days,
-      inject_depends_duration_hours: typed.inject_depends_duration_hours ?? initialValues.inject_depends_duration_hours,
-      inject_depends_duration_minutes: typed.inject_depends_duration_minutes ?? initialValues.inject_depends_duration_minutes,
-      inject_content: content,
-    };
-  };
-
   // Notify parent when the selected injector changes
   const selectedInjectorId = watch('inject_injector');
   useEffect(() => {
@@ -290,6 +283,10 @@ const InjectForm = ({
     // we cannot save, even in draft, without title
     if (!data.inject_title?.length) {
       setError('inject_title', { message: t('This field is required.') });
+      return;
+    }
+    if (!isValidExecutionThresholdMinutes(data.inject_execution_threshold_minutes)) {
+      setError('inject_execution_threshold_minutes', { message: t('The value must be between 1 and 1440') });
       return;
     }
     if (injectorContractContent) {
@@ -309,6 +306,8 @@ const InjectForm = ({
         inject_secret_references: data.inject_secret_references,
         inject_documents: data.inject_documents,
         inject_depends_duration,
+        // Empty = no override: the contract default, then the platform setting, applies.
+        inject_execution_threshold_minutes: parseExecutionThresholdMinutes(data.inject_execution_threshold_minutes) ?? undefined,
         inject_depends_on: data.inject_depends_on ? data.inject_depends_on : [],
         // Preserve the activation state: the backend input defaults inject_enabled to true, so
         // omitting it would silently re-enable a disabled inject on every update.
@@ -481,29 +480,12 @@ const InjectForm = ({
     }
   }, [injectorContractContent]);
 
-  // Update mode:
-  // In update mode, we want to initialize the form with the current inject values,
-  // but we do NOT want to reset again if injectorContractContent changes later,
-  // otherwise user edits would be lost.
+  // The first contract fills the form from the inject; another one (a version, or on creation the chosen contract) keeps what was typed.
   useEffect(() => {
-    if (!isCreation) {
-      const initialValues = getInitialValues();
-      reset(initialValues);
-      setDefaultValues(initialValues);
-    }
-  }, []);
-
-  // Create mode:
-  // In create mode, when the user selects a new contract, we need to reset
-  // the form with the new default values provided by this contract.
-  // This ensures the form is pre-filled according to the selected contract.
-  useEffect(() => {
-    if (isCreation) {
-      const initialValues = keepTypedValues(getInitialValues());
-      reset(initialValues);
-      setDefaultValues(initialValues);
-    }
-  }, [injectorContractContent, isCreation]);
+    const values = getInitialValues(Object.keys(defaultValues).length > 0 ? getValues() : undefined);
+    reset(values);
+    setDefaultValues(values);
+  }, [injectorContractContent]);
 
   if (Object.keys(defaultValues).length === 0) {
     return <Loader variant="inElement" />;
@@ -540,6 +522,25 @@ const InjectForm = ({
               <TextFieldController name="inject_depends_duration_hours" label={t('Hours')} type="number" disabled={permissions.readOnly || disabled} />
               <TextFieldController name="inject_depends_duration_minutes" label={t('Minutes')} type="number" disabled={permissions.readOnly || disabled} />
             </div>
+          </InjectFormSection>
+        )}
+
+        {!isAtomic && (
+          <InjectFormSection
+            title={t('Execution')}
+            helper={t('Time this inject waits for its result before it ends in error, from 1 to 1440 minutes. Example: 60 for an Nmap scan of more than 100 hosts.')}
+          >
+            <TextFieldController
+              name="inject_execution_threshold_minutes"
+              label={t('Execution threshold (minutes)')}
+              type="number"
+              min={EXECUTION_THRESHOLD_MIN}
+              max={EXECUTION_THRESHOLD_MAX}
+              step={1}
+              placeholder={t('Default')}
+              helperText={t('Leave empty to use the injector contract default, then the platform setting.')}
+              disabled={isSubmitting || disabled || permissions.readOnly}
+            />
           </InjectFormSection>
         )}
 

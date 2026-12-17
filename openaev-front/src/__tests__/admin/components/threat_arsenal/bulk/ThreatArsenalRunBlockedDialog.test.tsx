@@ -17,6 +17,7 @@ const blocked: ThreatArsenalAction[] = [{
   action_attack_patterns_ids: [],
   action_domains_ids: [],
   action_labels: { en: 'Never approved action' },
+  action_grant_resource_id: 'new',
 }];
 
 describe('ThreatArsenalRunBlockedDialog', () => {

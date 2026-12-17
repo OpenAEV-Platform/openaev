@@ -15,7 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
  * scope, set from the request and never from the isAdmin flag, is what isolates a non-admin too.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=executors")
 @WithMockUser(isAdmin = false)
 @DisplayName("executors isolation holds for a non-admin spanning two tenants")
 class ExecutorNonAdminIsolationTest extends IntegrationTest {

@@ -13,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.Capability;
+import io.openaev.database.model.Filters;
 import io.openaev.database.model.NotificationTrigger;
 import io.openaev.database.model.NotificationTriggerEventType;
 import io.openaev.database.model.NotificationTriggerPeriod;
@@ -24,6 +26,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.NotificationTriggerRepository;
 import io.openaev.database.repository.NotifierRepository;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.notification.NotifierService;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.UserFixture;
@@ -55,20 +58,26 @@ public class NotificationTriggerApiTest extends IntegrationTest {
   @Autowired private NotifierService notifierService;
   @Autowired private NotifierRepository notifierRepository;
   @Autowired private UserRepository userRepository;
+  @Autowired private TenantScopedJobRunner tenantScopedJobRunner;
 
   @AfterEach
   void afterEach() {
     notificationTriggerRepository.deleteAll();
   }
 
-  // Explicit tenant rather than TenantContext: notifiers is v2-active, so the built-ins are
-  // provisioned and read for a named tenant, not for whatever the thread-local happens to hold.
+  // Explicit tenant: notifiers is v2-active, so the built-ins are provisioned and read for a named
+  // tenant, inside that tenant's scope. The test method itself holds no transaction, so a read
+  // outside the runner would see no row.
   private String uiNotifierId() {
-    notifierService.ensureBuiltInNotifiers(Tenant.DEFAULT_TENANT_UUID);
-    return notifierRepository
-        .findFirstByTenantIdAndTypeAndBuiltInTrue(Tenant.DEFAULT_TENANT_UUID, NotifierType.UI)
-        .orElseThrow()
-        .getId();
+    return tenantScopedJobRunner.supplyInTenant(
+        Tenant.DEFAULT_TENANT_UUID,
+        () -> {
+          notifierService.ensureBuiltInNotifiers(Tenant.DEFAULT_TENANT_UUID);
+          return notifierRepository
+              .findFirstByTenantIdAndTypeAndBuiltInTrue(Tenant.DEFAULT_TENANT_UUID, NotifierType.UI)
+              .orElseThrow()
+              .getId();
+        });
   }
 
   @Test
@@ -129,11 +138,16 @@ public class NotificationTriggerApiTest extends IntegrationTest {
     assertFalse(notificationTriggerRepository.findById(triggerId).isPresent());
   }
 
-  private ResultActions createLiveTrigger(
+  private ResultActions createLive(
+      ResourceType resourceType, NotificationTriggerEventType eventType) throws Exception {
+    return createLive(resourceType, List.of(eventType));
+  }
+
+  private ResultActions createLive(
       ResourceType resourceType, List<NotificationTriggerEventType> eventTypes) throws Exception {
     NotificationTriggerInput input =
         NotificationTriggerInput.builder()
-            .name("Approval trigger")
+            .name("Event watcher")
             .type(NotificationTriggerType.LIVE)
             .resourceType(resourceType)
             .eventTypes(eventTypes)
@@ -153,7 +167,7 @@ public class NotificationTriggerApiTest extends IntegrationTest {
       "given a payload trigger on pending approval and rejected, should accept it like revoked")
   void given_payloadApprovalEvents_should_acceptTrigger() throws Exception {
     // Act / Assert
-    createLiveTrigger(
+    createLive(
             ResourceType.PAYLOAD,
             List.of(
                 NotificationTriggerEventType.REVOKED,
@@ -169,7 +183,7 @@ public class NotificationTriggerApiTest extends IntegrationTest {
           + " it like payload revoked")
   void given_scenarioApprovalEvents_should_acceptTrigger() throws Exception {
     // Act / Assert
-    createLiveTrigger(
+    createLive(
             ResourceType.SCENARIO,
             List.of(
                 NotificationTriggerEventType.PAYLOAD_REVOKED,
@@ -183,9 +197,9 @@ public class NotificationTriggerApiTest extends IntegrationTest {
   @DisplayName("given approved or superseded, should refuse the trigger: they are no longer sent")
   void given_retiredApprovalEvents_should_refuseTrigger() throws Exception {
     // Act / Assert
-    createLiveTrigger(ResourceType.PAYLOAD, List.of(NotificationTriggerEventType.APPROVED))
+    createLive(ResourceType.PAYLOAD, NotificationTriggerEventType.APPROVED)
         .andExpect(status().is4xxClientError());
-    createLiveTrigger(ResourceType.PAYLOAD, List.of(NotificationTriggerEventType.SUPERSEDED))
+    createLive(ResourceType.PAYLOAD, NotificationTriggerEventType.SUPERSEDED)
         .andExpect(status().is4xxClientError());
   }
 
@@ -194,7 +208,69 @@ public class NotificationTriggerApiTest extends IntegrationTest {
   @DisplayName("given a scenario approval event on a payload trigger, should refuse it")
   void given_scenarioEventOnPayloadTrigger_should_refuseTrigger() throws Exception {
     // Act / Assert
-    createLiveTrigger(ResourceType.PAYLOAD, List.of(NotificationTriggerEventType.PAYLOAD_REJECTED))
+    createLive(ResourceType.PAYLOAD, NotificationTriggerEventType.PAYLOAD_REJECTED)
+        .andExpect(status().is4xxClientError());
+  }
+
+  @Test
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  @DisplayName("A finding trigger sent with the former filter keys is stored with the current ones")
+  void given_formerFindingFilterKeys_should_storeTheCurrentKeys() throws Exception {
+    // Arrange
+    NotificationTriggerInput input =
+        NotificationTriggerInput.builder()
+            .name("Finding watcher")
+            .type(NotificationTriggerType.LIVE)
+            .resourceType(ResourceType.FINDING)
+            .eventTypes(List.of(NotificationTriggerEventType.CREATE))
+            .filters(
+                Filters.FilterGroup.builder()
+                    .mode(Filters.FilterMode.and)
+                    .filters(
+                        List.of(
+                            Filters.Filter.builder()
+                                .key("finding_assets")
+                                .mode(Filters.FilterMode.or)
+                                .operator(Filters.FilterOperator.eq)
+                                .values(List.of("asset-id"))
+                                .build(),
+                            Filters.Filter.builder()
+                                .key("finding_users")
+                                .mode(Filters.FilterMode.or)
+                                .operator(Filters.FilterOperator.eq)
+                                .values(List.of("user-id"))
+                                .build()))
+                    .build())
+            .notifierIds(List.of(uiNotifierId()))
+            .build();
+
+    // Act
+    String created =
+        mvc.perform(
+                post(NOTIFICATION_TRIGGER_URI)
+                    .content(asJsonString(input))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .with(csrf()))
+            .andExpect(status().is2xxSuccessful())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    // Assert
+    assertEquals(
+        List.of("finding_asset", "finding_user"),
+        JsonPath.read(created, "$.notification_trigger_filters.filters[*].key"));
+  }
+
+  @Test
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+  @DisplayName("An event limited to a resource is accepted on it only")
+  void given_eventLimitedToResource_should_beAcceptedOnItOnly() throws Exception {
+    // Act & Assert
+    createLive(ResourceType.CATALOG_SYNC, NotificationTriggerEventType.SYNC_BLOCKED)
+        .andExpect(status().is2xxSuccessful());
+    createLive(ResourceType.SCENARIO, NotificationTriggerEventType.SYNC_BLOCKED)
         .andExpect(status().is4xxClientError());
   }
 
@@ -319,7 +395,7 @@ public class NotificationTriggerApiTest extends IntegrationTest {
     otherTrigger.setWatchedResourceType(ResourceType.SCENARIO);
     otherTrigger.setEventTypes(List.of(NotificationTriggerEventType.CREATE));
     otherTrigger.setOwner(otherUser);
-    // Attributed explicitly: TenantBaseListener no longer stamps notification_triggers, and the
+    // Attributed explicitly: nothing stamps notification_triggers, and the
     // mock user of this test belongs to the default tenant (autoJoinDefaultTenant).
     otherTrigger.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     String otherTriggerId = notificationTriggerRepository.save(otherTrigger).getId();
@@ -366,5 +442,33 @@ public class NotificationTriggerApiTest extends IntegrationTest {
                 .accept(MediaType.APPLICATION_JSON)
                 .with(csrf()))
         .andExpect(status().is4xxClientError());
+  }
+
+  @Test
+  @WithMockUser(autoJoinDefaultTenant = true)
+  @DisplayName("A user with no access to findings cannot watch findings")
+  void restrictedUserCannotWatchATypeItCannotSearch() throws Exception {
+    createLive(ResourceType.FINDING, NotificationTriggerEventType.CREATE)
+        .andExpect(status().isForbidden());
+    assertEquals(0, notificationTriggerRepository.count());
+  }
+
+  @Test
+  @WithMockUser(
+      withCapabilities = {Capability.ACCESS_FINDINGS},
+      autoJoinDefaultTenant = true)
+  @DisplayName("A user who can search findings can watch findings")
+  void userWithSearchCanWatchTheType() throws Exception {
+    createLive(ResourceType.FINDING, NotificationTriggerEventType.CREATE)
+        .andExpect(status().is2xxSuccessful());
+  }
+
+  @Test
+  @WithMockUser(autoJoinDefaultTenant = true)
+  @DisplayName(
+      "A restricted user can watch scenarios: what it receives is filtered per scenario it reads")
+  void restrictedUserCanWatchAGrantManagedType() throws Exception {
+    createLive(ResourceType.SCENARIO, NotificationTriggerEventType.CREATE)
+        .andExpect(status().is2xxSuccessful());
   }
 }

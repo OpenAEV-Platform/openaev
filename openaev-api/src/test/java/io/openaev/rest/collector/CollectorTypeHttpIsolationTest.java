@@ -7,19 +7,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.rest.collector.form.CollectorCreateInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
  * rows, one per tenant, never a shared or cross-tenant one.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=collector_types")
 @WithMockUser(isAdmin = true)
 @DisplayName("collector_types write isolation through the real HTTP endpoint, both routes")
 class CollectorTypeHttpIsolationTest extends IntegrationTest {
@@ -50,11 +46,6 @@ class CollectorTypeHttpIsolationTest extends IntegrationTest {
   void seedTwoTenants() throws Exception {
     tenantA = tenantHelper.createTenantWithCurrentUser("collector-type-iso-a").getId();
     tenantB = tenantHelper.createTenantWithCurrentUser("collector-type-iso-b").getId();
-  }
-
-  @AfterEach
-  void clearAmbientTenant() {
-    TenantContext.clearCurrentTenant();
   }
 
   private MockMultipartFile inputPart(CollectorCreateInput input) {
@@ -100,7 +91,6 @@ class CollectorTypeHttpIsolationTest extends IntegrationTest {
       "via the X-Tenant-Ids header: registering a collector attributes its collector_types row"
           + " to the header tenant")
   void createViaHeaderAttributesCollectorTypeToHeaderTenant() throws Exception {
-    TenantContext.clearCurrentTenant();
     String typeName = "openaev_iso_header_" + System.currentTimeMillis();
 
     CollectorCreateInput input = new CollectorCreateInput();

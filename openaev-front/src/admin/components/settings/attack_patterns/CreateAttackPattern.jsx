@@ -1,5 +1,4 @@
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 
@@ -24,13 +23,14 @@ class CreateAttackPatternComponent extends Component {
   }
 
   onSubmit(data) {
-    const inputValues = R.pipe(
-      R.assoc('attack_pattern_kill_chain_phases', R.pluck('id', data.attack_pattern_kill_chain_phases)),
-    )(data);
+    const inputValues = {
+      ...data,
+      attack_pattern_kill_chain_phases: data.attack_pattern_kill_chain_phases.map(item => item.id),
+    };
     return this.props
       .addAttackPattern(inputValues)
       .then((result) => {
-        if (this.props.onCreate) {
+        if (result.result && this.props.onCreate) {
           const attackPatternCreated = result.entities.attackpatterns[result.result];
           this.props.onCreate(attackPatternCreated);
         }
@@ -67,9 +67,6 @@ CreateAttackPatternComponent.propTypes = {
   onCreate: PropTypes.func,
 };
 
-const CreateAttackPattern = R.compose(
-  connect(null, { addAttackPattern }),
-  inject18n,
-)(CreateAttackPatternComponent);
+const CreateAttackPattern = connect(null, { addAttackPattern })(inject18n(CreateAttackPatternComponent));
 
 export default CreateAttackPattern;

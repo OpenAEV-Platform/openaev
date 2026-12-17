@@ -14,10 +14,6 @@ import java.util.Set;
  */
 public interface RawScenario {
 
-  String getScenario_author_user();
-
-  String getScenario_author_organization();
-
   /**
    * Returns the unique identifier of the scenario.
    *
@@ -87,13 +83,6 @@ public interface RawScenario {
    * @return {@code true} if the lessons learned module is enabled, {@code false} otherwise
    */
   boolean getScenario_lessons_enabled();
-
-  /**
-   * Returns the email address used as the sender for scenario communications.
-   *
-   * @return the "from" email address
-   */
-  String getScenario_mail_from();
 
   /**
    * Returns the sender display name for scenario communications.
@@ -232,20 +221,24 @@ public interface RawScenario {
   Long getScenario_all_users_number();
 
   /**
-   * Returns the workflow ID associated with this scenario, if any.
-   *
-   * @return the workflow ID, or {@code null} if no workflow is linked
-   */
-  String getScenario_workflow_id();
-
-  /**
    * Returns whether this scenario is an autonomous (AI-driven) attack-path scenario.
    *
    * @return {@code true} if the scenario is autonomous
    */
   boolean getScenario_autonomous();
 
-  String getScenario_catalog_id();
+  /**
+   * ID of the user who last configured this scenario's recurrence (see {@code
+   * Scenario.scheduledBy}), or {@code null} if never stamped; the sibling getters below project
+   * that same user's name/email.
+   */
+  String getScenario_scheduled_by();
 
-  String getScenario_version();
+  String getScenario_scheduled_by_firstname();
+
+  String getScenario_scheduled_by_lastname();
+
+  String getScenario_scheduled_by_email();
+
+  String getScenario_catalog_version();
 }

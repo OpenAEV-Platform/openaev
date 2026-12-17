@@ -3,7 +3,6 @@ package io.openaev.rest.inject.service;
 import static io.openaev.utils.ExecutionTraceUtils.agentTraces;
 import static io.openaev.utils.ExecutionTraceUtils.completeTraces;
 import static io.openaev.utils.ExecutionTraceUtils.convertExecutionAction;
-import static io.openaev.utils.ExecutionTraceUtils.isAgentTrace;
 import static org.springframework.util.StringUtils.hasText;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,11 +23,12 @@ import io.openaev.database.repository.AgentRepository;
 import io.openaev.database.repository.InjectAuthorisationRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectStatusRepository;
+import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionInput;
 import io.openaev.rest.inject.form.InjectUpdateStatusInput;
-import io.openaev.service.payload.PayloadExecutionSnapshotService;
+import io.openaev.service.finding.FindingRetestSettlement;
 import io.openaev.utils.ExecutionTraceUtils;
 import io.openaev.utils.InjectStatusUtils;
 import io.openaev.utils.InjectUtils;
@@ -36,9 +36,11 @@ import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,7 +58,6 @@ public class InjectStatusService {
   private final AgentRepository agentRepository;
   private final InjectAgentResolverService injectAgentResolverService;
   private final InjectUtils injectUtils;
-  private final PayloadExecutionSnapshotService payloadExecutionSnapshotService;
   private final InjectAuthorisationRepository injectAuthorisationRepository;
   private final InjectStatusRepository injectStatusRepository;
   private final ExecutionTraceRepositoryHelper executionTraceRepositoryHelper;
@@ -65,6 +66,7 @@ public class InjectStatusService {
   private final ObjectMapper mapper;
 
   private final EntityManager entityManager;
+  private final FindingRetestSettlement findingRetestSettlement;
 
   private static final String NO_STATUS = "NONE";
   static final String LATE_REPORT_SUFFIX = "It reported later, see the next traces.";
@@ -99,14 +101,21 @@ public class InjectStatusService {
     return this.injectStatusRepository.findByInjectId(injectId);
   }
 
+  /**
+   * @throws BadRequestException for {@link ExecutionStatus#NOT_VISIBLE}, a value shown to a reader
+   *     and never stored
+   */
   @Transactional(rollbackFor = Exception.class)
   public Inject updateInjectStatus(String injectId, InjectUpdateStatusInput input) {
+    ExecutionStatus newStatus = ExecutionStatus.fromName(input.getStatus());
+    if (newStatus == ExecutionStatus.NOT_VISIBLE) {
+      throw new BadRequestException("NOT_VISIBLE is not a status an inject can be set to");
+    }
     Inject inject = injectRepository.findById(injectId).orElseThrow();
     ExecutionStatus previousStatus = inject.getStatus().map(InjectStatus::getName).orElse(null);
     // build status
     InjectStatus injectStatus = new InjectStatus();
     injectStatus.setInject(inject);
-    ExecutionStatus newStatus = ExecutionStatus.fromName(input.getStatus());
     injectStatus.setName(newStatus);
     // Save status for inject
     inject.setStatus(injectStatus);
@@ -114,16 +123,6 @@ public class InjectStatusService {
     deleteInjectAuthorisationIfExecutionEnded(injectStatus);
     logInjectStatusTransition(inject, previousStatus, newStatus, null);
     return saved;
-  }
-
-  /** Final trace of one agent, e.g. a refusal before the implant could run anything. */
-  public void addCompleteAgentTraceByInject(
-      String injectId, String agentId, ExecutionTraceStatus status, String message) {
-    InjectStatus injectStatus =
-        injectStatusRepository.findByInjectId(injectId).orElseThrow(ElementNotFoundException::new);
-    Agent agent = agentRepository.findById(agentId).orElseThrow(ElementNotFoundException::new);
-    injectStatus.addTrace(status, message, ExecutionTraceAction.COMPLETE, agent);
-    injectStatusRepository.save(injectStatus);
   }
 
   public void addStartImplantExecutionTraceByInject(
@@ -157,29 +156,38 @@ public class InjectStatusService {
     }
   }
 
-  private int countCompletedAgents(Inject inject) {
+  private int countCompletedTargets(Inject inject) {
     return inject
         .getStatus()
-        .map(s -> ExecutionTraceUtils.getCompletedAgentIds(s.getTraces()).size())
+        .map(s -> ExecutionTraceUtils.getCompletedTargetIds(s.getTraces()).size())
         .orElse(0);
   }
 
-  private boolean isAllInjectAgentsExecuted(Inject inject) {
-    int completedAgentCount = countCompletedAgents(inject);
-    // Use the agent count persisted at launch when available: it avoids re-resolving the full
+  private boolean isAllInjectTargetsExecuted(Inject inject, @Nullable Agent agent) {
+    int completedTargetCount = countCompletedTargets(inject);
+    // Use the target count persisted at launch when available: it avoids re-resolving the full
     // asset/agent graph (incl. dynamic asset-group filters) on every COMPLETE callback
-    Integer expectedAgentCount =
+    Integer expectedTargetCount =
         inject.getStatus().map(InjectStatus::getExpectedAgentCount).orElse(null);
-    if (expectedAgentCount != null) {
-      return completedAgentCount >= expectedAgentCount;
+    if (expectedTargetCount != null) {
+      return completedTargetCount >= expectedTargetCount;
+    }
+    if (agent == null) {
+      // An injector inject launched before the count: only its global COMPLETE closes it
+      return false;
     }
     // Fallback for injects launched before the expected count was persisted
     List<Agent> agents = this.injectAgentResolverService.getAgentsByInject(inject);
-    return agents.size() == completedAgentCount;
+    return agents.size() == completedTargetCount;
   }
 
   /**
    * Computes the final status of the inject from its COMPLETE traces and logs the transition.
+   *
+   * <p>A status launched before the expected agent count was persisted gets it here, as the
+   * backfill counts it ({@code V6_20261120120000000}): the distinct agents with a COMPLETE trace,
+   * the ones the verdict is computed from. Without it, the status a reader sees would show the
+   * stored verdict, including the outcome on agents the reader may not see.
    *
    * @param agent the agent whose trace completed the inject, null when not driven by an agent
    */
@@ -187,15 +195,40 @@ public class InjectStatusService {
     ExecutionStatus previousStatus = injectStatus.getName();
     ExecutionStatus finalStatus =
         InjectStatusUtils.computeStatus(completeTraces(injectStatus.getTraces()).toList());
+    if (injectStatus.getExpectedAgentCount() == null) {
+      injectStatus.setExpectedAgentCount(
+          ExecutionTraceUtils.getCompletedTargetIds(injectStatus.getTraces()).size());
+    }
     injectStatus.setTrackingEndDate(Instant.now());
     injectStatus.setName(finalStatus);
     injectStatus.getInject().setUpdatedAt(Instant.now());
     deleteInjectAuthorisationIfExecutionEnded(injectStatus);
     logInjectStatusTransition(injectStatus.getInject(), previousStatus, finalStatus, agent);
+    settleFindings(injectStatus, finalStatus);
+  }
+
+  /**
+   * Settles the findings on the evidence of this inject, in the transaction that finalized it: the
+   * findings it was re-testing, or the open port findings of the same scan it observed and did not
+   * see again. Read per asset from its traces, never from its final status alone.
+   */
+  private void settleFindings(InjectStatus injectStatus, ExecutionStatus finalStatus) {
+    Inject inject = injectStatus.getInject();
+    if (inject == null || inject.getId() == null || inject.getTenant() == null) {
+      return;
+    }
+    findingRetestSettlement.settleFindingsOf(
+        inject, inject.getTenant().getId(), finalStatus, injectStatus.getTraces());
   }
 
   /**
    * Get the execution time from the start trace time and the duration for a specific agent.
+   *
+   * <p>An agent can have several START traces: one when it retrieves the job ("Implant spawn by the
+   * agent"), then one when the implant really starts ("Implant is up and starting execution"). The
+   * duration is measured by the implant, so it is added to the latest START trace. Adding it to the
+   * first one would place the end before the expectation start date whenever the implant takes
+   * longer to start than the payload takes to run.
    *
    * @param injectStatus the InjectStatus containing the traces
    * @param agentId the ID of the agent to filter the start trace
@@ -208,7 +241,7 @@ public class InjectStatusService {
     // Agent-less START traces exist (global distribution trace): agentTraces skips them
     return agentTraces(injectStatus.getTraces(), agentId)
         .filter(trace -> trace.getAction() == ExecutionTraceAction.START)
-        .findFirst()
+        .max(Comparator.comparing(ExecutionTrace::getTime))
         .map(startTrace -> startTrace.getTime().plusMillis(durationInMilis))
         .orElse(Instant.now());
   }
@@ -268,9 +301,9 @@ public class InjectStatusService {
     InjectStatus injectStatus = inject.getStatus().orElseThrow(ElementNotFoundException::new);
 
     ExecutionTrace trace = createExecutionTrace(injectStatus, input, agent, structuredOutput);
-    if (isLateTrace(injectStatus, agent)) {
+    if (isLateTrace(injectStatus, trace)) {
       // The first COMPLETE trace of an agent is authoritative: a later one never changes the status
-      markAsLateTrace(injectStatus, trace, agent);
+      markAsLateTrace(injectStatus, trace);
     } else {
       resolveCompleteTraceStatus(injectStatus, trace, agent);
     }
@@ -282,7 +315,10 @@ public class InjectStatusService {
       injectRepository.updateUpdatedAt(
           injectStatus.getInject().getId(), injectStatus.getInject().getUpdatedAt());
       executionTraceRepositoryHelper.updateInjectStatus(
-          injectStatus.getId(), injectStatus.getName().name(), injectStatus.getTrackingEndDate());
+          injectStatus.getId(),
+          injectStatus.getName().name(),
+          injectStatus.getTrackingEndDate(),
+          injectStatus.getExpectedAgentCount());
       // The final status is persisted by bulk updates, which bypass the entity listeners: stream
       // it explicitly so the execution board moves the inject to "completed" without a reload.
       publishInjectStatusUpdate(inject);
@@ -291,14 +327,15 @@ public class InjectStatusService {
     return trace;
   }
 
-  /** A trace is late once the inject is closed, or once its agent already has a COMPLETE trace. */
-  private boolean isLateTrace(InjectStatus injectStatus, @Nullable Agent agent) {
+  /** A trace is late once the inject is closed, or once its target already has a COMPLETE trace. */
+  private boolean isLateTrace(InjectStatus injectStatus, ExecutionTrace trace) {
     ExecutionStatus status = injectStatus.getName();
     boolean injectClosed = status != null && status.isClosed();
+    String targetId = ExecutionTraceUtils.targetId(trace);
     return injectClosed
-        || (agent != null
-            && ExecutionTraceUtils.getCompletedAgentIds(injectStatus.getTraces())
-                .contains(agent.getId()));
+        || (targetId != null
+            && ExecutionTraceUtils.getCompletedTargetIds(injectStatus.getTraces())
+                .contains(targetId));
   }
 
   /**
@@ -306,9 +343,8 @@ public class InjectStatusService {
    * implant's JSON output), the TIMEOUT it follows says that a report came later, and a late
    * COMPLETE is stored as an EXECUTION so that the agent is never completed twice.
    */
-  private void markAsLateTrace(
-      InjectStatus injectStatus, ExecutionTrace lateTrace, @Nullable Agent agent) {
-    findTimeoutTrace(injectStatus, agent).ifPresent(InjectStatusService::flagLateReport);
+  private void markAsLateTrace(InjectStatus injectStatus, ExecutionTrace lateTrace) {
+    findTimeoutTrace(injectStatus, lateTrace).ifPresent(InjectStatusService::flagLateReport);
     if (ExecutionTraceAction.COMPLETE.equals(lateTrace.getAction())) {
       lateTrace.setAction(ExecutionTraceAction.EXECUTION);
     }
@@ -322,19 +358,32 @@ public class InjectStatusService {
   }
 
   private boolean isCompletingInject(Inject inject, ExecutionTrace trace, @Nullable Agent agent) {
+    // A global COMPLETE, an injector's single verdict over all its targets, closes the inject
     return ExecutionTraceAction.COMPLETE.equals(trace.getAction())
-        && (agent == null || isAllInjectAgentsExecuted(inject));
+        && (ExecutionTraceUtils.targetId(trace) == null
+            || isAllInjectTargetsExecuted(inject, agent));
   }
 
   /**
-   * The TIMEOUT trace of the reporter: the agent's own one, or the inject's one for an agent-less
-   * trace. A TIMEOUT of another reporter is never returned, its message would not be true.
+   * The TIMEOUT trace the platform wrote for the late trace's target: its agent, its asset, or the
+   * inject for a global trace. A TIMEOUT of another reporter is never returned, its message would
+   * not be true; nor is a TIMEOUT completion the reporter sent itself (an injector stopped at its
+   * own time limit): a later trace of that reporter follows a report already received.
    */
   private Optional<ExecutionTrace> findTimeoutTrace(
-      InjectStatus injectStatus, @Nullable Agent agent) {
+      InjectStatus injectStatus, ExecutionTrace lateTrace) {
+    String targetId = ExecutionTraceUtils.targetId(lateTrace);
+    Optional<ExecutionTrace> own = platformTimeoutOf(injectStatus, targetId);
+    return own.isPresent() || lateTrace.getAgent() != null
+        ? own
+        : platformTimeoutOf(injectStatus, null);
+  }
+
+  private static Optional<ExecutionTrace> platformTimeoutOf(
+      InjectStatus injectStatus, @Nullable String targetId) {
     return completeTraces(injectStatus.getTraces())
-        .filter(t -> ExecutionTraceStatus.TIMEOUT.equals(t.getStatus()))
-        .filter(t -> agent == null ? t.getAgent() == null : isAgentTrace(t, agent.getId()))
+        .filter(ExecutionTraceUtils::isPlatformTimeoutTrace)
+        .filter(t -> Objects.equals(ExecutionTraceUtils.targetId(t), targetId))
         .findFirst();
   }
 
@@ -402,8 +451,7 @@ public class InjectStatusService {
   }
 
   private StatusPayload getPayloadOutput(Inject inject) {
-    return payloadExecutionSnapshotService.stamp(
-        injectUtils.getStatusPayloadFromInject(inject), inject);
+    return injectUtils.getStatusPayloadFromInject(inject);
   }
 
   public InjectStatus finalizeAsError(@NotNull InjectStatus injectStatus) {
@@ -411,6 +459,26 @@ public class InjectStatusService {
     injectStatus.setTrackingEndDate(Instant.now());
     deleteInjectAuthorisationIfExecutionEnded(injectStatus);
     return injectStatusRepository.save(injectStatus);
+  }
+
+  /**
+   * Stops an in-progress inject on a user's request: records the INTERRUPTED trace naming who
+   * stopped it, then finalizes the status as ERROR (tracking end date set, inject authorisation
+   * revoked) and streams the transition, like the simulation cancel does for its injects.
+   *
+   * @param inject the inject to stop, with a status in progress
+   * @param stoppedBy the name (or email) of the user who stopped it
+   * @return the finalized status
+   */
+  public InjectStatus interruptInjectStatus(@NotNull Inject inject, @NotNull String stoppedBy) {
+    InjectStatus injectStatus = getOrInitializeInjectStatus(inject);
+    ExecutionStatus previousStatus = injectStatus.getName();
+    ExecutionTraceUtils.addAtomicTestingStoppedTrace(injectStatus, stoppedBy);
+    InjectStatus saved = finalizeAsError(injectStatus);
+    inject.setStatus(saved);
+    publishInjectStatusUpdate(inject);
+    logInjectStatusTransition(inject, previousStatus, ExecutionStatus.ERROR, null);
+    return saved;
   }
 
   public InjectStatus failInjectStatus(@NotNull Inject inject, @Nullable String message) {
@@ -426,6 +494,34 @@ public class InjectStatusService {
     publishInjectStatusUpdate(inject);
     logInjectStatusTransition(inject, previousStatus, ExecutionStatus.ERROR, null);
     return saved;
+  }
+
+  /**
+   * Fails the PENDING injects of an external injector acknowledged before its process restarted at
+   * {@code startedAt}: the previous process died with them, nothing else would complete them.
+   */
+  public void failInjectsLostByRestart(@NotNull Injector injector, @NotNull Instant startedAt) {
+    List<InjectStatus> lost =
+        injectStatusRepository.findPendingByInjectorSentBefore(
+            injector.getId(), injector.getTenantId(), startedAt);
+    String message = injectorRestartMessage(injector, startedAt);
+    for (InjectStatus status : lost) {
+      Inject inject = status.getInject();
+      failInjectStatus(inject, message);
+      log.warn(
+          "Inject {} failed: injector {} restarted at {} while executing it",
+          inject.getId(),
+          injector.getId(),
+          startedAt);
+    }
+  }
+
+  static String injectorRestartMessage(Injector injector, Instant startedAt) {
+    return "The injector "
+        + injector.getName()
+        + " restarted at "
+        + startedAt
+        + " while executing this inject: the execution was lost. Relaunch the inject.";
   }
 
   @Transactional(propagation = Propagation.MANDATORY)

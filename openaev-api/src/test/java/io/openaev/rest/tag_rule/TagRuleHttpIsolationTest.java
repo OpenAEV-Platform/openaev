@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
+import io.openaev.architecture.CoversTenantIsolation;
 import io.openaev.rest.tag_rule.form.TagRuleInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -25,17 +26,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * tag_rules read/write isolation through the real HTTP endpoint (v2 activation, #6407). Follows the
  * same shape as {@code TagHttpIsolationTest} (tags, already v2-active): every row is seeded with a
- * raw native INSERT carrying an explicit tenant_id, never through v1 TenantContext.
+ * raw native INSERT carrying an explicit tenant_id.
  */
+@CoversTenantIsolation("tag_rules")
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=tags,tag_rules")
 @WithMockUser(isAdmin = true)
 @DisplayName("tag_rules read and write isolation through the real HTTP endpoint")
 class TagRuleHttpIsolationTest extends IntegrationTest {

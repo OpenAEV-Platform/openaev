@@ -9,11 +9,10 @@ import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.UrlAccessControl;
-import io.openaev.context.TenantContext;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.ChallengeRepository;
-import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.database.specification.InjectSpecification;
@@ -27,6 +26,7 @@ import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChallengeService;
+import io.openaev.service.PlayerAccessService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
@@ -42,10 +42,10 @@ public class SimulationChallengeApi extends RestBehavior {
   private final InjectRepository injectRepository;
   private final ChallengeRepository challengeRepository;
   private final UserRepository userRepository;
-  private final ExerciseRepository exerciseRepository;
 
   private final ChallengeService challengeService;
   private final ExerciseService exerciseService;
+  private final PlayerAccessService playerAccessService;
 
   @GetMapping({
     EXERCISE_URI + "/{exerciseId}/challenges",
@@ -77,9 +77,7 @@ public class SimulationChallengeApi extends RestBehavior {
   @UrlAccessControl(exerciseId = "#exerciseId", userId = "#userId")
   @Transactional(rollbackFor = Exception.class)
   public SimulationChallengesReader validateChallenge(
-      // Unused by the handler body; TenantScopeTransactionAspect reads it to set the tenant scope
-      // for this transaction.
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable String exerciseId,
       @PathVariable String challengeId,
       @Valid @RequestBody ChallengeTryInput input,
@@ -89,7 +87,8 @@ public class SimulationChallengeApi extends RestBehavior {
     validateUUID(challengeId);
 
     final User user = impersonateUser(userRepository, userId);
-    return challengeService.validateChallenge(exerciseId, challengeId, input, user);
+    Exercise exercise = playerAccessService.simulation(ctx, exerciseId, user);
+    return challengeService.validateChallenge(exercise, challengeId, input, user);
   }
 
   @GetMapping({
@@ -102,14 +101,10 @@ public class SimulationChallengeApi extends RestBehavior {
   public List<Document> playerDocuments(
       TxCtx ctx, @PathVariable String simulationId, @RequestParam Optional<String> userId)
       throws AuthenticationError {
-    Optional<Exercise> exerciseOpt =
-        this.exerciseRepository.findByIdAndTenantId(simulationId, TenantContext.getCurrentTenant());
+    Optional<Exercise> exerciseOpt = exerciseService.findInScope(ctx, simulationId);
     final User user = impersonateUser(userRepository, userId);
     if (exerciseOpt.isPresent()) {
-      if (!exerciseOpt.get().isUserHasAccess(user)
-          && !exerciseOpt.get().getUsers().contains(user)) {
-        throw new AuthenticationError("The given player is not in this exercise");
-      }
+      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
       return exerciseService.getExercisePlayerDocuments(exerciseOpt.get());
     } else {
       throw new IllegalArgumentException("Simulation ID not found");
@@ -128,9 +123,7 @@ public class SimulationChallengeApi extends RestBehavior {
   public SimulationChallengesReader observerChallenges(
       TxCtx ctx, @PathVariable String simulationId) {
     Exercise exercise =
-        exerciseRepository
-            .findByIdAndTenantId(simulationId, TenantContext.getCurrentTenant())
-            .orElseThrow(ElementNotFoundException::new);
+        exerciseService.findInScope(ctx, simulationId).orElseThrow(ElementNotFoundException::new);
     SimulationChallengesReader simulationChallengesReader =
         new SimulationChallengesReader(exercise);
     Iterable<Challenge> challenges = challengeService.getExerciseChallenges(simulationId);
@@ -152,6 +145,7 @@ public class SimulationChallengeApi extends RestBehavior {
       TxCtx ctx, @PathVariable String simulationId, @RequestParam Optional<String> userId)
       throws AuthenticationError {
     final User user = impersonateUser(userRepository, userId);
-    return challengeService.playerChallenges(simulationId, user);
+    Exercise exercise = playerAccessService.simulation(ctx, simulationId, user);
+    return challengeService.playerChallenges(exercise, user);
   }
 }

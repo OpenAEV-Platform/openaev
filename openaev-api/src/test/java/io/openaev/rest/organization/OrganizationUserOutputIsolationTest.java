@@ -34,7 +34,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -48,7 +47,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@TestPropertySource(properties = "openaev.tenant.active-tables=organizations")
 @DisplayName("Organization tenant isolation in user outputs")
 class OrganizationUserOutputIsolationTest extends IntegrationTest {
 
@@ -92,8 +90,7 @@ class OrganizationUserOutputIsolationTest extends IntegrationTest {
   /** Seeds a player belonging to {@code organization}, member of every given tenant. */
   private User seedPlayer(Organization organization, Tenant... memberships) {
     User player = UserFixture.getUser("Player", "Shared", prefix + "@filigran.io");
-    player.setOrganization(organization);
-    player = userComposer.forUser(player).persist().get();
+    player = userComposer.forUser(player).withOrganization(organization).persist().get();
     for (Tenant tenant : memberships) {
       tenantRepository.addUserToTenant(player.getId(), tenant.getId());
     }
@@ -247,8 +244,8 @@ class OrganizationUserOutputIsolationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("Caller member of B: the player's organization of B is exposed")
-    void given_organizationInCallerScope_should_readUserWithOrganization() throws Exception {
+    @DisplayName("Caller member of B: organizations are tenant-level, none is exposed")
+    void given_organizationInCallerScope_should_readUserWithoutOrganization() throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantB.getId());
       Organization organizationB = seedOrganization(tenantB);
@@ -258,7 +255,7 @@ class OrganizationUserOutputIsolationTest extends IntegrationTest {
       JsonNode user = response(get(PLATFORM_USERS_URI + "/" + player.getId()));
 
       // Assert
-      assertOrganization(user, organizationB);
+      assertNoOrganization(user, organizationB);
     }
   }
 }

@@ -24,9 +24,9 @@ import io.openaev.api.chaining.dto.WorkflowScopeRuleInput;
 import io.openaev.api.xtmone.dto.ChatbotAgentOutput;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.TenantWriteScopeResolver;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.autonomous.AutonomousDirective;
 import io.openaev.database.model.autonomous.AutonomousDirectiveStatus;
@@ -47,17 +47,24 @@ import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.database.repository.autonomous.AutonomousDirectiveRepository;
 import io.openaev.database.repository.autonomous.AutonomousRunRepository;
+import io.openaev.finding.identity.DetectedFinding;
+import io.openaev.finding.identity.LocationIdentity.AssetLocation;
 import io.openaev.rest.asset.endpoint.form.EndpointInput;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.ConflictException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exercise.service.ExerciseService;
+import io.openaev.rest.finding.FindingService;
 import io.openaev.rest.inject.form.InjectInput;
 import io.openaev.service.EndpointService;
+import io.openaev.service.FaithfulCopyTransaction;
 import io.openaev.service.ScenarioToExerciseService;
 import io.openaev.service.account.ReservedKeyValidator;
+import io.openaev.service.asset.AssetDiscoveryMarker;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.service.tenants.TenantUserService;
+import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.validator.IpAddressUtils;
 import io.openaev.xtmone.XtmOneClient;
 import jakarta.persistence.EntityManager;
@@ -67,6 +74,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -76,9 +84,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.Hibernate;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -185,15 +196,19 @@ public class AutonomousRunService {
   private final AutonomousObjectiveTemplateService templateService;
   private final ScenarioService scenarioService;
   private final ScenarioToExerciseService scenarioToExerciseService;
+  private final FaithfulCopyTransaction faithfulCopy;
   private final WorkflowService workflowService;
   private final ExerciseService exerciseService;
+  private final TenantUserService tenantUserService;
   private final XtmOneClient xtmOneClient;
   private final OpenAEVConfig openAEVConfig;
   private final ObjectMapper objectMapper;
   private final InjectRepository injectRepository;
   private final InjectExpectationRepository injectExpectationRepository;
   private final FindingRepository findingRepository;
+  private final FindingService findingService;
   private final EndpointService endpointService;
+  private final AssetDiscoveryMarker assetDiscoveryMarker;
   private final TeamRepository teamRepository;
   private final UserRepository userRepository;
   private final AssetGroupRepository assetGroupRepository;
@@ -336,25 +351,73 @@ public class AutonomousRunService {
   }
 
   /**
+   * Copies the scenario into a running simulation launched by the live operator, as the launch of a
+   * scenario does: through {@link FaithfulCopyTransaction}, so the copy keeps the targets of the
+   * scenario's injects the operator is not cleared for, which the dispatch does not execute. The
+   * persistence context is cleared around the copy, so the scenario and the launcher are loaded
+   * again inside it and the simulation is read back after it.
+   *
+   * @param ctx the tenant scope the transaction carries
+   */
+  private Exercise copyScenarioToSimulation(TxCtx ctx, String scenarioId) {
+    String launcherId = resolveLaunchedBy().getId();
+    Instant start = now().truncatedTo(MINUTES).plus(1, MINUTES);
+    String simulationId =
+        faithfulCopy.execute(
+            ctx,
+            () ->
+                scenarioToExerciseService
+                    .toExercise(
+                        scenarioService.scenario(ctx, scenarioId),
+                        start,
+                        true,
+                        userRepository
+                            .findById(launcherId)
+                            .orElseThrow(ElementNotFoundException::new))
+                    .getId());
+    return exerciseService.exercise(ctx, simulationId);
+  }
+
+  /**
    * Creates a run: resolves the objective (free text or template), auto-provisions the attack-path
    * (chaining) substrate, spins up its running simulation, and persists the durable run handle in
    * {@code CREATED}. The run is fully autonomous - the operator never authors an attack path; the
    * AI orchestrator builds and executes it. An existing chaining scenario may still be passed
    * explicitly (advanced), otherwise a fresh one is provisioned from the objective. The
    * orchestrator is engaged separately by {@link #start} so creation stays fast and idempotent.
+   *
+   * <p>The whole create runs in one tenant. A run seeded from an existing scenario runs in that
+   * scenario's tenant, which must lie within the request scope, whatever its width. A run that
+   * provisions its own scenario runs in the tenant the request writes to: a caller of several
+   * tenants names it, otherwise the request is refused.
    */
   @Transactional(rollbackFor = Exception.class)
   public AutonomousRun create(TxCtx ctx, AutonomousRunCreateInput input) {
-    return doCreate(ctx, input);
+    String tenantId =
+        hasText(input.getScenarioId())
+            ? scenarioService.scenarioTenantWithin(
+                input.getScenarioId(), TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx))
+            : writeScopeResolver.tenantForWrite(ctx, null);
+    // Reads by business key (an objective template, the tenant's dashboard setting) must resolve
+    // in the tenant the create writes to, not in every tenant of a broad scope. The simulation copy
+    // in toExercise narrows the same transaction to the same tenant, so this only moves that
+    // narrowing to the start of the create.
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.forTenant(tenantId));
+    // Every row of the create lands in this tenant, so its stream events carry it too: on the route
+    // that names no tenant in its path, they take the default tenant otherwise.
+    BaseEvent.attributeRequestEventsTo(tenantId, Base.class);
+    return doCreate(ctx, input, tenantId);
   }
 
   /**
    * Body of {@link #create}. Kept un-annotated so composite transactional entry points ({@link
    * #launchFromScenario}) can reuse it without the intra-class {@code @Transactional}
    * self-invocation trap (a same-class call bypasses the Spring proxy). Must be called inside an
-   * active transaction.
+   * active transaction. {@code provisioningTenant} is the tenant a scenario provisioned here is
+   * written in; it is not read when the input names a scenario.
    */
-  private AutonomousRun doCreate(TxCtx ctx, AutonomousRunCreateInput input) {
+  private AutonomousRun doCreate(
+      TxCtx ctx, AutonomousRunCreateInput input, String provisioningTenant) {
     String objective = resolveObjective(input);
 
     Scenario scenario;
@@ -365,7 +428,7 @@ public class AutonomousRunService {
       // scenario type, so the scenario is a plain reusable chained scenario and is NOT stamped
       // autonomous. The AI cockpit is discovered from the run row (by-simulation / by-scenario
       // lookups), not from a flag on the scenario.
-      scenario = scenarioService.scenario(scenarioId);
+      scenario = scenarioService.scenario(ctx, scenarioId);
       if (!workflowService.isScenarioChaining(scenarioId)) {
         throw new ResponseStatusException(
             HttpStatus.BAD_REQUEST,
@@ -374,14 +437,19 @@ public class AutonomousRunService {
     } else {
       // Autonomous default: provision a fresh attack-path scenario so the operator never has to
       // build one. The AI orchestrator populates and drives it after start().
-      scenario = provisionAutonomousScenario(objective, input.getName(), input.getDescription());
+      scenario =
+          provisionAutonomousScenario(
+              provisioningTenant, objective, input.getName(), input.getDescription());
       scenarioId = scenario.getId();
     }
 
     boolean planMode = input.isPlanMode();
-    Exercise simulation =
-        scenarioToExerciseService.toExercise(
-            scenario, now().truncatedTo(MINUTES).plus(1, MINUTES), true, resolveLaunchedBy());
+    // A create narrows the transaction to one tenant (provisioningTenant), a launch from a scenario
+    // keeps the request's scope: the faithful copy must name the scope the transaction carries.
+    TxCtx copyCtx = provisioningTenant != null ? TxCtx.forTenant(provisioningTenant) : ctx;
+    Exercise simulation = copyScenarioToSimulation(copyCtx, scenarioId);
+    // The copy clears the persistence context: the scenario is loaded again, in the same scope.
+    scenario = scenarioService.scenario(copyCtx, scenarioId);
     // Dry-run: provision the simulation substrate so the orchestrator's authoring / mirror / read
     // tools work unchanged, but never start its RUN workflow. With no run workflow the chaining
     // engine has nothing to ready or dispatch, so a plan authors a full attack path without ever
@@ -481,7 +549,7 @@ public class AutonomousRunService {
     List<String> resolvedAgentIds =
         selectedAgentIds != null
             ? new ArrayList<>(selectedAgentIds)
-            : readDefaultAdditionalAgentIds();
+            : readDefaultAdditionalAgentIds(run.getTenant().getId());
     run.setAgentIds(resolvedAgentIds);
     // Per-agent discovery mode: authoritative per-run selection when provided, else the tenant
     // default map; then normalized so every enabled specialist agent has an explicit mode
@@ -491,7 +559,9 @@ public class AutonomousRunService {
     Map<String, String> selectedModes = input.getAgentModes();
     run.setAgentModes(
         normalizeAgentModes(
-            selectedModes != null ? selectedModes : readDefaultAdditionalAgentModes(),
+            selectedModes != null
+                ? selectedModes
+                : readDefaultAdditionalAgentModes(run.getTenant().getId()),
             resolvedAgentIds));
     // Seed-and-adapt: when launched in autonomous mode from a scenario that already carries an
     // authored attack path, hand the orchestrator a starting-plan guidance so it verifies and
@@ -545,6 +615,29 @@ public class AutonomousRunService {
     if (!hasText(scenarioId)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A scenario id is required");
     }
+    // Before any read or write keyed on the scenario id alone
+    scenarioService.existsInScope(ctx, scenarioId);
+    return inScenarioTenant(
+        ctx, scenarioId, scenarioCtx -> launchInScenarioTenant(scenarioCtx, scenarioId, input));
+  }
+
+  /**
+   * Narrows the current transaction to the tenant of {@code scenarioId}, which must lie within the
+   * request scope, and runs {@code work} with the narrowed scope, as {@link #create} does. The
+   * non-prefixed legacy routes carry no {@code X-Tenant-Ids}, so the request scope is every tenant
+   * of the caller: the scope rules written onto the scenario's workflow are re-read in the
+   * workflow's own tenant, which a transaction left on a wider scope refuses.
+   */
+  private <T> T inScenarioTenant(TxCtx ctx, String scenarioId, Function<TxCtx, T> work) {
+    String tenantId =
+        scenarioService.scenarioTenantWithin(scenarioId, TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx));
+    TxCtx scenarioCtx = TxCtx.forTenant(tenantId);
+    tenantTx.setScopeOnCurrentTransaction(scenarioCtx);
+    return work.apply(scenarioCtx);
+  }
+
+  private AutonomousRun launchInScenarioTenant(
+      TxCtx ctx, String scenarioId, AutonomousRunCreateInput input) {
     if (!workflowService.isScenarioChaining(scenarioId)) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST,
@@ -553,12 +646,12 @@ public class AutonomousRunService {
     // Relaunching is first-class: a scenario whose previous autonomous run (or plan) has settled
     // can be launched again. The settled run row is superseded so the new run can bind (one run
     // per scenario); a still-active run is refused instead.
-    supersedePriorRun(scenarioId, "scenario relaunched in autonomous mode");
+    supersedePriorRun(ctx, scenarioId, "scenario relaunched in autonomous mode");
     AutonomousRunCreateInput effective = input != null ? input : new AutonomousRunCreateInput();
     effective.setScenarioId(scenarioId);
     effective.setPlanMode(false);
     if (!hasText(effective.getObjective()) && !hasText(effective.getObjectiveTemplateKey())) {
-      Scenario scenario = scenarioService.scenario(scenarioId);
+      Scenario scenario = scenarioService.scenario(ctx, scenarioId);
       // The default mission depends on whether the scenario already carries any logic: with
       // authored
       // steps the run executes them first then adapts; on an empty scenario there is nothing to
@@ -580,7 +673,7 @@ public class AutonomousRunService {
     // The un-annotated internals run inside THIS transaction: doCreate() builds + saves the run,
     // doStart() flips it live and registers the post-commit orchestrator engagement. Calling the
     // public @Transactional create()/start() here would self-invoke past the Spring proxy.
-    AutonomousRun created = doCreate(ctx, effective);
+    AutonomousRun created = doCreate(ctx, effective, null);
     return doStart(created.getId());
   }
 
@@ -602,13 +695,23 @@ public class AutonomousRunService {
     if (!hasText(scenarioId)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A scenario id is required");
     }
+    // Before any read keyed on the scenario id alone: the workflow lookup below carries no tenant
+    // scope of its own, so it must not decide the answer for a scenario outside the request scope.
+    Scenario scenario = scenarioService.scenario(ctx, scenarioId);
+    return inScenarioTenant(
+        ctx,
+        scenarioId,
+        scenarioCtx -> planInScenarioTenant(scenarioCtx, scenarioId, scenario, input));
+  }
+
+  private AutonomousRun planInScenarioTenant(
+      TxCtx ctx, String scenarioId, Scenario scenario, AutonomousRunCreateInput input) {
     if (!workflowService.isScenarioChaining(scenarioId)) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST,
           "The scenario must be a chained scenario to be planned by the orchestrator");
     }
     AutonomousRunCreateInput effective = input != null ? input : new AutonomousRunCreateInput();
-    Scenario scenario = scenarioService.scenario(scenarioId);
     // Refine (follow-up) vs rebuild (from scratch): refine keeps the existing logic + history and
     // continues from it; rebuild wipes the logic map and re-authors fresh (the original behaviour).
     return effective.isRefine()
@@ -625,10 +728,9 @@ public class AutonomousRunService {
    */
   private AutonomousRun rebuildScenarioPlan(
       TxCtx ctx, String scenarioId, Scenario scenario, AutonomousRunCreateInput effective) {
-    refuseCatalogRewrite(scenario);
     // Supersede the previous settled run (if any) so the fresh plan run can bind, then wipe the
     // whole logic map (steps + events/triggers) so the orchestrator starts fresh.
-    supersedePriorRun(scenarioId, "plan rebuilt by operator");
+    supersedePriorRun(ctx, scenarioId, "plan rebuilt by operator");
     workflowService.deleteAllScenarioSteps(scenarioId);
     if (!hasText(effective.getObjective()) && !hasText(effective.getObjectiveTemplateKey())) {
       effective.setObjective(
@@ -698,7 +800,7 @@ public class AutonomousRunService {
       // the single by-scenario run can rebind, then start a fresh plan run.
       reusePrior = prior.isPlanMode();
       if (!reusePrior) {
-        supersedePriorRun(scenarioId, "scenario logic refined by operator");
+        supersedePriorRun(ctx, scenarioId, "scenario logic refined by operator");
         prior = null;
       }
     }
@@ -778,12 +880,14 @@ public class AutonomousRunService {
     List<String> resolvedAgentIds =
         selectedAgentIds != null
             ? new ArrayList<>(selectedAgentIds)
-            : readDefaultAdditionalAgentIds();
+            : readDefaultAdditionalAgentIds(run.getTenant().getId());
     run.setAgentIds(resolvedAgentIds);
     Map<String, String> selectedModes = effective.getAgentModes();
     run.setAgentModes(
         normalizeAgentModes(
-            selectedModes != null ? selectedModes : readDefaultAdditionalAgentModes(),
+            selectedModes != null
+                ? selectedModes
+                : readDefaultAdditionalAgentModes(run.getTenant().getId()),
             resolvedAgentIds));
 
     List<WorkflowScopeRuleInput> seededScopeRules = new ArrayList<>();
@@ -1069,10 +1173,10 @@ public class AutonomousRunService {
    * up from the current OpenAEV + shared state).
    */
   @Transactional(rollbackFor = Exception.class)
-  public AutonomousRun pause(String runId) {
+  public AutonomousRun pause(TxCtx ctx, String runId) {
     AutonomousRun run = requireForUpdate(runId);
     assertRunNotTerminal(run, "paused");
-    transitionSimulation(run, ExerciseStatus.PAUSED);
+    transitionSimulation(ctx, run, ExerciseStatus.PAUSED);
     run.setStatus(AutonomousRunStatus.PAUSED);
     AutonomousRun saved = runRepository.save(run);
     eventService.append(
@@ -1091,10 +1195,10 @@ public class AutonomousRunService {
 
   /** Resumes a paused run and its chained simulation, re-engaging the XTM One orchestrator. */
   @Transactional(rollbackFor = Exception.class)
-  public AutonomousRun resume(String runId) {
+  public AutonomousRun resume(TxCtx ctx, String runId) {
     AutonomousRun run = requireForUpdate(runId);
     assertRunNotTerminal(run, "resumed");
-    transitionSimulation(run, ExerciseStatus.RUNNING);
+    transitionSimulation(ctx, run, ExerciseStatus.RUNNING);
     // Mirror start() / addDirective(): a plan-mode run returns to PLANNING (it is still authoring
     // the scenario logic, and stampDeadline below leaves it deadline-free), a live run to RUNNING.
     // Forcing RUNNING here flipped a resumed plan build into an "executing" run in the UI and moved
@@ -1127,7 +1231,7 @@ public class AutonomousRunService {
    * (never rolls the cancel back) and a run already terminal is an idempotent no-op.
    */
   @Transactional(rollbackFor = Exception.class)
-  public AutonomousRun cancel(String runId) {
+  public AutonomousRun cancel(TxCtx ctx, String runId) {
     AutonomousRun run = require(runId);
     if (run.getStatus() == AutonomousRunStatus.CANCELED) {
       return run;
@@ -1149,7 +1253,7 @@ public class AutonomousRunService {
             runId, tenantId, AutonomousRunStatus.CANCELED, now());
     // Best-effort, not strict: an already-CANCELED/FINISHED simulation must not block the run from
     // settling to CANCELED, otherwise a mid-cancel crash leaves the operator permanently stuck.
-    transitionSimulationQuietly(run, ExerciseStatus.CANCELED);
+    transitionSimulationQuietly(ctx, run, ExerciseStatus.CANCELED);
     // Narrate at most once per run life: if a reconcile / watchdog already claimed this flip
     // (changed == 0) or already narrated the run's end, the guard drops this line.
     if (changed > 0) {
@@ -1259,7 +1363,7 @@ public class AutonomousRunService {
       // Someone else (operator Stop, reconcile) already settled it; nothing left to narrate.
       return;
     }
-    transitionSimulationQuietly(run, ExerciseStatus.CANCELED);
+    transitionSimulationQuietly(TxCtx.forTenant(runTenantId(run)), run, ExerciseStatus.CANCELED);
     eventService.appendTerminalStatusOnce(
         run.getId(),
         runTenantId(run),
@@ -1369,7 +1473,7 @@ public class AutonomousRunService {
       // and this flip; nothing to narrate.
       return;
     }
-    transitionSimulationQuietly(run, ExerciseStatus.CANCELED);
+    transitionSimulationQuietly(TxCtx.forTenant(runTenantId(run)), run, ExerciseStatus.CANCELED);
     long idleMinutes = Math.max(1, idleSeconds / 60L);
     eventService.appendTerminalStatusOnce(
         run.getId(),
@@ -1468,7 +1572,7 @@ public class AutonomousRunService {
    * re-provisions the TEMPLATE workflow so the AI rebuilds the plan from scratch.
    */
   @Transactional(rollbackFor = Exception.class)
-  public AutonomousRun restart(String runId) {
+  public AutonomousRun restart(TxCtx ctx, String runId) {
     // Row-locked read: the reset purges the decision timeline (deleteByRun takes the per-run event
     // advisory lock) and rewrites the run row, so it must hold the run ROW lock FIRST - the same
     // row -> advisory acquisition order as the settle paths (conditional row-locking UPDATE, then
@@ -1483,11 +1587,9 @@ public class AutonomousRunService {
     // Tear the previous simulation down (attack-path executions + findings included) so the graph
     // and posture reset to empty rather than lingering from the previous run.
     if (hasText(run.getSimulationId())) {
-      exerciseService.deleteById(run.getSimulationId());
+      exerciseService.deleteById(ctx, run.getSimulationId());
     }
     // Fresh simulation from the SAME scenario - no new scenario is ever provisioned on restart.
-    Scenario scenario = scenarioService.scenario(run.getScenarioId());
-    refuseCatalogRewrite(scenario);
     // Clear EVERY step on the scenario workflow (the seed the fresh simulation is copied from), not
     // just the ones tracked in the run's best-effort stepMirror. An un-mirrored step (a swallowed
     // mirror failure or a lost update on the run row) would otherwise survive and re-seed the
@@ -1496,9 +1598,7 @@ public class AutonomousRunService {
     // clear is safe and is exactly the "fully recreate on launch" behaviour operators expect.
     workflowService.deleteAllScenarioSteps(run.getScenarioId());
     run.setStepMirror(new HashMap<>());
-    Exercise simulation =
-        scenarioToExerciseService.toExercise(
-            scenario, now().truncatedTo(MINUTES).plus(1, MINUTES), true, resolveLaunchedBy());
+    Exercise simulation = copyScenarioToSimulation(ctx, run.getScenarioId());
     try {
       // Mirror create(): a plan-mode restart provisions the simulation TEMPLATE workflow only (no
       // RUN), so the restarted plan can be re-authored without executing; a live restart starts the
@@ -1556,7 +1656,7 @@ public class AutonomousRunService {
    * empty attack path. The caller then {@link #start}s it again.
    */
   @Transactional(rollbackFor = Exception.class)
-  public AutonomousRun promoteToRealRun(String runId) {
+  public AutonomousRun promoteToRealRun(TxCtx ctx, String runId) {
     // Row-locked read, like restart(): the promotion purges the decision timeline (deleteByRun
     // takes the per-run event advisory lock) and rewrites the run row, so the run ROW lock comes
     // first (row -> advisory, the settle paths' order). The plan-settled gate below also becomes
@@ -1574,9 +1674,8 @@ public class AutonomousRunService {
     // inherit the plan cycle's assumptions.
     cancelOrchestratorAfterCommit(runId, "plan promoted to a real run by operator", true);
     if (hasText(run.getSimulationId())) {
-      exerciseService.deleteById(run.getSimulationId());
+      exerciseService.deleteById(ctx, run.getSimulationId());
     }
-    Scenario scenario = scenarioService.scenario(run.getScenarioId());
     // Clear EVERY step on the scenario workflow so the promoted (fresh) simulation starts with an
     // empty attack path and the orchestrator rebuilds it live (guided by planGuidance) rather than
     // replaying - or duplicating - the plan. A full clear rather than the best-effort stepMirror,
@@ -1584,9 +1683,7 @@ public class AutonomousRunService {
     // an un-mirrored plan step can't survive and re-seed the live simulation.
     workflowService.deleteAllScenarioSteps(run.getScenarioId());
     run.setStepMirror(new HashMap<>());
-    Exercise simulation =
-        scenarioToExerciseService.toExercise(
-            scenario, now().truncatedTo(MINUTES).plus(1, MINUTES), true, resolveLaunchedBy());
+    Exercise simulation = copyScenarioToSimulation(ctx, run.getScenarioId());
     try {
       workflowService.startWorkflowByScenarioIdAndSimulation(run.getScenarioId(), simulation, true);
     } catch (ChainingException e) {
@@ -1649,7 +1746,7 @@ public class AutonomousRunService {
    *     DUPLICATE)
    */
   @Transactional(rollbackFor = Exception.class)
-  public Scenario convertToManual(String runId, ConvertToManualMode mode) {
+  public Scenario convertToManual(TxCtx ctx, String runId, ConvertToManualMode mode) {
     AutonomousRun run = require(runId);
     String scenarioId = run.getScenarioId();
     if (!hasText(scenarioId)) {
@@ -1660,7 +1757,7 @@ public class AutonomousRunService {
       // run fully intact. getDuplicateScenario returns a persisted scenario whose autonomous flag
       // defaults to false; we then copy the attack-path workflow (steps + config) with keep-alive
       // forced off so the copy runs-and-ends like a hand-built chained scenario.
-      Scenario duplicate = scenarioService.getDuplicateScenario(scenarioId);
+      Scenario duplicate = scenarioService.getDuplicateScenario(ctx, scenarioId);
       try {
         workflowService.copyScenarioChainingWorkflowAsManual(scenarioId, duplicate);
       } catch (ChainingException e) {
@@ -1692,12 +1789,12 @@ public class AutonomousRunService {
     // scheduled or terminal state, so there is nothing to transition.
     switch (run.getStatus()) {
       case CREATED, PLANNING, RUNNING, PAUSED, WAITING_INPUT ->
-          transitionSimulationQuietly(run, ExerciseStatus.CANCELED);
+          transitionSimulationQuietly(ctx, run, ExerciseStatus.CANCELED);
       default -> {
         // Already settled - leave the simulation state untouched.
       }
     }
-    Scenario scenario = scenarioService.scenario(scenarioId);
+    Scenario scenario = scenarioService.scenario(ctx, scenarioId);
     scenario.setAutonomous(false);
     scenarioService.updateScenario(scenario);
     // A manual chained scenario runs-and-ends: drop the "park forever awaiting the orchestrator"
@@ -1724,42 +1821,8 @@ public class AutonomousRunService {
    * (created / planning / running / paused / waiting-input) is refused with 409: the operator must
    * stop it first, mirroring the UI's disabled Delete entry.
    */
-  // Rebuild and restart delete and recreate the steps: a catalogue scenario would lose its base.
-  private static void refuseCatalogRewrite(Scenario scenario) {
-    if (scenario != null && scenario.getCatalogId() != null) {
-      throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST,
-          "A catalogue scenario cannot be rebuilt by the orchestrator: refine it instead");
-    }
-  }
-
-  /** An active run rewrites the scenario: no update or rollback of its content meanwhile. */
-  @Transactional(readOnly = true)
-  public boolean hasActiveRun(String scenarioId) {
-    return runRepository.findByScenarioId(scenarioId).map(this::isActiveRun).orElse(false);
-  }
-
-  /** The active run of a scenario, for an uninstall to cancel it and keep it as history. */
   @Transactional(rollbackFor = Exception.class)
-  public Optional<String> activeRunId(String scenarioId) {
-    return runRepository
-        .findByScenarioId(scenarioId)
-        .map(this::reconcileWithSimulation)
-        .filter(this::isActiveRun)
-        .map(AutonomousRun::getId);
-  }
-
-  private boolean isActiveRun(AutonomousRun run) {
-    AutonomousRunStatus status = run.getStatus();
-    return status == AutonomousRunStatus.CREATED
-        || status == AutonomousRunStatus.PLANNING
-        || status == AutonomousRunStatus.RUNNING
-        || status == AutonomousRunStatus.PAUSED
-        || status == AutonomousRunStatus.WAITING_INPUT;
-  }
-
-  @Transactional(rollbackFor = Exception.class)
-  public void deleteForScenario(String scenarioId) {
+  public void deleteForScenario(TxCtx ctx, String scenarioId) {
     AutonomousRun run = runRepository.findByScenarioId(scenarioId).orElse(null);
     if (run == null) {
       return;
@@ -1777,7 +1840,7 @@ public class AutonomousRunService {
         || status == AutonomousRunStatus.WAITING_INPUT) {
       throw new ConflictException("Stop the autonomous run before deleting its scenario");
     }
-    tearDownRun(run);
+    tearDownRun(run, simulationId -> exerciseService.deleteById(ctx, simulationId));
   }
 
   /**
@@ -1792,12 +1855,12 @@ public class AutonomousRunService {
    * can call it unconditionally per id.
    */
   @Transactional(rollbackFor = Exception.class)
-  public void deleteForScenarioForce(String scenarioId) {
+  public void deleteForScenarioForce(TxCtx ctx, String scenarioId) {
     AutonomousRun run = runRepository.findByScenarioId(scenarioId).orElse(null);
     if (run == null) {
       return;
     }
-    tearDownRun(run);
+    tearDownRun(run, simulationId -> exerciseService.deleteById(ctx, simulationId));
   }
 
   /**
@@ -1812,7 +1875,7 @@ public class AutonomousRunService {
    * #supersedePriorRun}. Only a non-executing plan-mode substrate simulation (a throwaway with no
    * results) is deleted with the run.
    */
-  private void tearDownRun(AutonomousRun run) {
+  private void tearDownRun(AutonomousRun run, Consumer<String> deleteSimulation) {
     // Row-locked re-read first: the teardown purges the timeline (deleteByRun takes the per-run
     // event advisory lock) and deletes the run row, so the run ROW lock must come first
     // (row -> advisory, the settle paths' order) or this teardown could deadlock a concurrent
@@ -1829,7 +1892,7 @@ public class AutonomousRunService {
     // scenario never destroys a simulation, which is the legacy 1:1 scenario<->simulation coupling
     // we no longer want.
     if (run.isPlanMode() && hasText(run.getSimulationId())) {
-      exerciseService.deleteById(run.getSimulationId());
+      deleteSimulation.accept(run.getSimulationId());
     }
     directiveRepository.deleteByRunId(runId);
     eventService.deleteByRun(runId);
@@ -1851,8 +1914,9 @@ public class AutonomousRunService {
    * stays as history, consistent with "a scenario can carry many simulations" (relaunching must
    * never destroy the previous run's results).
    */
-  private void supersedePriorRun(String scenarioId, String reason) {
-    supersedePriorRun(scenarioId, reason, true);
+  private void supersedePriorRun(TxCtx ctx, String scenarioId, String reason) {
+    supersedePriorRun(
+        scenarioId, reason, true, simulationId -> exerciseService.deleteById(ctx, simulationId));
   }
 
   /**
@@ -1861,7 +1925,8 @@ public class AutonomousRunService {
    * the normal-launch contract, where an active run is left untouched as a defensive no-op rather
    * than torn down (see {@link #supersedeSettledRunOnManualLaunch}).
    */
-  private void supersedePriorRun(String scenarioId, String reason, boolean refuseIfActive) {
+  private void supersedePriorRun(
+      String scenarioId, String reason, boolean refuseIfActive, Consumer<String> deleteSimulation) {
     AutonomousRun prior = runRepository.findByScenarioId(scenarioId).orElse(null);
     if (prior == null) {
       return;
@@ -1888,7 +1953,7 @@ public class AutonomousRunService {
     String priorId = prior.getId();
     cancelOrchestratorAfterCommit(priorId, reason, true);
     if (prior.isPlanMode() && hasText(prior.getSimulationId())) {
-      exerciseService.deleteById(prior.getSimulationId());
+      deleteSimulation.accept(prior.getSimulationId());
     }
     directiveRepository.deleteByRunId(priorId);
     eventService.deleteByRun(priorId);
@@ -1912,11 +1977,15 @@ public class AutonomousRunService {
    * orchestration.
    */
   @Transactional(rollbackFor = Exception.class)
-  public void supersedeSettledRunOnManualLaunch(String scenarioId) {
+  public void supersedeSettledRunOnManualLaunch(TxCtx ctx, String scenarioId) {
     if (!hasText(scenarioId)) {
       return;
     }
-    supersedePriorRun(scenarioId, "scenario relaunched as a normal simulation", false);
+    supersedePriorRun(
+        scenarioId,
+        "scenario relaunched as a normal simulation",
+        false,
+        simulationId -> exerciseService.deleteById(ctx, simulationId));
   }
 
   // endregion
@@ -2012,6 +2081,9 @@ public class AutonomousRunService {
     // conditional UPDATEs). Without the lock, a callback that read a pre-pause state could pass
     // validation and overwrite a concurrently committed PAUSED or terminal transition.
     AutonomousRun run = requireForUpdate(runId);
+    // The callback writes the run, its timeline and its simulation, all in the run's tenant: the
+    // stream events of the request carry that tenant on every route.
+    BaseEvent.attributeRequestEventsTo(runTenantId(run), Base.class);
     // A terminal status is final: CANCELED (operator Stop / OpenAEV timeout hard-stop) and
     // COMPLETED / FAILED (settled orchestration) all tear the run down. A late status callback from
     // the orchestrator - a COMPLETED it emits after we already hard-stopped, the gap-1 completion
@@ -2250,66 +2322,49 @@ public class AutonomousRunService {
     run.setScopeAssetGroupId(firstScopeIdOfType(scope, "ASSETS_GROUPS"));
     run.setScopeTeamId(firstScopeIdOfType(scope, "TEAMS"));
     AutonomousRun saved = runRepository.save(run);
-    // Both projections below read v1-filtered entities (the scenario's template workflow through
-    // its scenario join, the simulation, its teams), and this callback arrives on the legacy
-    // non-prefixed route where the v1 TenantContext is never set and falls back to the DEFAULT
-    // tenant. Establish the run's own tenant for their isolated transactions - the same
-    // run-authoritative scope @RunTenantScope already gives the v2 GUC - so a run owned by another
-    // tenant mirrors its scope instead of silently matching nothing. Restored in finally: the
-    // operator (tenant-prefixed) route carries the caller's tenant in this thread-local and must
-    // get it back, and a pooled request thread must never leak the run tenant onward.
-    boolean hadTenant = TenantContext.hasCurrentTenant();
-    String previousTenant = hadTenant ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(runTenantId(run));
+    // The projections below write in the run's tenant, so their stream events carry it, on the
+    // route that names no tenant in its path as on the others.
+    BaseEvent.attributeRequestEventsTo(runTenantId(run), Base.class);
+    // Best-effort, transaction-isolated: mirror the allowlist onto the scenario template + live
+    // simulation workflow(s). REQUIRES_NEW so a mirror failure (e.g. an action-target
+    // realignment error) rolls back only the mirror and cannot mark this callback's transaction
+    // rollback-only.
     try {
-      // Best-effort, transaction-isolated: mirror the allowlist onto the scenario template + live
-      // simulation workflow(s). REQUIRES_NEW so a mirror failure (e.g. an action-target
-      // realignment error) rolls back only the mirror and cannot mark this callback's transaction
-      // rollback-only.
-      try {
-        // The run's own tenant, the same value already put on the v1 thread-local above. The
-        // mirror runs REQUIRES_NEW, so this is what carries the scope into that new transaction.
-        workflowService.writeAllowlistScopeIsolated(
+      // The mirror runs REQUIRES_NEW: this run tenant is what carries the scope into it.
+      workflowService.writeAllowlistScopeIsolated(
+          TxCtx.forTenant(runTenantId(run)),
+          run.getScenarioId(),
+          run.getSimulationId(),
+          toAllowlistScopeInputs(scope),
+          true);
+    } catch (Exception e) {
+      log.warn(
+          "[Autonomous] Scope recorded on run {} but the workflow mirror failed (best-effort)",
+          runId,
+          e);
+    }
+    // Best-effort and transaction-isolated like the mirror above: enable in-scope team members
+    // on the simulation so human-targeted steps are deliverable (skipped for plan/author-scenario
+    // runs, which have no simulation). REQUIRES_NEW because a repository-level failure (e.g. the
+    // check-then-insert on exercise_teams_users racing a concurrent callback) would otherwise
+    // mark this callback's transaction rollback-only - a poisoning the catch below could not
+    // undo, so the commit would still fail and lose the scope just recorded on the run.
+    try {
+      if (hasText(run.getSimulationId())) {
+        exerciseService.enableTargetedTeamMembersIsolated(
             TxCtx.forTenant(runTenantId(run)),
-            run.getScenarioId(),
             run.getSimulationId(),
-            toAllowlistScopeInputs(scope),
-            true);
-      } catch (Exception e) {
-        log.warn(
-            "[Autonomous] Scope recorded on run {} but the workflow mirror failed (best-effort)",
-            runId,
-            e);
+            scope.stream()
+                .filter(t -> "TEAMS".equals(t.getType()))
+                .map(AutonomousScopeTarget::getId)
+                .toList());
       }
-      // Best-effort and transaction-isolated like the mirror above: enable in-scope team members
-      // on the simulation so human-targeted steps are deliverable (skipped for plan/author-scenario
-      // runs, which have no simulation). REQUIRES_NEW because a repository-level failure (e.g. the
-      // check-then-insert on exercise_teams_users racing a concurrent callback) would otherwise
-      // mark this callback's transaction rollback-only - a poisoning the catch below could not
-      // undo, so the commit would still fail and lose the scope just recorded on the run.
-      try {
-        if (hasText(run.getSimulationId())) {
-          exerciseService.enableTargetedTeamMembersIsolated(
-              TxCtx.forTenant(runTenantId(run)),
-              run.getSimulationId(),
-              scope.stream()
-                  .filter(t -> "TEAMS".equals(t.getType()))
-                  .map(AutonomousScopeTarget::getId)
-                  .toList());
-        }
-      } catch (Exception e) {
-        log.warn(
-            "[Autonomous] Scope recorded on run {} but enabling targeted team members failed"
-                + " (best-effort)",
-            runId,
-            e);
-      }
-    } finally {
-      if (hadTenant) {
-        TenantContext.setCurrentTenant(previousTenant);
-      } else {
-        TenantContext.clearCurrentTenant();
-      }
+    } catch (Exception e) {
+      log.warn(
+          "[Autonomous] Scope recorded on run {} but enabling targeted team members failed"
+              + " (best-effort)",
+          runId,
+          e);
     }
     eventService.append(
         runId,
@@ -2339,7 +2394,7 @@ public class AutonomousRunService {
   public AutonomousScopeView getRunScopeView(String runId) {
     AutonomousRun run = require(runId);
     List<WorkflowScopeRule> rules = readScopeRules(run);
-    Map<String, String> names = resolveScopeNames(rules);
+    Map<String, String> names = resolveScopeNames(rules, runTenantId(run));
     List<AutonomousScopeEntry> allow = new ArrayList<>();
     List<AutonomousScopeEntry> deny = new ArrayList<>();
     for (WorkflowScopeRule rule : rules) {
@@ -2400,30 +2455,35 @@ public class AutonomousRunService {
     return source.name() + "|" + value;
   }
 
-  /** Batch-resolves entity display names per kind so scope reads never issue a query per rule. */
-  private Map<String, String> resolveScopeNames(List<WorkflowScopeRule> rules) {
+  /**
+   * Batch-resolves entity display names per kind so scope reads never issue a query per rule. The
+   * rules store the ids their requests name: an id of another tenant than {@code tenantId} is an
+   * unknown id and carries no name.
+   */
+  private Map<String, String> resolveScopeNames(List<WorkflowScopeRule> rules, String tenantId) {
     Map<String, String> names = new HashMap<>();
     List<String> assetIds = idsForSource(rules, ScopeRuleSource.ASSET);
     List<String> groupIds = idsForSource(rules, ScopeRuleSource.ASSET_GROUP);
     List<String> teamIds = idsForSource(rules, ScopeRuleSource.TEAM);
     List<String> playerIds = idsForSource(rules, ScopeRuleSource.PLAYER);
     if (!assetIds.isEmpty()) {
-      for (Endpoint endpoint : endpointService.endpoints(assetIds)) {
+      for (Endpoint endpoint : endpointService.endpoints(assetIds, tenantId)) {
         names.put(nameKey(ScopeRuleSource.ASSET, endpoint.getId()), endpoint.getName());
       }
     }
     if (!groupIds.isEmpty()) {
-      for (AssetGroup group : assetGroupRepository.findAllById(groupIds)) {
+      for (AssetGroup group : assetGroupRepository.findAllByIdInTenant(groupIds, tenantId)) {
         names.put(nameKey(ScopeRuleSource.ASSET_GROUP, group.getId()), group.getName());
       }
     }
     if (!teamIds.isEmpty()) {
-      for (Team team : teamRepository.findAllById(teamIds)) {
+      for (Team team : teamRepository.findAllByIdInTenant(teamIds, tenantId)) {
         names.put(nameKey(ScopeRuleSource.TEAM, team.getId()), team.getName());
       }
     }
     if (!playerIds.isEmpty()) {
-      for (User user : userRepository.findAllById(playerIds)) {
+      // Users are platform entities: only the members of the run tenant carry a name.
+      for (User user : userRepository.findAllByIdInAndTenantId(playerIds, tenantId)) {
         names.put(nameKey(ScopeRuleSource.PLAYER, user.getId()), scopePlayerName(user));
       }
     }
@@ -2512,141 +2572,115 @@ public class AutonomousRunService {
     boolean reuseEvent = hasText(requestedEventId);
     List<ConditionCreateInput> triggerConditions =
         reuseEvent ? toMapperConditions(trigger) : toTriggerConditions(trigger);
-    // Bridge the run's own tenant as the v1 TenantContext around the WHOLE authoring body (the
-    // primary executing/scenario step AND the secondary projections). This callback arrives on the
-    // legacy non-prefixed /api/autonomous-runs route where the v1 TenantContext is never set and
-    // falls back to the DEFAULT tenant, yet baking a step reads v1-filtered entities: it resolves
-    // the injector contract under an EXPLICIT TenantContext.getCurrentTenant() existence check (a
-    // custom threat-arsenal contract lives in the run's own tenant, not DEFAULT, and shares its id
-    // across tenants) and resolves the step's targeted teams/assets under the v1 filter. The
-    // PRIMARY step must therefore see the run's tenant exactly like the scenario mirror twin does -
-    // otherwise an AI-authored custom payload 404s ("Injector contract not found") for any run not
-    // in the default tenant, and human targets resolve empty. @RunTenantScope already gives the
-    // matching v2 GUC; this adds the v1 scope. Restored in finally so the operator
-    // (tenant-prefixed)
-    // route keeps its caller tenant and a pooled request thread never leaks the run tenant onward.
-    // A no-op when the run already is the default tenant.
-    boolean hadTenant = TenantContext.hasCurrentTenant();
-    String previousTenant = hadTenant ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(runTenantId(run));
-    try {
-      // Author-scenario (AI planning) mode: no simulation exists, so the orchestrator authors the
-      // step directly onto the scenario's workflow TEMPLATE. Nothing executes; there is no mirror
-      // (the scenario IS the authored artifact) and the returned id is the scenario step id the
-      // orchestrator chains the next step onto. No secondary projection to isolate here - a real
-      // author failure SHOULD surface (400) since the scenario is the primary artifact.
-      if (!hasText(run.getSimulationId())) {
-        if (!hasText(run.getScenarioId())) {
-          throw new ConflictException(
-              "The autonomous run has neither a live simulation nor a scenario to build steps on");
-        }
-        // Validate a reused event id up front so a bad/foreign id is a precise 400, never a silent
-        // mislink. In author-scenario mode the event lives on the scenario's own workflow.
-        if (reuseEvent) {
-          try {
-            workflowService.assertEventRootOnScenarioWorkflow(
-                run.getScenarioId(), requestedEventId);
-          } catch (ChainingException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-          }
-        }
-        String scenarioStepId;
-        try {
-          scenarioStepId =
-              workflowService.appendChainedStepToScenario(
-                  run.getScenarioId(),
-                  injectInput,
-                  parentStepTemplateId,
-                  triggerConditions,
-                  reuseEvent ? List.of(requestedEventId) : List.of());
-        } catch (ChainingException e) {
-          throw new ResponseStatusException(
-              HttpStatus.BAD_REQUEST,
-              "Failed to author the attack-path step onto the scenario: " + e.getMessage(),
-              e);
-        }
-        boolean findingDrivenPlan = reuseEvent || !triggerConditions.isEmpty();
-        eventService.append(
-            runId,
-            runTenantId(run),
-            null,
-            AutonomousEventType.TOOL_ACTION,
-            "Attack-path step authored",
-            "A chained step was added to the scenario's attack path"
-                + (findingDrivenPlan
-                    ? " (fires on a finding and consumes its values)."
-                    : hasText(parentStepTemplateId)
-                        ? " (depends on a previous step)."
-                        : " (seed step - readies immediately against the scope)."),
-            null);
-        return scenarioStepId;
+    // Author-scenario (AI planning) mode: no simulation exists, so the orchestrator authors the
+    // step directly onto the scenario's workflow TEMPLATE. Nothing executes; there is no mirror
+    // (the scenario IS the authored artifact) and the returned id is the scenario step id the
+    // orchestrator chains the next step onto. No secondary projection to isolate here - a real
+    // author failure SHOULD surface (400) since the scenario is the primary artifact.
+    if (!hasText(run.getSimulationId())) {
+      if (!hasText(run.getScenarioId())) {
+        throw new ConflictException(
+            "The autonomous run has neither a live simulation nor a scenario to build steps on");
       }
       // Validate a reused event id up front so a bad/foreign id is a precise 400, never a silent
-      // mislink. In live mode the event lives on the simulation's own workflow (the state read
-      // surfaces simulation event ids, so this is what the orchestrator passes back).
+      // mislink. In author-scenario mode the event lives on the scenario's own workflow.
       if (reuseEvent) {
         try {
-          workflowService.assertEventRootOnSimulationWorkflow(
-              run.getSimulationId(), requestedEventId);
+          workflowService.assertEventRootOnScenarioWorkflow(run.getScenarioId(), requestedEventId);
         } catch (ChainingException e) {
           throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
         }
       }
-      String stepTemplateId;
+      String scenarioStepId;
       try {
-        stepTemplateId =
-            workflowService.appendChainedStep(
-                run.getSimulationId(),
+        scenarioStepId =
+            workflowService.appendChainedStepToScenario(
+                run.getScenarioId(),
                 injectInput,
                 parentStepTemplateId,
                 triggerConditions,
                 reuseEvent ? List.of(requestedEventId) : List.of());
       } catch (ChainingException e) {
         throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST, "Failed to author the attack-path step: " + e.getMessage(), e);
+            HttpStatus.BAD_REQUEST,
+            "Failed to author the attack-path step onto the scenario: " + e.getMessage(),
+            e);
       }
-      // The executing simulation step authored above is this callback's primary job. Both
-      // projections below are SECONDARY and must NEVER fail (500) this callback: a failure there
-      // previously marked the authoring transaction rollback-only, so a step that already succeeded
-      // was lost at commit and the orchestrator retried it in a loop. Each runs in its OWN
-      // REQUIRES_NEW transaction (see the *Isolated / *BestEffort methods) so a failure rolls back
-      // only itself.
-      //  - Team enablement: a human-in-the-loop inject (email, SMS, ...) delivers only to the
-      //    players ENABLED on the simulation, not merely to team members; a directly targeted team
-      //    whose members were never enabled would otherwise ERROR with "Email needs at least one
-      //    user".
-      //  - Scenario mirror: the exportable/reproducible twin of the attack path (the executing copy
-      //    lives on the simulation; this twin never runs).
-      enableTargetedTeamMembersBestEffort(run, injectInput.getTeams());
-      mirrorStepOntoScenario(
-          run,
-          injectInput,
-          parentStepTemplateId,
-          stepTemplateId,
-          triggerConditions,
-          requestedEventId);
-      boolean findingDriven = reuseEvent || !triggerConditions.isEmpty();
+      boolean findingDrivenPlan = reuseEvent || !triggerConditions.isEmpty();
       eventService.append(
           runId,
           runTenantId(run),
-          run.getSimulationId(),
+          null,
           AutonomousEventType.TOOL_ACTION,
           "Attack-path step authored",
-          "A chained step was added to the live attack path"
-              + (findingDriven
+          "A chained step was added to the scenario's attack path"
+              + (findingDrivenPlan
                   ? " (fires on a finding and consumes its values)."
                   : hasText(parentStepTemplateId)
                       ? " (depends on a previous step)."
                       : " (seed step - readies immediately against the scope)."),
           null);
-      return stepTemplateId;
-    } finally {
-      if (hadTenant) {
-        TenantContext.setCurrentTenant(previousTenant);
-      } else {
-        TenantContext.clearCurrentTenant();
+      return scenarioStepId;
+    }
+    // Validate a reused event id up front so a bad/foreign id is a precise 400, never a silent
+    // mislink. In live mode the event lives on the simulation's own workflow (the state read
+    // surfaces simulation event ids, so this is what the orchestrator passes back).
+    if (reuseEvent) {
+      try {
+        workflowService.assertEventRootOnSimulationWorkflow(
+            run.getSimulationId(), requestedEventId);
+      } catch (ChainingException e) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
       }
     }
+    String stepTemplateId;
+    try {
+      stepTemplateId =
+          workflowService.appendChainedStep(
+              run.getSimulationId(),
+              injectInput,
+              parentStepTemplateId,
+              triggerConditions,
+              reuseEvent ? List.of(requestedEventId) : List.of());
+    } catch (ChainingException e) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Failed to author the attack-path step: " + e.getMessage(), e);
+    }
+    // The executing simulation step authored above is this callback's primary job. Both
+    // projections below are SECONDARY and must NEVER fail (500) this callback: a failure there
+    // previously marked the authoring transaction rollback-only, so a step that already succeeded
+    // was lost at commit and the orchestrator retried it in a loop. Each runs in its OWN
+    // REQUIRES_NEW transaction (see the *Isolated / *BestEffort methods) so a failure rolls back
+    // only itself.
+    //  - Team enablement: a human-in-the-loop inject (email, SMS, ...) delivers only to the
+    //    players ENABLED on the simulation, not merely to team members; a directly targeted team
+    //    whose members were never enabled would otherwise ERROR with "Email needs at least one
+    //    user".
+    //  - Scenario mirror: the exportable/reproducible twin of the attack path (the executing copy
+    //    lives on the simulation; this twin never runs).
+    enableTargetedTeamMembersBestEffort(run, injectInput.getTeams());
+    mirrorStepOntoScenario(
+        run,
+        injectInput,
+        parentStepTemplateId,
+        stepTemplateId,
+        triggerConditions,
+        requestedEventId);
+    boolean findingDriven = reuseEvent || !triggerConditions.isEmpty();
+    eventService.append(
+        runId,
+        runTenantId(run),
+        run.getSimulationId(),
+        AutonomousEventType.TOOL_ACTION,
+        "Attack-path step authored",
+        "A chained step was added to the live attack path"
+            + (findingDriven
+                ? " (fires on a finding and consumes its values)."
+                : hasText(parentStepTemplateId)
+                    ? " (depends on a previous step)."
+                    : " (seed step - readies immediately against the scope)."),
+        null);
+    return stepTemplateId;
   }
 
   /**
@@ -2864,69 +2898,20 @@ public class AutonomousRunService {
         trigger == null
             ? null
             : (reuseEvent ? toMapperConditions(trigger) : toTriggerConditions(trigger));
-    // Bridge the run's own tenant as the v1 TenantContext around the WHOLE update body (the primary
-    // in-place step update AND the secondary projections), for the same reason as
-    // doAppendAttackPathStep: on the legacy non-prefixed callback route the v1 TenantContext falls
-    // back to DEFAULT, but rebuilding the step data resolves the injector contract under an
-    // EXPLICIT
-    // TenantContext.getCurrentTenant() existence check (a custom threat-arsenal contract lives in
-    // the run's own tenant, not DEFAULT) and resolves its targeted teams/assets under the v1
-    // filter.
-    // Without this the primary in-place update of a custom-payload step 404s ("Injector contract
-    // not found") for any run not in the default tenant. @RunTenantScope already gives the matching
-    // v2 GUC; this adds the v1 scope. Restored in finally so a pooled request thread never leaks
-    // the
-    // run tenant onward. A no-op when the run already is the default tenant.
-    boolean hadTenant = TenantContext.hasCurrentTenant();
-    String previousTenant = hadTenant ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(runTenantId(run));
-    try {
-      // Author-scenario mode: the step id IS a scenario step template id; update it in place on the
-      // scenario workflow (no simulation, no mirror twin).
-      if (!hasText(run.getSimulationId())) {
-        if (!hasText(run.getScenarioId())) {
-          throw new ConflictException(
-              "The autonomous run has neither a live simulation nor a scenario to update steps on");
-        }
-        // Validate a reused event id up front so a bad/foreign id is a precise 400. In
-        // author-scenario mode the event lives on the scenario's own workflow.
-        if (reuseEvent) {
-          try {
-            workflowService.assertEventRootOnScenarioWorkflow(
-                run.getScenarioId(), requestedEventId);
-          } catch (ChainingException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
-          }
-        }
-        try {
-          workflowService.updateChainedStep(
-              stepTemplateId,
-              injectInput,
-              triggerConditions,
-              reuseEvent ? List.of(requestedEventId) : List.of());
-        } catch (ChainingException e) {
-          throw new ResponseStatusException(
-              HttpStatus.BAD_REQUEST,
-              "Failed to update the scenario attack-path step: " + e.getMessage(),
-              e);
-        }
-        eventService.append(
-            runId,
-            runTenantId(run),
-            null,
-            AutonomousEventType.TOOL_ACTION,
-            "Attack-path step updated",
-            "An existing chained step was updated in place on the scenario (no new step created).",
-            null);
-        return stepTemplateId;
+    // Author-scenario mode: the step id IS a scenario step template id; update it in place on the
+    // scenario workflow (no simulation, no mirror twin).
+    if (!hasText(run.getSimulationId())) {
+      if (!hasText(run.getScenarioId())) {
+        throw new ConflictException(
+            "The autonomous run has neither a live simulation nor a scenario to update steps on");
       }
-      // Validate a reused event id up front so a bad/foreign id is a precise 400. In live mode the
-      // event lives on the simulation's own workflow (the state read surfaces simulation event
-      // ids).
+      // The step id comes from the caller: only a step of this run's own workflow may be edited.
+      workflowService.assertStepTemplateOnScenarioWorkflow(run.getScenarioId(), stepTemplateId);
+      // Validate a reused event id up front so a bad/foreign id is a precise 400. In
+      // author-scenario mode the event lives on the scenario's own workflow.
       if (reuseEvent) {
         try {
-          workflowService.assertEventRootOnSimulationWorkflow(
-              run.getSimulationId(), requestedEventId);
+          workflowService.assertEventRootOnScenarioWorkflow(run.getScenarioId(), requestedEventId);
         } catch (ChainingException e) {
           throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
         }
@@ -2939,33 +2924,60 @@ public class AutonomousRunService {
             reuseEvent ? List.of(requestedEventId) : List.of());
       } catch (ChainingException e) {
         throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST, "Failed to update the attack-path step: " + e.getMessage(), e);
+            HttpStatus.BAD_REQUEST,
+            "Failed to update the scenario attack-path step: " + e.getMessage(),
+            e);
       }
-      // The executing simulation step is updated above. Keeping the scenario mirror twin in
-      // lock-step (with the same event sharing) and re-enabling any newly targeted team's members
-      // are SECONDARY projections that must never fail (500) this callback: the twin update runs in
-      // its OWN REQUIRES_NEW transaction so a failure rolls back only itself and can never mark
-      // this
-      // update transaction rollback-only. Mirrors doAppendAttackPathStep / setRunScope.
-      mirrorStepUpdateOntoScenario(
-          run, stepTemplateId, injectInput, triggerConditions, requestedEventId);
-      enableTargetedTeamMembersBestEffort(run, injectInput.getTeams());
       eventService.append(
           runId,
           runTenantId(run),
-          run.getSimulationId(),
+          null,
           AutonomousEventType.TOOL_ACTION,
           "Attack-path step updated",
-          "An existing chained step was updated in place (no new step created).",
+          "An existing chained step was updated in place on the scenario (no new step created).",
           null);
       return stepTemplateId;
-    } finally {
-      if (hadTenant) {
-        TenantContext.setCurrentTenant(previousTenant);
-      } else {
-        TenantContext.clearCurrentTenant();
+    }
+    workflowService.assertStepTemplateOnSimulationWorkflow(run.getSimulationId(), stepTemplateId);
+    // Validate a reused event id up front so a bad/foreign id is a precise 400. In live mode the
+    // event lives on the simulation's own workflow (the state read surfaces simulation event
+    // ids).
+    if (reuseEvent) {
+      try {
+        workflowService.assertEventRootOnSimulationWorkflow(
+            run.getSimulationId(), requestedEventId);
+      } catch (ChainingException e) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e);
       }
     }
+    try {
+      workflowService.updateChainedStep(
+          stepTemplateId,
+          injectInput,
+          triggerConditions,
+          reuseEvent ? List.of(requestedEventId) : List.of());
+    } catch (ChainingException e) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Failed to update the attack-path step: " + e.getMessage(), e);
+    }
+    // The executing simulation step is updated above. Keeping the scenario mirror twin in
+    // lock-step (with the same event sharing) and re-enabling any newly targeted team's members
+    // are SECONDARY projections that must never fail (500) this callback: the twin update runs in
+    // its OWN REQUIRES_NEW transaction so a failure rolls back only itself and can never mark
+    // this
+    // update transaction rollback-only. Mirrors doAppendAttackPathStep / setRunScope.
+    mirrorStepUpdateOntoScenario(
+        run, stepTemplateId, injectInput, triggerConditions, requestedEventId);
+    enableTargetedTeamMembersBestEffort(run, injectInput.getTeams());
+    eventService.append(
+        runId,
+        runTenantId(run),
+        run.getSimulationId(),
+        AutonomousEventType.TOOL_ACTION,
+        "Attack-path step updated",
+        "An existing chained step was updated in place (no new step created).",
+        null);
+    return stepTemplateId;
   }
 
   /**
@@ -2987,59 +2999,52 @@ public class AutonomousRunService {
     // committing between this read and the save would be resurrected. Mirrors updateStatus.
     AutonomousRun run = requireForUpdate(runId);
     assertRunAcceptsAuthoring(run);
-    // Bridge the run's own tenant as the v1 TenantContext around the whole delete body, for the
-    // same reason as updateAttackPathStep: the legacy non-prefixed callback route leaves the v1
-    // TenantContext on the DEFAULT tenant, but the step template and its conditions live under the
-    // run's own tenant filter. Restored in finally so a pooled request thread never leaks it.
-    boolean hadTenant = TenantContext.hasCurrentTenant();
-    String previousTenant = hadTenant ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(runTenantId(run));
+    // The step id comes from the caller: only a step of this run's own workflow may be deleted.
+    if (hasText(run.getSimulationId())) {
+      workflowService.assertStepTemplateOnSimulationWorkflow(run.getSimulationId(), stepTemplateId);
+    } else {
+      workflowService.assertStepTemplateOnScenarioWorkflow(run.getScenarioId(), stepTemplateId);
+    }
     try {
+      workflowService.deleteChainedStep(stepTemplateId);
+    } catch (ChainingException e) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Failed to delete the attack-path step: " + e.getMessage(), e);
+    }
+    // Prune the scenario mirror twin and drop the mapping entry - both SECONDARY projections that
+    // must never fail (500) this callback (the primary step is already gone). The twin delete
+    // runs in its OWN REQUIRES_NEW transaction so a failure rolls back only itself; that
+    // transaction does not inherit this one's scope, so it takes the run's own tenant.
+    Map<String, String> mirror = run.getStepMirror();
+    String scenarioStepId = mirror == null ? null : mirror.get(stepTemplateId);
+    if (hasText(scenarioStepId)) {
       try {
-        workflowService.deleteChainedStep(stepTemplateId);
-      } catch (ChainingException e) {
-        throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST, "Failed to delete the attack-path step: " + e.getMessage(), e);
-      }
-      // Prune the scenario mirror twin and drop the mapping entry - both SECONDARY projections that
-      // must never fail (500) this callback (the primary step is already gone). The twin delete
-      // runs in its OWN REQUIRES_NEW transaction so a failure rolls back only itself.
-      Map<String, String> mirror = run.getStepMirror();
-      String scenarioStepId = mirror == null ? null : mirror.get(stepTemplateId);
-      if (hasText(scenarioStepId)) {
-        try {
-          workflowService.deleteChainedStepIsolated(scenarioStepId);
-        } catch (Exception e) {
-          log.warn(
-              "[Autonomous] Deleted step {} but pruning its scenario mirror twin {} failed"
-                  + " (best-effort) for run {}",
-              stepTemplateId,
-              scenarioStepId,
-              runId,
-              e);
-        }
-      }
-      if (mirror != null && mirror.containsKey(stepTemplateId)) {
-        Map<String, String> updatedMirror = new HashMap<>(mirror);
-        updatedMirror.remove(stepTemplateId);
-        run.setStepMirror(updatedMirror);
-        runRepository.save(run);
-      }
-      eventService.append(
-          runId,
-          runTenantId(run),
-          run.getSimulationId(),
-          AutonomousEventType.TOOL_ACTION,
-          "Attack-path step removed",
-          "A chained step was removed from the attack path.",
-          null);
-    } finally {
-      if (hadTenant) {
-        TenantContext.setCurrentTenant(previousTenant);
-      } else {
-        TenantContext.clearCurrentTenant();
+        workflowService.deleteChainedStepIsolated(
+            TxCtx.forTenant(runTenantId(run)), scenarioStepId);
+      } catch (Exception e) {
+        log.warn(
+            "[Autonomous] Deleted step {} but pruning its scenario mirror twin {} failed"
+                + " (best-effort) for run {}",
+            stepTemplateId,
+            scenarioStepId,
+            runId,
+            e);
       }
     }
+    if (mirror != null && mirror.containsKey(stepTemplateId)) {
+      Map<String, String> updatedMirror = new HashMap<>(mirror);
+      updatedMirror.remove(stepTemplateId);
+      run.setStepMirror(updatedMirror);
+      runRepository.save(run);
+    }
+    eventService.append(
+        runId,
+        runTenantId(run),
+        run.getSimulationId(),
+        AutonomousEventType.TOOL_ACTION,
+        "Attack-path step removed",
+        "A chained step was removed from the attack path.",
+        null);
   }
 
   /**
@@ -3251,11 +3256,9 @@ public class AutonomousRunService {
    * so enabling players can never fail (500) the callback: the check-then-insert on {@code
    * exercise_teams_users} can race a concurrent callback (the agent authors steps in parallel), and
    * such a failure would otherwise mark the callback's transaction rollback-only and lose the
-   * executing step just authored. The new transaction takes the run's own tenant as its scope; the
-   * caller is responsible for establishing the run's v1 {@link TenantContext} (the legacy
-   * non-prefixed callback route leaves it on the DEFAULT tenant). Unlike {@link
-   * #enableTargetedTeamMembers}, do NOT use this on the creation flow, whose simulation is not yet
-   * committed and must join the caller's transaction.
+   * executing step just authored. The new transaction takes the run's own tenant as its scope.
+   * Unlike {@link #enableTargetedTeamMembers}, do NOT use this on the creation flow, whose
+   * simulation is not yet committed and must join the caller's transaction.
    */
   private void enableTargetedTeamMembersBestEffort(AutonomousRun run, List<String> teamIds) {
     String simulationId = run.getSimulationId();
@@ -3514,20 +3517,36 @@ public class AutonomousRunService {
     return traces;
   }
 
+  /** The endpoint a finding was promoted to, and the finding to record on it. */
+  private record Promotion(
+      AutonomousPromotedAssetResult result, Inject inject, DetectedFinding detection) {}
+
   /**
    * Promotes a run finding (a host/IP/hostname discovered during the attack path) into a real,
-   * targetable endpoint asset so the orchestrator can pivot to attacking it. The ORIGINAL finding
-   * is kept - the new asset is simply linked onto it - which is the whole point: the finding
-   * remains the evidence trail while the asset becomes the inject target for the next chained step
-   * (lateral movement).
+   * targetable endpoint asset so the orchestrator can pivot to attacking it. The original finding
+   * is kept as the evidence trail, and its value is recorded again as a finding located on the new
+   * asset, on the inject of its latest occurrence: a finding has a single location.
    */
-  @Transactional(rollbackFor = Exception.class)
   public AutonomousPromotedAssetResult promoteFindingToAsset(
-      String runId, String findingId, String actingAgentId) {
+      TxCtx ctx, String runId, String findingId, String actingAgentId) {
+    // The finding is recorded in its own transaction, which only sees a committed endpoint
+    Promotion promotion =
+        tenantTx.executeNew(ctx, () -> createPromotedEndpoint(runId, findingId, actingAgentId));
+    if (promotion.inject() != null) {
+      // The request may read several tenants; the finding is written in the inject's own
+      findingService.recordFindingsByInject(
+          TxCtx.forTenant(promotion.inject().getTenant().getId()),
+          promotion.inject(),
+          List.of(promotion.detection()));
+    }
+    return promotion.result();
+  }
+
+  private Promotion createPromotedEndpoint(String runId, String findingId, String actingAgentId) {
     AutonomousRun run = require(runId);
     Finding finding =
         findingRepository
-            .findById(findingId)
+            .findByIdAndTenantId(findingId, runTenantId(run))
             .orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Finding not found"));
     // Promotion mints a brand-new endpoint, so it is a discovery-creation gated by the acting
@@ -3561,10 +3580,10 @@ public class AutonomousRunService {
     } else {
       input.setHostname(finding.getValue());
     }
-    // Promotion happens inside the run's own tenant; the run row carries it.
+    // Promotion happens inside the run's own tenant; the run row carries it. The new endpoint is a
+    // discovery: tagged when the tenant opted in.
+    assetDiscoveryMarker.markDiscovered(input, run.getTenant().getId());
     Endpoint endpoint = endpointService.createEndpoint(input, run.getTenant().getId());
-    // Keep the original finding; just link the promoted asset onto it (promotion, not replacement).
-    findingRepository.insertFindingAsset(findingId, endpoint.getId());
     eventService.append(
         runId,
         runTenantId(run),
@@ -3575,9 +3594,28 @@ public class AutonomousRunService {
             + label
             + "' is now a targetable endpoint ("
             + endpoint.getId()
-            + "). The original finding is kept and linked to the asset.",
+            + "). The original finding is kept, and its value is recorded as a finding on the"
+            + " asset.",
         null);
-    return new AutonomousPromotedAssetResult(endpoint.getId(), label, findingId);
+    AutonomousPromotedAssetResult result =
+        new AutonomousPromotedAssetResult(endpoint.getId(), label, findingId);
+    return finding.getOccurrences().stream()
+        .max(Comparator.comparing(FindingOccurrence::getDate))
+        .map(
+            latest ->
+                new Promotion(
+                    result,
+                    Hibernate.unproxy(latest.getInject(), Inject.class),
+                    DetectedFinding.builder()
+                        .type(finding.getType())
+                        .value(finding.getValue())
+                        .field(latest.getField())
+                        .name(finding.getName())
+                        .location(new AssetLocation(endpoint.getId()))
+                        .tagIds(
+                            finding.getTags().stream().map(Tag::getId).collect(Collectors.toSet()))
+                        .build()))
+        .orElseGet(() -> new Promotion(result, null, null));
   }
 
   private boolean looksLikeIpAddress(String value) {
@@ -3615,12 +3653,14 @@ public class AutonomousRunService {
     }
     // Reserved service/connector accounts are system users, never players: drop them so an
     // autonomous agent can never wrap a system account into a targetable team (they are hidden
-    // from every player list, so their membership would be invisible yet counted).
+    // from every player list, so their membership would be invisible yet counted). Only members of
+    // the run's tenant can be wrapped into its team.
     List<User> players =
-        ReservedKeyValidator.excludeReservedUsers(userRepository.findAllById(requestedPlayerIds));
+        ReservedKeyValidator.excludeReservedUsers(
+            tenantUserService.findMembers(runTenantId(run), requestedPlayerIds));
     if (players.isEmpty()) {
       throw new ResponseStatusException(
-          HttpStatus.NOT_FOUND, "None of the provided player ids resolved to a person");
+          HttpStatus.NOT_FOUND, "No member of this tenant among the provided player ids");
     }
     // Wrapping people the run was not authorized to touch would silently expand the human
     // perimeter. EXISTING_ONLY and SCOPED both require every recipient to already sit inside the
@@ -3652,7 +3692,7 @@ public class AutonomousRunService {
       // Idempotent reuse: augment an existing wrapper with any newly requested members.
       Team existing =
           teamRepository
-              .findById(teamId)
+              .findByIdAndTenantId(teamId, runTenantId(run))
               .orElseThrow(
                   () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Team not found"));
       LinkedHashMap<String, User> members = new LinkedHashMap<>();
@@ -3678,7 +3718,11 @@ public class AutonomousRunService {
     }
 
     // Enable the players on the simulation so the email/SMS executor resolves them as recipients.
-    exerciseService.enablePlayers(simulationId, team, players.stream().map(User::getId).toList());
+    exerciseService.enablePlayers(
+        TxCtx.forTenant(runTenantId(run)),
+        simulationId,
+        team,
+        players.stream().map(User::getId).toList());
 
     List<String> enabledPlayerIds = team.getUsers().stream().map(User::getId).toList();
     eventService.append(
@@ -3783,8 +3827,10 @@ public class AutonomousRunService {
     }
     Set<String> allowedMembers = new HashSet<>(allowPlayerIds);
     if (!allowTeamIds.isEmpty()) {
+      // The rules store the team ids their requests name: a team of another tenant than the run
+      // is an unknown id and grants nothing.
       teamRepository
-          .findAllById(allowTeamIds)
+          .findAllByIdInTenant(allowTeamIds, runTenantId(run))
           .forEach(team -> team.getUsers().forEach(user -> allowedMembers.add(user.getId())));
     }
     return players.stream()
@@ -3947,11 +3993,11 @@ public class AutonomousRunService {
    * pre-fill from the last configuration so the operator can review, then Build or Launch.
    */
   @Transactional(readOnly = true)
-  public AutonomousRunCreateInput getScenarioAutonomousConfig(String scenarioId) {
+  public AutonomousRunCreateInput getScenarioAutonomousConfig(TxCtx ctx, String scenarioId) {
     if (!hasText(scenarioId)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A scenario id is required");
     }
-    Scenario scenario = scenarioService.scenario(scenarioId);
+    Scenario scenario = scenarioService.scenario(ctx, scenarioId);
     Map<String, Object> stored = scenario.getAutonomousConfig();
     if (stored == null || stored.isEmpty()) {
       return null;
@@ -3967,16 +4013,18 @@ public class AutonomousRunService {
    */
   @Transactional(rollbackFor = Exception.class)
   public AutonomousRunCreateInput saveScenarioAutonomousConfig(
-      String scenarioId, AutonomousRunCreateInput input) {
+      TxCtx ctx, String scenarioId, AutonomousRunCreateInput input) {
     if (!hasText(scenarioId)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A scenario id is required");
     }
+    // Before any read keyed on the scenario id alone: the workflow lookup below carries no tenant
+    // scope of its own, so it must not decide the answer for a scenario outside the request scope.
+    Scenario scenario = scenarioService.scenario(ctx, scenarioId);
     if (!workflowService.isScenarioChaining(scenarioId)) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST,
           "Only a chained scenario can carry an autonomous-run configuration");
     }
-    Scenario scenario = scenarioService.scenario(scenarioId);
     if (input == null) {
       scenario.setAutonomousConfig(null);
     } else {
@@ -4019,15 +4067,24 @@ public class AutonomousRunService {
     return xtmOneClient.listAdditionalAttackAgents();
   }
 
-  /** The tenant's default additional agents (ids) attached to every new autonomous run. */
+  /**
+   * The default additional agents (ids) of the tenant the request's scope pins, attached to every
+   * new autonomous run of that tenant.
+   */
   @Transactional(readOnly = true)
-  public List<String> defaultAdditionalAgentIds() {
-    return readDefaultAdditionalAgentIds();
+  public List<String> defaultAdditionalAgentIds(TxCtx ctx) {
+    return readDefaultAdditionalAgentIds(TxCtxScopeUtils.requireSingleTenant(ctx));
   }
 
-  /** Persists the tenant's default additional agents (ids). */
+  /**
+   * Persists the tenant's default additional agents (ids). Stored as a tenant-scoped {@code
+   * parameters} row ({@code tenant_id} set to the caller's tenant), not a platform row: this is
+   * per-tenant configuration: a platform row would be shared by every tenant, and the
+   * platform-write rule of the dual-scope {@code parameters} table refuses a platform row written
+   * from a tenant route.
+   */
   @Transactional(rollbackFor = Exception.class)
-  public List<String> updateDefaultAdditionalAgentIds(List<String> agentIds) {
+  public List<String> updateDefaultAdditionalAgentIds(TxCtx ctx, List<String> agentIds) {
     List<String> cleaned = new ArrayList<>();
     if (agentIds != null) {
       for (String id : agentIds) {
@@ -4037,8 +4094,11 @@ public class AutonomousRunService {
       }
     }
     String key = TenantSettingKeys.AUTONOMOUS_ADDITIONAL_AGENTS.key();
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     Setting setting =
-        settingRepository.findByKeyAndTenantIsNull(key).orElseGet(() -> new Setting(key, "[]"));
+        settingRepository
+            .findByKeyAndTenantId(key, tenantId)
+            .orElseGet(() -> newTenantSetting(key, "[]", tenantId));
     try {
       setting.setValue(objectMapper.writeValueAsString(cleaned));
     } catch (Exception e) {
@@ -4049,10 +4109,17 @@ public class AutonomousRunService {
     return cleaned;
   }
 
-  private List<String> readDefaultAdditionalAgentIds() {
+  /** A new tenant-scoped {@code Setting}, attributed to {@code tenantId} by reference (no load). */
+  private Setting newTenantSetting(String key, String value, String tenantId) {
+    Setting setting = new Setting(key, value);
+    setting.setTenant(entityManager.getReference(Tenant.class, tenantId));
+    return setting;
+  }
+
+  private List<String> readDefaultAdditionalAgentIds(String tenantId) {
     Optional<Setting> setting =
-        settingRepository.findByKeyAndTenantIsNull(
-            TenantSettingKeys.AUTONOMOUS_ADDITIONAL_AGENTS.key());
+        settingRepository.findByKeyAndTenantId(
+            TenantSettingKeys.AUTONOMOUS_ADDITIONAL_AGENTS.key(), tenantId);
     // No row at all: the tenant has never configured this, so the license-independent built-in
     // payload creator is the enabled-by-default specialist. An existing row (even an empty "[]") is
     // authoritative - it means the admin explicitly chose the set, up to disabling the built-in.
@@ -4091,19 +4158,30 @@ public class AutonomousRunService {
     }
   }
 
-  /** The tenant's default per-agent discovery modes (agent id -> mode name). */
+  /**
+   * The default per-agent discovery modes (agent id -> mode name) of the tenant the request's scope
+   * pins.
+   */
   @Transactional(readOnly = true)
-  public Map<String, String> defaultAdditionalAgentModes() {
-    return readDefaultAdditionalAgentModes();
+  public Map<String, String> defaultAdditionalAgentModes(TxCtx ctx) {
+    return readDefaultAdditionalAgentModes(TxCtxScopeUtils.requireSingleTenant(ctx));
   }
 
-  /** Persists the tenant's default per-agent discovery modes (canonicalized to valid modes). */
+  /**
+   * Persists the tenant's default per-agent discovery modes (canonicalized to valid modes). Stored
+   * as a tenant-scoped {@code parameters} row; see {@link #updateDefaultAdditionalAgentIds} for
+   * why.
+   */
   @Transactional(rollbackFor = Exception.class)
-  public Map<String, String> updateDefaultAdditionalAgentModes(Map<String, String> agentModes) {
+  public Map<String, String> updateDefaultAdditionalAgentModes(
+      TxCtx ctx, Map<String, String> agentModes) {
     Map<String, String> cleaned = normalizeAgentModes(agentModes, null);
     String key = TenantSettingKeys.AUTONOMOUS_ADDITIONAL_AGENT_MODES.key();
+    String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     Setting setting =
-        settingRepository.findByKeyAndTenantIsNull(key).orElseGet(() -> new Setting(key, "{}"));
+        settingRepository
+            .findByKeyAndTenantId(key, tenantId)
+            .orElseGet(() -> newTenantSetting(key, "{}", tenantId));
     try {
       setting.setValue(objectMapper.writeValueAsString(cleaned));
     } catch (Exception e) {
@@ -4114,10 +4192,10 @@ public class AutonomousRunService {
     return cleaned;
   }
 
-  private Map<String, String> readDefaultAdditionalAgentModes() {
+  private Map<String, String> readDefaultAdditionalAgentModes(String tenantId) {
     Optional<Setting> setting =
-        settingRepository.findByKeyAndTenantIsNull(
-            TenantSettingKeys.AUTONOMOUS_ADDITIONAL_AGENT_MODES.key());
+        settingRepository.findByKeyAndTenantId(
+            TenantSettingKeys.AUTONOMOUS_ADDITIONAL_AGENT_MODES.key(), tenantId);
     if (setting.isEmpty() || !hasText(setting.get().getValue())) {
       return new HashMap<>();
     }
@@ -4178,10 +4256,12 @@ public class AutonomousRunService {
    * is strictly required by the model; {@link ScenarioService#createScenarioChaining} fills the
    * mandatory sender emails and attaches the (empty) TEMPLATE workflow the AI orchestrator then
    * builds upon. Kept intentionally minimal so launching a run never asks the operator for anything
-   * beyond the objective.
+   * beyond the objective. The scenario is written in the tenant the caller resolved for the create.
    */
-  private Scenario provisionAutonomousScenario(String objective, String name, String description) {
+  private Scenario provisionAutonomousScenario(
+      String tenantId, String objective, String name, String description) {
     Scenario scenario = new Scenario();
+    scenario.setTenant(new Tenant(tenantId));
     scenario.setName(hasText(name) ? name.trim() : defaultScenarioName());
     scenario.setDescription(
         hasText(description) ? description.trim() : defaultScenarioDescription(objective));
@@ -4376,12 +4456,11 @@ public class AutonomousRunService {
     if (!active) {
       return run;
     }
-    SimulationStatusProbe probe = probeSimulationStatus(run.getSimulationId());
+    SimulationStatusProbe probe = probeSimulationStatus(run);
     if (probe.unreadable()) {
-      // Defense in depth on top of OrchestratorRunTenantInterceptor: an UNREADABLE simulation read
-      // (a scope miss, a DB blip, any non-not-found error) must never be mistaken for a deletion
-      // and cancel a healthy run. Leave the status untouched; the next read/poll re-probes. Only a
-      // genuine not-found (deleted) settles the run below.
+      // An UNREADABLE simulation read (a scope miss, a DB blip, any non-not-found error) must never
+      // be mistaken for a deletion and cancel a healthy run. Leave the status untouched; the next
+      // read/poll re-probes. Only a genuine not-found (deleted) settles the run below.
       return run;
     }
     ExerciseStatus simStatus = probe.status();
@@ -4470,19 +4549,27 @@ public class AutonomousRunService {
    * settle a run; an UNREADABLE probe must leave the run untouched so a transient miss can never be
    * mistaken for a deletion and cancel a healthy run.
    */
-  private SimulationStatusProbe probeSimulationStatus(String simulationId) {
+  private SimulationStatusProbe probeSimulationStatus(AutonomousRun run) {
     try {
-      return SimulationStatusProbe.ofReadable(exerciseService.exercise(simulationId).getStatus());
+      return SimulationStatusProbe.ofReadable(simulationOf(run).getStatus());
     } catch (ElementNotFoundException e) {
       return SimulationStatusProbe.ofDeleted();
     } catch (Exception e) {
       log.warn(
           "[Autonomous] Simulation {} status unreadable during reconcile; leaving the run status"
               + " untouched (not treated as a deletion)",
-          simulationId,
+          run.getSimulationId(),
           e);
       return SimulationStatusProbe.ofUnreadable();
     }
+  }
+
+  /**
+   * The run's simulation, read in the run's own tenant: the request scope may span several tenants,
+   * and a background sweep runs in the run's tenant.
+   */
+  private Exercise simulationOf(AutonomousRun run) {
+    return exerciseService.exercise(TxCtx.forTenant(runTenantId(run)), run.getSimulationId());
   }
 
   /**
@@ -4504,13 +4591,16 @@ public class AutonomousRunService {
     }
   }
 
-  /** Transitions the chained simulation, surfacing an invalid transition as a 400. */
-  private void transitionSimulation(AutonomousRun run, ExerciseStatus target) {
+  /**
+   * Transitions the chained simulation, surfacing an invalid transition as a 400. The simulation is
+   * loaded in the request scope.
+   */
+  private void transitionSimulation(TxCtx ctx, AutonomousRun run, ExerciseStatus target) {
     if (run.getSimulationId() == null) {
       return;
     }
     try {
-      exerciseService.changeExerciseStatus(target, run.getSimulationId());
+      exerciseService.changeExerciseStatus(ctx, target, run.getSimulationId());
     } catch (ChainingException | UnsupportedOperationException e) {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST,
@@ -4537,7 +4627,7 @@ public class AutonomousRunService {
       return;
     }
     try {
-      Exercise simulation = exerciseService.exercise(simulationId);
+      Exercise simulation = simulationOf(run);
       ExerciseStatus current = simulation.getStatus();
       if (current == ExerciseStatus.FINISHED || current == ExerciseStatus.CANCELED) {
         return;
@@ -4552,13 +4642,16 @@ public class AutonomousRunService {
     }
   }
 
-  /** Best-effort terminal transition from an orchestrator callback; never fails the callback. */
-  private void transitionSimulationQuietly(AutonomousRun run, ExerciseStatus target) {
+  /**
+   * Best-effort terminal transition loading the simulation in the given scope: the request scope of
+   * an operator action, the run's own tenant for a background sweep. Never fails the caller.
+   */
+  private void transitionSimulationQuietly(TxCtx ctx, AutonomousRun run, ExerciseStatus target) {
     if (run.getSimulationId() == null) {
       return;
     }
     try {
-      exerciseService.changeExerciseStatus(target, run.getSimulationId());
+      exerciseService.changeExerciseStatus(ctx, target, run.getSimulationId());
     } catch (Exception e) {
       log.warn(
           "[Autonomous] Could not move simulation {} to {} on run {} completion",

@@ -9,16 +9,17 @@ import {
 import { type PayloadVersionOutput, type ThreatArsenalAction } from '../../../../../utils/api-types';
 
 const mockFetchVersions = vi.fn();
-vi.mock('../../../../../actions/threat_arsenals/threatArsenal-version-actions', () => ({ fetchThreatArsenalVersions: (...args: unknown[]) => mockFetchVersions(...args) }));
+vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({ fetchThreatArsenalVersions: (...args: unknown[]) => mockFetchVersions(...args) }));
 
 const version = (overrides: Partial<PayloadVersionOutput>): PayloadVersionOutput => ({
   payload_id: 'payload',
   payload_action_id: 'contract',
   payload_version: '1.0.0',
-  payload_installed: true,
+  payload_is_latest: false,
+  payload_older_versions_kept: false,
+  payload_revoked_by_catalogue: false,
   payload_revoked: false,
   payload_approval_status: 'APPROVED',
-  payload_usage_count: 0,
   ...overrides,
 });
 
@@ -28,10 +29,10 @@ const action = (id: string, approval?: 'PENDING' | 'APPROVED'): ThreatArsenalAct
   action_attack_patterns_ids: [],
   action_domains_ids: [],
   action_labels: { en: id },
+  action_grant_resource_id: id,
   action_payload: approval
     ? {
         payload_id: `payload-${id}`,
-        payload_version: '2.0.0',
         payload_approval_status: approval,
       }
     : undefined,
@@ -50,7 +51,6 @@ describe('runTestVersions', () => {
       ['rejected', { payload_approval_status: 'REJECTED' as const }],
       ['superseded', { payload_approval_status: 'SUPERSEDED' as const }],
       ['revoked', { payload_revoked: true }],
-      ['not installed', { payload_installed: false }],
     ])('given a %s version should refuse it', (_, overrides) => {
       expect(isRunnableVersion(version(overrides))).toBe(false);
     });
@@ -68,7 +68,6 @@ describe('runTestVersions', () => {
       // Assert
       expect(result.injector_contract_id).toBe('contract-old');
       expect(result.action_payload?.payload_id).toBe('payload-old');
-      expect(result.action_payload?.payload_version).toBe('1.0.0');
       expect(result.action_payload?.payload_approval_status).toBe('APPROVED');
     });
   });

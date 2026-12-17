@@ -1,7 +1,6 @@
 import { Button } from '@filigran/design-system';
 import { Dialog, DialogActions, DialogContent, DialogContentText } from '@mui/material';
 import * as PropTypes from 'prop-types';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 
@@ -10,6 +9,7 @@ import ButtonPopover from '../../../../../components/common/ButtonPopover';
 import Drawer from '../../../../../components/common/Drawer';
 import Transition from '../../../../../components/common/Transition';
 import inject18n from '../../../../../components/i18n';
+import { pick } from '../../../../../utils/object';
 import { withAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, PERMISSION_REQUIRED, SUBJECTS } from '../../../../../utils/permissions/types';
 import RoleScopeProvider from '../../roles/RoleScopeProvider';
@@ -48,11 +48,11 @@ class GroupPopoverComponent extends Component {
     return this.props
       .updateGroupInformation(this.props.group.group_id, data)
       .then((result) => {
-        if (this.props.onUpdate) {
+        if (result.result && this.props.onUpdate) {
           const groupUpdated = result.entities.groups[result.result];
           this.props.onUpdate(groupUpdated);
         }
-        this.setState({ openEdit: false });
+        return (result.result ? this.setState({ openEdit: false }) : result);
       });
   }
 
@@ -112,8 +112,11 @@ class GroupPopoverComponent extends Component {
     });
   }
 
-  submitUpdateMarkings(markingIds) {
-    this.props.updateGroupMarkings(this.props.group.group_id, { group_markings: markingIds }).then(this.fetchAndUpdateGroup.bind(this));
+  submitUpdateMarkings(markingIds, autoNewMarking) {
+    this.props.updateGroupMarkings(this.props.group.group_id, {
+      group_markings: markingIds,
+      group_auto_new_marking: autoNewMarking,
+    }).then(this.fetchAndUpdateGroup.bind(this));
     this.handleCloseMarkings();
   }
 
@@ -194,14 +197,11 @@ class GroupPopoverComponent extends Component {
       userRight: true,
       disabledMessage: PERMISSION_REQUIRED,
     }));
-    const initialValues = R.pick(
-      [
-        'group_name',
-        'group_description',
-        'group_default_user_assign',
-      ],
-      group,
-    );
+    const initialValues = pick(group, [
+      'group_name',
+      'group_description',
+      'group_default_user_assign',
+    ]);
     return (
       <>
 
@@ -258,6 +258,7 @@ class GroupPopoverComponent extends Component {
         {this.props.markingEnabled && (
           <GroupManageMarkings
             initialState={this.state.markingIds}
+            initialAutoNewMarking={!!group.group_auto_new_marking}
             groupName={group.group_name}
             open={this.state.openMarkings}
             onClose={this.handleCloseMarkings.bind(this)}
@@ -297,17 +298,13 @@ const select = () => {
   return {};
 };
 
-const GroupPopover = R.compose(
-  connect(select, {
-    fetchGroup,
-    updateGroupInformation,
-    updateGroupUsers,
-    updateGroupRoles,
-    updateGroupMarkings,
-    deleteGroup,
-  }),
-  inject18n,
-  withAbility,
-)(GroupPopoverComponent);
+const GroupPopover = connect(select, {
+  fetchGroup,
+  updateGroupInformation,
+  updateGroupUsers,
+  updateGroupRoles,
+  updateGroupMarkings,
+  deleteGroup,
+})(inject18n(withAbility(GroupPopoverComponent)));
 
 export default GroupPopover;

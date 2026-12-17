@@ -1,5 +1,5 @@
 import { ButtonGroup, ButtonGroupItem, IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { ArrowBackOutlined, CategoryOutlined, GridViewOutlined, ReorderOutlined } from '@mui/icons-material';
+import { ArrowBackOutlined, GridViewOutlined, ReorderOutlined } from '@mui/icons-material';
 import { Box, Skeleton, Typography } from '@mui/material';
 import { type FunctionComponent, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -10,28 +10,27 @@ import { type DomainHelper } from '../../../../../actions/domains/domain-helper'
 import { searchInjectorContracts } from '../../../../../actions/InjectorContracts';
 import { type KillChainPhaseHelper } from '../../../../../actions/kill_chain_phases/killchainphase-helper';
 import { fetchKillChainPhases } from '../../../../../actions/KillChainPhase';
-import MarketplaceSections from '../../../../../components/common/marketplace/MarketplaceSections';
 import { generateFilterId } from '../../../../../components/common/queryable/filter/FilterUtils';
 import { initSorting } from '../../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../../components/common/queryable/pagination/PaginationComponentV2';
-import { useQueryable } from '../../../../../components/common/queryable/useQueryableWithLocalStorage';
+import { useQueryableWithLocalStorage } from '../../../../../components/common/queryable/useQueryableWithLocalStorage';
 import Empty from '../../../../../components/Empty';
 import { useFormatter } from '../../../../../components/i18n';
 import { useHelper } from '../../../../../store';
 import {
   type AttackPattern,
   type Domain,
+  type Filter,
   type FilterGroup,
   type InjectorContractFullOutput,
   type InjectorContractSearchPaginationInput,
   type KillChainPhase,
+  type SearchPaginationInput,
 } from '../../../../../utils/api-types';
-import { TO_CLASSIFY } from '../../../../../utils/domains/domainUtils';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import useDataLoader from '../../../../../utils/hooks/useDataLoader';
 import useEntityToggle from '../../../../../utils/hooks/useEntityToggle';
 import computeAttackPatterns from '../../../../../utils/injector_contract/InjectorContractUtils';
-import { DOMAIN_ICON_MAP } from '../../domains/DomainsIcons';
 import useDomainIconFilter from '../../domains/useDomainIconFilter';
 import { MITRE_FILTER_KEY } from '../../filters/MitreFilter';
 import InjectContractCard from './InjectContractCard';
@@ -53,6 +52,30 @@ const availableFilterNames = [
   'injector_contract_payload_status',
   'injector_contract_payload_author',
 ];
+
+// Only offer the contracts an injector of the tenant is registered for: the others fail at launch.
+// Added to each request rather than to the stored filters, so it is applied to filters already
+// saved in local storage, shows no chip, and never merges with the user's own injector filter.
+const REGISTERED_INJECTOR_FILTER: Filter = {
+  id: 'registered-injector',
+  key: 'injector_contract_injectors',
+  operator: 'not_empty',
+  values: [],
+  mode: 'and',
+};
+const withRegisteredInjector = <T extends SearchPaginationInput>(input: T): T => ({
+  ...input,
+  filterGroup: {
+    mode: input.filterGroup?.mode ?? 'and',
+    filters: [...(input.filterGroup?.filters ?? []), REGISTERED_INJECTOR_FILTER],
+  },
+});
+// Only actions whose payload is approved (or payload-less built-ins) can be picked: the list and
+// every facet count use the same scope, so a count always equals what the list shows when clicked.
+const pickable = (input: SearchPaginationInput): InjectorContractSearchPaginationInput => ({
+  ...withRegisteredInjector(input),
+  approved_payloads_only: true,
+});
 
 interface Props {
   title: string;
@@ -134,14 +157,7 @@ const InjectContractPicker: FunctionComponent<Props> = ({
   const fetchContracts = (input: InjectorContractSearchPaginationInput) => {
     const seq = ++fetchSeqRef.current;
     setLoading(true);
-    // One card per payload, in its latest version; the version is chosen in the inject form.
-    return searchInjectorContracts({
-      ...input,
-      latest_versions_only: true,
-      exclude_revoked_payloads: true,
-      group_by_primary_domain: true,
-      approved_payloads_only: true,
-    }).finally(() => {
+    return searchInjectorContracts(pickable(input)).finally(() => {
       if (seq === fetchSeqRef.current) {
         setLoading(false);
       }
@@ -166,24 +182,16 @@ const InjectContractPicker: FunctionComponent<Props> = ({
       page: 0,
     };
   };
-  // Not persisted: the picker always opens on its intended defaults (atomic-capable actions in an
-  // atomic testing) and never on filters left by an earlier use of the picker in another scenario,
-  // simulation or atomic testing.
   const {
     queryableHelpers,
     searchPaginationInput,
-  } = useQueryable(initSearchPaginationInput());
+  } = useQueryableWithLocalStorage(isAtomic ? 'injector-contracts-picker-atomic' : 'injector-contracts-picker', initSearchPaginationInput());
   const totalElements = queryableHelpers.paginationHelpers.getTotalElements();
-  // Only actions whose payload is approved (or payload-less built-ins) can be picked: the list and
-  // every facet count (domains, platforms, kill chain, status, authors) use the same scope, so a
-  // count always equals what the list shows when it is clicked.
-  const pickableSearchPaginationInput: InjectorContractSearchPaginationInput = useMemo(() => ({
-    ...searchPaginationInput,
-    approved_payloads_only: true,
-  }), [searchPaginationInput]);
+  const facetSearchInput = useMemo(() => pickable(searchPaginationInput), [searchPaginationInput]);
 
-  // Deep-link TTP scoping: open exactly on the requested techniques; the filter
-  // stays a regular editable chip afterwards.
+  // Deep-link TTP scoping: replace (not merge) any attack pattern filter left
+  // over from a previous session so the picker opens exactly on the requested
+  // techniques; the filter stays a regular editable chip afterwards.
   useEffect(() => {
     if (initialAttackPatternIds && initialAttackPatternIds.length > 0) {
       queryableHelpers.filterHelpers.handleRemoveFilterByKey(MITRE_FILTER_KEY);
@@ -194,7 +202,7 @@ const InjectContractPicker: FunctionComponent<Props> = ({
   // Domain facet (live counts + toggling of the injector_contract_domains filter)
   const { iconBarOrderedDomains } = useDomainIconFilter({
     domainOptions,
-    searchPaginationInput: pickableSearchPaginationInput,
+    searchPaginationInput: facetSearchInput,
     queryableHelpers,
   });
 
@@ -206,11 +214,6 @@ const InjectContractPicker: FunctionComponent<Props> = ({
     numberOfSelectedElements,
   } = useEntityToggle<InjectorContractFullOutput>('injector_contract', contracts, totalElements);
 
-  // Same rule as the server sort: the first domain by name, "To classify" left out.
-  const primaryDomainName = (contract: InjectorContractFullOutput) => domainOptions
-    .filter(domain => contract.injector_contract_domains?.includes(domain.domain_id) && domain.domain_name !== TO_CLASSIFY)
-    .map(domain => domain.domain_name)
-    .sort()[0];
   const contractMeta = useMemo(() => contracts.map((contract) => {
     const contractAttackPatterns = computeAttackPatterns(
       contract.injector_contract_attack_patterns,
@@ -280,7 +283,7 @@ const InjectContractPicker: FunctionComponent<Props> = ({
       >
         <InjectContractSidebar
           domainElements={iconBarOrderedDomains}
-          searchPaginationInput={pickableSearchPaginationInput}
+          searchPaginationInput={facetSearchInput}
           filterHelpers={queryableHelpers.filterHelpers}
         />
         <Box sx={{
@@ -367,17 +370,13 @@ const InjectContractPicker: FunctionComponent<Props> = ({
           )}
 
           {viewMode === 'grid' && !loading && contracts.length > 0 && (
-            <MarketplaceSections
-              items={contractMeta}
-              sectionKey={({ contract }) => primaryDomainName(contract)}
-              sectionLabel={domain => (domain ? t(domain) : t('Other'))}
-              sectionIcon={(domain) => {
-                const icon = domain ? DOMAIN_ICON_MAP[domain] : undefined;
-                return icon ? icon() : <CategoryOutlined />;
-              }}
-              loading={false}
-              emptyState={null}
-              renderItem={({ contract, contractAttackPatterns, killChainPhaseName }) => (
+            <Box sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+              gap: 2,
+            }}
+            >
+              {contractMeta.map(({ contract, contractAttackPatterns, killChainPhaseName }) => (
                 <InjectContractCard
                   key={contract.injector_contract_id}
                   contract={contract}
@@ -389,8 +388,8 @@ const InjectContractPicker: FunctionComponent<Props> = ({
                   onSelect={() => onSelectContract(contract)}
                   onToggle={event => onToggleEntity(contract, event)}
                 />
-              )}
-            />
+              ))}
+            </Box>
           )}
 
           {viewMode === 'list' && (loading || contracts.length > 0) && (

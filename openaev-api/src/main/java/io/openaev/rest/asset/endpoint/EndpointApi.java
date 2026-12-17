@@ -5,8 +5,10 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
+import io.openaev.api.asset.AssetMarkingsService;
+import io.openaev.api.asset.dto.AssetBulkUpdateInput;
+import io.openaev.api.asset.dto.MarkedEndpointInput;
 import io.openaev.config.RequireTenantSelector;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.Asset;
@@ -18,7 +20,6 @@ import io.openaev.database.repository.EndpointRepository;
 import io.openaev.database.specification.AssetAgentJobSpecification;
 import io.openaev.database.specification.EndpointSpecification;
 import io.openaev.rest.asset.endpoint.form.*;
-import io.openaev.rest.asset.endpoint.output.EndpointTargetOutput;
 import io.openaev.rest.asset.form.AssetBulkProcessingInput;
 import io.openaev.rest.atomic_testing.form.InjectResultOutput;
 import io.openaev.rest.exception.BadRequestException;
@@ -55,11 +56,12 @@ import org.springframework.web.bind.annotation.*;
 public class EndpointApi extends RestBehavior {
 
   public static final String ENDPOINT_URI = "/api/endpoints";
-  private static final String TENANT_ENDPOINT_URI = TENANT_PREFIX + "/endpoints";
+  public static final String TENANT_ENDPOINT_URI = TENANT_PREFIX + "/endpoints";
   public static final String ASSET_URI = "/api/assets";
-  private static final String TENANT_ASSET_URI = TENANT_PREFIX + "/assets";
+  public static final String TENANT_ASSET_URI = TENANT_PREFIX + "/assets";
 
   private final EndpointService endpointService;
+  private final AssetMarkingsService assetMarkingsService;
   private final AssetService assetService;
   private final AssetGroupService assetGroupService;
   private final InjectSearchService injectSearchService;
@@ -88,12 +90,13 @@ public class EndpointApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
   // executors table (the created endpoint's agents eager-load their executor).
-  public Endpoint createEndpoint(TxCtx ctx, @Valid @RequestBody final EndpointInput input) {
+  public Endpoint createEndpoint(TxCtx ctx, @Valid @RequestBody final MarkedEndpointInput input) {
     // Resolve the single tenant this write belongs to, and refuse an unscoped or ambiguous
-    // request with a 400 rather than letting the v1 thread-local pick one. Same resolution as
-    // /register below; TenantContext.getCurrentTenant() silently falls back to DEFAULT.
+    // request with a 400. Same resolution as /register below.
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    return this.endpointService.createEndpoint(input, tenantId);
+    Endpoint endpoint = endpointService.buildEndpoint(input, tenantId);
+    assetMarkingsService.markAsset(tenantId, endpoint, input.getMarkingIds());
+    return endpointService.createEndpoint(endpoint, tenantId);
   }
 
   @PostMapping({ENDPOINT_URI + "/agentless/upsert", TENANT_ENDPOINT_URI + "/agentless/upsert"})
@@ -102,7 +105,7 @@ public class EndpointApi extends RestBehavior {
   // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
   // executors table (the upserted endpoint's agents eager-load their executor).
   public Endpoint upsertAgentLessEndpoint(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody final EndpointInput input) {
+      TxCtx ctx, @Valid @RequestBody final EndpointInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     return this.endpointService.upsertEndpoint(input, tenantId);
   }
@@ -110,8 +113,7 @@ public class EndpointApi extends RestBehavior {
   @PostMapping({ENDPOINT_URI + "/register", TENANT_ENDPOINT_URI + "/register"})
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.AGENT)
   @Transactional(rollbackFor = Exception.class)
-  public Endpoint upsertEndpoint(
-      @RequireTenantSelector TxCtx ctx, @Valid @RequestBody final EndpointRegisterInput input)
+  public Endpoint upsertEndpoint(TxCtx ctx, @Valid @RequestBody final EndpointRegisterInput input)
       throws IOException {
     input.setSeenIp(HttpReqRespUtils.getClientIpAddressIfServletRequestExist());
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
@@ -185,9 +187,12 @@ public class EndpointApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.ASSET)
   // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
   // executors table (each endpoint's agents eager-load their executor).
-  public List<Endpoint> endpoints(TxCtx ctx) {
-    return this.endpointService.endpoints(
-        EndpointSpecification.findEndpointsForInjectionOrAgentlessEndpoints());
+  public List<EndpointOutput> endpoints(TxCtx ctx) {
+    return this.endpointService
+        .endpoints(EndpointSpecification.findEndpointsForInjectionOrAgentlessEndpoints())
+        .stream()
+        .map(endpointMapper::toEndpointOutput)
+        .toList();
   }
 
   @LogExecutionTime
@@ -197,12 +202,13 @@ public class EndpointApi extends RestBehavior {
       resourceId = "#endpointId",
       actionPerformed = Action.READ,
       resourceType = ResourceType.ASSET)
-  // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
-  // executors table (the endpoint's agents eager-load their executor).
+  // ctx names the tenants the endpoint is read in, and the aspect scopes this transaction with it
+  // (the endpoint's agents eager-load their executor, a v2-active table). With no selector, a
+  // caller
+  // of several tenants reads in the default tenant, whose rights the access check reads.
   public EndpointOverviewOutput endpoint(
-      TxCtx ctx, @PathVariable @NotBlank final String endpointId) {
-    Endpoint endpoint =
-        this.endpointService.getEndpoint(endpointId, TenantContext.getCurrentTenant());
+      @RequireTenantSelector TxCtx ctx, @PathVariable @NotBlank final String endpointId) {
+    Endpoint endpoint = this.endpointService.endpointInScope(ctx, endpointId);
     return withAssetGroups(endpointMapper.toEndpointOverviewOutput(endpoint), endpoint);
   }
 
@@ -232,31 +238,15 @@ public class EndpointApi extends RestBehavior {
   @PostMapping({ASSET_URI + "/search", TENANT_ASSET_URI + "/search"})
   @Transactional
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.ASSET)
-  // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
-  // executors table (endpoint-type assets' agents eager-load their executor - without this, the
-  // executors LEFT JOIN's can_access_tenant() always denies, so every agent shows "Unknown").
+  // The aspect also reads ctx to scope this transaction against the v2-active executors table
+  // (endpoint-type assets' agents eager-load their executor - without this, the executors LEFT
+  // JOIN's can_access_tenant() always denies, so every agent shows "Unknown").
   public Page<EndpointOutput> assets(
       TxCtx ctx, @RequestBody @Valid SearchPaginationInput searchPaginationInput) {
-    Page<Asset> assetPage = assetService.searchAssets(searchPaginationInput);
+    Page<Asset> assetPage = assetService.searchAssets(ctx, searchPaginationInput);
     List<EndpointOutput> assetOutputs =
         assetPage.getContent().stream().map(endpointMapper::toAssetOutput).toList();
     return new PageImpl<>(assetOutputs, assetPage.getPageable(), assetPage.getTotalElements());
-  }
-
-  @LogExecutionTime
-  @PostMapping({ENDPOINT_URI + "/targets", TENANT_ENDPOINT_URI + "/targets"})
-  @Transactional
-  @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.ASSET)
-  // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
-  // executors table (each endpoint's agents eager-load their executor).
-  public Page<EndpointTargetOutput> targetEndpoints(
-      TxCtx ctx, @RequestBody @Valid SearchPaginationInput searchPaginationInput) {
-
-    Page<Endpoint> endpointPage = endpointService.searchManagedEndpoints(searchPaginationInput);
-    List<EndpointTargetOutput> endpointTargetOutputs =
-        endpointPage.getContent().stream().map(endpointMapper::toEndpointTargetOutput).toList();
-    return new PageImpl<>(
-        endpointTargetOutputs, endpointPage.getPageable(), endpointPage.getTotalElements());
   }
 
   @LogExecutionTime
@@ -265,9 +255,11 @@ public class EndpointApi extends RestBehavior {
   @Transactional(readOnly = true)
   // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
   // executors table (each endpoint's agents eager-load their executor).
-  public List<Endpoint> findEndpoints(
+  public List<EndpointOutput> findEndpoints(
       TxCtx ctx, @RequestBody @Valid @NotNull final List<String> endpointIds) {
-    return this.endpointService.endpoints(endpointIds);
+    return this.endpointService.endpoints(endpointIds).stream()
+        .map(endpointMapper::toEndpointOutput)
+        .toList();
   }
 
   @PutMapping({ENDPOINT_URI + "/{endpointId}", TENANT_ENDPOINT_URI + "/{endpointId}"})
@@ -276,14 +268,17 @@ public class EndpointApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.ASSET)
   @Transactional(rollbackFor = Exception.class)
-  // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
-  // executors table (the endpoint's agents eager-load their executor).
+  // ctx names the tenants the endpoint is read in, and the aspect scopes this transaction with it
+  // (the endpoint's agents eager-load their executor, a v2-active table). With no selector, a
+  // caller
+  // of several tenants reads in the default tenant, whose rights the access check reads.
   public EndpointOverviewOutput updateEndpoint(
-      TxCtx ctx,
+      @RequireTenantSelector TxCtx ctx,
       @PathVariable @NotBlank final String endpointId,
-      @Valid @RequestBody final EndpointInput input) {
-    Endpoint endpoint =
-        this.endpointService.updateEndpoint(endpointId, input, TenantContext.getCurrentTenant());
+      @Valid @RequestBody final MarkedEndpointInput input) {
+    Endpoint endpoint = endpointService.buildUpdatedEndpoint(ctx, endpointId, input);
+    assetMarkingsService.markAsset(endpoint.getTenant().getId(), endpoint, input.getMarkingIds());
+    endpoint = endpointService.updateEndpoint(endpoint);
     return withAssetGroups(endpointMapper.toEndpointOverviewOutput(endpoint), endpoint);
   }
 
@@ -334,14 +329,13 @@ public class EndpointApi extends RestBehavior {
       actionPerformed = Action.READ,
       resourceType = ResourceType.ASSET)
   @Transactional(readOnly = true)
-  // ctx is unused directly: the aspect reads it to scope this transaction against the v2-active
-  // injectors/executors tables (inject results resolve their injector and, through agents, their
-  // executor).
+  // The aspect also reads ctx to scope this transaction against the v2-active injectors/executors
+  // tables (inject results resolve their injector and, through agents, their executor).
   public Page<InjectResultOutput> searchInjectsForAsset(
       TxCtx ctx,
       @PathVariable @NotBlank final String assetId,
       @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
-    return injectSearchService.getPageOfInjectResultsForAsset(assetId, searchPaginationInput);
+    return injectSearchService.getPageOfInjectResultsForAsset(ctx, assetId, searchPaginationInput);
   }
 
   /**
@@ -375,6 +369,22 @@ public class EndpointApi extends RestBehavior {
   public List<String> bulkDeleteAssets(
       TxCtx ctx, @RequestBody @Valid final AssetBulkProcessingInput input) {
     return this.assetService.bulkDeleteAssets(ctx, input);
+  }
+
+  /**
+   * Bulk update of the classification (category, subcategory, URL, criticality) and tag addition of
+   * assets, by explicit ids or by the inventory filter (same selection model as the bulk delete).
+   * Returns the ids of the updated assets.
+   */
+  @LogExecutionTime
+  @PutMapping({ASSET_URI + "/bulk", TENANT_ASSET_URI + "/bulk"})
+  @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.ASSET)
+  // SUPPORTS (not REQUIRED) on purpose: the service writes in small independent transactions.
+  @Transactional(propagation = Propagation.SUPPORTS)
+  public List<String> bulkUpdateAssets(
+      TxCtx ctx, @RequestBody @Valid final AssetBulkUpdateInput input) {
+    return this.assetService.bulkUpdateAssets(
+        ctx, writeScopeResolver.tenantForWrite(ctx, null), input);
   }
 
   @GetMapping({ENDPOINT_URI + "/resolve", TENANT_ENDPOINT_URI + "/resolve"})

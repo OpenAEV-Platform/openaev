@@ -1,0 +1,522 @@
+# The short write routes of io.openaev that do not select one tenant on their TxCtx, read by
+# ShortWriteRoutesInventoryTest. A short write route is a POST, PUT, PATCH or DELETE handler with a path that
+# does not start with the tenant prefix. A handler that writes a row with no tenant column publishes a live
+# update that carries the one tenant of its scope, so it carries @RequireTenantSelector(singleTenant = true)
+# on its TxCtx and leaves this list.
+#
+# Format: fully.qualified.Class#method | reason (overloads are one line)
+#
+# Reasons, each read from the handler source:
+#   names-its-tenant   the handler body calls tenantForWrite, requireOneTenantOfScope or requireSingleTenant
+#   read-through-post  a search, options or count read sent as a POST, recognised by its path or name
+#   inject-and-status  writes inject, status and test rows, which publish no live update of their own
+#   inject-and-callbacks  the inject routes and the implant callbacks; their attribution is handled apart
+#   legacy-launch      the launch of a simulation from a scenario, pinned by its own test
+#   platform-level     rows of a platform table, with no tenant
+#   known-gap          a cascade or bulk write of rows with no tenant column; a separate change attributes it
+#   not-reviewed       not checked for rows with no tenant column; a handler that writes one selects a tenant
+#                      and leaves this list
+#
+# The list only shrinks: ShortWriteRoutesInventoryTest freezes its size.
+io.openaev.api.asset.AssetLinkApi#addAssetLink | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.asset.AssetLinkApi#deleteAssetLink | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.asset.AssetMarkingsApi#bulkReplaceAssetMarkings | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.asset.AssetOptionsApi#optionsByIds | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.attackpath.AttackPathApi#replayNextStage | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.attackpath.AttackPathApi#seed | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.attackpath.AttackPathApi#seedCausal | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.autonomous.AutonomousRunApi#addDirective | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#appendAttackPathStep | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#cancel | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#consumeDirectives | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#convertToManual | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#create | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#deleteAttackPathStep | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#ensureTargetTeam | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#evaluateAttackPath | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#launchFromScenario | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#pause | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#planScenario | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#promote | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#promoteFindingToAsset | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#recordEvent | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#resolveCapabilities | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#restart | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#resume | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#saveScenarioConfig | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#setDefaultAgents | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#setScope | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#start | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#updateAttackPathStep | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#updateConfiguration | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.autonomous.AutonomousRunApi#updateStatus | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.catalog.CatalogSyncApi#sync | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.custom_dashboard.CustomDashboardApiImporter#importJson | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.custom_domain.CustomDomainApi#createCustomDomain | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.custom_domain.CustomDomainApi#deleteCustomDomain | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.custom_domain.CustomDomainApi#searchCustomDomains | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.custom_domain.CustomDomainApi#verifyCustomDomain | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.detection_remediation.DetectionRemediationApi#postRuleDetectionRemediation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.groups.PlatformGroupApi#create | platform-level: rows of a platform table, with no tenant
+io.openaev.api.groups.PlatformGroupApi#delete | platform-level: rows of a platform table, with no tenant
+io.openaev.api.groups.PlatformGroupApi#search | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.groups.PlatformGroupApi#update | platform-level: rows of a platform table, with no tenant
+io.openaev.api.groups.PlatformGroupApi#updatePlatformRoles | platform-level: rows of a platform table, with no tenant
+io.openaev.api.groups.PlatformGroupApi#updateUsers | platform-level: rows of a platform table, with no tenant
+io.openaev.api.groups.TenantGroupApi#createGroup | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.groups.TenantGroupApi#delete | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.groups.TenantGroupApi#deleteGrant | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.groups.TenantGroupApi#groupGrant | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.groups.TenantGroupApi#groups | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.groups.TenantGroupApi#updateGroupInformation | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.groups.TenantGroupApi#updateGroupMarkings | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.groups.TenantGroupApi#updateGroupRoles | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.groups.TenantGroupApi#updateGroupUsers | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.notification.NotificationApi#bulkDeleteNotifications | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notification.NotificationApi#bulkMarkNotificationsRead | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notification.NotificationApi#deleteNotification | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notification.NotificationApi#markAllNotificationsRead | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notification.NotificationApi#markNotificationRead | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notification.NotificationApi#searchMyNotifications | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.notification_trigger.NotificationTriggerApi#createNotificationTrigger | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.notification_trigger.NotificationTriggerApi#deleteNotificationTrigger | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notification_trigger.NotificationTriggerApi#searchNotificationTriggers | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.notification_trigger.NotificationTriggerApi#updateNotificationTrigger | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.notifier.NotifierApi#createNotifier | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notifier.NotifierApi#deleteNotifier | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notifier.NotifierApi#searchNotifiers | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.notifier.NotifierApi#testNotifier | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.notifier.NotifierApi#updateNotifier | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.platform.roles.PlatformRoleApi#create | platform-level: rows of a platform table, with no tenant
+io.openaev.api.platform.roles.PlatformRoleApi#delete | platform-level: rows of a platform table, with no tenant
+io.openaev.api.platform.roles.PlatformRoleApi#find | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.platform.roles.PlatformRoleApi#search | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.platform.roles.PlatformRoleApi#update | platform-level: rows of a platform table, with no tenant
+io.openaev.api.platform.sessions.PlatformSessionApi#killSession | platform-level: rows of a platform table, with no tenant
+io.openaev.api.platform.sessions.PlatformSessionApi#killUserSessions | platform-level: rows of a platform table, with no tenant
+io.openaev.api.platform.users.PlatformUserApi#create | platform-level: rows of a platform table, with no tenant
+io.openaev.api.platform.users.PlatformUserApi#delete | platform-level: rows of a platform table, with no tenant
+io.openaev.api.platform.users.PlatformUserApi#find | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.platform.users.PlatformUserApi#search | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.platform.users.PlatformUserApi#update | platform-level: rows of a platform table, with no tenant
+io.openaev.api.stix_process.StixApi#processBundle | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.tenants.TenantApi#create | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.tenants.TenantApi#search | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.threat_arsenal.ThreatArsenalApi#bulkDeleteActions | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.threat_arsenal.ThreatArsenalApi#createAction | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.threat_arsenal.ThreatArsenalApi#duplicateAction | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.threat_arsenal.ThreatArsenalApi#getAuthorCounts | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.threat_arsenal.ThreatArsenalApi#getDomainCounts | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.threat_arsenal.ThreatArsenalApi#getFacetCounts | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.threat_arsenal.ThreatArsenalApi#schemas | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.threat_arsenal.ThreatArsenalApi#threatArsenals | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.api.threat_arsenal.ThreatArsenalApi#threatArsenalsNonTabletop | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.threat_arsenal.ThreatArsenalApi#updateAction | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.threat_arsenal.ThreatArsenalApiImporter#importJson | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.url_access_token.UrlAccessTokenApi#revokeByExerciseId | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.url_access_token.UrlAccessTokenApi#revokeByTokenId | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtm_composer.XtmComposerApi#receiveConnectorInstanceHealthCheck | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtm_composer.XtmComposerApi#receiveConnectorInstanceLogs | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtm_composer.XtmComposerApi#refreshConnectivity | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtm_composer.XtmComposerApi#register | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtm_composer.XtmComposerApi#updateConnectorInstanceStatus | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtm_peer.XtmPeerTokenApi#issue | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtm_peer.XtmPeerTokenApi#revoke | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmhub.XtmHubApi#autoRegister | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmhub.XtmHubApi#contactUs | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmhub.XtmHubApi#refreshConnectivity | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmhub.XtmHubApi#register | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmhub.XtmHubApi#unregister | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#approveToolCalls | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#createSession | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#deleteSession | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#downloadArtifact | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#retractMessageFeedback | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#sendMessage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#steerMessage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#submitMessageFeedback | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneChatApi#uploadFiles | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneProxyApi#postAgentCall | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.xtmone.XtmOneProxyApi#postAgentStream | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.HostedPublicApi#confirm | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.HostedPublicApi#submit | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingEmailTemplateApi#bulkDeleteEmailTemplates | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingEmailTemplateApi#createEmailTemplate | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingEmailTemplateApi#deleteEmailTemplate | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingEmailTemplateApi#duplicateEmailTemplate | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingEmailTemplateApi#searchEmailTemplates | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.injectors.phishing.api.PhishingEmailTemplateApi#updateEmailTemplate | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingLandingPageApi#bulkDeleteLandingPages | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingLandingPageApi#createLandingPage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingLandingPageApi#deleteLandingPage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingLandingPageApi#duplicateLandingPage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingLandingPageApi#searchLandingPages | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.injectors.phishing.api.PhishingLandingPageApi#updateLandingPage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingLandingPageApi#updateLandingPageLogos | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.injectors.phishing.api.PhishingPublicApi#submit | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.ai_targets.AiTargetApi#aiTargets | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.ai_targets.AiTargetApi#createAiTarget | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.asset.ai_targets.AiTargetApi#deleteAiTarget | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.ai_targets.AiTargetApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset.ai_targets.AiTargetApi#updateAiTarget | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.endpoint.EndpointApi#assets | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset.endpoint.EndpointApi#bulkDeleteAssets | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.endpoint.EndpointApi#bulkUpdateAssets | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.asset.endpoint.EndpointApi#cleanupAssetAgentJob | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.endpoint.EndpointApi#cleanupAssetAgentJobDepreacted | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.endpoint.EndpointApi#createEndpoint | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.asset.endpoint.EndpointApi#deleteAsset | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.endpoint.EndpointApi#deleteEndpoint | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.endpoint.EndpointApi#endpoints | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.endpoint.EndpointApi#findEndpoints | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset.endpoint.EndpointApi#getEndpointJobs | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset.endpoint.EndpointApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset.endpoint.EndpointApi#searchInjectsForAsset | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset.endpoint.EndpointApi#updateEndpoint | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.endpoint.EndpointApi#upsertAgentLessEndpoint | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.asset.endpoint.EndpointApi#upsertEndpoint | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.asset.security_platforms.SecurityPlatformApi#createSecurityPlatform | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.asset.security_platforms.SecurityPlatformApi#deleteSecurityPlatform | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.security_platforms.SecurityPlatformApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset.security_platforms.SecurityPlatformApi#securityPlatforms | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.security_platforms.SecurityPlatformApi#updateSecurityPlatform | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset.security_platforms.SecurityPlatformApi#upsertSecurityPlatform | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.asset_group.AssetGroupApi#assetGroups | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset_group.AssetGroupApi#assetsFromAssetGroup | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset_group.AssetGroupApi#bulkDeleteAssetGroups | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset_group.AssetGroupApi#createAssetGroup | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.asset_group.AssetGroupApi#deleteAssetGroup | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset_group.AssetGroupApi#findAssetGroups | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset_group.AssetGroupApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset_group.AssetGroupApi#searchInjectsForAssetGroup | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.asset_group.AssetGroupApi#updateAssetGroup | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.asset_group.AssetGroupApi#updateAssetsOnAssetGroup | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.atomic_testing.AtomicTestingApi#atomicTestingImport | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#bulkDeleteAtomicTestings | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.atomic_testing.AtomicTestingApi#createAtomicTesting | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#deleteAtomicTesting | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.atomic_testing.AtomicTestingApi#dismissAtomicTestingExpectationsDrift | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.atomic_testing.AtomicTestingApi#duplicateAtomicTesting | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#findAllAtomicTestings | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#launchAtomicTesting | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#realignAtomicTestingExpectations | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.atomic_testing.AtomicTestingApi#relaunchAtomicTesting | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#stopAtomicTesting | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#updateAtomicTesting | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#updateAtomicTestingRecurrence | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.atomic_testing.AtomicTestingApi#updateAtomicTestingTags | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.attack_pattern.AttackPatternApi#attackPatterns | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.attack_pattern.AttackPatternApi#createAttackPattern | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.attack_pattern.AttackPatternApi#deleteAttackPattern | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.attack_pattern.AttackPatternApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.attack_pattern.AttackPatternApi#searchAttackPatternWithTTPAIWebservice | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.attack_pattern.AttackPatternApi#updateAttackPattern | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.attack_pattern.AttackPatternApi#upsertAttackPatterns | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.catalog_connector.CatalogConnectorApi#rotateCatalogConnectorToken | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.challenge.ChallengeApi#createChallenge | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.challenge.ChallengeApi#findEndpoints | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.challenge.ChallengeApi#tryChallenge | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.channel.ChannelApi#createChannel | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.channel.ChannelApi#deleteChannel | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.channel.ChannelApi#updateChannel | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.channel.ChannelApi#updateChannelLogos | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.collector.CollectorApi#deleteCollector | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.collector.CollectorApi#registerCollector | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.collector.CollectorApi#updateCollector | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.connector_instance.ConnectorInstanceApi#createConnectorInstance | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.connector_instance.ConnectorInstanceApi#deleteConnectorInstance | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.connector_instance.ConnectorInstanceApi#searchConnectorInstanceLogs | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.connector_instance.ConnectorInstanceApi#updateConnectorInstanceConfigurations | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.connector_instance.ConnectorInstanceApi#updateRequestedStatus | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.custom_dashboard.CustomDashboardApi#createCustomDashboard | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.custom_dashboard.CustomDashboardApi#customDashboards | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.custom_dashboard.CustomDashboardApi#deleteCustomDashboard | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.custom_dashboard.CustomDashboardApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.custom_dashboard.CustomDashboardApi#restoreStarterPackDashboards | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.custom_dashboard.CustomDashboardWidgetApi#createWidget | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.custom_dashboard.CustomDashboardWidgetApi#deleteWidget | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.custom_dashboard.CustomDashboardWidgetApi#updateWidget | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.custom_dashboard.CustomDashboardWidgetApi#updateWidgetLayout | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.cve.CveApi#bulkInsertCVEsForCollector | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.cve.CveApi#createCve | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.cve.CveApi#deleteCve | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.cve.CveApi#searchCves | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.cve.CveApi#updateCve | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#adHocAverage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#adHocCount | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.dashboard.DashboardApi#adHocEntities | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#adHocEntitiesRuntime | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#adHocSeries | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#attackPaths | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#average | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#count | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.dashboard.DashboardApi#entities | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#series | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.dashboard.DashboardApi#widgetToEntitiesRuntime | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.document.DocumentApi#deleteDocument | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.document.DocumentApi#documentTags | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.document.DocumentApi#searchDocuments | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.document.DocumentApi#updateDocumentInformation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.document.DocumentApi#uploadDocument | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.document.DocumentApi#upsertDocument | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.domain.DomainApi#findAllAsOptionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.domain.DomainApi#upsertDomain | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.executor.ExecutorApi#deleteExecutor | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.executor.ExecutorApi#registerExecutor | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.executor.ExecutorApi#rotateOpenAevAgentInstallerToken | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.executor.ExecutorApi#updateExecutor | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#addExerciseTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#assetGroupsByIds | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#bulkDeleteExercises | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#changeExerciseStatus | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.exercise.ExerciseApi#checkIfRuleApplies | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#createExercise | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.exercise.ExerciseApi#deleteDocument | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#deleteExercise | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.exercise.ExerciseApi#deprecatedUpdateExerciseStart | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#disableExerciseTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#dismissExerciseExpectationsDrift | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.exercise.ExerciseApi#duplicateExercise | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.exercise.ExerciseApi#enableExerciseTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#endpointsByIds | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#exerciseImport | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#exercises | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#getExercisesGlobalScores | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.exercise.ExerciseApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.exercise.ExerciseApi#realignExerciseExpectations | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.exercise.ExerciseApi#removeExerciseTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#removeExerciseTeams | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#replaceExerciseTeams | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#simulationsById | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#updateExerciseInformation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#updateExerciseLessons | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#updateExerciseLogos | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#updateExerciseStart | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseApi#updateExerciseTags | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseDashboardApi#dashboardAttackPaths | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseDashboardApi#dashboardAverage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseDashboardApi#dashboardCount | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseDashboardApi#dashboardEntities | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseDashboardApi#dashboardSeries | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseDashboardApi#widgetToEntitiesRuntime | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseImportApi#dryRunImportXLSFile | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.exercise.ExerciseImportApi#validateImportXLSFile | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.finding.FindingApi#findings | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#findingsByEndpoint | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#findingsByInject | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#findingsByScenario | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#findingsBySimulation | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.finding.FindingApi#retestFindings | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.inject.InjectApi#injectExecutionCallback | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#injectExecutionReception | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#injectTargetSearch | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#injectsExport | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#injectsExportFromSearch | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#injectsIndividualExport | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#optionsById | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#resolveInjectAttachmentSecret | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#targetOptionsById | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.InjectApi#updateInject | inject-and-callbacks: writes inject, status and trace rows, and the implant callbacks; their attribution is handled apart
+io.openaev.rest.inject.ScenarioInjectApi#bulkDeleteInjectsForScenario | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.ScenarioInjectApi#bulkUpdateInjectsForScenario | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.ScenarioInjectApi#createInjectForScenario | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.ScenarioInjectApi#createInjectsForScenario | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.ScenarioInjectApi#deleteInjectForScenario | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.inject.ScenarioInjectApi#duplicateInjectForScenario | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.ScenarioInjectApi#generateInjectsForScenario | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.ScenarioInjectApi#scenarioInjectsSimple | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.ScenarioInjectApi#updateInjectActivationForScenario | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.ScenarioInjectApi#updateInjectForScenario | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#bulkDeleteInjectsForSimulation | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.inject.SimulationInjectApi#bulkUpdateInjectsForSimulation | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#createInjectForExercise | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#createInjectsForExercise | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#deleteInject | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.inject.SimulationInjectApi#duplicateInjectForExercise | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#executeInject | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#exerciseInjectsSimple | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#searchExerciseInjects | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#setInjectStatus | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#updateInjectActivationForExercise | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#updateInjectTeams | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject.SimulationInjectApi#updateInjectTrigger | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject_expectation_trace.InjectExpectationTraceApi#bulkInsertInjectExpectationTraceForCollector | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.inject_expectation_trace.InjectExpectationTraceApi#createInjectExpectationTraceForCollector | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.inject_test_status.ScenarioInjectTestApi#bulkTestInject | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject_test_status.ScenarioInjectTestApi#deleteInjectTest | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject_test_status.ScenarioInjectTestApi#findAllScenarioInjectTests | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject_test_status.SimulationInjectTestApi#bulkTestInject | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject_test_status.SimulationInjectTestApi#deleteInjectTest | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject_test_status.SimulationInjectTestApi#findAllExerciseInjectTests | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.inject_test_status.SimulationInjectTestApi#findExercisePageInjectTests | inject-and-status: writes inject, status and test rows, which publish no live update of their own
+io.openaev.rest.injector.InjectorApi#deleteInjector | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.injector.InjectorApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.injector.InjectorApi#registerInjector | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.injector.InjectorApi#updateInjector | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.injector_contract.InjectorContractApi#createInjectorContract | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.injector_contract.InjectorContractApi#deleteInjectorContract | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.injector_contract.InjectorContractApi#getAuthorCounts | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.injector_contract.InjectorContractApi#getDomainCounts | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.injector_contract.InjectorContractApi#getFacetCounts | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.injector_contract.InjectorContractApi#injectorContracts | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.injector_contract.InjectorContractApi#updateInjectorContract | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.injector_contract.InjectorContractApi#updateInjectorContractMapping | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.kill_chain_phase.KillChainPhaseApi#createKillChainPhase | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.kill_chain_phase.KillChainPhaseApi#deleteKillChainPhase | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.kill_chain_phase.KillChainPhaseApi#killChainPhases | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.kill_chain_phase.KillChainPhaseApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.kill_chain_phase.KillChainPhaseApi#updateKillChainPhase | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.kill_chain_phase.KillChainPhaseApi#upsertKillChainPhases | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.lessons.ExerciseLessonsApi#sendExerciseLessons | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.lessons_template.LessonsTemplateApi#createLessonsTemplate | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.lessons_template.LessonsTemplateApi#lessonsTemplates | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.lessons_template.LessonsTemplateApi#updateLessonsTemplate | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.log.LogApi#logDetails | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.mapper.MapperApi#createImportMapper | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.mapper.MapperApi#duplicateMapper | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.mapper.MapperApi#exportMappers | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.mapper.MapperApi#exportMappersCsv | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.mapper.MapperApi#getImportMapper | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.mapper.MapperApi#importEndpoints | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.mapper.MapperApi#importMappers | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.mapper.MapperApi#importXLSFile | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.mapper.MapperApi#testImportXLSFile | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.mitigation.MitigationApi#createMitigation | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.mitigation.MitigationApi#deleteMitigation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.mitigation.MitigationApi#mitigations | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.mitigation.MitigationApi#updateMitigation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.mitigation.MitigationApi#upsertMitigation | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.organization.OrganizationApi#bulkDeleteOrganizations | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.organization.OrganizationApi#createOrganization | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.organization.OrganizationApi#deleteOrganization | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.organization.OrganizationApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.organization.OrganizationApi#organizations | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.organization.OrganizationApi#searchInjectsForOrganization | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.organization.OrganizationApi#updateOrganization | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.payload.PayloadApi#createPayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.payload.PayloadApi#deletePayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.payload.PayloadApi#deprecateNonProcessedPayloadsByCollector | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.payload.PayloadApi#duplicatePayload | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.payload.PayloadApi#payloads | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.payload.PayloadApi#updatePayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.payload.PayloadApi#upsertPayload | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.reporting.ReportingApi#createReporting | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.reporting.ReportingApi#createReportingSchedule | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.reporting.ReportingApi#deleteReporting | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.reporting.ReportingApi#deleteReportingGeneration | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.reporting.ReportingApi#deleteReportingSchedule | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.reporting.ReportingApi#generateReporting | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.reporting.ReportingApi#reportings | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.reporting.ReportingApi#updateReporting | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.reporting.ReportingApi#updateReportingSchedule | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.role.TenantRoleApi#create | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.role.TenantRoleApi#delete | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.role.TenantRoleApi#search | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.role.TenantRoleApi#update | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.scenario.ScenarioApi#addScenarioTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#assetGroupsByIds | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#bulkDeleteScenarios | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#checkIfRuleApplies | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#createRunningExerciseFromScenario | legacy-launch: the launch route attributes its copies through the scenario, pinned by its own test
+io.openaev.rest.scenario.ScenarioApi#createScenario | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.scenario.ScenarioApi#createScenarioWithInjectorContracts | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.scenario.ScenarioApi#deleteScenario | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.scenario.ScenarioApi#disableScenarioTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#dismissScenarioExpectationsDrift | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.scenario.ScenarioApi#duplicateScenario | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.scenario.ScenarioApi#enableScenarioTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#endpointsByIds | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#importScenario | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.scenario.ScenarioApi#realignScenarioExpectations | known-gap: cascade or bulk write of rows with no tenant column, whose live updates are attributed by a separate change
+io.openaev.rest.scenario.ScenarioApi#removeScenarioTeamPlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#removeScenarioTeams | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#replaceScenarioTeams | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#scenarios | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#scenariosById | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#updateScenario | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#updateScenarioLessons | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#updateScenarioReachabilityAssertion | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#updateScenarioRecurrence | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#updateScenarioTags | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioApi#updateScenariosWithInjectorContracts | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.scenario.ScenarioDashboardApi#dashboardAttackPaths | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioDashboardApi#dashboardAverage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioDashboardApi#dashboardCount | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioDashboardApi#dashboardEntities | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioDashboardApi#dashboardSeries | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioDashboardApi#widgetToEntitiesRuntime | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioImportApi#dryRunImportXLSFile | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioImportApi#validateImportXLSFile | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.scenario.ScenarioSimulationApi#scenarioExercises | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.session.SessionApi#killSession | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.session.SessionApi#killUserSessions | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.settings.PlatformSettingsApi#updateChatbotAiCguStatus | platform-level: rows of a platform table, with no tenant
+io.openaev.rest.settings.PlatformSettingsApi#updateSettingsEnterpriseEdition | platform-level: rows of a platform table, with no tenant
+io.openaev.rest.settings.PlatformSettingsApi#updateSettingsPlatformWhitemark | platform-level: rows of a platform table, with no tenant
+io.openaev.rest.settings.PlatformSettingsApi#updateSettingsPolicies | platform-level: rows of a platform table, with no tenant
+io.openaev.rest.settings.PlatformSettingsApi#updateSettingsRuntime | platform-level: rows of a platform table, with no tenant
+io.openaev.rest.settings.PlatformSettingsApi#updateSettingsSessions | platform-level: rows of a platform table, with no tenant
+io.openaev.rest.settings.PlatformSettingsApi#updateThemeDark | platform-level: rows of a platform table, with no tenant
+io.openaev.rest.settings.PlatformSettingsApi#updateThemeLight | platform-level: rows of a platform table, with no tenant
+io.openaev.rest.simulation.SimulationApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.stream.ai.AiApi#aiChangeTone | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.stream.ai.AiApi#aiExplain | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.stream.ai.AiApi#aiFixSpelling | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.stream.ai.AiApi#aiGenerateMedia | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.stream.ai.AiApi#aiGenerateMessage | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.stream.ai.AiApi#aiGenerateSubject | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.stream.ai.AiApi#aiMakeLonger | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.stream.ai.AiApi#aiMakeShorter | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.stream.ai.AiApi#aiSummarize | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.tag.TagApi#createTag | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.tag.TagApi#deleteTag | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.tag.TagApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.tag.TagApi#tags | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.tag.TagApi#updateTag | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.tag.TagApi#upsertTag | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.tag_rule.TagRuleApi#createTagRule | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.tag_rule.TagRuleApi#deleteTagRule | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.tag_rule.TagRuleApi#searchTagRules | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.tag_rule.TagRuleApi#updateTagRule | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.team.AtomicTestingTeamApi#searchTeams | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.team.ExerciseTeamApi#searchTeams | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.team.ScenarioTeamApi#teams | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.team.TeamApi#bulkDeleteTeams | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.team.TeamApi#createTeam | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.team.TeamApi#deleteTeam | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.team.TeamApi#findTeams | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.team.TeamApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.team.TeamApi#searchInjectsForTeam | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.team.TeamApi#searchTeams | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.team.TeamApi#updateTeam | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.team.TeamApi#updateTeamUsers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.team.TeamApi#upsertTeam | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.user.MeApi#renewToken | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.MeApi#updateEmail | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.MeApi#updateInformation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.MeApi#updatePassword | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.MeApi#updateProfile | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.rest.user.PlayerApi#bulkDeletePlayers | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.PlayerApi#createPlayer | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.PlayerApi#deletePlayer | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.PlayerApi#optionsById | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.user.PlayerApi#players | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.PlayerApi#searchInjectsForPlayer | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.user.PlayerApi#updatePlayer | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.PlayerApi#upsertPlayer | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.TenantUserApi#create | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.TenantUserApi#delete | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.TenantUserApi#find | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.user.TenantUserApi#search | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.user.TenantUserApi#update | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.UserApi#changePasswordReset | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.UserApi#login | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.user.UserApi#passwordReset | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.vulnerability.VulnerabilityApi#bulkInsertVulnerabilitiesForCollector | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.vulnerability.VulnerabilityApi#createVulnerability | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.vulnerability.VulnerabilityApi#deleteVulnerability | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.rest.vulnerability.VulnerabilityApi#searchVulnerabilities | read-through-post: a search, options or count read sent as a POST, recognised by its path or name
+io.openaev.rest.vulnerability.VulnerabilityApi#updateVulnerability | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.schema.SchemaApi#schemas | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.search.FullTextSearchApi#fullTextSearch | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list

@@ -15,6 +15,7 @@ import io.openaev.utils.fixtures.CatalogConnectorFixture;
 import io.openaev.utils.fixtures.ConnectorInstanceFixture;
 import io.openaev.utils.fixtures.composers.CatalogConnectorComposer;
 import io.openaev.utils.fixtures.composers.ConnectorInstanceComposer;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import io.openaev.utilstest.RabbitMQTestListener;
 import jakarta.persistence.EntityManager;
 import java.util.List;
@@ -29,9 +30,10 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest
 @Transactional
 @TestExecutionListeners(
-    value = {RabbitMQTestListener.class},
+    value = {DefaultTenantScopeTestListener.class, RabbitMQTestListener.class},
     mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
 public class ConfigurationMigrationTest {
+
   @Autowired private CatalogConnectorService catalogConnectorService;
   @Autowired private ConnectorInstanceService connectorInstanceService;
   @Autowired private EntityManager entityManager;
@@ -100,8 +102,7 @@ public class ConfigurationMigrationTest {
           .isEqualTo(TestConfigurationMigration.FACTORY_CLASSNAME);
       assertThat(singleInstance.getSource())
           .isEqualTo(ConnectorInstance.SOURCE.PROPERTIES_MIGRATION);
-      // Explicit write attribution (Phase 5b): stamped with the migrate() tenant argument, not
-      // relying on the v1 TenantBaseListener/TenantContext fallback.
+      // Explicit write attribution: stamped with the migrate() tenant argument.
       assertThat(singleInstance.getTenant().getId()).isEqualTo(Tenant.DEFAULT_TENANT_UUID);
       assertThat(connector.isPropertiesMigrated()).isTrue();
     }

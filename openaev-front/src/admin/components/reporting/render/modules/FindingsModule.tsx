@@ -17,7 +17,7 @@ interface Props { findings: ModuleDataState<FindingsData> }
 
 /** Finding types that represent actual security weaknesses. */
 const CRITICAL_TYPES = new Set(['cve', 'vulnerability', 'credentials']);
-const WARNING_TYPES = new Set(['port', 'portscan', 'kerberoastable_account', 'asreproastable_account', 'account_with_password_not_required']);
+const WARNING_TYPES = new Set(['weakness', 'port', 'portscan', 'kerberoastable_account', 'asreproastable_account', 'account_with_password_not_required']);
 
 const FindingsModule: FunctionComponent<Props> = ({ findings }) => {
   const theme = useTheme();

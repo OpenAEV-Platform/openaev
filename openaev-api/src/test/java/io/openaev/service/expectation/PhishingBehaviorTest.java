@@ -1,6 +1,7 @@
 package io.openaev.service.expectation;
 
 import static io.openaev.injectors.phishing.service.PhishingTrackingService.NO_INTERACTION_MESSAGE;
+import static io.openaev.utils.fixtures.ExecutionContextFixture.recipientsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
@@ -99,7 +100,14 @@ class PhishingBehaviorTest extends IntegrationTest {
     private void initializeExpectations(Inject inject, Team team) {
       ExecutableInject executableInject =
           new ExecutableInject(
-              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              recipientsOf(List.of(team)));
       ManualInjectExpectation template = new ManualInjectExpectation();
       template.setInject(inject);
       template.setExpectedScore(EXPECTED_SCORE);

@@ -1,129 +1,86 @@
-import { Button, Paper } from '@filigran/design-system';
-import { Table, TableBody, TableCell, TableHead, TableRow } from '@mui/material';
-import { type FunctionComponent, useEffect, useState } from 'react';
+import { Button, Paper, Skeleton, Text } from '@filigran/design-system';
+import { useTheme } from '@mui/material/styles';
+import { type FunctionComponent, useState } from 'react';
 import { useParams } from 'react-router';
 
-import { fetchCatalogScenarioVersions, fetchScenarioRevisions, type ScenarioRevision } from '../../../../../actions/catalog/scenario-catalog-actions';
 import { fetchScenario } from '../../../../../actions/scenarios/scenario-actions';
-import { ContentHistoryTable, ContentVersionsTable } from '../../../../../components/common/content_versions/ContentVersionsTable';
+import ContentHistoryTable from '../../../../../components/common/content_history/ContentHistoryTable';
 import { useFormatter } from '../../../../../components/i18n';
-import { type CatalogScenarioVersionsOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
-import { useAbility } from '../../../../../utils/permissions/permissionsContext';
-import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
+import useScenarioPermissions from '../../../../../utils/permissions/useScenarioPermissions';
+import ScenarioRevisionsTable from './ScenarioRevisionsTable';
 import ScenarioUpdateDialog from './ScenarioUpdateDialog';
+import { rollbackTarget, type ScenarioUpdateTarget, updateTarget } from './scenarioUpdateTargets';
+import ScenarioVersionsTable from './ScenarioVersionsTable';
+import useScenarioVersions from './useScenarioVersions';
 
-const REASON_LABELS: Record<ScenarioRevision['scenario_revision_reason'], string> = {
-  INSTALL: 'Installed',
-  UPDATE: 'Before update',
-  ROLLBACK: 'Before rollback',
-  PAYLOAD_VERSION_CHANGE: 'Before payload version change',
-};
-
-// F7: the releases, one installed instance updated in place, its revisions, then the history.
+// The catalogue versions to update to, the content kept to roll back to, then what happened to the scenario.
 const ScenarioVersions: FunctionComponent = () => {
-  const { t, nsdt } = useFormatter();
+  const { t, fsd } = useFormatter();
   const { scenarioId } = useParams() as { scenarioId: string };
   const dispatch = useAppDispatch();
-  const canManage = useAbility().can(ACTIONS.MANAGE, SUBJECTS.ASSESSMENT);
-  const [data, setData] = useState<CatalogScenarioVersionsOutput | null>(null);
-  const [revisions, setRevisions] = useState<ScenarioRevision[]>([]);
-  const [target, setTarget] = useState<{
-    version?: string;
-    revision?: ScenarioRevision;
-  } | null>(null);
+  const theme = useTheme();
+  const { canManage } = useScenarioPermissions(scenarioId);
+  const { versions, revisions, failed, history, reload } = useScenarioVersions(scenarioId);
+  const [target, setTarget] = useState<ScenarioUpdateTarget | null>(null);
+  const installedVersion = versions?.scenario_versions.find(version => version.scenario_version_current)?.scenario_version ?? '';
 
-  const load = () => {
-    fetchCatalogScenarioVersions(scenarioId).then(response => setData(response.data));
-    fetchScenarioRevisions(scenarioId).then(response => setRevisions(response.data));
+  const applied = () => {
+    setTarget(null);
+    dispatch(fetchScenario(scenarioId));
+    reload();
   };
-  useEffect(load, [scenarioId]);
 
-  // The releases come newest first: those above the current one are updates.
-  const versions = data?.versions ?? [];
-  const currentIndex = versions.findIndex(version => version.is_current);
+  if (failed) {
+    return (
+      <Paper title={t('Versions')} padding={16}>
+        <div style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-start',
+          gap: theme.spacing(1),
+        }}
+        >
+          <Text variant="content-base">{t('Something went wrong. Please refresh the page or try again later.')}</Text>
+          <Button priority="secondary" size="sm" onClick={reload}>{t('Try again')}</Button>
+        </div>
+      </Paper>
+    );
+  }
 
   return (
     <div style={{
       display: 'flex',
       flexDirection: 'column',
-      gap: 24,
+      gap: theme.spacing(3),
     }}
     >
       <Paper title={t('Versions')} padding={16}>
-        <ContentVersionsTable
-          usageLabel={t('Simulations')}
-          rows={versions.map((version, index) => ({
-            version: version.version,
-            current: version.is_current,
-            latest: version.is_latest,
-            installed: version.is_current,
-            revoked: version.status === 'REVOKED',
-            changelog: version.changelog,
-            publishedAt: version.published_at,
-            usage: version.is_current ? String(version.simulation_count) : undefined,
-            action: index < currentIndex && version.status !== 'REVOKED'
-              ? (
-                  <Button size="sm" priority="secondary" disabled={!canManage} onClick={() => setTarget({ version: version.version })}>
-                    {t('Update')}
-                  </Button>
-                )
-              : undefined,
-          }))}
-        />
+        {versions
+          ? (
+              <ScenarioVersionsTable
+                versions={versions}
+                canManage={canManage}
+                onUpdate={version => setTarget(updateTarget(scenarioId, version, installedVersion, t))}
+              />
+            )
+          : <Skeleton className="h-24" />}
       </Paper>
       <Paper title={t('Revisions')} padding={16}>
-        <Table size="small" aria-label={t('Revisions')}>
-          <TableHead>
-            <TableRow>
-              <TableCell>{t('Revision')}</TableCell>
-              <TableCell>{t('Reason')}</TableCell>
-              <TableCell>{t('Version')}</TableCell>
-              <TableCell>{t('User')}</TableCell>
-              <TableCell>{t('Date')}</TableCell>
-              <TableCell />
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {revisions.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={6}>{t('No revision yet')}</TableCell>
-              </TableRow>
-            )}
-            {revisions.map(revision => (
-              <TableRow key={revision.scenario_revision_id}>
-                <TableCell>{`#${revision.scenario_revision_number}`}</TableCell>
-                <TableCell>{t(REASON_LABELS[revision.scenario_revision_reason])}</TableCell>
-                <TableCell>{revision.scenario_revision_catalog_version ? `v${revision.scenario_revision_catalog_version}` : '-'}</TableCell>
-                <TableCell>{revision.scenario_revision_author ?? '-'}</TableCell>
-                <TableCell>{nsdt(revision.scenario_revision_created_at)}</TableCell>
-                <TableCell align="right">
-                  <Button size="sm" priority="secondary" disabled={!canManage} onClick={() => setTarget({ revision })}>
-                    {t('Roll back to this revision')}
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        {versions && revisions
+          ? (
+              <ScenarioRevisionsTable
+                revisions={revisions}
+                canManage={canManage}
+                onRollBack={revision => setTarget(rollbackTarget(scenarioId, revision, installedVersion, t, fsd(revision.scenario_revision_created_at)))}
+              />
+            )
+          : <Skeleton className="h-24" />}
       </Paper>
       <Paper title={t('History')} padding={16}>
-        <ContentHistoryTable history={data?.history ?? []} />
+        <ContentHistoryTable history={history} />
       </Paper>
-      {target && (
-        <ScenarioUpdateDialog
-          scenarioId={scenarioId}
-          version={target.version}
-          revisionId={target.revision?.scenario_revision_id}
-          revisionNumber={target.revision?.scenario_revision_number}
-          onClose={() => setTarget(null)}
-          onApplied={() => {
-            setTarget(null);
-            dispatch(fetchScenario(scenarioId));
-            load();
-          }}
-        />
-      )}
+      {target && <ScenarioUpdateDialog target={target} onClose={() => setTarget(null)} onApplied={applied} />}
     </div>
   );
 };

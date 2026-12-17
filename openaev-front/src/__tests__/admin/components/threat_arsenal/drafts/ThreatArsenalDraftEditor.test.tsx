@@ -36,13 +36,13 @@ vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({
   updateThreatArsenalAction: vi.fn(),
 }));
 
-vi.mock('../../../../../actions/threat_arsenals/threatArsenal-version-actions', () => ({
-  fetchThreatArsenalContentChanges: (...args: unknown[]) => mockContentChanges(...args),
+vi.mock('../../../../../actions/threat_arsenals/threatArsenal-version-actions', () => ({ fetchThreatArsenalContentChanges: (...args: unknown[]) => mockContentChanges(...args) }));
+
+vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({
   fetchThreatArsenalVersions: () => Promise.resolve({
     data: [{
       payload_action_id: 'a1',
       payload_version: '1.0.0',
-      payload_installed: true,
       payload_approval_status: 'APPROVED',
     }],
   }),

@@ -17,9 +17,7 @@ import io.openaev.database.model.User;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.service.UserService;
-import io.openaev.service.content.ContentHistoryService;
 import io.openaev.service.payload.PayloadDraftService;
-import io.openaev.service.payload.PayloadVersionService;
 import io.openaev.service.payload_approval.PayloadApprovalService;
 import io.openaev.service.tenants.TenantService;
 import java.time.Instant;
@@ -44,10 +42,8 @@ public class ThreatArsenalDraftService {
   private final InjectorContractService injectorContractService;
   private final PayloadDraftService payloadDraftService;
   private final ThreatArsenalService threatArsenalService;
-  private final ContentHistoryService contentHistoryService;
   private final UserService userService;
   private final PayloadApprovalService payloadApprovalService;
-  private final PayloadVersionService payloadVersionService;
   private final TenantService tenantService;
   private final ObjectMapper mapper;
 
@@ -84,7 +80,6 @@ public class ThreatArsenalDraftService {
     draft.setCreatedBy(user);
     write(draft, content, user);
     PayloadDraft saved = payloadDraftService.save(draft);
-    contentHistoryService.payloadDraftCreated(version, rework, saved.getName());
     return output(saved);
   }
 
@@ -108,11 +103,6 @@ public class ThreatArsenalDraftService {
   /** Drops the draft. No version changes; a rejected version it fixed stays rejected. */
   public void discard(String actionId, String draftId) {
     PayloadDraft draft = draftOf(actionId, draftId);
-    Payload from = draft.getRework() != null ? draft.getRework() : draft.getSource();
-    if (from != null) {
-      contentHistoryService.payloadDraftDiscarded(
-          (Payload) Hibernate.unproxy(from), draft.getName());
-    }
     payloadDraftService.delete(draft);
   }
 
@@ -127,7 +117,7 @@ public class ThreatArsenalDraftService {
     if (draft.getRework() != null) {
       result = threatArsenalService.rework(actionOf(draft.getRework()), input);
     } else if (draft.getSource() != null) {
-      result = threatArsenalService.update(actionOf(draft.getSource()), input, true);
+      result = threatArsenalService.update(actionOf(draft.getSource()), input);
     } else {
       throw new BadRequestException(
           "The version this draft started from was deleted: start a draft from another version.");
@@ -187,7 +177,7 @@ public class ThreatArsenalDraftService {
       throw new BadRequestException("Action " + actionId + " has no payload: it has no versions.");
     }
     Payload version = (Payload) Hibernate.unproxy(contract.getPayload());
-    if (PayloadVersionService.isManaged(version) || version.getIdentity().isVariant()) {
+    if (version.isManaged() || version.isCustomized()) {
       throw new BadRequestException(
           "Action " + actionId + " is read-only here: duplicate or customize it to change it.");
     }
@@ -296,8 +286,7 @@ public class ThreatArsenalDraftService {
     if (sourceActionId != null) {
       return sourceActionId;
     }
-    return Optional.ofNullable(draft.getIdentity().getLatestPayloadId())
-        .map(payloadVersionService::findById)
+    return Optional.ofNullable(draft.getIdentity().getLatestVersion())
         .flatMap(this::actionIdOf)
         .orElse(null);
   }

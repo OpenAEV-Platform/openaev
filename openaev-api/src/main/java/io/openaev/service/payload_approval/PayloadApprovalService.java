@@ -8,14 +8,13 @@ import io.openaev.database.model.PayloadApproval;
 import io.openaev.database.model.PayloadApproval.ORIGIN;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.User;
+import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.PayloadApprovalRepository;
-import io.openaev.notification.content.ContentNotificationEvents.PayloadApprovalChanged;
-import io.openaev.notification.content.ContentNotificationEvents.PayloadVersionAdded;
+import io.openaev.database.repository.PayloadRepository;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.service.PermissionService;
-import io.openaev.service.payload.PayloadVersionService;
-import io.openaev.utils.SemanticVersion;
+import io.openaev.utils.catalog.SemanticVersion;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -65,7 +64,10 @@ public class PayloadApprovalService {
   static final String SUPERSEDED_COMMENT = "Replaced by version %s before a decision";
 
   private final PayloadApprovalRepository payloadApprovalRepository;
-  private final PayloadVersionService payloadVersionService;
+  // Repositories, not PayloadService / PayloadVersionService: those call back into this service
+  // on every write.
+  private final PayloadRepository payloadRepository;
+  private final InjectRepository injectRepository;
   private final InjectorContractRepository injectorContractRepository;
   private final PayloadTrustPolicy payloadTrustPolicy;
   private final ApplicationEventPublisher eventPublisher;
@@ -143,7 +145,6 @@ public class PayloadApprovalService {
       }
     }
     supersedeOlderPending(version, actor);
-    payloadVersionService.refreshLatest(version.getIdentity());
   }
 
   /**
@@ -152,7 +153,6 @@ public class PayloadApprovalService {
    */
   public void approveAsSystem(@NotNull final Payload version) {
     apply(version, PAYLOAD_APPROVAL_STATUS.APPROVED, ORIGIN.SYSTEM, true, null, SYSTEM_COMMENT);
-    payloadVersionService.refreshLatest(version.getIdentity());
   }
 
   /**
@@ -171,11 +171,6 @@ public class PayloadApprovalService {
             false,
             decider,
             bounded(blankToNull(comment)));
-    payloadVersionService.refreshLatest(version.getIdentity());
-    // Now available: scenarios still running an older version are told (see the content
-    // notifications), as for a version approved when created.
-    eventPublisher.publishEvent(
-        new PayloadVersionAdded(version.getTenant().getId(), version.getId()));
     return approval;
   }
 
@@ -203,9 +198,6 @@ public class PayloadApprovalService {
     eventPublisher.publishEvent(
         new PayloadApprovalChanged(
             version.getTenant().getId(), version.getId(), true, wasApproved, boundedReason));
-    if (wasApproved) {
-      payloadVersionService.refreshLatest(version.getIdentity());
-    }
     return rejection;
   }
 
@@ -229,9 +221,6 @@ public class PayloadApprovalService {
             false,
             decider,
             bounded(blankToNull(comment)));
-    if (wasApproved) {
-      payloadVersionService.refreshLatest(version.getIdentity());
-    }
     eventPublisher.publishEvent(
         new PayloadApprovalChanged(
             version.getTenant().getId(), version.getId(), false, wasApproved, null));
@@ -255,7 +244,6 @@ public class PayloadApprovalService {
     } else {
       pending(version, actor, ORIGIN.UPDATE);
     }
-    payloadVersionService.refreshLatest(version.getIdentity());
   }
 
   /**
@@ -267,7 +255,7 @@ public class PayloadApprovalService {
     if (version.getApprovalStatus() != PAYLOAD_APPROVAL_STATUS.APPROVED) {
       return Optional.empty();
     }
-    return payloadVersionService.findVersions(version.getIdentity()).stream()
+    return versionsOf(version).stream()
         .filter(v -> v.getApprovalStatus() == PAYLOAD_APPROVAL_STATUS.APPROVED)
         .filter(v -> SemanticVersion.ORDER.compare(v.getVersion(), version.getVersion()) < 0)
         .max(Comparator.comparing(Payload::getVersion, SemanticVersion.ORDER))
@@ -275,7 +263,7 @@ public class PayloadApprovalService {
             from -> {
               Optional<InjectorContract> contract =
                   injectorContractRepository.findInjectorContractByPayload(from);
-              int usages = contract.map(payloadVersionService::countTemplateUsages).orElse(0);
+              int usages = contract.map(c -> templateUsages(version, c)).orElse(0);
               return new MoveOffer(from, contract.orElse(null), usages);
             });
   }
@@ -320,6 +308,19 @@ public class PayloadApprovalService {
         .findFirst();
   }
 
+  private List<Payload> versionsOf(Payload version) {
+    return payloadRepository.findAllVersionsByTenantIdAndPayloadId(
+        version.getTenant().getId(), version.getId());
+  }
+
+  // Scenario injects and atomic testings on the action of the replaced version.
+  private int templateUsages(Payload version, InjectorContract contract) {
+    return injectRepository
+        .findAllOutsideSimulationsByTenantIdAndInjectorContractId(
+            version.getTenant().getId(), contract.getId())
+        .size();
+  }
+
   private void pending(Payload version, User actor, ORIGIN origin) {
     apply(version, PAYLOAD_APPROVAL_STATUS.PENDING, origin, true, actor, null);
     eventPublisher.publishEvent(
@@ -329,7 +330,7 @@ public class PayloadApprovalService {
 
   // The pending versions of the same payload below this one.
   private List<Payload> olderPending(Payload version) {
-    return payloadVersionService.findVersions(version.getIdentity()).stream()
+    return versionsOf(version).stream()
         .filter(v -> !v.getId().equals(version.getId()))
         .filter(v -> v.getApprovalStatus() == PAYLOAD_APPROVAL_STATUS.PENDING)
         .filter(v -> SemanticVersion.ORDER.compare(v.getVersion(), version.getVersion()) < 0)

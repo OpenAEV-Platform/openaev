@@ -7,10 +7,11 @@ import { Link, useNavigate, useParams } from 'react-router';
 
 import { fetchAssetGroup, searchEndpointsFromAssetGroup, searchInjectsForAssetGroup } from '../../../../actions/asset_groups/assetgroup-action';
 import { type AssetGroupsHelper } from '../../../../actions/asset_groups/assetgroup-helper';
-import { searchDistinctFindings } from '../../../../actions/findings/finding-actions';
+import { searchFindings } from '../../../../actions/findings/finding-actions';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import { DetailHero, DetailSections, Field, HeroStat, InformationGrid, SectionBlock } from '../../../../components/common/detail/EntityDetailCommon';
 import AssetTypeFragment from '../../../../components/common/list/fragments/AssetTypeFragment';
+import markingsColumn from '../../../../components/common/list/markingsColumn';
 import { generateFilterId } from '../../../../components/common/queryable/filter/FilterUtils';
 import { initSorting, type Page } from '../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
@@ -33,9 +34,12 @@ import { type AssetOutput, type Filter, type InjectResultOutput, type SearchPagi
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import useSearchTotal from '../../../../utils/hooks/useSearchTotal';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import InjectResultList from '../../atomic_testings/InjectResultList';
 import injectResultDetailPath from '../../atomic_testings/injectResultUtils';
 import FindingList from '../../findings/FindingList';
+import EntityGraph from '../../graph/EntityGraph';
+import ExploreInGraphButton from '../../graph/ExploreInGraphButton';
 import EntityReportsPanel from '../../reporting/EntityReportsPanel';
 import AssetCategoryIcon from '../AssetCategoryIcon';
 import ExpectationList from '../ExpectationList';
@@ -46,12 +50,13 @@ import useExpectationPosture from '../useExpectationPosture';
 import AssetGroupPopover from './AssetGroupPopover';
 import computeRuleValues from './assetGroupRules';
 
-const inlineStyles: Record<string, CSSProperties> = {
-  asset_name: { width: '40%' },
+const columnStyles = (markingEnabled: boolean): Record<string, CSSProperties> => ({
+  asset_name: { width: markingEnabled ? '30%' : '40%' },
   asset_type: { width: '20%' },
-  asset_criticality: { width: '20%' },
-  asset_tags: { width: '20%' },
-};
+  asset_criticality: { width: markingEnabled ? '15%' : '20%' },
+  asset_markings: { width: '20%' },
+  asset_tags: { width: markingEnabled ? '15%' : '20%' },
+});
 
 // Adds a scoped filter to a search input without mutating the caller's group.
 const withFilter = (input: SearchPaginationInput, key: string, values: string[]): SearchPaginationInput => {
@@ -73,6 +78,8 @@ const withFilter = (input: SearchPaginationInput, key: string, values: string[])
 
 const AssetGroupDetail = () => {
   const { t } = useFormatter();
+  const markingEnabled = useIsFeatureEnabled('MARKING');
+  const inlineStyles = columnStyles(markingEnabled);
   const theme = useTheme();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
@@ -88,7 +95,7 @@ const AssetGroupDetail = () => {
     [assetGroupId],
   ));
   const findingsTotal = useSearchTotal(useCallback(
-    (input: SearchPaginationInput) => searchDistinctFindings(withFilter(input, 'finding_asset_groups', [assetGroupId])),
+    (input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_asset_groups', [assetGroupId])),
     [assetGroupId],
   ));
   const posture = useExpectationPosture('base_asset_group_side', assetGroupId);
@@ -97,7 +104,7 @@ const AssetGroupDetail = () => {
   // charts without eating vertical space on the main tab. Tabs are routed
   // (/admin/asset_groups/:id[/statistics]) so they can be deep-linked like the
   // atomic testing and scenario tabs.
-  const { currentTab, handleChangeTab } = useRoutedTabs(['overview', 'statistics'], 'overview');
+  const { currentTab, handleChangeTab } = useRoutedTabs(['overview', 'graph', 'statistics'], 'overview');
 
   // Injects played: the same scoped search as the hero count above, but
   // server-paginated for the full list section below.
@@ -149,6 +156,7 @@ const AssetGroupDetail = () => {
       isSortable: false,
       value: (asset: AssetOutput) => <ItemCriticality criticality={asset.asset_criticality} />,
     },
+    ...(markingEnabled ? [markingsColumn('asset_markings', (asset: AssetOutput) => asset.asset_markings)] : []),
     {
       field: 'asset_tags',
       label: 'Tags',
@@ -195,6 +203,7 @@ const AssetGroupDetail = () => {
         title={assetGroup.asset_group_name}
         action={(
           <>
+            <ExploreInGraphButton type="ASSET_GROUP" entityId={assetGroupId} />
             {/* Entity-scoped reports - self-hides without the reporting
                 access capability. */}
             <EntityReportsPanel
@@ -237,6 +246,10 @@ const AssetGroupDetail = () => {
             label: t('Overview'),
           },
           {
+            key: 'graph',
+            label: t('Graph'),
+          },
+          {
             key: 'statistics',
             label: t('Statistics'),
           },
@@ -244,6 +257,8 @@ const AssetGroupDetail = () => {
         currentTab={currentTab}
         onChange={handleChangeTab}
       />
+
+      {currentTab === 'graph' && <EntityGraph type="ASSET_GROUP" entityId={assetGroupId} variant="embedded" />}
 
       {currentTab === 'statistics' && (
         // Two simple 50/50 time series: the posture-score evolution (same
@@ -344,7 +359,7 @@ const AssetGroupDetail = () => {
           <SectionBlock title={t('Findings')}>
             <FindingList
               filterLocalStorageKey="asset-group-findings"
-              searchDistinctFindings={(input: SearchPaginationInput) => searchDistinctFindings(withFilter(input, 'finding_asset_groups', [assetGroupId]))}
+              searchFindings={(input: SearchPaginationInput) => searchFindings(withFilter(input, 'finding_asset_groups', [assetGroupId]))}
               contextId={assetGroupId}
             />
           </SectionBlock>
@@ -352,11 +367,14 @@ const AssetGroupDetail = () => {
           <SectionBlock title={t('Expectations')}>
             {/* Every expectation evaluated against this asset group - same
                 scope as the posture score and the hero counter, so the KPIs
-                and the list stay consistent. */}
+                and the list stay consistent. Each run lists one row per member
+                asset plus the group rollup row: the Target column tells them
+                apart. */}
             <ExpectationList
               filterLocalStorageKey="asset-group-expectations"
               scopeField="base_asset_group_side"
               entityId={assetGroupId}
+              showTarget
             />
           </SectionBlock>
 

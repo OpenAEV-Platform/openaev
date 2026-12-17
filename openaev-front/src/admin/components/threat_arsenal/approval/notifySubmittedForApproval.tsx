@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
 
+import { THREAT_ARSENAL_BASE_URL } from '../../../../constants/BaseUrls';
 import { type ThreatArsenalAction } from '../../../../utils/api-types';
 import { MESSAGING$ } from '../../../../utils/Environment';
-import { ACTION_PARAM, THREAT_ARSENAL_PATH } from '../threatArsenalDeepLink';
 import { hasApprovedEarlierVersion } from './approvedEarlierVersion';
 
 type Translate = (message: string) => string;
@@ -24,7 +24,7 @@ const notifySubmittedForApproval = (t: Translate, action: ThreatArsenalAction | 
     MESSAGING$.notifySuccess(
       <span>
         {`${message} `}
-        <Link to={`${THREAT_ARSENAL_PATH}?${ACTION_PARAM}=${encodeURIComponent(action.injector_contract_id)}`}>{t('View')}</Link>
+        <Link to={`${THREAT_ARSENAL_BASE_URL}?action=${encodeURIComponent(action.injector_contract_id)}`}>{t('View')}</Link>
       </span>,
     );
   });

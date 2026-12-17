@@ -8,7 +8,6 @@ import io.openaev.database.model.ContractOutputTechnicalType;
 import io.openaev.database.model.ContractOutputType;
 import io.openaev.rest.finding.FindingService;
 import io.openaev.service.chaining.PrimitiveValueValidator;
-import java.util.Collections;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
@@ -28,7 +27,11 @@ public class PortScanOutputProcessor extends FindingCapableOutputProcessor {
             new ContractOutputField(ASSET_ID, ContractOutputTechnicalType.Text, false),
             new ContractOutputField(HOST, ContractOutputTechnicalType.Text, true),
             new ContractOutputField(PORT, ContractOutputTechnicalType.Text, true),
-            new ContractOutputField(SERVICE, ContractOutputTechnicalType.Text, true)),
+            new ContractOutputField(SERVICE, ContractOutputTechnicalType.Text, true),
+            new ContractOutputField(
+                FindingService.OBSERVED_AT, ContractOutputTechnicalType.Text, false),
+            new ContractOutputField(
+                FindingService.OBSERVATION, ContractOutputTechnicalType.Text, false)),
         findingService);
   }
 
@@ -47,14 +50,5 @@ public class PortScanOutputProcessor extends FindingCapableOutputProcessor {
     String port = buildString(jsonNode, PORT);
     String service = buildString(jsonNode, SERVICE);
     return host + ":" + port + (hasText(service) ? " (" + service + ")" : "");
-  }
-
-  @Override
-  public List<String> toFindingAssets(JsonNode jsonNode) {
-    JsonNode assetIdNode = jsonNode.get(ASSET_ID);
-    if (assetIdNode != null) {
-      return List.of(assetIdNode.asText());
-    }
-    return Collections.emptyList();
   }
 }

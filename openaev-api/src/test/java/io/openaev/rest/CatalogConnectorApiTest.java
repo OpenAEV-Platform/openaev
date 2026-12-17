@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.CatalogConnector;
 import io.openaev.database.model.CatalogConnectorConfiguration;
@@ -60,6 +61,9 @@ public class CatalogConnectorApiTest extends IntegrationTest {
   @Autowired private TenantIsolationTestHelper tenantIsolationHelper;
 
   @Test
+  @WithMockUser(
+      withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+      autoJoinDefaultTenant = true)
   @DisplayName(
       "Given catalog connector id should retrieve all catalog connector configurations associated")
   void givenCatalogConnectorId_should_retrieveAllConfiguration() throws Exception {
@@ -120,6 +124,9 @@ public class CatalogConnectorApiTest extends IntegrationTest {
   }
 
   @Test
+  @WithMockUser(
+      withCapabilities = {Capability.ACCESS_TENANT_SETTINGS},
+      autoJoinDefaultTenant = true)
   @DisplayName("Should retrieve all catalog connector")
   void should_retrieveAllCatalogConnector() throws Exception {
     // Arrange
@@ -171,13 +178,13 @@ public class CatalogConnectorApiTest extends IntegrationTest {
 
     private static final String ROTATE_URI = CATALOG_CONNECTOR_URI + "/token/rotate";
 
-    /** Persists a connector instance in the current tenant, holding {@code token}. */
-    private ConnectorInstanceConfiguration givenInstanceHoldingToken(String token)
+    /** Persists a connector instance of {@code tenantId}, holding {@code token}. */
+    private ConnectorInstanceConfiguration givenInstanceHoldingToken(String tenantId, String token)
         throws Exception {
       ConnectorInstanceConfiguration tokenConfiguration =
           createConnectorInstanceConfiguration(OPENAEV_KEY_TOKEN, token);
       connectorInstanceComposer
-          .forConnectorInstance(createDefaultConnectorInstance())
+          .forConnectorInstance(createDefaultConnectorInstance(tenantId))
           .withCatalogConnector(
               catalogConnectorComposer.forCatalogConnector(
                   createDefaultCatalogConnectorManagedByXtmComposer("Rotated collector")))
@@ -203,8 +210,10 @@ public class CatalogConnectorApiTest extends IntegrationTest {
     void given_manageUsersCapability_should_rotateTokenAndUpdateInstances() throws Exception {
       // Arrange
       String previousToken =
-          catalogConnectorPrivilegeService.getOrCreateToken(Tenant.DEFAULT_TENANT_UUID);
-      ConnectorInstanceConfiguration tokenConfiguration = givenInstanceHoldingToken(previousToken);
+          catalogConnectorPrivilegeService.getOrCreateToken(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), Tenant.DEFAULT_TENANT_UUID);
+      ConnectorInstanceConfiguration tokenConfiguration =
+          givenInstanceHoldingToken(Tenant.DEFAULT_TENANT_UUID, previousToken);
       entityManager.flush();
       entityManager.clear();
 
@@ -215,7 +224,8 @@ public class CatalogConnectorApiTest extends IntegrationTest {
       entityManager.flush();
       entityManager.clear();
       String rotatedToken =
-          catalogConnectorPrivilegeService.getOrCreateToken(Tenant.DEFAULT_TENANT_UUID);
+          catalogConnectorPrivilegeService.getOrCreateToken(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), Tenant.DEFAULT_TENANT_UUID);
       assertThat(rotatedToken).isNotEqualTo(previousToken);
       assertThat(storedToken(tokenConfiguration)).isEqualTo(rotatedToken);
     }
@@ -227,12 +237,13 @@ public class CatalogConnectorApiTest extends IntegrationTest {
         autoJoinDefaultTenant = true)
     void given_instanceInAnotherTenant_should_keepItsToken() throws Exception {
       // Arrange
-      catalogConnectorPrivilegeService.getOrCreateToken(Tenant.DEFAULT_TENANT_UUID);
+      catalogConnectorPrivilegeService.getOrCreateToken(
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), Tenant.DEFAULT_TENANT_UUID);
       Tenant otherTenant = tenantIsolationHelper.createTenant("Other tenant");
-      tenantIsolationHelper.switchToTenant(otherTenant.getId(), entityManager);
       ConnectorInstanceConfiguration otherTenantConfiguration =
-          givenInstanceHoldingToken("other-tenant-token");
-      tenantIsolationHelper.switchToTenant(Tenant.DEFAULT_TENANT_UUID, entityManager);
+          givenInstanceHoldingToken(otherTenant.getId(), "other-tenant-token");
+      entityManager.flush();
+      entityManager.clear();
 
       // Act
       mvc.perform(post(ROTATE_URI).with(csrf())).andExpect(status().isNoContent());

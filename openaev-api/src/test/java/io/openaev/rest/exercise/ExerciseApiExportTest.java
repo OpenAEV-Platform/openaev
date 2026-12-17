@@ -1,6 +1,7 @@
 package io.openaev.rest.exercise;
 
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
+import static io.openaev.utils.ExportFileNameUtils.EXERCISE_ENTRY;
 import static io.openaev.utils.fixtures.FileFixture.WELL_KNOWN_FILES;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static net.javacrumbs.jsonunit.core.Option.IGNORING_ARRAY_ORDER;
@@ -12,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.export.Mixins;
@@ -41,6 +42,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+// Once the chaining tables are tenant-active, the export reads the simulation's workflow in the
+// caller's tenant membership scope, so each test acts as a member of the default tenant, where its
+// simulation lives. The membership is granted on each method, never on the class.
 @Transactional
 @TestInstance(PER_CLASS)
 class ExerciseApiExportTest extends IntegrationTest {
@@ -93,13 +97,13 @@ class ExerciseApiExportTest extends IntegrationTest {
     exerciseComposer.reset();
     payloadComposer.reset();
     builtinConnectorRegistration.register(
-        channelInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        channelInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     builtinConnectorRegistration.register(
-        challengeInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        challengeInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
 
     // delete the test files from the minio service
     for (String fileName : WELL_KNOWN_FILES.keySet()) {
-      fileService.deleteFile(fileName);
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, fileName);
     }
   }
 
@@ -182,13 +186,13 @@ class ExerciseApiExportTest extends IntegrationTest {
     return exercise.get();
   }
 
-  private String getJsonExportFromZip(byte[] zipBytes, String entryName) throws IOException {
-    return ZipUtils.getZipEntry(zipBytes, "%s.json".formatted(entryName), ZipUtils::streamToString);
+  private String getJsonExportFromZip(byte[] zipBytes) throws IOException {
+    return ZipUtils.getZipEntry(zipBytes, EXERCISE_ENTRY, ZipUtils::streamToString);
   }
 
   @DisplayName("Given a valid simulation, the export file is found in zip and correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_the_export_file_is_found_in_zip_and_correct()
       throws Exception {
     Exercise ex = getExercise();
@@ -200,7 +204,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
     ObjectMapper exportMapper = mapper.copy();
     String expectedJson =
         exportMapper.writeValueAsString(
@@ -230,7 +234,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a lessons-enabled simulation, exported lessons flags are present")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_lessons_enabled_simulation_exported_lessons_flags_are_present()
       throws Exception {
     Exercise ex = getExercise();
@@ -247,7 +251,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
     JsonNode exerciseInfo = mapper.readTree(actualJson).get("exercise_information");
     assertTrue(exerciseInfo.get("exercise_lessons_enabled").asBoolean());
     assertTrue(exerciseInfo.get("exercise_lessons_anonymized").asBoolean());
@@ -260,7 +264,7 @@ class ExerciseApiExportTest extends IntegrationTest {
   @DisplayName(
       "Given a valid simulation and full options, the export file is found in zip and correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void
       given_a_valid_simulation_and_full_options_the_export_file_is_found_in_zip_and_correct()
           throws Exception {
@@ -277,7 +281,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
     ObjectMapper exportMapper = mapper.copy();
     String expectedJson =
         exportMapper.writeValueAsString(
@@ -301,7 +305,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported tags are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_tags_are_correct()
       throws Exception {
     ObjectMapper objectMapper = mapper.copy();
@@ -314,7 +318,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Tag.class, Mixins.Tag.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -337,7 +341,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported objectives are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_objectives_are_correct()
       throws Exception {
     ObjectMapper objectMapper = mapper.copy();
@@ -350,7 +354,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Objective.class, Mixins.Objective.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -364,7 +368,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported challenges are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_challenges_are_correct()
       throws Exception {
     ObjectMapper objectMapper = mapper.copy();
@@ -377,7 +381,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Challenge.class, Mixins.Challenge.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -391,7 +395,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported articles are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_articles_are_correct()
       throws Exception {
     ObjectMapper objectMapper = mapper.copy();
@@ -404,7 +408,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Article.class, Mixins.Article.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -418,7 +422,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported channels are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_channels_are_correct()
       throws Exception {
     ObjectMapper objectMapper = mapper.copy();
@@ -431,7 +435,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Channel.class, Mixins.Channel.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -445,7 +449,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported documents are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_documents_are_correct()
       throws Exception {
     ObjectMapper objectMapper = mapper.copy();
@@ -458,7 +462,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Document.class, Mixins.Document.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -472,7 +476,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported exercise info are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_exercise_info_are_correct()
       throws Exception {
     ObjectMapper objectMapper = mapper.copy();
@@ -485,7 +489,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Exercise.class, Mixins.Exercise.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -499,7 +503,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported variables have no value")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_variables_have_no_value()
       throws Exception {
     ObjectMapper objectMapper = mapper.copy();
@@ -512,7 +516,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Variable.class, VariableMixin.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -527,7 +531,7 @@ class ExerciseApiExportTest extends IntegrationTest {
   @DisplayName(
       "Given a valid simulation, given isWithVariableValues options, exported variables have values")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void
       given_a_valid_simulation_given_isWithVariableValues_option_exported_variables_have_values()
           throws Exception {
@@ -543,7 +547,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Variable.class, VariableWithValueMixin.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -557,7 +561,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported teams is empty array")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_teams_is_empty_array()
       throws Exception {
     Exercise ex = getExercise();
@@ -569,7 +573,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     assertThatJson(actualJson).when(IGNORING_ARRAY_ORDER).node("exercise_teams").isEqualTo("[]");
   }
@@ -577,7 +581,7 @@ class ExerciseApiExportTest extends IntegrationTest {
   @DisplayName(
       "Given a valid simulation, given isWithTeams and NOT isWithPlayers options, exported teams have empty users")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void
       given_a_valid_simulation_given_isWithTeams_and_not_isWithPlayers_options_exported_teams_have_empty_users()
           throws Exception {
@@ -593,7 +597,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Team.class, Mixins.EmptyTeam.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -609,7 +613,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported users is absent key")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_users_is_absent_key()
       throws Exception {
     Exercise ex = getExercise();
@@ -621,7 +625,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     assertThatJson(actualJson).when(IGNORING_ARRAY_ORDER).node("exercise_users").isAbsent();
   }
@@ -629,7 +633,7 @@ class ExerciseApiExportTest extends IntegrationTest {
   @DisplayName(
       "Given a valid simulation, given isWithPlayers and NOT isWithTeams option, exported users are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void
       given_a_valid_simulation_given_isWithPlayers_and_not_isWithTeams_options_exported_users_are_correct()
           throws Exception {
@@ -645,11 +649,15 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(User.class, Mixins.User.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
-    String usersJson = objectMapper.writeValueAsString(userComposer.generatedItems);
+    String usersJson =
+        objectMapper.writeValueAsString(
+            userComposer.generatedItems.stream()
+                .map(user -> UserMapper.toResponseView(user, ex.getTenant().getId()))
+                .toList());
 
     assertThatJson(actualJson)
         .when(IGNORING_ARRAY_ORDER)
@@ -660,7 +668,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a valid simulation and default options, exported organisations is absent key")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_a_valid_simulation_and_default_options_exported_organisations_is_absent_key()
       throws Exception {
     Exercise ex = getExercise();
@@ -672,7 +680,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     assertThatJson(actualJson).when(IGNORING_ARRAY_ORDER).node("exercise_users").isAbsent();
   }
@@ -680,7 +688,7 @@ class ExerciseApiExportTest extends IntegrationTest {
   @DisplayName(
       "Given a valid simulation, given isWithPlayers option, exported organisations are correct")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void
       given_a_valid_simulation_given_isWithPlayers_option_exported_organisations_are_correct()
           throws Exception {
@@ -696,7 +704,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .getResponse()
             .getContentAsByteArray();
 
-    String actualJson = getJsonExportFromZip(response, ex.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     objectMapper.addMixIn(Organization.class, Mixins.Organization.class);
     objectMapper.addMixIn(Base.class, Mixins.Base.class);
@@ -710,7 +718,7 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given documents are provided, exported archive contains the documents")
   @Test
-  @WithMockUser(isAdmin = true)
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   public void given_documents_are_provided_exported_archive_contains_the_documents()
       throws Exception {
     Exercise ex = getExercise();
@@ -738,7 +746,10 @@ class ExerciseApiExportTest extends IntegrationTest {
 
   @DisplayName("Given a chaining simulation, exported injects are empty")
   @Test
-  @WithMockUser(isAdmin = true)
+  // On this non-prefixed route the workflow is read in the caller's membership scope, which is
+  // empty for an admin with no membership; this test is about the export, so its caller joins the
+  // default tenant, where the simulation lives.
+  @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
   void given_a_chaining_simulation_exported_injects_are_empty() throws Exception {
     // Arrange
     Exercise exercise = getExercise();
@@ -755,7 +766,7 @@ class ExerciseApiExportTest extends IntegrationTest {
             .andReturn()
             .getResponse()
             .getContentAsByteArray();
-    String actualJson = getJsonExportFromZip(response, exercise.getName());
+    String actualJson = getJsonExportFromZip(response);
 
     // Assert
     assertThatJson(actualJson).node("exercise_injects").isArray().isEqualTo("[]");

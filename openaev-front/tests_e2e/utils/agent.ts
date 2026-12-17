@@ -5,7 +5,7 @@ import { type Browser, expect, type Page } from '@playwright/test';
 
 import AgentInstallPage from '../model/agents/AgentInstallPage';
 import EndpointListPage from '../model/assets/EndpointListPage';
-import { AUTH_FILE } from './constants';
+import { AUTH_ADMIN } from './constants';
 import { tenantUrl } from './url';
 
 const APP_URL = process.env.APP_URL ?? 'http://localhost:3001';
@@ -40,7 +40,7 @@ export const installAgent = async (browser: Browser): Promise<InstalledAgent> =>
   const platform = getAgentPlatform();
   const hostname = os.hostname().toLowerCase();
   const context = await browser.newContext({
-    storageState: AUTH_FILE,
+    storageState: AUTH_ADMIN,
     baseURL: APP_URL,
   });
 
@@ -63,10 +63,9 @@ export const installAgent = async (browser: Browser): Promise<InstalledAgent> =>
 
 export const waitForRegisteredAgent = async (page: Page, hostname: string): Promise<void> => {
   await expect(async () => {
-    await page.goto(tenantUrl('/admin/assets'));
     const endpointList = new EndpointListPage(page);
-    await endpointList.waitForLoad();
-    await expect(endpointList.getEndpointByHostname(hostname)).toBeVisible();
+    await endpointList.goto();
+    await expect(endpointList.getEndpointByName(hostname)).toBeVisible();
   }).toPass({
     intervals: [5_000],
     timeout: 150_000,

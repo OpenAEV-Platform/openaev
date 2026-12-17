@@ -8,7 +8,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.model.Tag;
 import io.openaev.database.repository.*;
@@ -16,6 +15,7 @@ import io.openaev.integration.impl.injectors.challenge.ChallengeInjectorIntegrat
 import io.openaev.rest.exercise.exports.ExportOptions;
 import io.openaev.rest.exercise.service.ExportService;
 import io.openaev.service.ChallengeService;
+import io.openaev.service.FileService;
 import io.openaev.utils.constants.Constants;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.composers.*;
@@ -74,6 +74,7 @@ public class ExerciseApiImportWithoutExistingItemsTest extends IntegrationTest {
   @Autowired private ChallengeInjectorIntegrationFactory challengeInjectorIntegrationFactory;
   @Autowired private TenantRepository tenantRepository;
   @Autowired private TestUserHolder testUserHolder;
+  @Autowired private FileService fileService;
 
   private static final int FULL_EXPORT_OPTIONS = ExportOptions.mask(true, true, true);
 
@@ -98,7 +99,15 @@ public class ExerciseApiImportWithoutExistingItemsTest extends IntegrationTest {
     tagComposer.reset();
     exerciseComposer.reset();
     builtinConnectorRegistration.register(
-        challengeInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        challengeInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
+  }
+
+  @AfterEach
+  void removeStoredFiles() throws Exception {
+    for (String filename : FileFixture.WELL_KNOWN_FILES.keySet()) {
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, filename);
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, FileFixture.storageNameOf(filename));
+    }
   }
 
   // this is part of the "Arrange" part of the AAA pattern for the following tests
@@ -220,7 +229,6 @@ public class ExerciseApiImportWithoutExistingItemsTest extends IntegrationTest {
     Assertions.assertEquals(expected.getSubtitle(), imported.getSubtitle());
     Assertions.assertEquals(expected.getHeader(), imported.getHeader());
     Assertions.assertEquals(expected.getFooter(), imported.getFooter());
-    Assertions.assertEquals(expected.getFrom(), imported.getFrom());
 
     Assertions.assertNotEquals(expected.getId(), imported.getId());
   }
@@ -421,7 +429,10 @@ public class ExerciseApiImportWithoutExistingItemsTest extends IntegrationTest {
     List<Organization> dbOrgs =
         new java.util.ArrayList<>(
             findImportedExerciseFromDb(exerciseWrapper.get().getName()).getTeams().stream()
-                .flatMap(team -> team.getUsers().stream().map(User::getOrganization))
+                .flatMap(
+                    team ->
+                        team.getUsers().stream()
+                            .map(user -> user.organizationOfTenant(Tenant.DEFAULT_TENANT_UUID)))
                 .filter(Objects::nonNull)
                 .toList());
     dbOrgs.addAll(
@@ -799,7 +810,8 @@ public class ExerciseApiImportWithoutExistingItemsTest extends IntegrationTest {
 
       Assertions.assertEquals(expected.getName(), imported.getName());
       Assertions.assertEquals(expected.getDescription(), imported.getDescription());
-      Assertions.assertEquals(expected.getTarget(), imported.getTarget());
+      Assertions.assertEquals(
+          FileFixture.storageNameOf(expected.getTarget()), imported.getTarget());
 
       Assertions.assertNotEquals(expected.getId(), imported.getId());
     }

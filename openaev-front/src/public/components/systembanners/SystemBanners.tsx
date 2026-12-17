@@ -7,7 +7,7 @@ import { isEmptyField, recordEntries, recordKeys } from '../../../utils/utils';
 import { type BannerMessage } from './utils';
 
 const SAFE_MODE_MESSAGE_KEY = 'Safe mode is active: background processing is disabled.';
-const SAFE_MODE_DOCUMENTATION_URL = 'https://docs.openaev.io/latest/deployment/platform/run-modes/';
+const SAFE_MODE_DOCUMENTATION_URL = 'https://filigran.io/docs/openaev/administer/run-modes/';
 
 /* eslint-disable */
 /* Avoid auto-lint removal using --fix with false positive finding of: */

@@ -201,7 +201,7 @@ class TenantStatementInspectorTest {
   // The primary FROM item, when it is a plain tenant table, is filtered through the select's WHERE
   // instead of being wrapped in a derived sub-query. Wrapping strips the primary key's functional
   // dependency, so "GROUP BY id" while projecting other columns becomes invalid SQL in PostgreSQL
-  // (passes in CI, where active-tables is empty, and fails in production). The move is equivalent
+  // (passes with the table ungated, and fails once it is gated). The move is equivalent
   // only while the primary table is never NULL-extended, so a RIGHT or FULL join anywhere in the
   // join list forces a fallback to wrapping. Joined tables stay wrapped exactly as before.
 
@@ -586,11 +586,25 @@ class TenantStatementInspectorTest {
   }
 
   @Test
-  @DisplayName("a write to a dual-scope table does not reach platform rows (no allow_platform)")
-  void updateDualScopeTargetExcludesPlatform() {
+  @DisplayName("a write to a dual-scope table's platform row needs the platform-write marker")
+  void updateDualScopeTargetChecksPlatformWrite() {
     String out = inspect("UPDATE groups g SET x = 1 WHERE g.id = ?");
-    assertTrue(out.contains("can_access_tenant(g.tenant_id)"), out);
-    assertFalse(out.contains("can_access_tenant(g.tenant_id, true)"), out);
+    assertTrue(out.contains("can_write_tenant(g.tenant_id, true)"), out);
+    // A platform row it refuses is an error, not a statement that matches no row.
+    assertTrue(
+        out.contains("g.tenant_id IS NULL AND require_tenant_write(g.tenant_id, true)"), out);
+    // The plain can_access_tenant predicate (no platform-write branch) is what a strict table's
+    // write uses; a dual-scope table's write must not fall back to it unconditionally.
+    assertFalse(out.contains("can_access_tenant(g.tenant_id)"), out);
+  }
+
+  @Test
+  @DisplayName("a DELETE of a dual-scope table's platform row without the marker is an error")
+  void deleteDualScopeTargetRaisesForAPlatformRow() {
+    String out = inspect("DELETE FROM groups g WHERE g.id = ?");
+    assertTrue(out.contains("can_write_tenant(g.tenant_id, true)"), out);
+    assertTrue(
+        out.contains("g.tenant_id IS NULL AND require_tenant_write(g.tenant_id, true)"), out);
   }
 
   // --- INSERT --------------------------------------------------------------
@@ -651,6 +665,198 @@ class TenantStatementInspectorTest {
     assertTrue(out.contains("can_access_tenant(f.tenant_id)"), out);
   }
 
+  // --- Dual-scope table writes (the platform-write rule) --------------------
+
+  @Test
+  @DisplayName(
+      "an INSERT ... VALUES into a dual-scope table keeps its shape and guards the written tenant")
+  void insertValuesIntoDualScopeTableGuardsTheWrittenTenantInPlace() {
+    String out = inspect("INSERT INTO groups (id, flag, tenant_id) VALUES (1, NULL, NULL)");
+    // The tuple is not turned into a derived table: PostgreSQL then types NULL by the target column
+    assertTrue(out.contains("VALUES (1, NULL, tenant_write_value(NULL, true))"), out);
+    assertFalse(out.contains("FROM (VALUES"), out);
+    assertFalse(out.contains("can_write_tenant"), out);
+  }
+
+  @Test
+  @DisplayName("a bind-parameter tenant keeps its place among the placeholders")
+  void insertValuesIntoDualScopeTableKeepsThePlaceholderOrder() {
+    String out = inspect("INSERT INTO groups (id, tenant_id, flag) VALUES (?, ?, ?)");
+    assertTrue(out.contains("VALUES (?, tenant_write_value(?, true), ?)"), out);
+  }
+
+  @Test
+  @DisplayName("every row of a multi-row VALUES has its written tenant guarded")
+  void insertValuesIntoDualScopeTableGuardsEveryRow() {
+    String out = inspect("INSERT INTO groups (id, tenant_id) VALUES (?, ?), (?, NULL)");
+    assertTrue(
+        out.contains(
+            "VALUES (?, tenant_write_value(?, true)), (?, tenant_write_value(NULL, true))"),
+        out);
+  }
+
+  @Test
+  @DisplayName("an UPDATE of a dual-scope table guards the tenant it assigns")
+  void updateOfDualScopeTableGuardsTheAssignedTenant() {
+    String out = inspect("UPDATE groups g SET name = ?, tenant_id = ? WHERE g.id = ?");
+    assertTrue(out.contains("tenant_id = tenant_write_value(?, true)"), out);
+    assertTrue(out.contains("name = ?"), out);
+  }
+
+  @Test
+  @DisplayName("an UPDATE of a dual-scope table that assigns no tenant is left as it is")
+  void updateOfDualScopeTableWithoutTenantIsUnchangedBesideTheScope() {
+    String out = inspect("UPDATE groups g SET name = ? WHERE g.id = ?");
+    assertFalse(out.contains("tenant_write_value"), out);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        "UPDATE groups SET (tenant_id, name) = (SELECT 1, 2) WHERE id = ?",
+        "UPDATE groups SET (name, tenant_id) = (SELECT 1, 2) WHERE id = ?",
+        "INSERT INTO groups (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET"
+            + " (tenant_id, name) = (SELECT 1, 2)",
+        "INSERT INTO groups (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET"
+            + " (name, tenant_id) = (SELECT 1, 2)"
+      })
+  @DisplayName("an assignment of the tenant that does not line up with its columns is refused")
+  void assignmentOfTheTenantThatDoesNotLineUpIsRefused(String sql) {
+    TenantFilteringException refusal =
+        assertThrows(TenantFilteringException.class, () -> inspector.inspect(sql));
+    assertTrue(refusal.getMessage().contains("does not line up"), refusal.getMessage());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        "UPDATE documents SET (document_name, tenant_id) = (SELECT 'renamed', 'tenant-a')"
+            + " WHERE id = ?",
+        "UPDATE documents SET (tenant_id, document_name) = (SELECT 'tenant-a', 'renamed')"
+            + " WHERE id = ?",
+        "INSERT INTO documents (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET"
+            + " (document_name, tenant_id) = (SELECT 'renamed', 'tenant-a')"
+      })
+  @DisplayName("an assignment of the tenant of a strict table is not validated, not guarded")
+  void assignmentOfTheTenantOfAStrictTableIsLeftAlone(String sql) {
+    String out = inspect(sql);
+    assertFalse(out.contains("tenant_write_value"), out);
+    assertTrue(
+        out.contains("SELECT 'renamed', 'tenant-a'")
+            || out.contains("SELECT 'tenant-a', 'renamed'"),
+        out);
+  }
+
+  @Test
+  @DisplayName("a multi-column UPDATE assigning the tenant from a list guards the tenant")
+  void multiColumnUpdateOfDualScopeTableGuardsTheAssignedTenant() {
+    String out = inspect("UPDATE groups SET (name, tenant_id) = (?, ?) WHERE id = ?");
+    assertTrue(out.contains("tenant_write_value(?, true)"), out);
+  }
+
+  @Test
+  @DisplayName("an UPDATE of a strict table does not guard the tenant it assigns")
+  void updateOfStrictTableDoesNotGuardTheAssignedTenant() {
+    String out = inspect("UPDATE documents d SET tenant_id = ? WHERE d.id = ?");
+    assertFalse(out.contains("tenant_write_value"), out);
+  }
+
+  @Test
+  @DisplayName("ON CONFLICT DO UPDATE on a dual-scope table guards the tenant it assigns")
+  void onConflictDoUpdateOfDualScopeTableGuardsTheAssignedTenant() {
+    String out =
+        inspect(
+            "INSERT INTO groups (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET"
+                + " tenant_id = EXCLUDED.tenant_id");
+    assertTrue(out.contains("tenant_id = tenant_write_value(EXCLUDED.tenant_id, true)"), out);
+  }
+
+  @Test
+  @DisplayName(
+      "an INSERT into a dual-scope table that omits tenant_id is refused: the omitted column is a"
+          + " platform row")
+  void insertValuesIntoDualScopeTableWithoutTenantIdIsRefused() {
+    assertThrows(
+        TenantFilteringException.class,
+        () -> inspector.inspect("INSERT INTO groups (id, x) VALUES (1, 2)"));
+  }
+
+  @Test
+  @DisplayName("an INSERT into a dual-scope table with no column list is refused")
+  void insertValuesIntoDualScopeTableWithoutColumnListIsRefused() {
+    assertThrows(
+        TenantFilteringException.class,
+        () -> inspector.inspect("INSERT INTO groups VALUES (1, 2)"));
+  }
+
+  @Test
+  @DisplayName("an INSERT ... DEFAULT VALUES into a dual-scope table is refused")
+  void insertDefaultValuesIntoDualScopeTableIsRefused() {
+    assertThrows(
+        TenantFilteringException.class,
+        () -> inspector.inspect("INSERT INTO groups DEFAULT VALUES"));
+  }
+
+  @Test
+  @DisplayName("a tenant sub-query inside an INSERT ... VALUES into a dual-scope table is filtered")
+  void insertValuesIntoDualScopeTableFiltersItsSubqueries() {
+    String out =
+        inspect(
+            "INSERT INTO groups (id, tenant_id) VALUES ((SELECT max(f.x) FROM findings f), NULL)");
+    assertTrue(out.contains("can_access_tenant(f.tenant_id)"), out);
+    assertTrue(out.contains("tenant_write_value(NULL, true)"), out);
+  }
+
+  @Test
+  @DisplayName(
+      "an INSERT ... VALUES into a strict table is not rewritten, whether or not tenant_id is"
+          + " present")
+  void insertValuesIntoStrictTableStaysUnvalidated() {
+    String out = inspect("INSERT INTO documents (id, tenant_id) VALUES (1, NULL)");
+    assertFalse(out.contains("tenant_write_value"), out);
+    assertFalse(out.contains("can_access_tenant"), out);
+    assertFalse(out.contains("FROM (VALUES"), out);
+  }
+
+  @Test
+  @DisplayName("an INSERT ... VALUES into a strict table with a short row is left to the database")
+  void insertValuesIntoStrictTableWithAShortRowIsNotRefused() {
+    assertDoesNotThrow(() -> inspector.inspect("INSERT INTO documents (id, tenant_id) VALUES (1)"));
+  }
+
+  @Test
+  @DisplayName("an INSERT ... VALUES into a dual-scope table with a short row is refused")
+  void insertValuesIntoDualScopeTableWithAShortRowIsRefused() {
+    assertThrows(
+        TenantFilteringException.class,
+        () -> inspector.inspect("INSERT INTO groups (id, tenant_id) VALUES (1)"));
+  }
+
+  @Test
+  @DisplayName("an INSERT ... SELECT into a dual-scope table raises on a refused written tenant_id")
+  void insertSelectIntoDualScopeTableChecksPlatformWrite() {
+    String out = inspect("INSERT INTO groups (id, tenant_id) SELECT u.id, u.tid FROM users u");
+    assertTrue(out.contains("tenant_write_value(u.tid, true)"), out);
+  }
+
+  @Test
+  @DisplayName(
+      "an INSERT ... SELECT into a dual-scope table guards the projected value once, in place, and"
+          + " adds no second copy of it to the WHERE")
+  void insertSelectIntoDualScopeTableGuardsTheProjectionOnly() {
+    String out =
+        inspect("INSERT INTO groups (id, tenant_id) SELECT u.id, u.tid FROM users u WHERE u.x = 1");
+    assertFalse(out.contains("require_tenant_write(u.tid"), out);
+    assertEquals(1, out.split("u\\.tid", -1).length - 1, out);
+  }
+
+  @Test
+  @DisplayName("an INSERT ... SELECT into a dual-scope table accepts a bind-parameter tenant_id")
+  void insertSelectIntoDualScopeTableAcceptsABindParameter() {
+    String out = inspect("INSERT INTO groups (id, tenant_id) SELECT u.id, ? FROM users u");
+    assertTrue(out.contains("tenant_write_value(?, true)"), out);
+  }
+
   @Test
   @DisplayName("an INSERT ... ON CONFLICT DO NOTHING passes")
   void insertOnConflictDoNothingPasses() {
@@ -689,12 +895,13 @@ class TenantStatementInspectorTest {
 
   @Test
   @DisplayName(
-      "the refactored finding upsert (ON CONFLICT DO UPDATE ... RETURNING) parses and is guarded")
+      "a finding upsert on its identity (ON CONFLICT DO UPDATE ... RETURNING) parses and is"
+          + " guarded")
   void findingUpsertWithReturningGuarded() {
     String out =
         inspect(
             "INSERT INTO findings (finding_id, finding_value, tenant_id) VALUES (?, ?, ?)"
-                + " ON CONFLICT (finding_inject_id, finding_field, finding_type, finding_value)"
+                + " ON CONFLICT (tenant_id, finding_type, finding_value_hash, finding_location_id)"
                 + " DO UPDATE SET finding_name = EXCLUDED.finding_name RETURNING finding_id");
     assertTrue(out.contains("can_access_tenant(findings.tenant_id)"), out);
   }
@@ -766,14 +973,6 @@ class TenantStatementInspectorTest {
             inspector.inspect(
                 "WITH x AS (INSERT INTO findings (finding_id) VALUES (?) RETURNING finding_id)"
                     + " SELECT finding_id FROM x"));
-  }
-
-  @Test
-  @DisplayName("the split finding_assets insert passes (join table, not tenant-scoped)")
-  void findingAssetsInsertPasses() {
-    String sql =
-        "INSERT INTO findings_assets (finding_id, asset_id) VALUES (?, ?) ON CONFLICT DO NOTHING";
-    assertEquals(sql, inspector.inspect(sql));
   }
 
   @Test
@@ -959,34 +1158,6 @@ class TenantStatementInspectorTest {
   }
 
   @Test
-  @DisplayName("the findings-linked options query is filtered with asset_groups active")
-  void findingsLinkedOptionsQueryIsFilteredWithAssetGroupsActive() throws Exception {
-    String out =
-        inspectWithAssetGroupsActive(
-            assetGroupQuery(
-                "findAllByNameLinkedToFindings",
-                String.class,
-                org.springframework.data.domain.Pageable.class));
-    assertTrue(out.contains("can_access_tenant(ag.tenant_id)"), out);
-    // findings is NOT active in this lot: its join must pass through untouched.
-    assertTrue(out.contains("findings"), out);
-  }
-
-  @Test
-  @DisplayName("the contextual findings-linked options query is filtered with asset_groups active")
-  void contextualFindingsLinkedOptionsQueryIsFilteredWithAssetGroupsActive() throws Exception {
-    String out =
-        inspectWithAssetGroupsActive(
-            assetGroupQuery(
-                "findAllByNameLinkedToFindingsWithContext",
-                String.class,
-                String.class,
-                org.springframework.data.domain.Pageable.class));
-    assertTrue(out.contains("can_access_tenant(ag.tenant_id)"), out);
-    assertTrue(out.contains("scenarios_exercises"), out);
-  }
-
-  @Test
   @DisplayName("the ES indexing cursor is filtered with asset_groups active")
   void indexingQueryIsFilteredWithAssetGroupsActive() throws Exception {
     String out =
@@ -1034,85 +1205,52 @@ class TenantStatementInspectorTest {
 
   // --- findings activation (#6420): the ES indexing query --------------------
   //
-  // findForIndexing groups on f.finding_id and projects seven more columns of findings, relying on
-  // PostgreSQL's functional-dependency rule. That rule applies to BASE TABLES only, and the
-  // inspector rewrites "FROM findings f" into a derived table, so activating findings makes the
-  // query invalid SQL and search indexing fails outright. The query is read reflectively from the
-  // annotation, so an edit to the SQL is caught rather than a copy of it.
-
-  @Test
-  @DisplayName("the findings indexing query groups on every projected column")
-  void findingIndexingQueryGroupsOnEveryProjectedColumn() throws Exception {
-    String sql =
-        io.openaev.database.repository.FindingRepository.class
-            .getMethod("findForIndexing", java.time.Instant.class, String.class, int.class)
-            .getAnnotation(org.springframework.data.jpa.repository.Query.class)
-            .value();
-    // Cut at ORDER BY: the substring used to run to the end of the query, which ends
-    // "ORDER BY f.finding_updated_at, f.finding_id LIMIT :limit". contains("f.finding_updated_at")
-    // was then satisfied by the ORDER BY occurrence, so deleting that column from the real GROUP
-    // BY - the exact edit this test exists to catch - left it green.
-    String tail = sql.substring(sql.indexOf("GROUP BY"));
-    int orderBy = tail.indexOf("ORDER BY");
-    String groupBy = (orderBy < 0 ? tail : tail.substring(0, orderBy)).toLowerCase();
-    for (String projected :
-        new String[] {
-          "f.finding_id",
-          "f.finding_value",
-          "f.finding_type",
-          "f.finding_field",
-          "f.finding_inject_id",
-          "f.finding_created_at",
-          "f.finding_updated_at",
-          "f.tenant_id",
-          // Projected and non-aggregated like the rest, and absent from this list until the
-          // ORDER BY hole above was closed.
-          "i.inject_exercise"
-        }) {
-      assertTrue(
-          groupBy.contains(projected),
-          projected
-              + " is projected without being aggregated, so it must appear in the GROUP BY: the"
-              + " inspector's derived table removes the functional dependency the query would"
-              + " otherwise rely on. GROUP BY was: "
-              + groupBy);
+  // findForIndexing takes the batch off the cursor in a page CTE, then joins and aggregates those
+  // findings only. With the LIMIT after the joins and the GROUP BY, every batch of a re-feed from
+  // epoch joined and aggregated every finding after the cursor. The query is read reflectively
+  // from the annotation, so an edit to the SQL is caught rather than a copy of it.
+  @Nested
+  @DisplayName("the findings indexing query survives findings being active")
+  class FindingIndexingQuery {
+    private String indexingSql() throws Exception {
+      return io.openaev.database.repository.FindingRepository.class
+          .getMethod("findForIndexing", java.time.Instant.class, String.class, int.class)
+          .getAnnotation(org.springframework.data.jpa.repository.Query.class)
+          .value()
+          .replaceFirst(";\\s*$", "");
     }
-  }
 
-  // The two asset-group option queries JOIN findings inside an IN (SELECT ...). They pass today
-  // with only asset_groups active, because the inspector rewrites the outer table and leaves the
-  // subquery's findings alone. Activating findings pulls that join into rewriting too, so the
-  // accepted shape has to be pinned before go-live rather than discovered by a 500. Read
-  // reflectively so an edit to the SQL is caught, not a copy of it.
+    @Test
+    @DisplayName("the batch is cut in the page CTE, before any join")
+    void batchIsCutBeforeAnyJoin() throws Exception {
+      var select =
+          (net.sf.jsqlparser.statement.select.PlainSelect) CCJSqlParserUtil.parse(indexingSql());
 
-  @ParameterizedTest
-  @DisplayName("the asset-group option queries survive findings being active")
-  @ValueSource(
-      strings = {"findAllByNameLinkedToFindings", "findAllByNameLinkedToFindingsWithContext"})
-  void assetGroupOptionQueriesAcceptFindingsActive(String methodName) throws Exception {
-    String sql =
-        java.util.Arrays.stream(
-                io.openaev.database.repository.AssetGroupRepository.class.getMethods())
-            .filter(m -> m.getName().equals(methodName))
-            .findFirst()
-            .orElseThrow()
-            .getAnnotation(org.springframework.data.jpa.repository.Query.class)
-            .value();
+      assertEquals(1, select.getWithItemsList().size(), "the query pages its findings in one CTE");
+      var page = select.getWithItemsList().get(0).getSelect().getPlainSelect();
+      assertEquals(
+          "findings",
+          ((net.sf.jsqlparser.schema.Table) page.getFromItem()).getName().toLowerCase(),
+          "the page CTE reads the findings");
+      assertNotNull(page.getLimit(), "the LIMIT must cut the batch inside the page CTE");
+      assertNull(
+          page.getJoins(),
+          "a join inside the page CTE multiplies the rows of each finding before the LIMIT");
+      assertNull(
+          select.getLimit(),
+          "a LIMIT after the joins and the GROUP BY aggregates every finding after the cursor");
+    }
 
-    TenantStatementInspector bothActive =
-        new TenantStatementInspector(
-            new TenantTables(Set.of("asset_groups", "findings"), Set.of()));
-    String out = bothActive.inspect(sql).replaceAll("\\s+", " ").trim();
+    @Test
+    @DisplayName("the query stays valid SQL and filters the findings of the page")
+    void findingsOfThePageAreFiltered() throws Exception {
+      TenantStatementInspector findingsActive =
+          new TenantStatementInspector(new TenantTables(Set.of("findings"), Set.of()));
+      String out = findingsActive.inspect(indexingSql()).replaceAll("\\s+", " ").trim();
 
-    assertTrue(
-        out.contains("can_access_tenant(ag.tenant_id)"),
-        "the outer asset_groups must be filtered: " + out);
-    assertTrue(
-        out.contains("can_access_tenant(f.tenant_id)"),
-        methodName
-            + " joins findings inside a subquery; once findings is active that join must be"
-            + " filtered too, otherwise the option list spans tenants: "
-            + out);
+      assertDoesNotThrow(() -> CCJSqlParserUtil.parse(out), out);
+      assertTrue(out.contains("can_access_tenant(f.tenant_id)"), out);
+    }
   }
 
   // Every native query that names or joins `documents`, read reflectively off DocumentRepository,
@@ -1127,10 +1265,8 @@ class TenantStatementInspectorTest {
   @DisplayName("Document native queries survive documents being active")
   class DocumentNativeQueries {
 
-    // None of the document native queries carries a SpEL selector any more: the v1 tenant
-    // predicate rawAllDocuments used to resolve from the ambient tenant was removed on activation,
-    // so the inspector is the only scope and the SQL is inspected exactly as the repository
-    // declares it.
+    // None of the document native queries carries a SpEL selector: the inspector is the only
+    // scope and the SQL is inspected exactly as the repository declares it.
     private final TenantStatementInspector goLive =
         new TenantStatementInspector(
             new TenantTables(
@@ -1164,7 +1300,7 @@ class TenantStatementInspectorTest {
     void everyDocumentQueryFiltersDocumentsAndStaysValid(String method) throws Exception {
       String out = rewrite(method);
       // The documents rows are scoped to the caller: without this predicate the list and relations
-      // endpoints span tenants once the v1 filter is gone.
+      // endpoints span tenants.
       assertTrue(
           out.contains("can_access_tenant(d.tenant_id)"),
           method + " must filter documents on d.tenant_id: " + out);

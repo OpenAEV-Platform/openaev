@@ -3,12 +3,16 @@ package io.openaev.database.repository;
 import static io.openaev.database.model.DnsResolution.DNS_RESOLUTION_TYPE;
 import static io.openaev.database.model.FileDrop.FILE_DROP_TYPE;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.database.model.CollectExecutionStatus;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Inject;
+import io.openaev.database.raw.RawActionUsageCount;
 import io.openaev.database.raw.RawInject;
 import io.openaev.database.raw.RawInjectIndexing;
 import io.openaev.database.raw.RawPayloadUsageItem;
+import io.openaev.database.raw.RawScenarioUsageCount;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
@@ -46,11 +50,6 @@ import org.springframework.transaction.annotation.Transactional;
 public interface InjectRepository
     extends JpaRepository<Inject, String>, JpaSpecificationExecutor<Inject>, StatisticRepository {
 
-  @Query(
-      "SELECT DISTINCT i.scenario.id, d.id FROM Inject i"
-          + " JOIN i.injectorContract c JOIN c.domains d WHERE i.scenario.id IN :scenarioIds")
-  List<Object[]> findDomainIdsByScenarioIds(@Param("scenarioIds") Collection<String> scenarioIds);
-
   @NotNull
   Optional<Inject> findById(@NotNull String id);
 
@@ -69,6 +68,27 @@ public interface InjectRepository
   Optional<InjectTenantRef> findTenantRefById(@Param("id") @NotNull String id);
 
   /**
+   * The id and tenant of each inject of a running simulation that still collects but has nothing
+   * left to collect: no expectation has a result row without a result text inside its collection
+   * window. Only the two columns are read, so the polling job never loads the inject graph of the
+   * injects that keep collecting.
+   */
+  @Query(
+      "select i.id as id, i.tenant.id as tenantId from Inject i join i.status s"
+          + " where s.name in :executedStatuses"
+          + " and i.collectExecutionStatus = :collecting"
+          + " and i.exercise.status = :running"
+          + " and not exists (select 1 from InjectExpectation e join e.results r"
+          + "   where e.inject.id = i.id"
+          + "   and (r.result is null or trim(r.result) = '')"
+          + "   and (e.expirationTime is null or e.createdAt is null"
+          + "     or e.createdAt + (e.expirationTime) second >= current_timestamp))")
+  List<InjectTenantRef> findTenantRefsOfFinishedCollections(
+      @Param("executedStatuses") Collection<ExecutionStatus> executedStatuses,
+      @Param("collecting") CollectExecutionStatus collecting,
+      @Param("running") ExerciseStatus running);
+
+  /**
    * The id of the user whose launch gates this inject's dispatch: the simulation's launcher for a
    * simulation inject, the inject's own launcher otherwise (atomic testing). Read from the database
    * by ids, so a caller holding an inject loaded by an earlier transaction never has to initialise
@@ -79,6 +99,33 @@ public interface InjectRepository
           + " left join i.exercise e left join e.launchedBy el left join i.launchedBy il"
           + " where i.id = :injectId")
   Optional<String> findLauncherId(@Param("injectId") @NotNull String injectId);
+
+  /** Projection of {@link #findContentsByIds(Collection)}. */
+  interface InjectContent {
+    String getId();
+
+    ObjectNode getContent();
+  }
+
+  /** The content of the given injects, without loading their associations. */
+  @Query("SELECT i.id AS id, i.content AS content FROM Inject i WHERE i.id IN :ids")
+  List<InjectContent> findContentsByIds(@Param("ids") Collection<String> ids);
+
+  /** An inject's id, content and the id of its injector contract, null when it has none. */
+  interface InjectContractRef {
+    String getId();
+
+    ObjectNode getContent();
+
+    String getContractId();
+  }
+
+  /** The raw content of an injector contract. */
+  interface ContractContent {
+    String getId();
+
+    String getContent();
+  }
 
   /** Projection of {@link #findTenantRefById(String)}. */
   interface InjectTenantRef {
@@ -98,11 +145,26 @@ public interface InjectRepository
   int updateUpdatedAt(@Param("id") @NotNull String id, @Param("updatedAt") Instant updatedAt);
 
   /**
-   * Resolves the owning tenant of each given inject in one native, filter-exempt query, for
-   * background consumers that group a cross-tenant batch by tenant without an ambient {@code
-   * TenantContext} (mirrors {@code StepRepository.findTenantIdByStepId}, #6904). A native query is
-   * not rewritten by the Hibernate tenant {@code @Filter}, so the result is context-free. Each row
-   * is {@code [inject_id, tenant_id]}; an unknown inject is simply absent from the result.
+   * Updates only an inject's content and {@code updated_at}, through Hibernate like {@link
+   * #updateUpdatedAt} so the tenant statement inspector covers it. Unlike a save of the detached
+   * entity, it never merges the inject's associations (asset groups, teams, tags...): a dangling
+   * association row cannot fail a content-only change such as an expectations realignment (#8645).
+   * Returns the number of rows updated.
+   */
+  @Modifying
+  @Query("UPDATE Inject i SET i.content = :content, i.updatedAt = :updatedAt WHERE i.id = :id")
+  @Transactional
+  int updateContent(
+      @Param("id") @NotNull String id,
+      @Param("content") ObjectNode content,
+      @Param("updatedAt") Instant updatedAt);
+
+  /**
+   * Resolves the owning tenant of each given inject in one query. {@code injects} is an active
+   * table, so the read is narrowed to the current tenant scope like any other: an inject outside it
+   * is absent from the result, exactly like an unknown one. A caller that must resolve owners
+   * across tenants, such as a background consumer grouping a mixed batch, runs it under {@code
+   * TxCtx.allTenants()}. Each row is {@code [inject_id, tenant_id]}.
    */
   @Query(
       value = "SELECT i.inject_id, i.tenant_id FROM injects i WHERE i.inject_id IN :injectIds",
@@ -172,6 +234,30 @@ public interface InjectRepository
 
   List<Inject> findByExerciseId(@NotNull String exerciseId);
 
+  /**
+   * The content and contract id of every inject of a simulation, without loading the injects: an
+   * inject entity eagerly pulls its contract, status, execution traces, expectations and more.
+   */
+  @Query(
+      "SELECT i.id AS id, i.content AS content, ic.compositeId.id AS contractId"
+          + " FROM Inject i"
+          + " LEFT JOIN i.injectorContract ic WHERE i.exercise.id = :exerciseId")
+  List<InjectContractRef> findContractRefsByExerciseId(
+      @Param("exerciseId") @NotNull String exerciseId);
+
+  /**
+   * The content of each distinct contract used by the injects of a simulation, once per contract.
+   * The contract is matched on its whole key: a contract id repeats across tenants.
+   */
+  @Query(
+      "SELECT ic.compositeId.id AS id, ic.content AS content FROM InjectorContract ic"
+          + " WHERE EXISTS (SELECT 1 FROM Inject i JOIN i.injectorContract c"
+          + " WHERE c.compositeId.id = ic.compositeId.id"
+          + " AND c.compositeId.tenantId = ic.compositeId.tenantId"
+          + " AND i.exercise.id = :exerciseId)")
+  List<ContractContent> findContractContentsByExerciseId(
+      @Param("exerciseId") @NotNull String exerciseId);
+
   Optional<Inject> findByIdAndExerciseId(@NotNull String id, @NotNull String exerciseId);
 
   boolean existsByIdAndExerciseId(@NotNull String id, @NotNull String exerciseId);
@@ -183,6 +269,24 @@ public interface InjectRepository
   boolean existsByIdAndScenarioId(@NotNull String id, @NotNull String scenarioId);
 
   Set<Inject> findByScenarioId(@NotNull String scenarioId);
+
+  /** The scenario counterpart of {@link #findContractRefsByExerciseId(String)}. */
+  @Query(
+      "SELECT i.id AS id, i.content AS content, ic.compositeId.id AS contractId"
+          + " FROM Inject i"
+          + " LEFT JOIN i.injectorContract ic WHERE i.scenario.id = :scenarioId")
+  List<InjectContractRef> findContractRefsByScenarioId(
+      @Param("scenarioId") @NotNull String scenarioId);
+
+  /** The scenario counterpart of {@link #findContractContentsByExerciseId(String)}. */
+  @Query(
+      "SELECT ic.compositeId.id AS id, ic.content AS content FROM InjectorContract ic"
+          + " WHERE EXISTS (SELECT 1 FROM Inject i JOIN i.injectorContract c"
+          + " WHERE c.compositeId.id = ic.compositeId.id"
+          + " AND c.compositeId.tenantId = ic.compositeId.tenantId"
+          + " AND i.scenario.id = :scenarioId)")
+  List<ContractContent> findContractContentsByScenarioId(
+      @Param("scenarioId") @NotNull String scenarioId);
 
   // -- INDEXING --
 
@@ -293,13 +397,21 @@ public interface InjectRepository
       nativeQuery = true)
   List<RawInjectIndexing> findForIndexing(@Param("from") Instant from, @Param("limit") int limit);
 
+  /**
+   * Contract id of the challenge publication inject (ChallengeContract.CHALLENGE_PUBLISH in
+   * openaev-api). inject_injector_contract holds a contract id, never an injector id: filtering on
+   * the challenge injector id matched no inject at all (#8060).
+   */
+  String CHALLENGE_PUBLISH_CONTRACT_ID = "f8e70b27-a69c-4b9f-a2df-e217c36b3981";
+
   // Ids only: Hibernate 7 cannot map Inject from a native result set, its tenant-scoped
   // @JoinFormula associations need generated column aliases a plain select i.* does not carry.
   @Query(
       value =
-          "select i.inject_id from injects i where i.inject_injector_contract = '49229430-b5b5-431f-ba5b-f36f599b0233'"
-              + " and i.inject_content like :challengeId"
-              + " and i.tenant_id = :#{#tenantContext.currentTenant}",
+          "select i.inject_id from injects i where i.inject_injector_contract = '"
+              + CHALLENGE_PUBLISH_CONTRACT_ID
+              + "'"
+              + " and i.inject_content like :challengeId",
       nativeQuery = true)
   List<String> findAllIdsForChallengeId(@Param("challengeId") String challengeId);
 
@@ -471,9 +583,9 @@ public interface InjectRepository
           """
     SELECT DISTINCT i.inject_id AS id, i.inject_title AS label, i.inject_created_at
     FROM injects i
-    INNER JOIN findings f ON f.finding_inject_id = i.inject_id
+    INNER JOIN finding_occurrences fo ON fo.finding_occurrence_inject_id = i.inject_id
+    INNER JOIN findings f ON f.finding_id = fo.finding_occurrence_finding_id
     WHERE (:title IS NULL OR LOWER(i.inject_title) LIKE LOWER(CONCAT('%', COALESCE(:title, ''), '%')))
-      AND i.tenant_id = :#{#tenantContext.currentTenant}
       ORDER BY i.inject_created_at DESC;
     """,
       nativeQuery = true)
@@ -484,12 +596,12 @@ public interface InjectRepository
           """
     SELECT DISTINCT i.inject_id AS id, i.inject_title AS label, i.inject_created_at
     FROM injects i
-    INNER JOIN findings f ON f.finding_inject_id = i.inject_id
-    LEFT JOIN findings_assets fa ON fa.finding_id = f.finding_id
+    INNER JOIN finding_occurrences fo ON fo.finding_occurrence_inject_id = i.inject_id
+    INNER JOIN findings f ON f.finding_id = fo.finding_occurrence_finding_id
+    LEFT JOIN finding_locations fl ON fl.finding_location_id = f.finding_location_id
     LEFT JOIN scenarios_exercises se ON se.exercise_id = i.inject_exercise
-    WHERE (i.inject_exercise = :sourceId OR se.scenario_id = :sourceId OR fa.asset_id = :sourceId)
+    WHERE (i.inject_exercise = :sourceId OR se.scenario_id = :sourceId OR fl.finding_location_asset_id = :sourceId)
       AND (:title IS NULL OR LOWER(i.inject_title) LIKE LOWER(CONCAT('%', COALESCE(:title, ''), '%')))
-      AND i.tenant_id = :#{#tenantContext.currentTenant}
       ORDER BY i.inject_created_at DESC;
     """,
       nativeQuery = true)
@@ -514,8 +626,7 @@ public interface InjectRepository
           "SELECT i.inject_exercise, i.inject_content FROM injects i "
               + "WHERE i.inject_exercise IN :exerciseIds "
               + "AND (i.inject_content LIKE '%\"ai_target\"%' "
-              + "OR i.inject_content LIKE '%\"target_selector\"%') "
-              + "AND i.tenant_id = :#{#tenantContext.currentTenant}",
+              + "OR i.inject_content LIKE '%\"target_selector\"%')",
       nativeQuery = true)
   List<Object[]> findContentTargetContentsByExerciseIds(Set<String> exerciseIds);
 
@@ -704,27 +815,50 @@ public interface InjectRepository
   @Query("SELECT i FROM Inject i WHERE i.exercise.id = :simulationId")
   List<Inject> findAllInjectBySimulationId(@Param("simulationId") String simulationId);
 
-  /**
-   * Injects of scenarios and atomic tests running this payload; simulation injects are left out.
-   */
-  @Query(
-      "SELECT i FROM Inject i WHERE i.injectorContract.payload.id = :payloadId AND i.exercise IS NULL")
-  List<Inject> findTemplateInjectsByPayloadId(@Param("payloadId") String payloadId);
+  // -- PAYLOAD --
 
-  /**
-   * Per payload identity, scenario and atomic testing injects still on a version that is not the
-   * default one.
-   */
-  @Query(
-      "SELECT pi.id, COUNT(i) FROM Inject i JOIN i.injectorContract c JOIN c.payload p"
-          + " JOIN p.identity pi WHERE pi.id IN :identityIds"
-          + " AND (pi.latestPayloadId IS NULL OR pi.latestPayloadId <> p.id)"
-          + " AND i.exercise IS NULL GROUP BY pi.id")
-  List<Object[]> countTemplateInjectsOnOlderVersions(
-      @Param("identityIds") Collection<String> identityIds);
+  /** Scenario injects and atomic testings: a simulation keeps the version it ran. */
+  String OUTSIDE_SIMULATIONS = "i.inject_exercise IS NULL";
 
-  // Bulk update on a row the importer has just inserted natively, by its fresh UUID.
-  @Modifying
-  @Query("UPDATE Inject i SET i.catalogId = :catalogId WHERE i.id = :injectId")
-  void setCatalogId(@Param("injectId") String injectId, @Param("catalogId") String catalogId);
+  @Query(
+      "SELECT i FROM Inject i WHERE i.tenant.id = :tenantId"
+          + " AND i.injectorContract.compositeId.id = :injectorContractId AND i.exercise IS NULL")
+  List<Inject> findAllOutsideSimulationsByTenantIdAndInjectorContractId(
+      @Param("tenantId") String tenantId, @Param("injectorContractId") String injectorContractId);
+
+  /** The scenario injects, atomic testings and chained scenario steps running these actions. */
+  String USAGES_OF_ACTIONS =
+      "(SELECT i.inject_injector_contract AS action_id, i.inject_scenario AS scenario_id"
+          + " FROM injects i WHERE i.tenant_id = :tenantId"
+          + " AND i.inject_injector_contract IN (:actionIds) AND "
+          + OUTSIDE_SIMULATIONS
+          + " UNION ALL SELECT "
+          + StepRepository.STEP_CONTRACT_ID
+          + ", sc.scenario_id "
+          + StepRepository.SCENARIO_STEP_TEMPLATES
+          + " AND "
+          + StepRepository.STEP_CONTRACT_ID
+          + " IN (:actionIds)) u";
+
+  // Native: steps hold their action in their JSON data; a read.
+  @Query(
+      value =
+          "SELECT u.action_id AS actionId, COUNT(*) AS usageCount FROM "
+              + USAGES_OF_ACTIONS
+              + " GROUP BY u.action_id",
+      nativeQuery = true)
+  List<RawActionUsageCount> countUsagesByTenantIdAndActionIds(
+      @Param("tenantId") String tenantId, @Param("actionIds") Collection<String> actionIds);
+
+  // Native: steps hold their action in their JSON data; a read.
+  @Query(
+      value =
+          "SELECT us.scenario_id AS scenarioId, us.scenario_name AS scenarioName,"
+              + " COUNT(*) AS usageCount FROM "
+              + USAGES_OF_ACTIONS
+              + " JOIN scenarios us ON us.scenario_id = u.scenario_id AND us.tenant_id = :tenantId"
+              + " GROUP BY us.scenario_id, us.scenario_name",
+      nativeQuery = true)
+  List<RawScenarioUsageCount> countScenarioUsagesByTenantIdAndActionIds(
+      @Param("tenantId") String tenantId, @Param("actionIds") Collection<String> actionIds);
 }

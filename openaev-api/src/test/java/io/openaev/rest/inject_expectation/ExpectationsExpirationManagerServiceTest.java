@@ -20,16 +20,23 @@ import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
 import io.openaev.aop.audit_log.AuditLogger;
-import io.openaev.collectors.expectations_expiration_manager.ExpectationsExpirationManagerJob;
+import io.openaev.authorisation.HttpClientFactory;
+import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
 import io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService;
+import io.openaev.collectors.expectations_expiration_manager.service.ExpirationManagerTenants;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.engine.model.log.LogEvent;
 import io.openaev.execution.ExecutableInject;
+import io.openaev.integration.ComponentRequestEngine;
+import io.openaev.integration.impl.collectors.expiration_manager.ExpirationManagerIntegrationFactory;
 import io.openaev.model.inject.form.Expectation;
+import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
 import io.openaev.service.InjectExpectationService;
 import io.openaev.service.LogService;
+import io.openaev.service.catalog_connectors.CatalogConnectorService;
+import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.log.dispatcher.AuditLogTransportDispatcherUtils;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -41,6 +48,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -72,9 +81,16 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
   @Autowired private SecurityPlatformRepository securityPlatformRepository;
   @Autowired private InjectExpectationService injectExpectationService;
   @Autowired private ExpectationsExpirationManagerService expectationsExpirationManagerService;
-  @Autowired private ExpectationsExpirationManagerJob expectationsExpirationManagerJob;
+
+  @Autowired private ConnectorInstanceService connectorInstanceService;
+  @Autowired private CatalogConnectorService catalogConnectorService;
+  @Autowired private HttpClientFactory httpClientFactory;
+  @Autowired private ComponentRequestEngine componentRequestEngine;
+  @Autowired private CollectorService collectorService;
+  @Autowired private ExpectationsExpirationManagerConfig expectationsExpirationManagerConfig;
   @Autowired private CollectorRepository collectorRepository;
   @Autowired private CollectorTypeRepository collectorTypeRepository;
+  @Autowired private ExpirationManagerTenants expirationManagerTenants;
 
   @MockitoSpyBean private AuditLogger auditLogger;
   @MockitoSpyBean private LogService logService;
@@ -101,7 +117,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
 
     // Register the builtin collector for the test tenant (builtins are only registered
     // for tenants that exist at startup, not for the test tenant created by @WithMockUser)
-    expectationsExpirationManagerJob.registerForTenant(Tenant.DEFAULT_TENANT_UUID);
+    getExpirationManagerIntegrationFactory().registerForTenant(Tenant.DEFAULT_TENANT_UUID);
 
     // Use the builtin injector if already registered, otherwise create it
     savedInjector =
@@ -160,6 +176,17 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
 
     em.flush();
     em.clear();
+  }
+
+  private ExpirationManagerIntegrationFactory getExpirationManagerIntegrationFactory() {
+    return new ExpirationManagerIntegrationFactory(
+        connectorInstanceService,
+        catalogConnectorService,
+        httpClientFactory,
+        componentRequestEngine,
+        collectorService,
+        expectationsExpirationManagerConfig,
+        expirationManagerTenants);
   }
 
   @Nested
@@ -260,6 +287,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
               .getFirst()
               .getId();
 
+      seedExecutedTraces();
       expireExpectationsInDbByInjectId(savedInject.getId());
       reset(auditLogTransportDispatcherUtils);
 
@@ -295,7 +323,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
 
       // The collector answers the first agent only: without expectation group, the asset and the
       // asset group stay pending until the second agent expires
-      injectExpectationService.updateInjectExpectation(
+      injectExpectationService.updateInjectExpectationFromCollector(
           injectExpectationRepository
               .findAllByInjectAndAgent(savedInject.getId(), savedAgent1.getId())
               .getFirst()
@@ -527,7 +555,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       List.of(savedAgent1, savedAgent2)
           .forEach(
               agent ->
-                  injectExpectationService.updateInjectExpectation(
+                  injectExpectationService.updateInjectExpectationFromCollector(
                       injectExpectationRepository
                           .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
                           .getFirst()
@@ -620,10 +648,6 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
           securityPlatformRepository.save(
               SecurityPlatformFixture.createDefault(
                   "Microsoft Defender", SecurityPlatform.SECURITY_PLATFORM_TYPE.EDR.name()));
-      InjectExpectationUpdateFromCollectorInput input =
-          new InjectExpectationUpdateFromCollectorInput();
-      input.setIsSuccess(true);
-      input.setResult("Prevented");
       List<BaseInjectExpectation> agentExpectations =
           injectExpectationRepository.findAllByInjectAndAgent(
               savedInject.getId(), savedAgent1.getId());
@@ -631,7 +655,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       agentExpectations.forEach(
           expectation ->
               injectExpectationService.updateInjectExpectationFromSecurityPlatform(
-                  expectation.getId(), input, defender));
+                  expectation.getId(), true, defender));
       expireExpectationsInDbByInjectId(savedInject.getId());
 
       // Act
@@ -801,6 +825,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       assertEquals(null, injectExpectations.getFirst().getScore());
 
       // -- EXECUTE --
+      seedExecutedTraces();
       expireExpectationsInDbByInjectId(savedInject.getId());
       expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
 
@@ -817,11 +842,12 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
     @Test
     @DisplayName("A direct VULNERABLE verdict on the asset survives the agent expiration rollup")
     void directVulnerableVerdictSurvivesAgentExpiration() {
-      // Regression: an assessment injector (e.g. Nuclei, agentless execution) wrote VULNERABLE
-      // directly on the asset-level expectation, while the agent-level children stayed untouched.
-      // When the expiration manager later expired the agents to the default "Not vulnerable", the
-      // children rollup overwrote the proven vulnerable verdict with "Not vulnerable / 100" and
-      // stamped a contradicting expiration result on the asset row.
+      // Legacy data: an assessment injector (e.g. Nuclei, agentless execution) used to write
+      // VULNERABLE directly on the asset-level expectation, while the agent-level children stayed
+      // untouched (verdicts now land on the leaves). When the expiration manager later expired the
+      // agents to the default "Not vulnerable", the children rollup overwrote the proven vulnerable
+      // verdict with "Not vulnerable / 100" and stamped a contradicting expiration result on the
+      // asset row.
       ExecutableInject executableInject = newExecutableInjectWithTargets();
       Expectation expectation =
           createExpectation(
@@ -833,7 +859,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       em.flush();
       em.clear();
 
-      // The assessment injector answers the ASSET row directly: proven vulnerable
+      // Legacy direct verdict on the ASSET row: proven vulnerable
       List<BaseInjectExpectation> assetExpectations =
           injectExpectationRepository.findAllByInjectAndAsset(
               savedInject.getId(), savedEndpoint.getId());
@@ -856,6 +882,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       injectExpectationRepository.save(assetExpectation);
 
       // -- EXECUTE --
+      seedExecutedTraces();
       expireExpectationsInDbByInjectId(savedInject.getId());
       expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
 
@@ -896,9 +923,9 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
     @DisplayName(
         "A direct VULNERABLE verdict on the asset group is not contradicted by an expiration stamp")
     void directVulnerableVerdictOnAssetGroupIsNotContradictedByExpirationStamp() {
-      // Regression: an assessment injector (e.g. Nuclei) answered BOTH the asset and the asset
-      // group rows with VULNERABLE, while the agent-level children stayed untouched (an agentless
-      // scanner never fills them). When the expiration manager later expired the agents to the
+      // Legacy data: an assessment injector (e.g. Nuclei) used to answer BOTH the asset and the
+      // asset group rows with VULNERABLE, while the agent-level children stayed untouched (verdicts
+      // now land on the leaves). When the expiration manager later expired the agents to the
       // default "Not vulnerable", the asset group rollup correctly concluded VULNERABLE - but the
       // propagation still stamped the triggering agent result (an expiration manager
       // "Not vulnerable", success polarity) onto the group row, displaying a contradictory entry
@@ -914,7 +941,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       em.flush();
       em.clear();
 
-      // The assessment injector answers the ASSET and ASSET GROUP rows directly: proven vulnerable
+      // Legacy direct verdicts on the ASSET and ASSET GROUP rows: proven vulnerable
       BaseInjectExpectation assetExpectation =
           injectExpectationRepository
               .findAllByInjectAndAsset(savedInject.getId(), savedEndpoint.getId())
@@ -930,6 +957,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       injectExpectationRepository.saveAll(List.of(assetExpectation, assetGroupExpectation));
 
       // -- EXECUTE --
+      seedExecutedTraces();
       expireExpectationsInDbByInjectId(savedInject.getId());
       expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
 
@@ -978,10 +1006,11 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
     @DisplayName(
         "The expiration manager never stamps a vulnerability row a platform already answered")
     void expirationManagerDoesNotStampVulnerabilityRowsAlreadyAnswered() {
-      // Regression: Nuclei answered "Not vulnerable" directly on the asset and asset-group rows of
-      // endpoints that happen to run an agent. When the agent children (which an agentless scanner
-      // never fills) later expired, the propagation stamped a redundant "Expectations Expiration
-      // Manager - Not vulnerable" row next to the genuine scan verdict on every answered parent.
+      // Legacy data: Nuclei used to answer "Not vulnerable" directly on the asset and asset-group
+      // rows of endpoints that happen to run an agent (verdicts now land on the leaves). When the
+      // untouched agent children later expired, the propagation stamped a redundant "Expectations
+      // Expiration Manager - Not vulnerable" row next to the genuine scan verdict on every answered
+      // parent.
       // The expiration default is the absence-of-signal fallback: it has nothing to add to a row a
       // real platform already answered.
       ExecutableInject executableInject = newExecutableInjectWithTargets();
@@ -996,7 +1025,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       em.flush();
       em.clear();
 
-      // The scanner answers the ASSET and ASSET GROUP rows directly: nothing found
+      // Legacy direct verdicts on the ASSET and ASSET GROUP rows: nothing found
       BaseInjectExpectation assetExpectation =
           injectExpectationRepository
               .findAllByInjectAndAsset(savedInject.getId(), savedEndpoint.getId())
@@ -1012,6 +1041,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       injectExpectationRepository.saveAll(List.of(assetExpectation, assetGroupExpectation));
 
       // -- EXECUTE --
+      seedExecutedTraces();
       expireExpectationsInDbByInjectId(savedInject.getId());
       expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
 
@@ -1054,7 +1084,9 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       // Regression: a scanner assessing an endpoint that happens to run an agent answered "Not
       // vulnerable" on the asset row, but the row deferred to its agent children - which an
       // agentless injector never fills - and stayed PENDING until the expiration manager fired
-      // minutes later, contradicting the verdict already displayed on the row.
+      // minutes later, contradicting the verdict already displayed on the row. The verdict now
+      // lands on the agent leaf, where it replaces the empty Vulnerability Manager row seeded at
+      // initialization instead of waiting for it.
       ExecutableInject executableInject = newExecutableInjectWithTargets();
       Expectation expectation =
           createExpectation(
@@ -1076,13 +1108,9 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
               .getId();
 
       // -- EXECUTE --
-      // The scanner answers the ASSET row directly: nothing found.
-      InjectExpectationUpdateFromCollectorInput input =
-          new InjectExpectationUpdateFromCollectorInput();
-      input.setIsSuccess(true);
-      input.setResult("Not vulnerable");
+      // The scanner answers the ASSET: nothing found.
       injectExpectationService.updateInjectExpectationFromSecurityPlatform(
-          assetExpectationId, input, nuclei);
+          assetExpectationId, true, nuclei);
 
       em.flush();
       em.clear();
@@ -1096,20 +1124,26 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       assertEquals(
           BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS,
           assetExpectations.getFirst().getResponse());
-      // The agent child is untouched: the scanner knows nothing about agents.
-      List<BaseInjectExpectation> agentExpectations =
-          injectExpectationRepository.findAllByInjectAndAgent(
-              savedInject.getId(), savedAgent1.getId());
-      assertNull(agentExpectations.getFirst().getScore());
+      // The verdict lands on the agent leaf, in place of the empty Vulnerability Manager row
+      // seeded at initialization: the asset is derived from it.
+      BaseInjectExpectation agentExpectation =
+          injectExpectationRepository
+              .findAllByInjectAndAgent(savedInject.getId(), savedAgent1.getId())
+              .getFirst();
+      assertEquals(expectation.getScore(), agentExpectation.getScore());
+      assertEquals(
+          List.of(nuclei.getId()),
+          agentExpectation.getResults().stream()
+              .map(InjectExpectationResult::getSourceId)
+              .toList());
     }
 
     @Test
     @DisplayName("Expiring an asset keeps the scanner verdict of an unexpired sibling asset")
     void expirationKeepsScannerVerdictOfUnexpiredSibling() {
       // Regression: the rollup of an expiration recomputed every parent of the inject, so expiring
-      // asset A reset the "Not vulnerable" verdict a scanner wrote directly on sibling asset B,
-      // whose agent children are still pending. Only the ancestors of the expired leaves (asset A
-      // and its group) must be recomputed.
+      // asset A reset the "Not vulnerable" verdict a scanner gave on sibling asset B. Only the
+      // ancestors of the expired leaves (asset A and its group) must be recomputed.
       Endpoint siblingEndpoint = endpointRepository.save(EndpointFixture.createEndpoint());
       Agent siblingAgent =
           agentRepository.save(AgentFixture.createAgent(siblingEndpoint, "sibling"));
@@ -1132,22 +1166,19 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       em.flush();
       em.clear();
 
-      // The scanner answers the sibling ASSET row directly: nothing found
+      // The scanner answers the sibling ASSET: nothing found
       SecurityPlatform nuclei =
           securityPlatformRepository.save(
               SecurityPlatformFixture.createDefault("Nuclei", "VULNERABILITY_SCANNER"));
-      InjectExpectationUpdateFromCollectorInput input =
-          new InjectExpectationUpdateFromCollectorInput();
-      input.setIsSuccess(true);
-      input.setResult("Not vulnerable");
       injectExpectationService.updateInjectExpectationFromSecurityPlatform(
           injectExpectationRepository
               .findAllByInjectAndAsset(savedInject.getId(), siblingEndpoint.getId())
               .getFirst()
               .getId(),
-          input,
+          true,
           nuclei);
       em.flush();
+      seedExecutedTraces();
       // Only the agents of asset A are expired
       em.createNativeQuery(
               "UPDATE injects_expectations SET inject_expectation_created_at = :past WHERE inject_id = :injectId AND agent_id IN (:agentIds)")
@@ -1164,18 +1195,21 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       em.clear();
 
       // -- ASSERT --
-      // Sibling asset B keeps the scanner verdict, its agent is still pending
+      // Sibling asset B keeps the scanner verdict, carried by its agent leaf
       assertEquals(
           expectation.getScore(),
           injectExpectationRepository
               .findAllByInjectAndAsset(savedInject.getId(), siblingEndpoint.getId())
               .getFirst()
               .getScore());
-      assertNull(
+      BaseInjectExpectation siblingAgentExpectation =
           injectExpectationRepository
               .findAllByInjectAndAgent(savedInject.getId(), siblingAgent.getId())
-              .getFirst()
-              .getScore());
+              .getFirst();
+      assertEquals(expectation.getScore(), siblingAgentExpectation.getScore());
+      assertTrue(
+          siblingAgentExpectation.getResults().stream()
+              .noneMatch(result -> COLLECTOR_ID.equals(result.getSourceId())));
       // Asset A is derived from its expired agents, and the group from both assets
       assertEquals(
           expectation.getScore(),
@@ -1278,6 +1312,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       em.clear();
 
       // -- EXECUTE --
+      seedExecutedTraces();
       expireExpectationsInDbByInjectId(savedInject.getId());
       expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
 
@@ -1292,7 +1327,434 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
     }
   }
 
+  @Nested
+  @DisplayName("Untested vulnerability expectations (#10045)")
+  class UntestedVulnerabilityExpectations {
+
+    private Expectation saveVulnerabilityExpectations() {
+      Expectation expectation =
+          createExpectation(
+              BaseInjectExpectation.EXPECTATION_TYPE.VULNERABILITY, "Vulnerability Expectation");
+      expectation.setExpirationTime(EXPIRATION_TIME_1_s);
+      injectExpectationService.computeAndSaveExpectations(
+          newExecutableInjectWithTargets(), List.of(expectation), "implantType");
+      em.flush();
+      em.clear();
+      return expectation;
+    }
+
+    private void assertAgentLeavesUntested(String reason) {
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        BaseInjectExpectation leaf =
+            injectExpectationRepository
+                .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
+                .getFirst();
+        assertNull(leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.UNKNOWN, leaf.getResponse());
+        assertThat(leaf.getResults())
+            .extracting(InjectExpectationResult::getResult)
+            .contains(reason)
+            .doesNotContain("Not vulnerable");
+      }
+    }
+
+    private void assertParentsUntested() {
+      List<BaseInjectExpectation> parents =
+          injectExpectationRepository.findAllByInjectId(savedInject.getId()).stream()
+              .filter(e -> e instanceof TechnicalInjectExpectation t && t.getAgent() == null)
+              .toList();
+      assertThat(parents).isNotEmpty();
+      for (BaseInjectExpectation parent : parents) {
+        assertNull(parent.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.UNKNOWN, parent.getResponse());
+      }
+    }
+
+    @Test
+    @DisplayName("1. No trace at expiry: the leaves and their parents are untested, no score")
+    void given_noTrace_should_expireToUntested() {
+      saveVulnerabilityExpectations();
+
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      // A second pass must not pick the untested leaves up again
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+
+      assertAgentLeavesUntested(BaseInjectExpectation.UNTESTED_NEVER_RAN);
+      assertParentsUntested();
+    }
+
+    @Test
+    @DisplayName("2. Implant payload ended in an execution error: untested, not Not vulnerable")
+    void given_errorTraceOfImplantPayload_should_expireToUntested() {
+      setNeedsExecutor(true);
+      saveVulnerabilityExpectations();
+      // RESULT=VULNERABLE printed with exit 1: an execution error, its stdout is not a verdict.
+      // An agentless SUCCESS trace (e.g. the dispatch) proves nothing for an implant payload
+      seedTraces(ExecutionTraceStatus.ERROR, true);
+
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+
+      assertAgentLeavesUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
+      assertParentsUntested();
+    }
+
+    @Test
+    @DisplayName("2b. Agent timed out: untested with the timed out reason")
+    void given_timeoutTrace_should_expireToUntestedTimedOut() {
+      setNeedsExecutor(true);
+      saveVulnerabilityExpectations();
+      seedTraces(ExecutionTraceStatus.TIMEOUT, false);
+
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+
+      assertAgentLeavesUntested(BaseInjectExpectation.UNTESTED_TIMED_OUT);
+    }
+
+    @Test
+    @DisplayName("3. Implant payload SUCCESS without CVE output: Not vulnerable")
+    void given_successTraceOfImplantPayload_should_expireToNotVulnerable() {
+      setNeedsExecutor(true);
+      Expectation expectation = saveVulnerabilityExpectations();
+      seedTraces(ExecutionTraceStatus.EXECUTED, false);
+
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        BaseInjectExpectation leaf =
+            injectExpectationRepository
+                .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
+                .getFirst();
+        assertEquals(expectation.getScore(), leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS, leaf.getResponse());
+      }
+    }
+
+    @Test
+    @DisplayName("4. Window shorter than the execution: no expiry while the target can still end")
+    void given_injectStillRunningOnTheTarget_should_notExpire() {
+      setNeedsExecutor(true);
+      saveVulnerabilityExpectations();
+      Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
+      InjectStatus status = InjectStatusFixture.createPendingInjectStatus();
+      status.setInject(inject);
+      inject.setStatus(status);
+      injectRepository.save(inject);
+      em.flush();
+      em.clear();
+
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        BaseInjectExpectation leaf =
+            injectExpectationRepository
+                .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
+                .getFirst();
+        assertNull(leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.PENDING, leaf.getResponse());
+        assertThat(leaf.getResults())
+            .extracting(InjectExpectationResult::getResult)
+            .noneMatch(BaseInjectExpectation::isUntestedResult);
+      }
+
+      // At the execution timeout the reaper closes each agent with a TIMEOUT trace: untested
+      seedTraces(ExecutionTraceStatus.TIMEOUT, false);
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+
+      assertAgentLeavesUntested(BaseInjectExpectation.UNTESTED_TIMED_OUT);
+    }
+
+    @Test
+    @DisplayName("5. Agentless scanner SUCCESS on an endpoint with agents: Not vulnerable (#6997)")
+    void given_agentlessScannerSuccess_should_expireAgentLeavesToNotVulnerable() {
+      setNeedsExecutor(false);
+      Expectation expectation = saveVulnerabilityExpectations();
+      seedAgentlessTrace(ExecutionTraceStatus.EXECUTED);
+
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        BaseInjectExpectation leaf =
+            injectExpectationRepository
+                .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
+                .getFirst();
+        assertEquals(expectation.getScore(), leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS, leaf.getResponse());
+      }
+      BaseInjectExpectation asset =
+          injectExpectationRepository
+              .findAllByInjectAndAsset(savedInject.getId(), savedEndpoint.getId())
+              .getFirst();
+      assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS, asset.getResponse());
+    }
+
+    @Test
+    @DisplayName("7. A late SUCCESS trace re-scores an untested leaf to Not vulnerable")
+    void given_lateSuccessTrace_should_rescoreUntestedLeaves() {
+      setNeedsExecutor(true);
+      Expectation expectation = saveVulnerabilityExpectations();
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+      assertAgentLeavesUntested(BaseInjectExpectation.UNTESTED_NEVER_RAN);
+
+      seedTraces(ExecutionTraceStatus.EXECUTED, false);
+      int rescored =
+          injectExpectationService.rescoreUntestedVulnerabilityLeaves(savedInject.getId());
+      em.flush();
+      em.clear();
+
+      assertThat(rescored).isGreaterThanOrEqualTo(2);
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        BaseInjectExpectation leaf =
+            injectExpectationRepository
+                .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
+                .getFirst();
+        assertEquals(expectation.getScore(), leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS, leaf.getResponse());
+        assertThat(leaf.getResults())
+            .extracting(InjectExpectationResult::getResult)
+            .noneMatch(BaseInjectExpectation::isUntestedResult);
+      }
+      BaseInjectExpectation asset =
+          injectExpectationRepository
+              .findAllByInjectAndAsset(savedInject.getId(), savedEndpoint.getId())
+              .getFirst();
+      assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS, asset.getResponse());
+    }
+  }
+
+  @Nested
+  @DisplayName("Detection and prevention of an inject that never ran")
+  class UntestedDetectionAndPreventionExpectations {
+
+    private void saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE type) {
+      Expectation expectation = createExpectation(type, type.name() + " Expectation");
+      expectation.setExpirationTime(EXPIRATION_TIME_1_s);
+      injectExpectationService.computeAndSaveExpectations(
+          newExecutableInjectWithTargets(), List.of(expectation), "implantType");
+      em.flush();
+      em.clear();
+    }
+
+    private void expire() {
+      expireExpectationsInDbByInjectId(savedInject.getId());
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
+      em.flush();
+      em.clear();
+    }
+
+    private List<BaseInjectExpectation> agentLeaves() {
+      return List.of(savedAgent1, savedAgent2).stream()
+          .map(
+              agent ->
+                  injectExpectationRepository
+                      .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
+                      .getFirst())
+          .toList();
+    }
+
+    private List<BaseInjectExpectation> parents() {
+      List<BaseInjectExpectation> parents =
+          injectExpectationRepository.findAllByInjectId(savedInject.getId()).stream()
+              .filter(e -> e instanceof TechnicalInjectExpectation t && t.getAgent() == null)
+              .toList();
+      assertThat(parents).isNotEmpty();
+      return parents;
+    }
+
+    private void assertUntested(String reason) {
+      for (BaseInjectExpectation leaf : agentLeaves()) {
+        assertNull(leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.UNKNOWN, leaf.getResponse());
+        assertThat(leaf.getResults())
+            .extracting(InjectExpectationResult::getResult)
+            .contains(reason);
+      }
+      for (BaseInjectExpectation parent : parents()) {
+        assertNull(parent.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.UNKNOWN, parent.getResponse());
+      }
+    }
+
+    private void assertFailed() {
+      for (BaseInjectExpectation leaf : agentLeaves()) {
+        assertEquals(0.0, leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.FAILED, leaf.getResponse());
+        assertThat(leaf.getResults())
+            .extracting(InjectExpectationResult::getResult)
+            .noneMatch(BaseInjectExpectation::isUntestedResult);
+      }
+      for (BaseInjectExpectation parent : parents()) {
+        assertEquals(0.0, parent.getScore());
+      }
+    }
+
+    /** Gives each agent a START trace: the implant picked the payload up and began running it. */
+    private void seedStartTraces() {
+      em.flush();
+      Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
+      InjectStatus status = inject.getStatus().orElseGet(InjectStatusFixture::createSuccessStatus);
+      status.setInject(inject);
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        status.addTrace(
+            ExecutionTraceStatus.INFO,
+            "Implant is up and starting execution",
+            ExecutionTraceAction.START,
+            agentRepository.findById(agent.getId()).orElseThrow());
+      }
+      inject.setStatus(status);
+      injectRepository.save(inject);
+      em.flush();
+      em.clear();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = BaseInjectExpectation.EXPECTATION_TYPE.class,
+        names = {"DETECTION", "PREVENTION"})
+    @DisplayName("1. Detection or prevention, payload never sent (error only): untested, no score")
+    void given_payloadNeverSent_should_expireToUntested(
+        BaseInjectExpectation.EXPECTATION_TYPE type) {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(type);
+      // "The payload could not be sent before the inject execution threshold": a COMPLETE trace in
+      // error on each agent, nothing ran on the target
+      seedTraces(ExecutionTraceStatus.ERROR, false);
+
+      // Act
+      expire();
+
+      // Assert
+      assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
+    }
+
+    @Test
+    @DisplayName("2. Detection, payload executed and nothing detected: still failed")
+    void given_detectionAndPayloadExecuted_should_expireToFailed() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      seedTraces(ExecutionTraceStatus.EXECUTED, false);
+
+      // Act
+      expire();
+
+      // Assert
+      assertFailed();
+    }
+
+    @Test
+    @DisplayName("3. Prevention, payload started then ended in error: still failed")
+    void given_preventionAndPayloadStartedThenError_should_expireToFailed() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
+      // The implant began running the payload: its error may be the security platform stopping it
+      seedStartTraces();
+      seedTraces(ExecutionTraceStatus.ERROR, false);
+
+      // Act
+      expire();
+
+      // Assert
+      assertFailed();
+    }
+
+    @Test
+    @DisplayName("4. Detection without any trace of the target: still failed")
+    void given_detectionAndNoTrace_should_expireToFailed() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+
+      // Act
+      expire();
+
+      // Assert
+      assertFailed();
+    }
+  }
+
   // -- PRIVATE HELPERS --
+
+  private void setNeedsExecutor(boolean needsExecutor) {
+    InjectorContract contract =
+        injectorContractRepository.findById(savedInjectorContract.getId()).orElseThrow();
+    contract.setNeedsExecutor(needsExecutor);
+    injectorContractRepository.save(contract);
+    em.flush();
+    em.clear();
+  }
+
+  /**
+   * Gives the inject a COMPLETE trace of the given status on each agent (and, when asked, a
+   * successful agentless one), and closes the inject.
+   */
+  private void seedTraces(ExecutionTraceStatus agentStatus, boolean withAgentlessSuccess) {
+    em.flush();
+    Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
+    InjectStatus status = inject.getStatus().orElseGet(InjectStatusFixture::createSuccessStatus);
+    status.setName(ExecutionStatus.EXECUTED);
+    status.setInject(inject);
+    for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+      status.addTrace(
+          agentStatus,
+          "trace",
+          ExecutionTraceAction.COMPLETE,
+          agentRepository.findById(agent.getId()).orElseThrow());
+    }
+    if (withAgentlessSuccess) {
+      status.addTrace(
+          ExecutionTraceStatus.EXECUTED, "dispatched", ExecutionTraceAction.COMPLETE, null);
+    }
+    inject.setStatus(status);
+    injectRepository.save(inject);
+    em.flush();
+    em.clear();
+  }
+
+  private void seedAgentlessTrace(ExecutionTraceStatus traceStatus) {
+    em.flush();
+    Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
+    InjectStatus status = inject.getStatus().orElseGet(InjectStatusFixture::createSuccessStatus);
+    status.setName(ExecutionStatus.EXECUTED);
+    status.setInject(inject);
+    status.addTrace(traceStatus, "scan", ExecutionTraceAction.COMPLETE, null);
+    inject.setStatus(status);
+    injectRepository.save(inject);
+    em.flush();
+    em.clear();
+  }
+
+  /**
+   * Gives the inject a successful execution trace on each agent and an agentless one: the scan ran,
+   * so a vulnerability leaf that no scanner answered may expire to "Not vulnerable".
+   */
+  private void seedExecutedTraces() {
+    seedTraces(ExecutionTraceStatus.EXECUTED, true);
+  }
 
   private List<LogEvent> captureExpectationResultEvents(int expectedMinimumEvents) {
     // Audit dispatch runs on AuditLogger's own executor (CompletableFuture.supplyAsync), not on

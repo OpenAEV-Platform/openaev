@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.aop.WorkflowUpdateEventAspect;
 import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditEventOrigin;
 import io.openaev.aop.audit_log.AuditEventScope;
@@ -22,13 +23,16 @@ import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.SecurityPlatformRepository;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.expectation.ExpectationSignature;
-import io.openaev.expectation.ExpectationType;
 import io.openaev.rest.collector.service.CollectorService;
 import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionInput;
-import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.rest.inject.service.InjectService;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.chaining.WorkflowUpdateEventPublisher;
+import io.openaev.service.expectation.ExpectationBehavior;
+import io.openaev.service.expectation.ExpectationBehaviorResolver;
+import io.openaev.service.expectation.ExpectationVerdict;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import java.lang.reflect.Method;
@@ -45,6 +49,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -58,23 +63,38 @@ class InjectExpectationServiceTest {
   @Mock private CollectorService collectorService;
   @Mock private InjectorContractContentUtils injectorContractContentUtils;
   @Mock private AuditLogger auditLogger;
+  @Mock private ExpectationBehaviorResolver expectationBehaviorResolver;
+  @Mock private PreviewFeatureService previewFeatureService;
 
   // Unstubbed: findByExternalReference defaults to Optional.empty(), so vulnerability verdicts
   // keep the legacy Expectations Vulnerability Manager attribution in these tests.
   @Mock private SecurityPlatformRepository securityPlatformRepository;
+  @Mock private ExpectationBehavior<BaseInjectExpectation> behavior;
   @Spy @InjectMocks private InjectExpectationService injectExpectationService;
   @Spy private ObjectMapper mapper = new ObjectMapper();
 
   private Inject inject;
   private Agent agent;
 
+  private static final String TENANT_ID = "tenant-vulnerability-manager";
+
   @BeforeEach
   void setUp() {
     agent = AgentFixture.createDefaultAgentService();
     inject = InjectFixture.getDefaultInject();
+    inject.setTenant(new Tenant(TENANT_ID));
     inject.setExpectations(List.of(createVulnerabilityInjectExpectation(inject, agent)));
     injectExpectationService.mapper = mapper;
     ReflectionTestUtils.setField(injectExpectationService, "auditLogger", Optional.of(auditLogger));
+    Collector vulnerabilityManager =
+        CollectorFixture.createDefaultCollector("Expectations Vulnerability Manager");
+    vulnerabilityManager.setId(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID);
+    lenient()
+        .when(collectorService.collector(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID))
+        .thenReturn(vulnerabilityManager);
+    lenient().when(expectationBehaviorResolver.resolveFor(any())).thenReturn(behavior);
+    lenient().doReturn(List.of()).when(behavior).applyResultToLeaves(any(), any());
+    lenient().doReturn(List.of()).when(behavior).recomputeParentScores(anyList());
   }
 
   @org.junit.jupiter.api.AfterEach
@@ -82,10 +102,29 @@ class InjectExpectationServiceTest {
     SecurityContextHolder.clearContext();
   }
 
-  private void mockExpectation(BaseInjectExpectation expectation) {
-    doReturn(expectation)
-        .when(injectExpectationService)
-        .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
+  /** A verdict written on the leaves of an expectation, and what it concludes for it. */
+  private record WrittenVerdict(BaseInjectExpectation expectation, ExpectationVerdict verdict) {
+
+    boolean success() {
+      return verdict.score() >= expectation.getExpectedScore();
+    }
+  }
+
+  private List<WrittenVerdict> writtenVerdicts() {
+    ArgumentCaptor<BaseInjectExpectation> expectations =
+        ArgumentCaptor.forClass(BaseInjectExpectation.class);
+    ArgumentCaptor<ExpectationVerdict> verdicts = ArgumentCaptor.forClass(ExpectationVerdict.class);
+    verify(behavior, atLeast(0)).applyResultToLeaves(expectations.capture(), verdicts.capture());
+    List<WrittenVerdict> written = new ArrayList<>();
+    for (int i = 0; i < expectations.getAllValues().size(); i++) {
+      written.add(
+          new WrittenVerdict(expectations.getAllValues().get(i), verdicts.getAllValues().get(i)));
+    }
+    return written;
+  }
+
+  private void assertNoVerdictWritten() {
+    assertThat(writtenVerdicts()).isEmpty();
   }
 
   private ExecutionProcessingContext createContext(InjectExecutionInput input) {
@@ -106,15 +145,13 @@ class InjectExpectationServiceTest {
   private void setupVulnerabilityExpectation() {
     BaseInjectExpectation expectation = createVulnerabilityInjectExpectation(inject, agent);
     inject.setExpectations(List.of(expectation));
-    mockExpectation(expectation);
   }
 
-  /** Verifies a single verdict was written and returns its update input. */
-  private InjectExpectationUpdateFromCollectorInput captureSingleVerdict() {
-    ArgumentCaptor<InjectExpectationUpdateFromCollectorInput> captor =
-        ArgumentCaptor.forClass(InjectExpectationUpdateFromCollectorInput.class);
-    verify(injectExpectationService, times(1)).updateInjectExpectation(any(), captor.capture());
-    return captor.getValue();
+  /** Verifies that a single verdict is written and returns it. */
+  private WrittenVerdict captureSingleVerdict() {
+    List<WrittenVerdict> written = writtenVerdicts();
+    assertThat(written).hasSize(1);
+    return written.get(0);
   }
 
   private static io.openaev.model.inject.form.Expectation createFormExpectation(
@@ -219,6 +256,78 @@ class InjectExpectationServiceTest {
     verify(injectExpectationRepository, never()).saveAll(any());
   }
 
+  @Nested
+  @DisplayName("Logging expectation creation behind its preview feature")
+  class LoggingCreationFlag {
+
+    private ExecutableInject executableInjectOf(Inject target) {
+      ExecutableInject executableInject = mock(ExecutableInject.class);
+      Injection injection = mock(Injection.class);
+      when(executableInject.getInjection()).thenReturn(injection);
+      when(injection.getInject()).thenReturn(target);
+      return executableInject;
+    }
+
+    @Test
+    @DisplayName("given_flag_off_should_skip_logging_expectations")
+    void given_flag_off_should_skip_logging_expectations() {
+      // Arrange
+      ExecutableInject executableInject = executableInjectOf(inject);
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION))
+          .thenReturn(false);
+
+      // Act
+      injectExpectationService.computeAndSaveExpectations(
+          executableInject,
+          List.of(createFormExpectation(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING)),
+          "implantType");
+
+      // Assert
+      verify(expectationBehaviorResolver, never()).resolveForForm(any(), any());
+    }
+
+    @Test
+    @DisplayName("given_flag_on_should_create_logging_expectations")
+    @SuppressWarnings("unchecked")
+    void given_flag_on_should_create_logging_expectations() {
+      // Arrange
+      ExecutableInject executableInject = executableInjectOf(inject);
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION))
+          .thenReturn(true);
+      ExpectationBehavior<BaseInjectExpectation> behavior = mock(ExpectationBehavior.class);
+      when(expectationBehaviorResolver.resolveForForm(any(), any())).thenReturn(behavior);
+
+      // Act
+      injectExpectationService.computeAndSaveExpectations(
+          executableInject,
+          List.of(createFormExpectation(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING)),
+          "implantType");
+
+      // Assert
+      verify(behavior).initializeAndSaveInjectExpectationsFromExecutableInject(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("given_flag_off_should_still_create_other_expectations")
+    @SuppressWarnings("unchecked")
+    void given_flag_off_should_still_create_other_expectations() {
+      // Arrange
+      ExecutableInject executableInject = executableInjectOf(inject);
+      ExpectationBehavior<BaseInjectExpectation> behavior = mock(ExpectationBehavior.class);
+      when(expectationBehaviorResolver.resolveForForm(any(), any())).thenReturn(behavior);
+
+      // Act
+      injectExpectationService.computeAndSaveExpectations(
+          executableInject,
+          List.of(createFormExpectation(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION)),
+          "implantType");
+
+      // Assert
+      verify(behavior).initializeAndSaveInjectExpectationsFromExecutableInject(any(), any(), any());
+      verify(previewFeatureService, never()).isFeatureEnabled(any());
+    }
+  }
+
   @Test
   @DisplayName("Content-based creation: a null stored content must not fail and creates nothing")
   void given_injectWithoutContent_should_notFailNorCreateExpectations() throws Exception {
@@ -246,9 +355,7 @@ class InjectExpectationServiceTest {
     injectExpectationService.matchesVulnerabilityExpectations(
         createContext(buildDefaultInput(null)), mapper.createObjectNode());
 
-    InjectExpectationUpdateFromCollectorInput input = captureSingleVerdict();
-    assertEquals(Boolean.TRUE, input.getIsSuccess());
-    assertEquals(ExpectationType.VULNERABILITY.successLabel, input.getResult());
+    assertTrue(captureSingleVerdict().success());
   }
 
   @Test
@@ -260,7 +367,7 @@ class InjectExpectationServiceTest {
     injectExpectationService.matchesVulnerabilityExpectations(
         createContext(buildDefaultInput(null)), mapper.createArrayNode());
 
-    assertEquals(Boolean.TRUE, captureSingleVerdict().getIsSuccess());
+    assertTrue(captureSingleVerdict().success());
   }
 
   @Test
@@ -274,10 +381,35 @@ class InjectExpectationServiceTest {
     injectExpectationService.matchesVulnerabilityExpectations(
         createContext(buildDefaultInput(null)), structuredOutput);
 
-    InjectExpectationUpdateFromCollectorInput input = captureSingleVerdict();
-    assertEquals(Boolean.FALSE, input.getIsSuccess());
-    assertEquals(ExpectationType.VULNERABILITY.failureLabel, input.getResult());
-    assertEquals(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID, input.getCollectorId());
+    WrittenVerdict written = captureSingleVerdict();
+    assertFalse(written.success());
+    assertEquals(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID, written.verdict().sourceId());
+  }
+
+  @Test
+  @DisplayName(
+      "Vulnerability manager verdicts stamp its last execution once per batch, not per expectation")
+  void given_vulnerabilityManagerVerdicts_should_stampLastExecutionOncePerBatch() {
+    BaseInjectExpectation exp1 = createVulnerabilityInjectExpectation(inject, agent);
+    BaseInjectExpectation exp2 = createVulnerabilityInjectExpectation(inject, agent);
+    inject.setExpectations(List.of(exp1, exp2));
+
+    injectExpectationService.matchesVulnerabilityExpectations(
+        createContext(buildDefaultInput(null)), mapper.createObjectNode());
+
+    verify(collectorService, times(1))
+        .updateLastExecution(EXPECTATIONS_VULNERABILITY_COLLECTOR_ID, TENANT_ID);
+  }
+
+  @Test
+  @DisplayName("No verdict written: the vulnerability manager last execution is not stamped")
+  void given_noVulnerabilityExpectation_should_notStampLastExecution() {
+    inject.setExpectations(List.of());
+
+    injectExpectationService.matchesVulnerabilityExpectations(
+        createContext(buildDefaultInput(null)), mapper.createObjectNode());
+
+    verify(collectorService, never()).updateLastExecution(any(), any());
   }
 
   @Test
@@ -292,8 +424,7 @@ class InjectExpectationServiceTest {
     injectExpectationService.matchesVulnerabilityExpectations(
         createContext(buildDefaultInput(null)), mapper.createObjectNode());
 
-    verify(injectExpectationService, never())
-        .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
+    assertNoVerdictWritten();
   }
 
   @Test
@@ -309,8 +440,7 @@ class InjectExpectationServiceTest {
     injectExpectationService.matchesVulnerabilityExpectations(
         createContext(buildDefaultInput(null)), mapper.createObjectNode());
 
-    verify(injectExpectationService, never())
-        .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
+    assertNoVerdictWritten();
   }
 
   @Test
@@ -325,8 +455,7 @@ class InjectExpectationServiceTest {
     injectExpectationService.matchesVulnerabilityExpectations(
         createContext(buildDefaultInput(null)), mapper.createObjectNode());
 
-    verify(injectExpectationService, never())
-        .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
+    assertNoVerdictWritten();
   }
 
   @Test
@@ -337,8 +466,7 @@ class InjectExpectationServiceTest {
     injectExpectationService.matchesVulnerabilityExpectations(
         createContext(buildDefaultInput(null)), mapper.createObjectNode());
 
-    verify(injectExpectationService, never())
-        .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
+    assertNoVerdictWritten();
   }
 
   @Test
@@ -348,16 +476,27 @@ class InjectExpectationServiceTest {
     BaseInjectExpectation exp1 = createVulnerabilityInjectExpectation(inject, agent);
     BaseInjectExpectation exp2 = createVulnerabilityInjectExpectation(inject, agent);
     inject.setExpectations(List.of(exp1, exp2));
-    doReturn(exp1)
-        .when(injectExpectationService)
-        .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
 
     injectExpectationService.matchesVulnerabilityExpectations(
         createContext(buildDefaultInput(null)), mapper.createObjectNode());
 
-    // updateInjectExpectation called once per expectation
-    verify(injectExpectationService, times(2))
-        .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
+    // one verdict written per expectation, on the expectation of the inject itself
+    assertThat(writtenVerdicts())
+        .extracting(WrittenVerdict::expectation)
+        .containsExactly(exp1, exp2);
+  }
+
+  @Test
+  @DisplayName("Verdicts are written on the expectations of the inject, never re-read by id")
+  void given_vulnerabilityExpectationsOfTheInject_should_notReadThemAgainById() {
+    BaseInjectExpectation exp1 = createVulnerabilityInjectExpectation(inject, agent);
+    BaseInjectExpectation exp2 = createVulnerabilityInjectExpectation(inject, agent);
+    inject.setExpectations(List.of(exp1, exp2));
+
+    injectExpectationService.matchesVulnerabilityExpectations(
+        createContext(buildDefaultInput(null)), mapper.createObjectNode());
+
+    verify(injectExpectationRepository, never()).findByIdOfInjectInScope(any());
   }
 
   @Nested
@@ -392,12 +531,6 @@ class InjectExpectationServiceTest {
       expectationGroup.setAssetGroup(assetGroup);
 
       inject.setExpectations(List.of(expectationAssetOne, expectationAssetTwo, expectationGroup));
-      // Lenient: the security-platform attribution test routes the verdicts through
-      // updateInjectExpectationFromSecurityPlatform instead and never hits this stub.
-      lenient()
-          .doReturn(expectationAssetOne)
-          .when(injectExpectationService)
-          .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
     }
 
     private ExecutionProcessingContext injectorContext(ArrayNode structuredOutput) {
@@ -405,18 +538,20 @@ class InjectExpectationServiceTest {
           inject, null, buildDefaultInput(structuredOutput), Map.of());
     }
 
-    private InjectExpectationUpdateFromCollectorInput capturedVerdict(String expectationId) {
-      ArgumentCaptor<InjectExpectationUpdateFromCollectorInput> captor =
-          ArgumentCaptor.forClass(InjectExpectationUpdateFromCollectorInput.class);
-      verify(injectExpectationService).updateInjectExpectation(eq(expectationId), captor.capture());
-      return captor.getValue();
+    private WrittenVerdict capturedVerdict(String expectationId) {
+      List<WrittenVerdict> written =
+          writtenVerdicts().stream()
+              .filter(verdict -> expectationId.equals(verdict.expectation().getId()))
+              .toList();
+      assertThat(written).hasSize(1);
+      return written.get(0);
     }
 
-    // Without a security platform, the group score is derived from its assets by the behaviors
+    // The group score is derived from its assets by the behaviors: no source answers it directly
     private void assertGroupNotAnsweredDirectly() {
-      verify(injectExpectationService, never())
-          .updateInjectExpectation(
-              eq("exp-group"), any(InjectExpectationUpdateFromCollectorInput.class));
+      assertThat(writtenVerdicts())
+          .extracting(verdict -> verdict.expectation().getId())
+          .doesNotContain("exp-group");
     }
 
     @Test
@@ -430,8 +565,8 @@ class InjectExpectationServiceTest {
       injectExpectationService.matchesVulnerabilityExpectations(
           injectorContext(structuredOutput), structuredOutput);
 
-      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-1").getIsSuccess());
-      assertEquals(Boolean.TRUE, capturedVerdict("exp-asset-2").getIsSuccess());
+      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-1").success());
+      assertEquals(Boolean.TRUE, capturedVerdict("exp-asset-2").success());
       assertGroupNotAnsweredDirectly();
     }
 
@@ -446,8 +581,8 @@ class InjectExpectationServiceTest {
       injectExpectationService.matchesVulnerabilityExpectations(
           injectorContext(structuredOutput), structuredOutput);
 
-      assertEquals(Boolean.TRUE, capturedVerdict("exp-asset-1").getIsSuccess());
-      assertEquals(Boolean.TRUE, capturedVerdict("exp-asset-2").getIsSuccess());
+      assertEquals(Boolean.TRUE, capturedVerdict("exp-asset-1").success());
+      assertEquals(Boolean.TRUE, capturedVerdict("exp-asset-2").success());
       assertGroupNotAnsweredDirectly();
     }
 
@@ -469,8 +604,8 @@ class InjectExpectationServiceTest {
       injectExpectationService.matchesVulnerabilityExpectations(
           injectorContext(structuredOutput), structuredOutput);
 
-      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-1").getIsSuccess());
-      assertEquals(Boolean.TRUE, capturedVerdict("exp-asset-2").getIsSuccess());
+      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-1").success());
+      assertEquals(Boolean.TRUE, capturedVerdict("exp-asset-2").success());
       assertGroupNotAnsweredDirectly();
     }
 
@@ -489,14 +624,14 @@ class InjectExpectationServiceTest {
       injectExpectationService.matchesVulnerabilityExpectations(
           injectorContext(structuredOutput), structuredOutput);
 
-      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-1").getIsSuccess());
-      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-2").getIsSuccess());
+      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-1").success());
+      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-2").success());
       assertGroupNotAnsweredDirectly();
     }
 
     @Test
     @DisplayName(
-        "Verdicts are attributed to the injector's security platform for assets AND their group")
+        "Asset verdicts are attributed to the injector's security platform, the group is derived")
     void shouldAttributeVerdictsToInjectorSecurityPlatform() {
       Injector injector = new Injector();
       injector.setType("openaev_nuclei");
@@ -506,12 +641,6 @@ class InjectExpectationServiceTest {
       securityPlatform.setId("nuclei-platform");
       when(securityPlatformRepository.findByExternalReference("openaev_nuclei"))
           .thenReturn(Optional.of(securityPlatform));
-      doReturn(expectationAssetOne)
-          .when(injectExpectationService)
-          .updateInjectExpectationFromSecurityPlatform(
-              any(),
-              any(InjectExpectationUpdateFromCollectorInput.class),
-              any(SecurityPlatform.class));
 
       ArrayNode structuredOutput = mapper.createArrayNode();
       ObjectNode cve = structuredOutput.addObject();
@@ -521,32 +650,15 @@ class InjectExpectationServiceTest {
       injectExpectationService.matchesVulnerabilityExpectations(
           injectorContext(structuredOutput), structuredOutput);
 
-      // The vulnerable asset AND its group are both concluded through the security platform
-      // path, so the group row is immediately attributed to the Nuclei platform.
-      ArgumentCaptor<InjectExpectationUpdateFromCollectorInput> assetInput =
-          ArgumentCaptor.forClass(InjectExpectationUpdateFromCollectorInput.class);
-      verify(injectExpectationService)
-          .updateInjectExpectationFromSecurityPlatform(
-              eq("exp-asset-1"), assetInput.capture(), eq(securityPlatform));
-      assertEquals(Boolean.FALSE, assetInput.getValue().getIsSuccess());
-      assertNull(assetInput.getValue().getCollectorId());
-
-      ArgumentCaptor<InjectExpectationUpdateFromCollectorInput> groupInput =
-          ArgumentCaptor.forClass(InjectExpectationUpdateFromCollectorInput.class);
-      verify(injectExpectationService)
-          .updateInjectExpectationFromSecurityPlatform(
-              eq("exp-group"), groupInput.capture(), eq(securityPlatform));
-      assertEquals(Boolean.FALSE, groupInput.getValue().getIsSuccess());
-      assertNull(groupInput.getValue().getCollectorId());
-
-      verify(injectExpectationService)
-          .updateInjectExpectationFromSecurityPlatform(
-              eq("exp-asset-2"),
-              any(InjectExpectationUpdateFromCollectorInput.class),
-              eq(securityPlatform));
+      // Each asset gets its own verdict through the security platform path: the group is never
+      // answered directly, it is derived from its assets
+      assertFalse(capturedVerdict("exp-asset-1").success());
+      assertTrue(capturedVerdict("exp-asset-2").success());
+      assertGroupNotAnsweredDirectly();
       // No verdict falls back to the generic Expectations Vulnerability Manager collector.
-      verify(injectExpectationService, never())
-          .updateInjectExpectation(any(), any(InjectExpectationUpdateFromCollectorInput.class));
+      assertThat(writtenVerdicts())
+          .extracting(verdict -> verdict.verdict().sourceId())
+          .containsOnly(securityPlatform.getId());
     }
 
     @Test
@@ -573,8 +685,8 @@ class InjectExpectationServiceTest {
 
       // The second finding cannot be attributed to any targeted asset: rather than silently
       // dropping it, every asset falls back to the legacy blanket verdict.
-      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-1").getIsSuccess());
-      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-2").getIsSuccess());
+      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-1").success());
+      assertEquals(Boolean.FALSE, capturedVerdict("exp-asset-2").success());
       assertGroupNotAnsweredDirectly();
     }
   }
@@ -649,7 +761,6 @@ class InjectExpectationServiceTest {
                   "inject-id",
                   "agent-id",
                   null,
-                  null,
                   BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
                   List.of()));
 
@@ -667,7 +778,6 @@ class InjectExpectationServiceTest {
               injectExpectationService.appendExpectationSignatures(
                   "inject-id",
                   "agent-id",
-                  null,
                   null,
                   BaseInjectExpectation.EXPECTATION_TYPE.MANUAL,
                   signatures));
@@ -690,12 +800,37 @@ class InjectExpectationServiceTest {
           "inject-id",
           "agent-id",
           null,
-          null,
           BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
           List.of(new ExpectationSignature("signature-type", "signature-value")));
 
       verify(injectExpectationLockService, times(2))
           .applySignaturesForExpectationWithLock(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("Appends logging signatures to the logging expectations of the target only")
+    void given_logging_signatures_should_append_them_to_logging_expectations_only() {
+      // Arrange
+      LoggingInjectExpectation logging = new LoggingInjectExpectation();
+      logging.setId("logging-exp");
+      DetectionInjectExpectation detection = new DetectionInjectExpectation();
+      detection.setId("detection-exp");
+      when(injectExpectationRepository.findAllByInjectAndAgent("inject-id", "agent-id"))
+          .thenReturn(List.of(logging, detection));
+
+      // Act
+      injectExpectationService.appendExpectationSignatures(
+          "inject-id",
+          "agent-id",
+          null,
+          BaseInjectExpectation.EXPECTATION_TYPE.LOGGING,
+          List.of(new ExpectationSignature("target_ipv4_address", "10.0.0.5")));
+
+      // Assert
+      verify(injectExpectationLockService)
+          .applySignaturesForExpectationWithLock(eq("logging-exp"), any());
+      verify(injectExpectationLockService, never())
+          .applySignaturesForExpectationWithLock(eq("detection-exp"), any());
     }
   }
 
@@ -738,6 +873,40 @@ class InjectExpectationServiceTest {
                       .isTrue());
       // The enrichment must stay display-only: the persistent entity is untouched.
       assertTrue(assetExpectation.getResults().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Asset view keeps the asset expectation id")
+    void given_agentSecurityPlatformResult_should_keepAssetExpectationId() {
+      // Arrange
+      DetectionInjectExpectation assetExpectation = new DetectionInjectExpectation();
+      assetExpectation.setId("asset-expectation");
+      DetectionInjectExpectation agentExpectation = new DetectionInjectExpectation();
+      agentExpectation.setId("agent-expectation");
+      agentExpectation.setResults(
+          new ArrayList<>(
+              List.of(
+                  InjectExpectationResult.builder()
+                      .sourceId("collector-1")
+                      .sourceType("collector")
+                      .sourceName("EDR Collector")
+                      .result("Success")
+                      .build())));
+      when(injectExpectationRepository.findAllByInjectAndAsset("inject-id", "asset-id"))
+          .thenReturn(List.of(assetExpectation));
+      when(injectExpectationRepository.findAllAgentExpectationsByInjectAndAsset(
+              "inject-id", "asset-id"))
+          .thenReturn(List.of(agentExpectation));
+
+      // Act
+      List<? extends BaseInjectExpectation> merged =
+          injectExpectationService.findExpectationsByInjectAndTargetAndTargetType(
+              "inject-id", "asset-id", "ASSETS");
+
+      // Assert
+      assertEquals(1, merged.size());
+      assertNotSame(assetExpectation, merged.get(0));
+      assertEquals("asset-expectation", merged.get(0).getId());
     }
 
     @Test
@@ -907,6 +1076,26 @@ class InjectExpectationServiceTest {
     }
 
     @Test
+    @DisplayName("Merged view keeps the elected expectation id")
+    void given_sameTypeExpectations_should_keepElectedExpectationId() {
+      // Arrange
+      ManualInjectExpectation opened = manualStep("exp-opened", "Email not opened", 0.0);
+      ManualInjectExpectation clicked = manualStep("exp-clicked", "Link not clicked", 100.0);
+      when(injectExpectationRepository.findAllByInjectAndTeam("inject-id", "team-id"))
+          .thenReturn(List.of(opened, clicked));
+
+      // Act
+      List<? extends BaseInjectExpectation> merged =
+          injectExpectationService.findMergedExpectationsByInjectAndTargetAndTargetType(
+              "inject-id", "team-id", "TEAMS");
+
+      // Assert
+      assertEquals(1, merged.size());
+      assertNotSame(opened, merged.get(0));
+      assertEquals("exp-opened", merged.get(0).getId());
+    }
+
+    @Test
     @DisplayName("A single expectation per type is returned as-is")
     void singleExpectationPerTypeIsReturnedAsIs() {
       ManualInjectExpectation single = manualStep("exp-single", "Manual validation", null);
@@ -970,6 +1159,30 @@ class InjectExpectationServiceTest {
                       .isTrue());
       // The enrichment must stay display-only: the persistent entity is untouched.
       assertTrue(groupExpectation.getResults().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Asset-group view keeps the group expectation id")
+    void given_childSecurityPlatformResult_should_keepGroupExpectationId() {
+      // Arrange
+      DetectionInjectExpectation groupExpectation = new DetectionInjectExpectation();
+      groupExpectation.setId("group-expectation");
+      DetectionInjectExpectation agentExpectation = new DetectionInjectExpectation();
+      agentExpectation.setId("agent-expectation");
+      agentExpectation.setResults(new ArrayList<>(List.of(collectorResult("Not Detected", 0.0))));
+      when(injectExpectationRepository.findAllByInjectAndAssetGroup("inject-id", "group-id"))
+          .thenReturn(List.of(groupExpectation));
+      when(injectExpectationRepository.findAllChildExpectationsByInjectAndAssetGroup(
+              "inject-id", "group-id"))
+          .thenReturn(List.of(agentExpectation));
+
+      // Act
+      List<? extends BaseInjectExpectation> merged = merge();
+
+      // Assert
+      assertEquals(1, merged.size());
+      assertNotSame(groupExpectation, merged.get(0));
+      assertEquals("group-expectation", merged.get(0).getId());
     }
 
     @Test
@@ -1072,8 +1285,9 @@ class InjectExpectationServiceTest {
     @Test
     @DisplayName("A direct result persisted on the group row itself stays visible")
     void directGroupResultStaysVisible() {
-      // Assessment injectors (e.g. Nuclei) write their verdict directly on the group row: the
-      // display union must keep it next to the children's platforms.
+      // Legacy data: assessment injectors (e.g. Nuclei) used to write their verdict directly on the
+      // group row (verdicts now land on the leaves): the display union must keep it next to the
+      // children's platforms.
       DetectionInjectExpectation groupExpectation = new DetectionInjectExpectation();
       groupExpectation.setId("group-expectation");
       InjectExpectationResult directResult =
@@ -1121,6 +1335,91 @@ class InjectExpectationServiceTest {
       List<? extends BaseInjectExpectation> merged = merge();
 
       assertEquals(List.of(groupExpectation), merged);
+    }
+  }
+
+  @Nested
+  @DisplayName("Vulnerability verdicts notify the chaining engine")
+  class VulnerabilityVerdictWorkflowUpdateEvent {
+
+    @Mock private WorkflowUpdateEventPublisher workflowUpdateEventPublisher;
+
+    private InjectExpectationService proxiedService;
+
+    @BeforeEach
+    void setUpProxy() {
+      // The Spring bean is a proxy carrying the WorkflowUpdateEventAspect: rebuild that proxy
+      // around the service under test so the aspect runs as it does at runtime
+      AspectJProxyFactory factory = new AspectJProxyFactory(injectExpectationService);
+      factory.setProxyTargetClass(true);
+      factory.addAspect(new WorkflowUpdateEventAspect(workflowUpdateEventPublisher));
+      proxiedService = factory.getProxy();
+
+      inject.setId("vulnerability-inject-id");
+    }
+
+    @Test
+    @DisplayName(
+        "given a vulnerability verdict from an implant output, should notify the step running the"
+            + " inject")
+    void given_vulnerabilityVerdictFromImplantOutput_should_notifyStepRunningInject() {
+      // Arrange
+      BaseInjectExpectation expectation = createVulnerabilityInjectExpectation(inject, agent);
+      expectation.setId("vulnerability-expectation-id");
+      inject.setExpectations(List.of(expectation));
+
+      // Act
+      proxiedService.matchesVulnerabilityExpectations(
+          createContext(buildDefaultInput(null)), mapper.createArrayNode());
+
+      // Assert
+      assertThat(writtenVerdicts())
+          .extracting(WrittenVerdict::expectation)
+          .containsExactly(expectation);
+      verify(workflowUpdateEventPublisher).publishForInject(inject.getId());
+    }
+
+    @Test
+    @DisplayName(
+        "given a vulnerability verdict from an injector output, should notify the step running the"
+            + " inject")
+    void given_vulnerabilityVerdictFromInjectorOutput_should_notifyStepRunningInject() {
+      // Arrange: an assessment injector (Nuclei) scanning one asset, its verdict attributed to the
+      // injector's security platform
+      Injector injector = new Injector();
+      injector.setType("openaev_nuclei");
+      inject.setInjector(injector);
+      SecurityPlatform securityPlatform =
+          SecurityPlatformFixture.createDefault("Nuclei", "VULNERABILITY_SCANNER");
+      securityPlatform.setId("nuclei-platform");
+      when(securityPlatformRepository.findByExternalReference("openaev_nuclei"))
+          .thenReturn(Optional.of(securityPlatform));
+
+      Asset asset = AssetFixture.createDefaultAsset("vulnerable-asset");
+      asset.setId("asset-1");
+      VulnerabilityInjectExpectation expectation =
+          createVulnerabilityInjectExpectation(inject, null);
+      expectation.setId("exp-asset-1");
+      expectation.setAsset(asset);
+      inject.setExpectations(List.of(expectation));
+
+      ArrayNode structuredOutput = mapper.createArrayNode();
+      ObjectNode cve = structuredOutput.addObject();
+      cve.put("id", "CVE-2021-41773").put("host", "https://vulnerable-host").put("severity", "7.5");
+      cve.putArray("asset_id").add("asset-1");
+
+      // Act
+      proxiedService.matchesVulnerabilityExpectations(
+          new ExecutionProcessingContext(
+              inject, null, buildDefaultInput(structuredOutput), Map.of()),
+          structuredOutput);
+
+      // Assert
+      WrittenVerdict written = captureSingleVerdict();
+      assertEquals(expectation, written.expectation());
+      assertEquals(securityPlatform.getId(), written.verdict().sourceId());
+      assertFalse(written.success());
+      verify(workflowUpdateEventPublisher).publishForInject(inject.getId());
     }
   }
 }

@@ -8,11 +8,13 @@ import io.openaev.aop.AccessControl;
 import io.openaev.aop.UserRoleDescription;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.api.users.dto.UserOutput;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.raw.RawUser;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.UserService;
 import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
@@ -38,13 +40,15 @@ import org.springframework.web.bind.annotation.*;
     externalDocs =
         @ExternalDocumentation(
             description = "Documentation about users",
-            url = "https://docs.openaev.io/latest/administration/users/"))
+            url =
+                "https://filigran.io/docs/openaev/concepts/access/#users-groups-and-roles-in-a-tenant"))
 @RequestMapping({USER_URI, TENANT_USER_URI})
 public class TenantUserApi extends RestBehavior {
 
   public static final String USER_URI = "/api/users";
   public static final String TENANT_USER_URI = TENANT_PREFIX + "/users";
   private final TenantUserService tenantUserService;
+  private final UserService userService;
 
   // -- CREATE --
 
@@ -54,7 +58,7 @@ public class TenantUserApi extends RestBehavior {
   @ResponseStatus(HttpStatus.CREATED)
   @Transactional
   public UserOutput create(TxCtx ctx, @Valid @RequestBody UserInput input) {
-    return tenantUserService.createOrAttach(input);
+    return tenantUserService.createOrAttach(ctx, input);
   }
 
   // -- READ --
@@ -66,16 +70,17 @@ public class TenantUserApi extends RestBehavior {
       actionPerformed = Action.READ,
       resourceType = ResourceType.USER)
   @GetMapping("/{userId}")
-  public UserOutput findById(TxCtx ctx, @PathVariable String userId) {
-    return tenantUserService.user(userId);
+  public UserOutput findById(@RequireTenantSelector TxCtx ctx, @PathVariable String userId) {
+    return tenantUserService.user(ctx, userId);
   }
 
   @Operation(summary = "Find users by IDs")
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.USER)
   @PostMapping("/find")
   @Transactional
-  public List<UserOutput> find(TxCtx ctx, @RequestBody @Valid @NotNull final List<String> userIds) {
-    return tenantUserService.find(userIds);
+  public List<UserOutput> find(
+      @RequireTenantSelector TxCtx ctx, @RequestBody @Valid @NotNull final List<String> userIds) {
+    return tenantUserService.find(ctx, userIds);
   }
 
   @Operation(summary = "List users")
@@ -83,8 +88,8 @@ public class TenantUserApi extends RestBehavior {
   @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "The list of users")})
   @GetMapping
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.USER)
-  public List<RawUser> users(TxCtx ctx) {
-    return tenantUserService.users();
+  public List<RawUser> users(@RequireTenantSelector TxCtx ctx) {
+    return tenantUserService.users(ctx);
   }
 
   // -- SEARCH --
@@ -94,8 +99,9 @@ public class TenantUserApi extends RestBehavior {
   @PostMapping("/search")
   @Transactional
   public Page<UserOutput> search(
-      TxCtx ctx, @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
-    return tenantUserService.search(searchPaginationInput);
+      @RequireTenantSelector TxCtx ctx,
+      @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
+    return tenantUserService.search(ctx, searchPaginationInput);
   }
 
   // -- UPDATE --
@@ -108,8 +114,10 @@ public class TenantUserApi extends RestBehavior {
   @PutMapping("/{userId}")
   @Transactional
   public UserOutput update(
-      TxCtx ctx, @PathVariable String userId, @Valid @RequestBody UserInput input) {
-    return tenantUserService.update(userId, input);
+      @RequireTenantSelector TxCtx ctx,
+      @PathVariable String userId,
+      @Valid @RequestBody UserInput input) {
+    return tenantUserService.update(ctx, userService.currentUser(), userId, input);
   }
 
   // -- DELETE --
@@ -122,7 +130,7 @@ public class TenantUserApi extends RestBehavior {
   @DeleteMapping("/{userId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   @Transactional
-  public void delete(TxCtx ctx, @PathVariable String userId) {
-    tenantUserService.detach(userId);
+  public void delete(@RequireTenantSelector TxCtx ctx, @PathVariable String userId) {
+    tenantUserService.detach(ctx, userService.currentUser(), userId);
   }
 }

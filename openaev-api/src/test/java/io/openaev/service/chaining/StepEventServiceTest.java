@@ -3,14 +3,12 @@ package io.openaev.service.chaining;
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import io.openaev.api.chaining.ActionStep;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Step;
@@ -25,12 +23,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -64,13 +63,6 @@ class StepEventServiceTest {
     // step lookup explicitly empty so the primitive's Runnable takes the (harmless) not-found
     // branch.
     lenient().when(stepRepository.findForUpdateById(any())).thenReturn(Optional.empty());
-  }
-
-  @AfterEach
-  void clearTenantScope() {
-    // Belt and suspenders: the consumer clears TenantContext in a finally, but the tests share the
-    // JUnit thread, so guarantee no scope leaks between them.
-    TenantContext.clearCurrentTenant();
   }
 
   // -- RUN --
@@ -228,8 +220,10 @@ class StepEventServiceTest {
       when(e2.getStepId()).thenReturn(stepRunId2);
 
       // Both steps not found — early return per event, no crash
-      when(stepService.findById(stepRunId1)).thenThrow(new ElementNotFoundException("not found"));
-      when(stepService.findById(stepRunId2)).thenThrow(new ElementNotFoundException("not found"));
+      when(stepService.findForUpdateById(stepRunId1))
+          .thenThrow(new ElementNotFoundException("not found"));
+      when(stepService.findForUpdateById(stepRunId2))
+          .thenThrow(new ElementNotFoundException("not found"));
 
       // Act
       List<ExternalUpdateEvent> result = stepEventService.handleExternalUpdateEvent(events);
@@ -252,6 +246,7 @@ class StepEventServiceTest {
       when(event.getStepId()).thenReturn(stepId);
 
       Step step = new Step();
+      step.setStatus(StepStatus.READY);
       step.setStepAction(StepActionClass.INJECT_EXECUTION);
       Step stepRun = new Step();
 
@@ -291,6 +286,7 @@ class StepEventServiceTest {
       // Arrange: the action step reports a final failure (e.g. no agent could run the inject)
       StepEvent event = StepEvent.builder().stepId(UUID.randomUUID().toString()).build();
       Step step = new Step();
+      step.setStatus(StepStatus.READY);
       step.setStepAction(StepActionClass.INJECT_EXECUTION);
       when(stepRepository.findForUpdateById(event.getStepId())).thenReturn(Optional.of(step));
       when(stepService.factoryAction(eq(StepActionClass.INJECT_EXECUTION), any()))
@@ -305,6 +301,28 @@ class StepEventServiceTest {
       verify(stepService).saveStep(step);
       verify(queueChainingService, never()).republishReadyEvent(any());
       assertEquals(0, event.getRetryCount());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = StepStatus.class,
+        names = {"RUN", "END"})
+    void given_stepNoLongerReady_should_dropEventWithoutRunning(StepStatus status)
+        throws Exception {
+      // Arrange: a redelivered READY event for a step that already ran
+      StepEvent event = StepEvent.builder().stepId(UUID.randomUUID().toString()).build();
+      Step step = new Step();
+      step.setStatus(status);
+      when(stepRepository.findForUpdateById(event.getStepId())).thenReturn(Optional.of(step));
+
+      // Act
+      stepEventService.handleReadyStepEvent(event);
+
+      // Assert
+      assertEquals(status, step.getStatus());
+      verify(stepService, never()).factoryAction(any(), any());
+      verify(stepService, never()).saveStep(any());
+      verify(queueChainingService, never()).republishReadyEvent(any());
     }
   }
 
@@ -502,7 +520,7 @@ class StepEventServiceTest {
 
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
-      when(stepService.findById(event.getStepId())).thenReturn(stepRun);
+      when(stepService.findForUpdateById(event.getStepId())).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
       when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, null))
           .thenReturn(actionStep);
@@ -533,7 +551,7 @@ class StepEventServiceTest {
 
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
-      when(stepService.findById(event.getStepId())).thenReturn(stepRun);
+      when(stepService.findForUpdateById(event.getStepId())).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
       when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, null))
           .thenReturn(actionStep);
@@ -562,7 +580,7 @@ class StepEventServiceTest {
 
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
-      when(stepService.findById(event.getStepId())).thenReturn(stepRun);
+      when(stepService.findForUpdateById(event.getStepId())).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
       when(stepService.factoryAction(StepActionClass.INJECT_EXECUTION, null))
           .thenReturn(actionStep);
@@ -590,13 +608,8 @@ class StepEventServiceTest {
   @Nested
   class TenantPropagation {
 
-    // The chaining worker carries no tenant; the fix restores it from the event on BOTH mechanisms:
-    // the MT v2 primitive (GUC, tenant-active writes) and the v1 TenantContext (@Filter reads).
-    // These
-    // pin the propagation: the consumer MUST open the scope under the event's tenant (and the
-    // default
-    // when absent), and must clear TenantContext after, so a regression that drops either is
-    // caught.
+    // The chaining worker carries no tenant: the consumer opens the transaction scope under the
+    // event's tenant (the default one when absent).
 
     @Test
     void handleReadyStepEvent_opensTheScopeUnderTheEventTenant() {
@@ -606,31 +619,6 @@ class StepEventServiceTest {
       stepEventService.handleReadyStepEvent(event);
 
       verify(tenantTx).execute(eq(TxCtx.forTenant("tenant-B")), any(Runnable.class));
-    }
-
-    @Test
-    void handleReadyStepEvent_scopesV1TenantContextDuringWork_andClearsAfter() {
-      StepEvent event =
-          StepEvent.builder().stepId(UUID.randomUUID().toString()).tenantId("tenant-B").build();
-      // Capture the v1 @Filter scope (TenantContext) visible while the primitive's work runs: the
-      // v1
-      // entities the run reads (injector contract, endpoints, assets) resolve through it, not the
-      // GUC.
-      AtomicReference<String> seenDuringWork = new AtomicReference<>();
-      doAnswer(
-              invocation -> {
-                seenDuringWork.set(TenantContext.getCurrentTenant());
-                Runnable work = invocation.getArgument(1);
-                work.run();
-                return null;
-              })
-          .when(tenantTx)
-          .execute(any(TxCtx.class), any(Runnable.class));
-
-      stepEventService.handleReadyStepEvent(event);
-
-      assertEquals("tenant-B", seenDuringWork.get());
-      assertFalse(TenantContext.hasCurrentTenant(), "TenantContext must not leak past the event");
     }
 
     @Test
@@ -652,7 +640,8 @@ class StepEventServiceTest {
       // Short-circuit the body: this test only asserts the tenant scope is opened, not the update
       // logic (the setUp stub runs the primitive's Runnable, which would otherwise NPE on a null
       // step).
-      when(stepService.findById(any())).thenThrow(new ElementNotFoundException("short-circuit"));
+      when(stepService.findForUpdateById(any()))
+          .thenThrow(new ElementNotFoundException("short-circuit"));
 
       stepEventService.handleExternalUpdateEvent(event);
 
@@ -675,7 +664,7 @@ class StepEventServiceTest {
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(null);
 
-      when(stepService.findById(stepRunId)).thenReturn(stepRun);
+      when(stepService.findForUpdateById(stepRunId)).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
 
       when(stepService.factoryAction(null, null))
@@ -696,7 +685,8 @@ class StepEventServiceTest {
       String stepRunId = UUID.randomUUID().toString();
       when(event.getStepId()).thenReturn(stepRunId);
 
-      when(stepService.findById(stepRunId)).thenThrow(new ElementNotFoundException("not found"));
+      when(stepService.findForUpdateById(stepRunId))
+          .thenThrow(new ElementNotFoundException("not found"));
 
       // -------- Act --------
       stepEventService.handleExternalUpdateEvent(event);
@@ -715,7 +705,7 @@ class StepEventServiceTest {
       Step stepRun = mock(Step.class);
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
 
-      when(stepService.findById(stepRunId)).thenReturn(stepRun);
+      when(stepService.findForUpdateById(stepRunId)).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
 
       ActionStep actionStep = mock(ActionStep.class);
@@ -742,7 +732,7 @@ class StepEventServiceTest {
       when(stepRun.getStepAction()).thenReturn(StepActionClass.INJECT_EXECUTION);
       when(stepRun.getId()).thenReturn(stepRunId);
 
-      when(stepService.findById(stepRunId)).thenReturn(stepRun);
+      when(stepService.findForUpdateById(stepRunId)).thenReturn(stepRun);
       when(stepRun.getStatus()).thenReturn(StepStatus.RUN);
 
       ActionStep localActionStep = mock(ActionStep.class);
@@ -829,7 +819,7 @@ class StepEventServiceTest {
     private ExternalUpdateEvent updateOf(Step stepRun) {
       ExternalUpdateEvent event = mock(ExternalUpdateEvent.class);
       when(event.getStepId()).thenReturn(stepRun.getId());
-      when(stepService.findById(stepRun.getId())).thenReturn(stepRun);
+      when(stepService.findForUpdateById(stepRun.getId())).thenReturn(stepRun);
       return event;
     }
 
@@ -999,6 +989,68 @@ class StepEventServiceTest {
       assertEquals(StepStatus.END, stepReady.getStatus());
       assertEquals(1, transactions.get());
       verify(workflowService, never()).evaluateWorkflowProgress(any());
+    }
+  }
+
+  @Nested
+  @DisplayName("Ready step ended after its event was refused")
+  class ReadyStepEnded {
+
+    @Test
+    @DisplayName("given a ready step ended should evaluate its run in a new tenant transaction")
+    void given_readyStepEnded_should_evaluateItsRunInANewTenantTransaction()
+        throws ChainingException {
+      // Arrange: published from an after-commit callback, where execute() refuses to open
+      Workflow workflowRun = new Workflow();
+      String tenantId = UUID.randomUUID().toString();
+      doAnswer(
+              invocation -> {
+                invocation.<Runnable>getArgument(1).run();
+                return null;
+              })
+          .when(tenantTx)
+          .executeNew(any(TxCtx.class), any(Runnable.class));
+      when(workflowService.evaluateWorkflowProgress(workflowRun)).thenReturn(workflowRun);
+
+      // Act
+      stepEventService.onReadyStepEnded(
+          new ReadyStepEndedEvent(workflowRun, tenantId, List.of(UUID.randomUUID().toString())));
+
+      // Assert
+      verify(tenantTx).executeNew(eq(TxCtx.forTenant(tenantId)), any(Runnable.class));
+      verify(tenantTx, never()).execute(any(TxCtx.class), any(Runnable.class));
+      verify(workflowService).saveWorkflowRun(workflowRun);
+    }
+
+    @Test
+    @DisplayName("given the evaluation failing should try again and not throw")
+    void given_evaluationFailing_should_tryAgainAndNotThrow() throws ChainingException {
+      // Arrange
+      Workflow workflowRun = new Workflow();
+      doThrow(new IllegalStateException("deadlock"))
+          .when(tenantTx)
+          .executeNew(any(TxCtx.class), any(Runnable.class));
+      ReadyStepEndedEvent event =
+          new ReadyStepEndedEvent(
+              workflowRun, UUID.randomUUID().toString(), List.of(UUID.randomUUID().toString()));
+
+      // Act
+      assertDoesNotThrow(() -> stepEventService.onReadyStepEnded(event));
+
+      // Assert
+      verify(tenantTx, times(1 + chainingConfig.getMaxRetryCount()))
+          .executeNew(any(TxCtx.class), any(Runnable.class));
+    }
+
+    @Test
+    @DisplayName("given no run should evaluate nothing")
+    void given_noRun_should_evaluateNothing() {
+      // Act
+      stepEventService.onReadyStepEnded(
+          new ReadyStepEndedEvent(null, UUID.randomUUID().toString(), List.of("step")));
+
+      // Assert
+      verifyNoInteractions(tenantTx);
     }
   }
 }

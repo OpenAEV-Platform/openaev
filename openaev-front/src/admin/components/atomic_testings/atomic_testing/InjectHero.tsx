@@ -1,9 +1,10 @@
-import { Chip, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { LabelOutlined, RouteOutlined, ScheduleOutlined } from '@mui/icons-material';
+import { Chip, Text, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { EventAvailableOutlined, LabelOutlined, PersonOutlined, RouteOutlined, ScheduleOutlined, TimerOutlined } from '@mui/icons-material';
+import { Box } from '@mui/material';
 import { type FunctionComponent, type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import { getInjectStatusWithGlobalExecutionTraces } from '../../../../actions/injects/inject-action';
-import { DetailHero, HeroMetaItem } from '../../../../components/common/detail/EntityDetailCommon';
+import { DetailHero } from '../../../../components/common/detail/EntityDetailCommon';
 import { useFormatter } from '../../../../components/i18n';
 import PlatformIcon from '../../../../components/PlatformIcon';
 import type { InjectResultOverviewOutput, InjectStatus as InjectStatusType, InjectStatusOutput } from '../../../../utils/api-types';
@@ -23,6 +24,31 @@ interface Props {
   injectResultOverview: InjectResultOverviewOutput;
   actions?: ReactNode;
 }
+
+// A single compact meta item (icon + inline content) for the hero metadata row.
+const MetaItem = ({ icon, children }: {
+  icon: ReactNode;
+  children: ReactNode;
+}) => (
+  <span style={{
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+  }}
+  >
+    {icon}
+    <span style={{
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: 6,
+      minWidth: 0,
+    }}
+    >
+      {children}
+    </span>
+  </span>
+);
 
 /**
  * Hero header shared by the atomic testing page and the simulation inject
@@ -86,6 +112,8 @@ const InjectHero: FunctionComponent<Props> = ({ injectResultOverview, actions })
   // so the hero stays light (no empty "-" rows like the old info tooltip).
   // The execution window (start / end / duration) lives here since the
   // dedicated "Execution details" tab was dropped.
+  const launchedBy = injectResultOverview.inject_launched_by_user;
+  const scheduledBy = isScheduled ? injectResultOverview.inject_scheduled_by_user : undefined;
   const startDate = injectResultOverview.inject_status?.tracking_sent_date;
   const endDate = injectResultOverview.inject_status?.tracking_end_date;
   const duration = startDate && endDate
@@ -93,14 +121,11 @@ const InjectHero: FunctionComponent<Props> = ({ injectResultOverview, actions })
     : null;
   const platforms = injectResultOverview.inject_injector_contract?.injector_contract_platforms ?? [];
   const killChainPhases = injectResultOverview.inject_kill_chain_phases ?? [];
-  const metaIcon = { fontSize: 16 };
-  // When it ran, in one item: start and duration, exact start and end on hover.
-  const runHint = [
-    startDate && `${t('Start date')}: ${nsdt(startDate)}`,
-    endDate && `${t('End date')}: ${nsdt(endDate)}`,
-    duration && `${t('Duration')}: ${duration}`,
-  ].filter(Boolean).join(' · ');
-  const hasMeta = !!startDate || platforms.length > 0 || killChainPhases.length > 0 || (injectResultOverview.injects_tags?.length ?? 0) > 0;
+  const metaIconSx = {
+    fontSize: 15,
+    color: 'text.disabled',
+  } as const;
+  const hasMeta = !!launchedBy || !!scheduledBy || !!startDate || !!endDate || platforms.length > 0 || killChainPhases.length > 0;
 
   return (
     <DetailHero
@@ -128,49 +153,98 @@ const InjectHero: FunctionComponent<Props> = ({ injectResultOverview, actions })
           )}
         </>
       )}
-      meta={hasMeta && (
+      action={actions}
+      footer={(
         <>
-          {startDate && (
-            <HeroMetaItem
-              icon={<ScheduleOutlined sx={metaIcon} />}
-              label={duration ? `${nsdt(startDate)} · ${duration}` : nsdt(startDate)}
-              hint={runHint}
-            />
-          )}
-          {platforms.length > 0 && (
-            <HeroMetaItem
-              label={(
-                <span style={{
-                  display: 'inline-flex',
-                  gap: 6,
-                }}
-                >
-                  {platforms.map(platform => <PlatformIcon key={platform} platform={platform} width={16} />)}
-                </span>
+          {hasMeta && (
+            <Box sx={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              columnGap: 2.5,
+              rowGap: 1,
+            }}
+            >
+              {scheduledBy && (
+                <MetaItem icon={<PersonOutlined sx={metaIconSx} />}>
+                  <Text variant="content-compact" className="text-default-secondary">
+                    {t('Scheduled by')}
+                    {': '}
+                    {scheduledBy.user_name ?? scheduledBy.user_email}
+                  </Text>
+                </MetaItem>
               )}
-              hint={`${t('Platforms')}: ${platforms.join(', ')}`}
-            />
+              {launchedBy && (
+                <MetaItem icon={<PersonOutlined sx={metaIconSx} />}>
+                  <Text variant="content-compact" className="text-default-secondary">
+                    {t('Launched by')}
+                    {': '}
+                    {launchedBy.user_name ?? launchedBy.user_email}
+                  </Text>
+                </MetaItem>
+              )}
+              {startDate && (
+                <MetaItem icon={<ScheduleOutlined sx={metaIconSx} />}>
+                  <Text variant="content-compact" className="text-default-secondary">
+                    {t('Start date')}
+                    {': '}
+                    {nsdt(startDate)}
+                  </Text>
+                </MetaItem>
+              )}
+              {endDate && (
+                <MetaItem icon={<EventAvailableOutlined sx={metaIconSx} />}>
+                  <Text variant="content-compact" className="text-default-secondary">
+                    {t('End date')}
+                    {': '}
+                    {nsdt(endDate)}
+                  </Text>
+                </MetaItem>
+              )}
+              {duration && (
+                <MetaItem icon={<TimerOutlined sx={metaIconSx} />}>
+                  <Text variant="content-compact" className="text-default-secondary">
+                    {t('Duration')}
+                    {': '}
+                    {duration}
+                  </Text>
+                </MetaItem>
+              )}
+              {platforms.length > 0 && (
+                <MetaItem icon={null}>
+                  {platforms.map(platform => (
+                    <Tooltip key={platform}>
+                      <TooltipTrigger asChild>
+                        <span style={{ display: 'inline-flex' }}>
+                          <PlatformIcon platform={platform} width={16} />
+                        </span>
+                      </TooltipTrigger>
+                      {platform && <TooltipContent>{platform}</TooltipContent>}
+                    </Tooltip>
+                  ))}
+                </MetaItem>
+              )}
+              {killChainPhases.length > 0 && (
+                <MetaItem icon={<RouteOutlined sx={metaIconSx} />}>
+                  <Text variant="content-compact" className="text-default-secondary">
+                    {killChainPhases.map(phase => phase.phase_name).join(', ')}
+                  </Text>
+                </MetaItem>
+              )}
+              {(injectResultOverview.injects_tags?.length ?? 0) > 0 && (
+                <MetaItem icon={<LabelOutlined sx={metaIconSx} />}>
+                  <Text variant="content-compact" className="text-default-secondary">
+                    {injectResultOverview.injects_tags?.length}
+                    {' '}
+                    {t('tag(s)')}
+                  </Text>
+                </MetaItem>
+              )}
+            </Box>
           )}
-          {killChainPhases.length > 0 && (
-            <HeroMetaItem
-              icon={<RouteOutlined sx={metaIcon} />}
-              label={killChainPhases.map(phase => phase.phase_name).join(', ')}
-              hint={`${t('Kill chain phases')}: ${killChainPhases.map(phase => phase.phase_name).join(', ')}`}
-            />
-          )}
-          {(injectResultOverview.injects_tags?.length ?? 0) > 0 && (
-            <HeroMetaItem
-              icon={<LabelOutlined sx={metaIcon} />}
-              label={`${injectResultOverview.injects_tags?.length} ${t('tag(s)')}`}
-            />
-          )}
+          <InjectScoreTiles expectationResultsByTypes={injectResultOverview.inject_expectation_results} />
         </>
       )}
-      action={actions}
-      // The body keeps the results only (facts about the run are in meta); no tiles, no body.
-      footer={(injectResultOverview.inject_expectation_results ?? []).some(entry => entry?.type)
-        ? <InjectScoreTiles expectationResultsByTypes={injectResultOverview.inject_expectation_results} />
-        : undefined}
     />
   );
 };

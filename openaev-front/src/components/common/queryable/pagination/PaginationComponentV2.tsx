@@ -12,11 +12,11 @@ import { type AttackPattern, type Filter, type PropertySchemaDTO, type SearchPag
 import { useFormatter } from '../../../i18n';
 import ClickableModeChip from '../../chips/ClickableModeChip';
 import Drawer from '../../Drawer';
-import MarketplaceResultsCount from '../../marketplace/MarketplaceResultsCount';
+import MarketplaceResultsCount from '../../marketplace/toolbar/MarketplaceResultsCount';
+import fetchFilterableProperties from '../filter/fetchFilterableProperties';
 import FilterAutocomplete, { type OptionPropertySchema } from '../filter/FilterAutocomplete';
 import FilterChips from '../filter/FilterChips';
 import { availableOperators, isEmptyFilter } from '../filter/FilterUtils';
-import useFilterableProperties from '../filter/useFilterableProperties';
 import { type Page } from '../Page';
 import { type QueryableHelpers } from '../QueryableHelpers';
 import TextSearchComponent from '../textSearch/TextSearchComponent';
@@ -81,13 +81,9 @@ interface Props<T> {
   reloadContentCount?: number;
   contextId?: string;
   topPagination?: boolean;
-  // Marketplace toolbars: a result count, and the pagination only when there is more than one page.
+  // Marketplace toolbars: the number of results, and each next page appended under the list.
   resultsCount?: boolean;
-  paginationOnlyWhenNeeded?: boolean;
-  // Marketplaces: no page controls, each next page is appended (see MarketplaceLoadMore).
   infiniteScroll?: boolean;
-  // Filter fields given by the caller, for lists searched in the browser (no schema endpoint).
-  propertySchemas?: PropertySchemaDTO[];
 }
 
 const PaginationComponentV2 = <T extends object>({
@@ -110,11 +106,8 @@ const PaginationComponentV2 = <T extends object>({
   contextId,
   topPagination = false,
   resultsCount = false,
-  paginationOnlyWhenNeeded = false,
   infiniteScroll = false,
-  propertySchemas,
 }: Props<T>) => {
-  // Infinite scroll: rows loaded so far, and the query and page they belong to.
   const loadedRows = useRef<T[]>([]);
   const loadedQuery = useRef<string | null>(null);
   const loadedPage = useRef(-1);
@@ -128,22 +121,18 @@ const PaginationComponentV2 = <T extends object>({
   // Stable key for the names array (callers pass literals, so identity changes
   // every render): refetch the schemas when the actual content changes.
   const availableFilterNamesKey = availableFilterNames.join(',');
-  const propertySchemasKey = JSON.stringify(propertySchemas ?? null);
 
   useEffect(() => {
     // ES-backed lists resolve their filterable properties from the engine
     // schema (the JPA schema may not expose ES-only computed fields such as
     // inject_expectation_status); JPA-backed lists keep using entityPrefix.
     const fetchProperties: Promise<PropertySchemaDTO[]> | null = (() => {
-      if (propertySchemas) {
-        return Promise.resolve(propertySchemas);
-      }
       if (engineEntityName) {
         return engineSchemas([engineEntityName]).then((result: { data: PropertySchemaDTO[] }) =>
           result.data.filter(p => availableFilterNames.length === 0 || availableFilterNames.includes(p.schema_property_name)));
       }
       if (entityPrefix) {
-        return useFilterableProperties(entityPrefix, availableFilterNames);
+        return fetchFilterableProperties(entityPrefix, availableFilterNames);
       }
       return null;
     })();
@@ -160,7 +149,7 @@ const PaginationComponentV2 = <T extends object>({
       setOptions(newOptions);
       setProperties(propertySchemas);
     });
-  }, [entityPrefix, engineEntityName, availableFilterNamesKey, propertySchemasKey]);
+  }, [entityPrefix, engineEntityName, availableFilterNamesKey]);
 
   useEffect(() => {
     // Modify URI
@@ -242,14 +231,13 @@ const PaginationComponentV2 = <T extends object>({
 
   // A matrix click filters by a top-level technique AND its sub-techniques (so the
   // result matches the technique's count). Collapse those external ids back to the
-  // parent technique name(s) so the active-filter chip stays readable. Values are attack pattern ids.
+  // parent technique name(s) so the active-filter chip stays readable.
   const computeAttackPatternNameForFilter = () => {
     const values = searchPaginationInput.filterGroup?.filters?.filter(
       (f: Filter) => f.key === MITRE_FILTER_KEY,
     )?.[0]?.values ?? [];
     const names = values
-      .map((value: string) => {
-        const externalId = attackPatterns?.find((a: AttackPattern) => a.attack_pattern_id === value)?.attack_pattern_external_id ?? value;
+      .map((externalId: string) => {
         const parentExternalId = externalId.split('.')[0];
         return attackPatterns?.find(
           (a: AttackPattern) => a.attack_pattern_external_id === parentExternalId,
@@ -264,9 +252,6 @@ const PaginationComponentV2 = <T extends object>({
   if (topBarButtons) {
     topBarButtonComponent = cloneElement(topBarButtons as ReactElement);
   }
-  const totalElements = queryableHelpers.paginationHelpers.getTotalElements();
-  const showPagination = !disablePagination && !infiniteScroll
-    && (!paginationOnlyWhenNeeded || totalElements > searchPaginationInput.size || searchPaginationInput.page > 0);
 
   return (
     <>
@@ -358,8 +343,8 @@ const PaginationComponentV2 = <T extends object>({
         {!topPagination
           && (
             <div className={classes.topbar}>
-              {resultsCount && <MarketplaceResultsCount count={totalElements} />}
-              {showPagination && (
+              {resultsCount && <MarketplaceResultsCount count={queryableHelpers.paginationHelpers.getTotalElements()} />}
+              {!disablePagination && !infiniteScroll && (
                 <TablePaginationComponentV2
                   page={searchPaginationInput.page}
                   size={searchPaginationInput.size}

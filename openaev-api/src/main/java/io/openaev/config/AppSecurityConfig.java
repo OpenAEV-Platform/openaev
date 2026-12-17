@@ -1,5 +1,6 @@
 package io.openaev.config;
 
+import static io.openaev.api.xtmhub.XtmHubApi.TENANT_XTMHUB_JWKS_URI;
 import static io.openaev.config.security.SecurityService.REGISTRATION_ID;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 import static org.apache.commons.lang3.StringUtils.startsWithIgnoreCase;
@@ -166,6 +167,8 @@ public class AppSecurityConfig {
                     .permitAll()
                     .requestMatchers("/xtm/auth/jwks")
                     .permitAll()
+                    .requestMatchers(TENANT_XTMHUB_JWKS_URI)
+                    .permitAll()
                     .requestMatchers("/api/**")
                     .authenticated()
                     .anyRequest()
@@ -225,10 +228,12 @@ public class AppSecurityConfig {
                                   http.getSharedObject(ClientRegistrationRepository.class))))
                   .successHandler(
                       new SsoRefererAuthenticationSuccessHandler(
-                          this.auditLogger.orElse(null), this.sessionManager))
+                          this.auditLogger.orElse(null), this.sessionManager, this.openAEVConfig))
                   .failureHandler(
                       new SsoRefererAuthenticationFailureHandler(
-                          this.userEventService, this.auditLogger.orElse(null))));
+                          this.userEventService,
+                          this.auditLogger.orElse(null),
+                          this.openAEVConfig)));
     }
 
     if (openAEVConfig.isAuthSaml2Enable()) {

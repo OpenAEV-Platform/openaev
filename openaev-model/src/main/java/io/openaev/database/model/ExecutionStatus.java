@@ -23,6 +23,13 @@ public enum ExecutionStatus {
   QUEUING,
   EXECUTING,
   PENDING,
+
+  // -- Shown, never stored --
+  // A reader whose clearance hides every agent of a closed inject, or one target of an injector,
+  // sees this instead of the stored verdict, which tells the outcome on those targets. Never
+  // stored, so never matched by a filter: @Hidden keeps it out of the filter value pickers.
+  @Hidden
+  NOT_VISIBLE,
   ;
 
   /** Inject statuses considered successful at aggregate level. */

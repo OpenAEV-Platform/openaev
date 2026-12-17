@@ -18,7 +18,6 @@ import io.openaev.secrets.provider.impl.handlers.SecretHandlerResolver;
 import io.openaev.secrets.service.SecretReferenceService;
 import io.openaev.secrets.service.SecretService;
 import io.openaev.service.FileService;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utilstest.RabbitMQTestListener;
@@ -32,8 +31,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.transaction.annotation.Transactional;
 
-@SpringBootTest(
-    properties = {"openaev.enabled-dev-features=CREDENTIAL_ASSET", "spring.cache.type=none"})
+@SpringBootTest(properties = "spring.cache.type=none")
 @Transactional
 @TestExecutionListeners(
     value = {RabbitMQTestListener.class},
@@ -46,7 +44,6 @@ public class LocalSecretsProviderIntegrationTest {
   @Autowired private ConnectorInstanceService connectorInstanceService;
   @Autowired private SecretService secretService;
   @Autowired private SecretReferenceService secretReferenceService;
-  @Autowired private PreviewFeatureService previewFeatureService;
   @Autowired private FileService fileService;
   @Autowired private SecretHandlerResolver secretHandlerResolver;
 
@@ -58,7 +55,6 @@ public class LocalSecretsProviderIntegrationTest {
         null,
         secretService,
         secretReferenceService,
-        previewFeatureService,
         fileService,
         secretHandlerResolver);
   }
@@ -99,7 +95,8 @@ public class LocalSecretsProviderIntegrationTest {
       factory.initialise(Tenant.DEFAULT_TENANT_UUID);
 
       // Act
-      List<Integration> integrations = factory.sync(factory.findRelatedInstances("test-tenant"));
+      List<Integration> integrations =
+          factory.sync(factory.findRelatedInstances("test-tenant"), Tenant.DEFAULT_TENANT_UUID);
 
       // Assert
       assertThat(integrations).hasSize(1);
@@ -114,7 +111,8 @@ public class LocalSecretsProviderIntegrationTest {
       // Arrange
       IntegrationFactory factory = getFactory();
       factory.initialise(Tenant.DEFAULT_TENANT_UUID);
-      List<Integration> integrations = factory.sync(factory.findRelatedInstances("test-tenant"));
+      List<Integration> integrations =
+          factory.sync(factory.findRelatedInstances("test-tenant"), Tenant.DEFAULT_TENANT_UUID);
       Integration integration = integrations.getFirst();
 
       // Act

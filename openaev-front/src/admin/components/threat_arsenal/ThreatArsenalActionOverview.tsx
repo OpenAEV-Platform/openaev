@@ -6,7 +6,6 @@ import {
   CodeOutlined,
   DataObjectOutlined,
   DomainOutlined,
-  GroupsOutlined,
   InfoOutlined,
   MemoryOutlined,
   PersonOutlined,
@@ -45,31 +44,20 @@ import {
   type ThreatArsenalExpectationDetail,
 } from '../../../utils/api-types';
 import { TO_CLASSIFY } from '../../../utils/domains/domainUtils';
+import { tint } from '../../../utils/tint';
 import expectationIconByType, { expectationTypeColor } from '../common/ExpectationIconByType';
+import { type ExpectationType, expectationTypeLabelKey } from '../common/injects/expectations/Expectation';
 import { isTechnicalExpectation } from '../common/injects/expectations/ExpectationUtils';
 import InjectIcon from '../common/injects/InjectIcon';
 import DocumentType from '../components/documents/DocumentType';
 import ContractOutputElementType from '../findings/ContractOutputElementType';
 import PayloadStatusComponent from '../payloads/PayloadStatusComponent';
-import { useApprovedEarlierVersion } from './approval/approvedEarlierVersion';
-import PayloadRevocationBanner from './PayloadRevocationBanner';
-import PayloadVerificationTag from './PayloadVerificationTag';
-import ThreatArsenalStatusChip from './ThreatArsenalStatusChip';
-
-// Human labels for the predefined expectation types carried by a payload/contract.
-const EXPECTATION_TYPE_LABELS: Record<string, string> = {
-  PREVENTION: 'Prevention',
-  DETECTION: 'Detection',
-  VULNERABILITY: 'Vulnerability',
-  MANUAL: 'Manual',
-  ARTICLE: 'Article',
-  CHALLENGE: 'Challenge',
-};
-
-type ExpectationType = 'ARTICLE' | 'CHALLENGE' | 'MANUAL' | 'PREVENTION' | 'DETECTION' | 'VULNERABILITY';
+import ApprovalStatusChip from './approval/ApprovalStatusChip';
+import { getActionStatus, getStatusColor, getStatusLabel } from './utils/threatArsenalStatusUtils';
+import PayloadTrustLine from './versions/PayloadTrustLine';
 
 interface Props {
-  action: ThreatArsenalAction;
+  action: Omit<ThreatArsenalAction, 'action_grant_resource_id'>;
   payload: PayloadType | null;
   // Predefined expectation types declared by the contract (payload- or
   // injector-based), passed separately so contracts without a payload still
@@ -97,6 +85,9 @@ interface Props {
   // write), undefined when the host does not load it (the field is then not shown).
   lastModifiedByName?: string | null;
   loading: boolean;
+  // Shown on the trust line: usages on other versions, and the newer Filigran base of a customized copy.
+  toMove?: number;
+  newBase?: string;
 }
 
 const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
@@ -109,15 +100,11 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
   documentsMap: documentsMapOverride,
   lastModifiedByName,
   loading,
+  toMove,
+  newBase,
 }) => {
   const { t, tPick, nsdt } = useFormatter();
   const theme = useTheme();
-  const shownApproval = action.action_payload?.payload_approval_status ?? payload?.payload_approval_status;
-  const isNewVersion = useApprovedEarlierVersion(
-    action.injector_contract_id,
-    shownApproval === 'PENDING' || shownApproval === 'REJECTED' || shownApproval === 'SUPERSEDED',
-    (action.action_payload?.payload_installed_versions ?? 0) > 1,
-  );
 
   const { attackPatternsMap, documentsMap: storeDocumentsMap, allDomains } = useHelper(
     (helper: AttackPatternHelper & DocumentHelper & DomainHelper) => ({
@@ -143,9 +130,11 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
 
   const primaryDomain = domains[0];
   const accent = primaryDomain?.domain_color ?? theme.palette.primary.main;
-  const revokedPayloadId = action.action_payload?.payload_revoked || payload?.payload_status === 'REVOKED'
-    ? action.action_payload?.payload_id ?? payload?.payload_id
-    : undefined;
+  const status = getActionStatus(action, action.action_payload?.payload_status ?? payload?.payload_status);
+  const statusColor = status ? getStatusColor(theme, status) : undefined;
+  const statusLabel = getStatusLabel(status);
+  // A revoked version shows as revoked: its approval status does not matter then.
+  const approvalStatus = status === 'REVOKED' ? undefined : payload?.payload_approval_status ?? action.action_payload?.payload_approval_status;
   const name = tPick(action.action_labels);
   const description = payload?.payload_description ?? '';
   const platforms = payload?.payload_platforms ?? action.action_platforms ?? [];
@@ -194,15 +183,13 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
       ? expectationDetails
       : expectationTypes.map(type => ({ expectation_type: type }));
 
-  // The author is the payload's author (a person, team or organization) when
+  // The author is the payload's author (a person or an organization) when
   // set. It can legitimately be absent - such actions are shown with a dash, not
   // a made-up default - and can be filtered via the sidebar "No author" facet.
   const authorName = action.action_author_name;
   const authorType = action.action_author_type;
   const AuthorIcon = (() => {
     switch (authorType) {
-      case 'team':
-        return GroupsOutlined;
       case 'organization':
         return DomainOutlined;
       case 'user':
@@ -219,7 +206,6 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
       gap: 2,
     }}
     >
-      {revokedPayloadId && <PayloadRevocationBanner payloadId={revokedPayloadId} />}
       <Box
         sx={{
           position: 'relative',
@@ -287,14 +273,39 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
               >
                 {name || '-'}
               </Typography>
-              <PayloadVerificationTag status={action.action_payload?.payload_status ?? payload?.payload_status} />
-              {(action.action_payload || payload) && (
-                <ThreatArsenalStatusChip
-                  revoked={action.action_payload?.payload_revoked || payload?.payload_status === 'REVOKED'}
-                  approvalStatus={action.action_payload?.payload_approval_status ?? payload?.payload_approval_status}
-                  pendingVersion={isNewVersion}
-                />
+              {statusLabel && statusColor && (
+                <Box
+                  sx={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 0.5,
+                    paddingInline: 1,
+                    paddingBlock: 0.25,
+                    borderRadius: 1,
+                    backgroundColor: tint(statusColor, 18),
+                    color: statusColor,
+                    border: `1px solid ${tint(statusColor, 45)}`,
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Box
+                    aria-hidden
+                    sx={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: '50%',
+                      backgroundColor: statusColor,
+                      boxShadow: `0 0 6px ${tint(statusColor, 80)}`,
+                    }}
+                  />
+                  {t(statusLabel)}
+                </Box>
               )}
+              {approvalStatus && <ApprovalStatusChip status={approvalStatus} />}
             </Box>
 
             {description && (
@@ -309,6 +320,10 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
                 {description}
               </Typography>
             )}
+
+            <div style={{ marginTop: theme.spacing(1.5) }}>
+              <PayloadTrustLine action={action} toMove={toMove} newBase={newBase} />
+            </div>
 
             <Box sx={{
               display: 'flex',
@@ -392,7 +407,12 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
                         }}
                       >
                         <PlatformIcon platform={platform} width={14} />
-                        <Typography variant="caption" sx={{ fontWeight: 500 }}>{t(platform)}</Typography>
+                        <Typography
+                          variant="caption"
+                          sx={{ fontWeight: 500 }}
+                        >
+                          {t(platform)}
+                        </Typography>
                       </Box>
                     ))}
                   </Box>
@@ -456,7 +476,7 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
               : <Typography variant="body2" sx={{ color: 'text.disabled' }}>—</Typography>}
           </Field>
 
-          <Field label="Provider">
+          <Field label="Author">
             {authorName
               ? (
                   <Box sx={{
@@ -578,7 +598,7 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
               // Distinct name: `platforms` at component level holds the endpoint platforms.
               const expectedPlatformTypes = expectedPlatforms[type] ?? [];
               const technical = isTechnicalExpectation(type);
-              const typeLabel = t(EXPECTATION_TYPE_LABELS[type] ?? type);
+              const typeLabel = t(expectationTypeLabelKey(type) ?? type);
               const name = row.expectation_name;
               // Ordered rows sort first (server-side), so their 1-based position
               // IS the declared sequence - shown as a step numeral to make the
@@ -672,7 +692,8 @@ const ThreatArsenalActionOverview: FunctionComponent<Props> = ({
                                 }}
                               />
                             </TooltipTrigger>
-                            {row.expectation_description && <TooltipContent>{row.expectation_description}</TooltipContent>}
+                            {row.expectation_description
+                              && <TooltipContent>{row.expectation_description}</TooltipContent>}
                           </Tooltip>
                         )}
                       </Box>

@@ -14,6 +14,7 @@ import TextFieldController from '../../../../../components/fields/TextFieldContr
 import { useFormatter } from '../../../../../components/i18n';
 import type { ScopeAssetOutput, ScopeTeamOutput, TeamOutput, ThreatArsenalAction } from '../../../../../utils/api-types';
 import type { ContractElement, ContractType, EnhancedContractElement } from '../../../../../utils/api-types-custom';
+import { useIsFeatureEnabled } from '../../../../../utils/utils';
 import { zodImplement } from '../../../../../utils/Zod';
 import InjectExpectations from '../../../common/injects/expectations/InjectExpectations';
 import InjectDocumentsList from '../../../common/injects/form/documents/InjectDocumentsList';
@@ -36,6 +37,7 @@ import {
   isExpectationInput,
   normalizeFieldLinks,
   stripFrontendMetadataKeys,
+  withEnabledExpectations,
 } from './ConfigureActionDetail.utils';
 import FieldOutputLink, { type FieldLink } from './FieldOutputLink';
 
@@ -74,7 +76,7 @@ const DEDICATED_TYPES = new Set<ContractType>([
   'credential-reference',
 ]);
 // Field types whose value can be fed by a workflow output (the "Link an Output" adornment).
-const LINKABLE_PRIMITIVE_TYPES = new Set<ContractType>(['text', 'number', 'select', 'choice']);
+const LINKABLE_PRIMITIVE_TYPES = new Set<ContractType>(['text', 'number', 'select', 'choice', 'document']);
 
 interface FormValues {
   inject_title: string;
@@ -124,6 +126,7 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
   onSave,
 }) => {
   const { t, tPick } = useFormatter();
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
 
   const isPayload = !!action?.action_payload;
 
@@ -176,7 +179,7 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
       inject_asset_groups: initialData?.inject_asset_groups ?? [],
     });
     setFieldLinks(normalizeFieldLinks(initialData?.inject_field_links));
-    setContractFields(initialData?.contract_fields ?? []);
+    setContractFields(withEnabledExpectations(initialData?.contract_fields ?? [], isLoggingEnabled));
 
     const existingContractId = initialData?.inject_injector_contract;
     const contractId = existingContractId ?? action.injector_contract_id;
@@ -193,7 +196,7 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
         if (!res.data?.injector_contract_content) return;
         try {
           const parsed = JSON.parse(res.data.injector_contract_content);
-          const fields = (parsed.fields ?? []) as ContractElement[];
+          const fields = withEnabledExpectations((parsed.fields ?? []) as ContractElement[], isLoggingEnabled);
           setContractFields(fields);
           // Use sanitized initial content when editing, otherwise contract defaults.
           const baseContent = initialData?.inject_content ?? buildContractDefaults(fields);
@@ -263,11 +266,6 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
 
   const onSubmit = (formData: FormValues) => {
     if (readOnly || !action) return;
-    // Final safety: remove frontend-only keys before sending to backend.
-    const contentWithExpectations = applyPredefinedExpectations(
-      stripFrontendMetadataKeys(formData.inject_content),
-      contractFields,
-    );
     const selectedTeams = formData.inject_all_teams ? [] : (formData.inject_teams ?? []);
     onSave({
       inject_title: formData.inject_title.trim(),
@@ -281,7 +279,8 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
       inject_teams: targetsTeams ? selectedTeams : [],
       inject_all_teams: targetsTeams ? (formData.inject_all_teams ?? false) : false,
       inject_documents: formData.inject_documents ?? [],
-      inject_content: contentWithExpectations,
+      // Final safety: remove frontend-only keys before sending to backend.
+      inject_content: stripFrontendMetadataKeys(formData.inject_content),
       inject_field_links: fieldLinks,
       contract_fields: contractFields,
     });
@@ -430,7 +429,6 @@ const ConfigureActionDetail: FunctionComponent<ConfigureActionDetailProps> = ({
                   name="inject_all_teams"
                   label={<strong>{t('All teams')}</strong>}
                   disabled={readOnly || teamFieldEnhanced?.readOnly}
-                  size="small"
                 />
               )}
             >

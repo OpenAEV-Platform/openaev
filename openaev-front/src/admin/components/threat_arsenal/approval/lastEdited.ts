@@ -7,5 +7,5 @@ import { type PayloadVersionOutput } from '../../../../utils/api-types';
  */
 export const lastEdited = (version: PayloadVersionOutput) => ({
   name: version.payload_last_modified_by_name ?? undefined,
-  at: version.payload_last_edited_at ?? version.payload_created_at ?? undefined,
+  at: version.payload_last_edited_at ?? undefined,
 });

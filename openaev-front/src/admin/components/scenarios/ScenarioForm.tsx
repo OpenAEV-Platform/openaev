@@ -1,23 +1,20 @@
 import { Button, Checkbox, Combobox, ComboboxChips, ComboboxField, ComboboxHelperText, ComboboxInput, ComboboxLabel } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { MenuItem, Typography } from '@mui/material';
+import { Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type ReactNode, useState } from 'react';
+import { type FunctionComponent, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import type { LoggedHelper } from '../../../actions/helper';
-import SelectField from '../../../components/fields/SelectField';
 import TagField from '../../../components/fields/TagField';
-import TextField from '../../../components/fields/TextField';
 import TextFieldFds from '../../../components/fields/TextFieldFds';
 import { useFormatter } from '../../../components/i18n';
 import { useHelper } from '../../../store';
 import { type PlatformSettings, type ScenarioInput } from '../../../utils/api-types';
 import { zodImplement } from '../../../utils/Zod';
-import DefaultKillChainSelectField from '../common/filters/DefaultKillChainSelectField';
 import LessonsLearnedSection from '../common/form/LessonsLearnedSection';
-import { scenarioCategories } from './constants';
+import ScenarioGeneralFields from './ScenarioGeneralFields';
 
 // The lessons learned module toggle rides along the configuration form but is
 // persisted through the dedicated PUT /scenarios/{id}/lessons endpoint (see
@@ -32,10 +29,6 @@ interface Props {
   initialValues: ScenarioFormInput;
   isCreation?: boolean;
   isChaining?: boolean;
-  // A catalogue scenario before install: its fields read only, the caller's sections and buttons.
-  readOnly?: boolean;
-  extra?: ReactNode;
-  actions?: ReactNode;
 }
 
 const ScenarioForm: FunctionComponent<Props> = ({
@@ -46,9 +39,6 @@ const ScenarioForm: FunctionComponent<Props> = ({
   disabled,
   isCreation = false,
   isChaining = false,
-  readOnly = false,
-  extra,
-  actions,
 }) => {
   // Standard hooks
   const theme = useTheme();
@@ -57,13 +47,7 @@ const ScenarioForm: FunctionComponent<Props> = ({
   const [isScenarioAssistantChecked, setIsScenarioAssistantChecked] = useState(false);
   const { settings }: { settings: PlatformSettings } = useHelper((helper: LoggedHelper) => ({ settings: helper.getPlatformSettings() }));
 
-  const {
-    register,
-    control,
-    handleSubmit,
-    formState: { errors, isDirty, isSubmitting },
-    setValue,
-  } = useForm<ScenarioFormInput>({
+  const form = useForm<ScenarioFormInput>({
     mode: 'onTouched',
     resolver: zodResolver(
       zodImplement<ScenarioFormInput>().with({
@@ -88,6 +72,12 @@ const ScenarioForm: FunctionComponent<Props> = ({
     ),
     defaultValues: initialValues,
   });
+  const {
+    register,
+    control,
+    handleSubmit,
+    formState: { errors, isDirty, isSubmitting },
+  } = form;
 
   return (
     <form
@@ -103,134 +93,19 @@ const ScenarioForm: FunctionComponent<Props> = ({
     >
       {/* Same sectioned layout as the simulation form (ExerciseForm):
             General, Modules (edit only), Emails and SMS. */}
-      <Typography variant="h2">
-        {t('General')}
-      </Typography>
-      <TextField
-        required
-        label={t('Name')}
-        error={!!errors.scenario_name}
-        helperText={errors.scenario_name?.message}
-        {...register('scenario_name')}
+      <ScenarioGeneralFields form={form} initialValues={initialValues} />
+      <Controller
         control={control}
-        setValue={setValue}
-        readOnly={readOnly}
-        askAi={!readOnly}
+        name="scenario_tags"
+        render={({ field: { onChange, value }, fieldState: { error } }) => (
+          <TagField
+            label={t('Tags')}
+            fieldValue={value ?? []}
+            fieldOnChange={onChange}
+            error={error}
+          />
+        )}
       />
-      <div style={{
-        display: 'flex',
-        flexDirection: 'row',
-        gap: 20,
-      }}
-      >
-        <SelectField
-          variant="standard"
-          fullWidth={true}
-          name="scenario_category"
-          readOnly={readOnly}
-          label={t('Category')}
-          error={!!errors.scenario_category}
-          control={control}
-          defaultValue={initialValues.scenario_category}
-        >
-          {Array.from(scenarioCategories).map(([key, value]) => (
-            <MenuItem key={key} value={key}>
-              {t(value)}
-            </MenuItem>
-          ))}
-        </SelectField>
-        <SelectField
-          variant="standard"
-          fullWidth={true}
-          name="scenario_main_focus"
-          readOnly={readOnly}
-          label={t('Main focus')}
-          error={!!errors.scenario_main_focus}
-          control={control}
-          defaultValue={initialValues.scenario_main_focus}
-        >
-          <MenuItem key="endpoint-protection" value="endpoint-protection">
-            {t('Endpoint Protection')}
-          </MenuItem>
-          <MenuItem key="web-filtering" value="web-filtering">
-            {t('Web Filtering')}
-          </MenuItem>
-          <MenuItem key="incident-response" value="incident-response">
-            {t('Incident Response')}
-          </MenuItem>
-          <MenuItem key="standard-operating-procedure" value="standard-operating-procedure">
-            {t('Standard Operating Procedures')}
-          </MenuItem>
-          <MenuItem key="crisis-communication" value="crisis-communication">
-            {t('Crisis Communication')}
-          </MenuItem>
-          <MenuItem key="strategic-reaction" value="strategic-reaction">
-            {t('Strategic Reaction')}
-          </MenuItem>
-        </SelectField>
-      </div>
-      <div style={{
-        display: 'flex',
-        flexDirection: 'row',
-        gap: 20,
-      }}
-      >
-        <SelectField
-          variant="standard"
-          fullWidth={true}
-          name="scenario_severity"
-          readOnly={readOnly}
-          label={t('Severity')}
-          error={!!errors.scenario_severity}
-          control={control}
-          defaultValue={initialValues.scenario_severity}
-        >
-          <MenuItem key="low" value="low">
-            {t('Low')}
-          </MenuItem>
-          <MenuItem key="medium" value="medium">
-            {t('Medium')}
-          </MenuItem>
-          <MenuItem key="high" value="high">
-            {t('High')}
-          </MenuItem>
-          <MenuItem key="critical" value="critical">
-            {t('Critical')}
-          </MenuItem>
-        </SelectField>
-        <DefaultKillChainSelectField<ScenarioFormInput>
-          name="scenario_default_kill_chain"
-          readOnly={readOnly}
-          control={control}
-          defaultValue={initialValues.scenario_default_kill_chain ?? undefined}
-        />
-      </div>
-      <TextField
-        multiline
-        rows={5}
-        label={t('Description')}
-        error={!!errors.scenario_description}
-        helperText={errors.scenario_description?.message}
-        {...register('scenario_description')}
-        control={control}
-        setValue={setValue}
-        readOnly={readOnly}
-        askAi={!readOnly}
-      />
-      {!readOnly && (
-        <Controller
-          control={control}
-          name="scenario_tags"
-          render={({ field: { onChange, value }, fieldState: { error } }) => (
-            <TagField
-              label={t('Tags')}
-              fieldValue={value ?? []}
-              fieldOnChange={onChange}
-              error={error}
-            />
-          )}
-        />
-      )}
       {isCreation && (
         <Checkbox
           checked={isScenarioAssistantChecked}
@@ -238,15 +113,13 @@ const ScenarioForm: FunctionComponent<Props> = ({
           label={t('Use the scenario assistant')}
         />
       )}
-      {!readOnly && (
-        <LessonsLearnedSection
-          control={control}
-          name="scenario_lessons_enabled"
-          disabled={disabled}
-          style={{ marginTop: theme.spacing(2) }}
-        />
-      )}
-      {!isChaining && !readOnly && (
+      <LessonsLearnedSection
+        control={control}
+        name="scenario_lessons_enabled"
+        disabled={disabled}
+        style={{ marginTop: theme.spacing(2) }}
+      />
+      {!isChaining && (
         <>
           <Typography variant="h2" style={{ marginTop: theme.spacing(2) }}>
             {t('Emails and SMS')}
@@ -324,23 +197,18 @@ const ScenarioForm: FunctionComponent<Props> = ({
           />
         </>
       )}
-      {extra}
       <div style={{
         display: 'flex',
         justifyContent: 'flex-end',
         gap: theme.spacing(1),
       }}
       >
-        {actions ?? (
-          <>
-            <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
-              {t('Cancel')}
-            </Button>
-            <Button type="submit" disabled={!isDirty || isSubmitting}>
-              {editing ? t('Update') : t('Create')}
-            </Button>
-          </>
-        )}
+        <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
+          {t('Cancel')}
+        </Button>
+        <Button type="submit" disabled={!isDirty || isSubmitting}>
+          {editing ? t('Update') : t('Create')}
+        </Button>
       </div>
     </form>
   );

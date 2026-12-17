@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.FindingLocation;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.Scenario;
@@ -23,6 +26,7 @@ import io.openaev.engine.model.snapshotobservation.EsVulnerabilityObservation;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.FindingFixture;
+import io.openaev.utils.fixtures.FindingLocationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
@@ -74,6 +78,7 @@ import org.springframework.transaction.annotation.Transactional;
 class CursorPagedSearchTest extends IntegrationTest {
 
   @Autowired private EngineService engineService;
+  @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private EngineContext engineContext;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private FindingComposer findingComposer;
@@ -228,6 +233,8 @@ class CursorPagedSearchTest extends IntegrationTest {
     // watermark, so a rewound timestamp older than that watermark would silently never be
     // re-picked-up; clearing the watermark forces a full re-fetch every time instead.
     indexingStatusRepository.deleteAll();
+    // Production runs the sweep under the all-tenants scope (EngineSyncExecutionJob).
+    tenantTx.setScopeOnCurrentTransaction(TxCtx.allTenants());
     engineService.bulkProcessing(engineContext.getModels().stream());
   }
 
@@ -446,7 +453,10 @@ class CursorPagedSearchTest extends IntegrationTest {
     @Test
     @DisplayName("a document past windowEnd is never returned; the bound is inclusive")
     void given_documentPastWindowEnd_should_neverBeReturned() {
-      Instant windowEnd = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
+      // A whole-second bound on purpose: it is the case Instant.toString writes without a fraction
+      // and the engine used to round up to .999, letting windowEnd + 1 ms through (issue/9095).
+      // It was hit only when now() landed on .000, about once in a thousand runs.
+      Instant windowEnd = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
       Grain withinWindow = newGrain();
       Grain pastWindow = newGrain();
       indexAll();
@@ -636,8 +646,9 @@ class CursorPagedSearchTest extends IntegrationTest {
       entityManager.persist(inject);
       Finding finding = FindingFixture.createDefaultCveFindingWithRandomTitle();
       finding.setTenant(tenant);
-      finding.setInject(inject);
-      finding.setAssets(List.of(asset));
+      FindingLocation location = FindingLocationFixture.createAssetLocation(asset);
+      entityManager.persist(location);
+      finding.setLocation(location);
       entityManager.persist(finding);
       return asset.getId();
     }
@@ -658,7 +669,7 @@ class CursorPagedSearchTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("the tenant of the query decides, not the thread's TenantContext")
+    @DisplayName("the tenant of the query decides, not the default tenant")
     void given_queryForAnotherTenant_should_returnThatTenantDocumentsOnly() {
       Tenant otherTenant = persistOtherTenant();
       Grain ownTenantGrain = newGrain();
@@ -666,7 +677,7 @@ class CursorPagedSearchTest extends IntegrationTest {
 
       indexAll();
 
-      // TenantContext is left unset here, so it reads as the default tenant of ownTenantGrain.
+      // ownTenantGrain sits in the default tenant, the query names the other tenant.
       List<EsVulnerabilityObservation> results =
           engineService.searchCursorPaged(
               ADMIN_USER,

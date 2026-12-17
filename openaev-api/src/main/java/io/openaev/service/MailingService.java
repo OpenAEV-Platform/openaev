@@ -13,6 +13,7 @@ import io.openaev.database.model.Inject;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.InjectorContractId;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.UserRepository;
@@ -87,6 +88,7 @@ public class MailingService {
     emailContent.setBody(body);
 
     Inject inject = new Inject();
+    inject.setTenant(new Tenant(tenantId));
     InjectorContract emailContract =
         this.injectorContractRepository
             .findById(new InjectorContractId(EmailContract.EMAIL_DEFAULT, tenantId))

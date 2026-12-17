@@ -3,10 +3,11 @@ package io.openaev.rest.expectation;
 import static io.openaev.api.expectations.mapper.InjectExpectationMapper.toOutput;
 import static io.openaev.api.expectations.mapper.InjectExpectationMapper.toOutputs;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
+import static io.openaev.utils.TxCtxScopeUtils.requireOneTenantOfScope;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.api.expectations.dto.InjectExpectationOutput;
-import io.openaev.context.TenantContext;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
@@ -14,7 +15,9 @@ import io.openaev.rest.exercise.form.InjectExpectationUpdateFromUIInput;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.inject.form.InjectExpectationBulkUpdateInput;
 import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.InjectExpectationService;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.expectation.ExpectationVerdict;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -39,13 +42,14 @@ public class ExpectationApi extends RestBehavior {
       TENANT_PREFIX + "/injects/expectations";
 
   private final InjectExpectationService injectExpectationService;
+  private final PreviewFeatureService previewFeatureService;
 
   @Transactional(rollbackFor = Exception.class)
   @PutMapping({EXPECTATIONS_URI + "/{expectationId}", TENANT_EXPECTATIONS_URI + "/{expectationId}"})
   @AccessControl(actionPerformed = Action.WRITE, resourceType = ResourceType.SIMULATION)
   // TxCtx scopes the transaction so the collectors table (v2-activated) is visible.
   public InjectExpectationOutput updateInjectExpectation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String expectationId,
       @Valid @RequestBody final InjectExpectationUpdateFromUIInput input) {
     log.debug(
@@ -68,7 +72,7 @@ public class ExpectationApi extends RestBehavior {
   public InjectExpectationOutput deleteInjectExpectationResult(
       // Unused by the handler body; TenantScopeTransactionAspect reads it to set the tenant scope
       // for this transaction.
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String expectationId,
       @PathVariable @NotBlank final String sourceId) {
     return toOutput(
@@ -83,9 +87,9 @@ public class ExpectationApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   @Transactional
   public List<InjectExpectationOutput> getInjectExpectationsNotFilledAndNotExpired(
-      TxCtx ctx,
+      @RequireTenantSelector TxCtx ctx,
       @RequestParam(required = false, name = "expiration_time") final Integer expirationTime) {
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = requireOneTenantOfScope(ctx);
     if (expirationTime == null) {
       return toOutputs(
           Stream.of(
@@ -119,8 +123,8 @@ public class ExpectationApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   @Transactional
   public List<InjectExpectationOutput> getInjectExpectationsNotFilledForSource(
-      TxCtx ctx, @PathVariable String sourceId) {
-    String tenantId = TenantContext.getCurrentTenant();
+      @RequireTenantSelector TxCtx ctx, @PathVariable String sourceId) {
+    String tenantId = requireOneTenantOfScope(ctx);
     return toOutputs(
         Stream.concat(
                 injectExpectationService.manualExpectationsNotFill(tenantId, sourceId).stream(),
@@ -145,10 +149,10 @@ public class ExpectationApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   @Transactional
   public List<InjectExpectationOutput> getInjectExpectationsAssetsNotFilledAndNotExpiredForSource(
-      TxCtx ctx,
+      @RequireTenantSelector TxCtx ctx,
       @PathVariable String sourceId,
       @RequestParam(required = false, name = "expiration_time") final Integer expirationTime) {
-    String tenantId = TenantContext.getCurrentTenant();
+    String tenantId = requireOneTenantOfScope(ctx);
     if (expirationTime == null) {
       return toOutputs(
           Stream.concat(
@@ -178,8 +182,9 @@ public class ExpectationApi extends RestBehavior {
   })
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   @Transactional
-  public List<InjectExpectationOutput> getInjectPreventionExpectationsNotFilled(TxCtx ctx) {
-    String tenantId = TenantContext.getCurrentTenant();
+  public List<InjectExpectationOutput> getInjectPreventionExpectationsNotFilled(
+      @RequireTenantSelector TxCtx ctx) {
+    String tenantId = requireOneTenantOfScope(ctx);
     return toOutputs(
         injectExpectationService.preventionExpectationsNotFill(tenantId).stream().toList());
   }
@@ -195,8 +200,8 @@ public class ExpectationApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   @Transactional
   public List<InjectExpectationOutput> getInjectPreventionExpectationsNotFilledForSource(
-      TxCtx ctx, @PathVariable String sourceId) {
-    String tenantId = TenantContext.getCurrentTenant();
+      @RequireTenantSelector TxCtx ctx, @PathVariable String sourceId) {
+    String tenantId = requireOneTenantOfScope(ctx);
     List<InjectExpectationOutput> results =
         toOutputs(
             injectExpectationService.preventionExpectationsNotFill(tenantId, sourceId).stream()
@@ -215,8 +220,9 @@ public class ExpectationApi extends RestBehavior {
   })
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   @Transactional
-  public List<InjectExpectationOutput> getInjectDetectionExpectationsNotFilled(TxCtx ctx) {
-    String tenantId = TenantContext.getCurrentTenant();
+  public List<InjectExpectationOutput> getInjectDetectionExpectationsNotFilled(
+      @RequireTenantSelector TxCtx ctx) {
+    String tenantId = requireOneTenantOfScope(ctx);
     return toOutputs(
         injectExpectationService.detectionExpectationsNotFill(tenantId).stream().toList());
   }
@@ -232,8 +238,8 @@ public class ExpectationApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   @Transactional
   public List<InjectExpectationOutput> getInjectDetectionExpectationsNotFilledForSource(
-      TxCtx ctx, @PathVariable String sourceId) {
-    String tenantId = TenantContext.getCurrentTenant();
+      @RequireTenantSelector TxCtx ctx, @PathVariable String sourceId) {
+    String tenantId = requireOneTenantOfScope(ctx);
     List<InjectExpectationOutput> results =
         toOutputs(
             injectExpectationService.detectionExpectationsNotFill(tenantId, sourceId).stream()
@@ -244,6 +250,30 @@ public class ExpectationApi extends RestBehavior {
         tenantId,
         results.size());
     return results;
+  }
+
+  @Operation(
+      summary = "Get Logging Inject Expectations for a Specific Source",
+      description =
+          "Retrieves the Logging inject expectations (agent and agentless targets) not yet answered by"
+              + " a given source, with their signatures. Returns an empty list while the Logging"
+              + " expectation feature is disabled.")
+  @GetMapping({
+    INJECTS_EXPECTATIONS_URI + "/logging/{sourceId}",
+    TENANT_INJECTS_EXPECTATIONS_URI + "/logging/{sourceId}"
+  })
+  @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
+  @Transactional
+  public List<InjectExpectationOutput> getInjectLoggingExpectationsNotFilledForSource(
+      @RequireTenantSelector(refuseAmbiguousCaller = false) TxCtx ctx,
+      @PathVariable String sourceId) {
+    // An empty list, not an error, while the flag is off, whatever the scope: collectors poll this
+    // route unconditionally and must simply find nothing to answer.
+    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION)) {
+      return List.of();
+    }
+    String tenantId = requireOneTenantOfScope(ctx);
+    return toOutputs(injectExpectationService.loggingExpectationsNotFill(tenantId, sourceId));
   }
 
   @Operation(
@@ -260,8 +290,8 @@ public class ExpectationApi extends RestBehavior {
   // expected-security-platforms guard reads collectors natively, and without a scope the guard is
   // fail-closed empty, silently dropping every platform-restricted expectation (#7014).
   public List<InjectExpectationOutput> getAiDefenseExpectationsNotFilledForSource(
-      TxCtx ctx, @PathVariable String sourceId) {
-    String tenantId = TenantContext.getCurrentTenant();
+      @RequireTenantSelector TxCtx ctx, @PathVariable String sourceId) {
+    String tenantId = requireOneTenantOfScope(ctx);
     return toOutputs(injectExpectationService.aiDefenseExpectationsNotFill(tenantId, sourceId));
   }
 
@@ -276,10 +306,11 @@ public class ExpectationApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   // TxCtx scopes the transaction so the collectors table (v2-activated) is visible.
   public InjectExpectationOutput updateInjectExpectation(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String expectationId,
       @Valid @RequestBody @NotNull InjectExpectationUpdateFromCollectorInput input) {
-    return toOutput(injectExpectationService.updateInjectExpectation(expectationId, input));
+    return toOutput(
+        injectExpectationService.updateInjectExpectationFromCollector(expectationId, input));
   }
 
   @Operation(
@@ -290,7 +321,8 @@ public class ExpectationApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   // TxCtx scopes the transaction so the collectors table (v2-activated) is visible.
   public void updateInjectExpectation(
-      TxCtx ctx, @Valid @RequestBody @NotNull InjectExpectationBulkUpdateInput inputs) {
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @Valid @RequestBody @NotNull InjectExpectationBulkUpdateInput inputs) {
     injectExpectationService.bulkUpdateInjectExpectation(inputs.getInputs());
   }
 }

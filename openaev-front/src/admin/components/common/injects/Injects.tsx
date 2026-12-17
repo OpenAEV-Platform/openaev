@@ -1,7 +1,6 @@
 import { Checkbox, Chip } from '@filigran/design-system';
 import { HelpOutlineOutlined } from '@mui/icons-material';
 import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText } from '@mui/material';
-import * as R from 'ramda';
 import { type CSSProperties, type FunctionComponent, lazy, Suspense, type SyntheticEvent, useContext, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { makeStyles } from 'tss-react/mui';
@@ -27,6 +26,7 @@ import {
   type Inject,
   type InjectBulkUpdateOperation,
   type InjectExportFromSearchRequestInput,
+  type InjectInput,
   type InjectTestStatusOutput,
   type SearchPaginationInput,
   type Team,
@@ -207,13 +207,8 @@ const Injects: FunctionComponent<Props> = ({
         }
         let injectStatus;
         let injectTooltip = '';
-        // A revoked payload is skipped at execution and blocks the launch (F18).
-        const revoked = inject.inject_enabled && inject.inject_payload_revoked;
         if (!inject.inject_enabled) {
           injectStatus = t('Disabled');
-        } else if (revoked) {
-          injectStatus = t('Payload revoked');
-          injectTooltip = t('This inject is skipped and the scenario cannot launch until the revocation is lifted.');
         } else if (!inject.inject_ready) {
           injectStatus = t('Missing content');
           injectTooltip = inject.inject_healthchecks
@@ -233,7 +228,7 @@ const Injects: FunctionComponent<Props> = ({
           }}
           >
             <ItemBoolean
-              status={inject.inject_ready && !revoked ? inject.inject_enabled : false}
+              status={inject.inject_ready ? inject.inject_enabled : false}
               label={injectStatus}
               variant="inList"
               tooltip={injectTooltip}
@@ -324,7 +319,7 @@ const Injects: FunctionComponent<Props> = ({
     }
   };
 
-  const onUpdateInject = async (data: Inject) => {
+  const onUpdateInject = async (data: InjectInput) => {
     if (selectedInjectId) {
       await injectContext.onUpdateInject(selectedInjectId, data).then((result: {
         result: string;
@@ -371,17 +366,14 @@ const Injects: FunctionComponent<Props> = ({
     onToggleEntity,
     numberOfSelectedElements,
   } = useEntityToggle<InjectOutputType>('inject', injects, queryableHelpers.paginationHelpers.getTotalElements());
-  const onRowShiftClick = (currentIndex: number, currentEntity: { inject_id: string }, event: SyntheticEvent | null = null) => {
+  const onRowShiftClick = (currentIndex: number, currentEntity: InjectOutputType, event?: SyntheticEvent) => {
     if (event) {
       event.stopPropagation();
       event.preventDefault();
     }
-    if (selectedElements && !R.isEmpty(selectedElements)) {
+    if (Object.keys(selectedElements).length > 0) {
       // Find the indexes of the first and last selected entities
-      let firstIndex = R.findIndex(
-        (n: Inject) => n.inject_id === R.head(R.values(selectedElements)).inject_id,
-        injects,
-      );
+      let firstIndex = injects.findIndex((n: InjectOutputType) => n.inject_id === Object.values(selectedElements)[0].inject_id);
       if (currentIndex > firstIndex) {
         let entities: InjectOutputType[] = [];
         while (firstIndex <= currentIndex) {
@@ -389,11 +381,9 @@ const Injects: FunctionComponent<Props> = ({
 
           firstIndex++;
         }
-        const forcedRemove = R.values(selectedElements).filter(
-          (n: Inject) => !entities.map(o => o.inject_id).includes(n.inject_id),
+        const forcedRemove = Object.values(selectedElements).filter(
+          (n: InjectOutputType) => !entities.map(o => o.inject_id).includes(n.inject_id),
         );
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-expect-error
         return onToggleEntity(entities, event, forcedRemove);
       }
       let entities: InjectOutputType[] = [];
@@ -402,15 +392,11 @@ const Injects: FunctionComponent<Props> = ({
 
         firstIndex--;
       }
-      const forcedRemove = R.values(selectedElements).filter(
-        (n: Inject) => !entities.map(o => o.inject_id).includes(n.inject_id),
+      const forcedRemove = Object.values(selectedElements).filter(
+        (n: InjectOutputType) => !entities.map(o => o.inject_id).includes(n.inject_id),
       );
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-expect-error
       return onToggleEntity(entities, event, forcedRemove);
     }
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-expect-error
     return onToggleEntity(currentEntity, event);
   };
 
@@ -438,7 +424,7 @@ const Injects: FunctionComponent<Props> = ({
       operationsToPerform.push({
         operation: action.type.toLowerCase(),
         field: action.field,
-        values: R.uniq(action.values.map(n => n.value)),
+        values: [...new Set(action.values.map(n => n.value))],
       } as InjectBulkUpdateOperation); // Cast is necessary because typeof enum don't work with operation and fields
     }
     await injectContext.onBulkUpdateInject({
@@ -727,7 +713,6 @@ const Injects: FunctionComponent<Props> = ({
               open
               handleClose={() => setSelectedInjectId(null)}
               onUpdateInject={onUpdateInject}
-              onVersionChanged={() => setReloadInjectCount(prev => prev + 1)}
               massUpdateInject={massUpdateInject}
               injectId={selectedInjectId}
               injects={injects}

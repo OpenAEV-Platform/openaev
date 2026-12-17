@@ -7,7 +7,9 @@ import static io.openaev.rest.team.TeamQueryHelper.select;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
 import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 import static io.openaev.utils.pagination.SortUtilsCriteriaBuilder.toSortCriteriaBuilder;
+import static java.lang.Boolean.TRUE;
 
+import io.openaev.api.users.dto.UserMapper;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Team;
@@ -31,14 +33,21 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.function.TriFunction;
 import org.hibernate.Hibernate;
 import org.hibernate.TransientObjectException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -57,13 +66,10 @@ public class TeamService {
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final ScenarioTeamUserRepository scenarioTeamUserRepository;
   private final BulkDeleteExecutor bulkDeleteExecutor;
+  // Lazy: TeamContextRightService needs PermissionService, which reaches this service.
+  private final ObjectProvider<TeamContextRightService> teamContextRightServiceProvider;
 
-  /**
-   * Tenant ids a request may read teams from, taken from its resolved scope. Replaces the v1
-   * ambient tenant, which {@code TenantInterceptor} sets only on the tenant-prefixed route: off
-   * that route an ambient-keyed read saw the default tenant while the request scope was another
-   * tenant.
-   */
+  /** Tenant ids a request may read teams from, taken from its resolved scope. */
   public Set<String> readScope(@NotNull final TxCtx ctx) {
     return TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx);
   }
@@ -83,31 +89,63 @@ public class TeamService {
   }
 
   /**
-   * Loads a team in scope with its tags, for the endpoint that returns the raw entity. It is
-   * serialized open-in-view after the commit, when a lazy {@code tags} load fails closed to an
-   * empty array once {@code tags} is v2-active: the team edit form, filled from that response, then
-   * saved the empty list and erased the team's tags.
+   * Loads a team in scope with the collections its raw response serializes, see {@link
+   * #withResponseCollections}.
    */
-  public Team teamInScopeWithTags(@NotNull final TxCtx ctx, @NotNull final String teamId) {
-    Team team = teamInScope(ctx, teamId);
+  public Team teamInScopeWithCollections(@NotNull final TxCtx ctx, @NotNull final String teamId) {
+    return withResponseCollections(teamInScope(ctx, teamId));
+  }
+
+  /**
+   * Initializes the tags, players, simulations, scenarios, injects and communications of a team
+   * that an endpoint answers as a raw entity. The entity is serialized open-in-view after the
+   * commit, when a lazy load on a v2-active table reads nothing; initializing the collections in
+   * the transaction gives the response the team's tags, which the team edit form saves back, and
+   * the simulations and scenarios the team page counts.
+   *
+   * <p>Loading the players also loads the eager {@code groups} of each one, a table the scope
+   * reaches: read after the commit, those reads run with no scope and find nothing. The response
+   * carries only the players' ids and count; the groups load as one subselect, whose rows grow with
+   * the membership of those groups, not with the team.
+   *
+   * <p>The team's injects are the ones of its simulations and scenarios that target it: each
+   * inject's eager {@code teams} reads the isolated {@code teams} table, so loaded after the commit
+   * the team is no longer among its targets and its injects, their counts and communications come
+   * back empty. Reading them here loads those collections while the scope is set (one query per
+   * simulation or scenario for its injects, one subselect per eager collection of an inject, and
+   * the batch-fetched dependencies of the injects, which grow with their number in batches of the
+   * configured batch size); the response then finds them initialized.
+   */
+  public Team withResponseCollections(@NotNull final Team team) {
     Hibernate.initialize(team.getTags());
+    Hibernate.initialize(team.getUsers());
+    Hibernate.initialize(team.getExercises());
+    Hibernate.initialize(team.getScenarios());
+    team.getExercisesInjects();
+    team.getScenariosInjects();
     return team;
   }
 
   /**
-   * Loads the players of a team in scope with their tags and teams, for the endpoint that returns
-   * the raw users: {@code tags} and {@code teams} are both v2-active, so a lazy load at
-   * serialization time fails closed to an empty array. The player edit form is filled from that
-   * response, and an empty tag list erased the player's tags on save.
+   * Loads the players of a team in scope with their tags, teams and organizations, for the endpoint
+   * that returns the raw users: {@code tags}, {@code teams} and {@code organizations} are all
+   * v2-active, so a lazy load at serialization time fails closed to an empty array. The player edit
+   * form is filled from that response, and an empty tag list erased the player's tags on save. Each
+   * player is described in the tenant of the team: its organization, capabilities and flags are the
+   * ones it holds there.
    */
   public List<User> teamPlayersInScope(@NotNull final TxCtx ctx, @NotNull final String teamId) {
-    List<User> players = teamInScope(ctx, teamId).getUsers();
-    players.forEach(
-        player -> {
-          Hibernate.initialize(player.getTags());
-          Hibernate.initialize(player.getTeams());
-        });
-    return players;
+    Team team = teamInScope(ctx, teamId);
+    String teamTenantId = team.getTenant().getId();
+    return team.getUsers().stream()
+        .map(
+            player -> {
+              Hibernate.initialize(player.getTags());
+              Hibernate.initialize(player.getTeams());
+              player.loadOrganizations();
+              return UserMapper.toResponseView(player, teamTenantId);
+            })
+        .toList();
   }
 
   /**
@@ -167,11 +205,61 @@ public class TeamService {
     }
   }
 
+  /**
+   * Deletes a team of the request's scope and detaches it from its injects. A contextual team is
+   * deleted only by a caller who holds the update right on each simulation and scenario it belongs
+   * to, the rule {@link TeamContextRightService#requireUpdateRight} applies to a new team.
+   *
+   * @param caller the user who deletes the team
+   * @throws io.openaev.rest.exception.ForbiddenException when the team is contextual and the caller
+   *     lacks that right
+   * @throws ResourceInUseException when a dependency of the team blocks the delete
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void deleteTeam(
+      @NotNull final TxCtx ctx, @NotNull final User caller, @NotBlank final String teamId)
+      throws ResourceInUseException {
+    Team team = teamInScope(ctx, teamId);
+    if (TRUE.equals(team.getContextual())) {
+      teamContextRightServiceProvider
+          .getObject()
+          .requireUpdateRight(
+              team.getTenant().getId(), caller, team.getExercises(), team.getScenarios());
+    }
+    try {
+      deleteAllDetachingInjects(List.of(team));
+    } catch (InvalidDataAccessApiUsageException | TransientObjectException ex) {
+      throw new ResourceInUseException(
+          "Cannot delete this team because it is still in use. Please remove its dependencies first.",
+          ex);
+    }
+  }
+
   // injects_teams is owning on both the Team and the Inject side, and Inject.teams is EAGER:
   // without this detach, loaded inject collections still reference the team at flush time.
-  public void deleteAllDetachingInjects(@NotNull final Iterable<Team> teams) {
+  private void deleteAllDetachingInjects(@NotNull final Iterable<Team> teams) {
     teams.forEach(team -> team.getInjects().forEach(inject -> inject.getTeams().remove(team)));
     teamRepository.deleteAll(teams);
+  }
+
+  /** The teams among the given ids that belong to the given tenant. */
+  public List<Team> teams(@NotBlank final String tenantId, @NotNull final List<String> teamIds) {
+    return teamRepository.findAllByIdInTenant(teamIds, tenantId);
+  }
+
+  /** The member user ids of each given team; a team out of the caller's scope is absent. */
+  @Transactional(readOnly = true)
+  public Map<String, Set<String>> memberUserIdsByTeam(@NotNull final Collection<String> teamIds) {
+    Map<String, Set<String>> members = new HashMap<>();
+    if (teamIds.isEmpty()) {
+      return members;
+    }
+    for (Team team : getTeamsByIds(List.copyOf(teamIds))) {
+      Set<String> userIds = new HashSet<>();
+      team.getUsers().forEach(user -> userIds.add(user.getId()));
+      members.put(team.getId(), userIds);
+    }
+    return members;
   }
 
   /**
@@ -203,7 +291,8 @@ public class TeamService {
     newTeam.setDescription(teamToCopy.getDescription());
     newTeam.setTags(CopyObjectListUtils.copy(teamToCopy.getTags(), Tag.class));
     newTeam.setOrganization(teamToCopy.getOrganization());
-    newTeam.setUsers(CopyObjectListUtils.copy(teamToCopy.getUsers(), User.class));
+    // The copy references the saved users: their collections are never copied
+    newTeam.setUsers(new ArrayList<>(teamToCopy.getUsers()));
     newTeam.setContextual(teamToCopy.getContextual());
     return newTeam;
   }

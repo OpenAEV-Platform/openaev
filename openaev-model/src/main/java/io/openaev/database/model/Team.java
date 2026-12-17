@@ -30,11 +30,9 @@ import org.hibernate.annotations.UuidGenerator;
 @Getter
 @Entity
 @Table(name = "teams")
-// teams is fully on v2 (statement inspector + can_access_tenant). The v1 @Filter and
-// TenantBaseListener are gone and must not come back: the filter's thread-local predicate ANDs
-// with the inspector's and returns nothing off the tenant-prefixed route, and the listener would
-// silently re-attribute an unattributed write to the default tenant instead of failing. Reads are
-// scoped by the request scope, writes are attributed by TenantWriteScopeResolver.
+// teams is scoped by the statement inspector (can_access_tenant) from the request scope. An
+// unattributed write fails on the NOT NULL column; writes are attributed by
+// TenantWriteScopeResolver.
 @EntityListeners(ModelBaseListener.class)
 @NamedEntityGraphs({
   @NamedEntityGraph(name = "Team.tags", attributeNodes = @NamedAttributeNode("tags"))

@@ -12,10 +12,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -23,10 +29,11 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 /**
  * Write-attribution gate (G1), the write-side twin of {@link FailClosedGateExtension}.
  * Auto-registered for every test (JUnit extension autodetection), active only under {@code
- * -Dopenaev.writeattr.detector=on} - so normal CI is untouched and only an opt-in run pays the
- * cost. It records each test's wrong-tenant writes (via {@link WriteAttrDetectorListener}, wired
- * suite-wide by {@link WriteAttrDetectorContextCustomizerFactory}) and fails the test if a NEW one
- * originates from a production entry point.
+ * -Dopenaev.writeattr.detector=on}, which every API shard of the pull request CI passes
+ * (.github/actions/api-tests/action.yml); a local run without it pays nothing. It records each
+ * test's wrong-tenant writes (via {@link WriteAttrDetectorListener}, wired suite-wide by {@link
+ * WriteAttrDetectorContextCustomizerFactory}) and fails the test if a NEW one originates from a
+ * production entry point.
  *
  * <p>Waiving is a baseline diff, per-test so it is shard-safe. A signature is {@code table} + the
  * written tenant's relation to the scope + the outermost production entry frame. A write with no
@@ -37,10 +44,10 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  *
  * <p>Stale waivers are reported: a baseline line never produced across the run is printed with a
  * {@code [WRITEATTR-STALE]} marker at JVM shutdown, and the produced and not-produced counts are
- * written to {@value #WAIVER_REPORT_FILE} next to the surefire reports for the CI shadow summary.
- * The console marker reaches a single-JVM run's log only: in a sharded run, surefire no longer
- * relays the fork's stdout when the hook runs, so the file is the channel that reaches CI. Either
- * way a shard sees only its own classes, so a line stale in one shard may be produced in another.
+ * written to {@value #WAIVER_REPORT_FILE} next to the surefire reports. The console marker reaches
+ * a single-JVM run's log only: in a sharded run, surefire does not relay the fork's stdout when the
+ * hook runs, so the file is the channel a reader of the reports directory gets. Either way a shard
+ * sees only its own classes, so a line stale in one shard may be produced in another.
  *
  * <p>Three kinds of entry frame reach the key. A production frame captured when the write was asked
  * for, or read off the stack of a synchronous write. An {@code unattributed(<test>)} key for a
@@ -51,23 +58,19 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  */
 public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCallback {
 
-  private static final boolean ENABLED =
-      "on".equals(System.getProperty("openaev.writeattr.detector"));
+  /** The flag that arms this gate; every API shard of the pull request CI sets it to {@code on}. */
+  static final String DETECTOR_PROPERTY = "openaev.writeattr.detector";
+
+  private static final boolean ENABLED = "on".equals(System.getProperty(DETECTOR_PROPERTY));
   private static final String BASELINE_RESOURCE = "/writeattr-baseline.txt";
 
-  /** Per-JVM waiver report, read by the CI shadow summary next to the surefire reports. */
+  /** Per-JVM waiver report, written next to the surefire reports. */
   static final String WAIVER_REPORT_FILE = "writeattr-waivers.txt";
 
-  /**
-   * Opening line of the gate's failure message. The CI shadow summary ({@code
-   * .github/actions/api-tests/action.yml}) locates the block of offending signatures in the
-   * surefire report by grepping for this exact text; a wording change here without updating that
-   * script makes the summary print "No wrong-tenant production write" while the gate is failing.
-   * {@link WriteAttrSummaryMarkerTest} pins that the two stay in sync.
-   */
+  /** Opening line of the gate's failure message. */
   static final String FAILURE_MARKER = "Write-attribution: production code wrote";
 
-  /** Closing line of the failure message; the same script uses it as the block's end marker. */
+  /** Closing line of the failure message. */
   static final String ATTRIBUTE_MARKER = "Attribute the write";
 
   private static final Set<String> WAIVED = loadBaseline();
@@ -75,15 +78,10 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
   private static volatile List<String> lastKeyed = List.of();
   private static final AtomicBoolean STALE_HOOK_REGISTERED = new AtomicBoolean(false);
 
-  /** Per-JVM empty-scope report, read by the CI shadow summary next to the surefire reports. */
+  /** Per-JVM empty-scope report, written next to the surefire reports. */
   static final String EMPTY_SCOPE_REPORT_FILE = "writeattr-emptyscope.txt";
 
-  /**
-   * Header line of {@value #EMPTY_SCOPE_REPORT_FILE}. The shadow summary reads it back verbatim (it
-   * does not hardcode this text, only the file name), so a wording change here needs no matching
-   * change there; only the file name itself ({@link #EMPTY_SCOPE_REPORT_FILE}) is pinned, by {@link
-   * WriteAttrSummaryMarkerTest}.
-   */
+  /** Header line of {@value #EMPTY_SCOPE_REPORT_FILE}. */
   static final String EMPTY_SCOPE_HEADER = "write-attribution empty-scope violations";
 
   /**
@@ -95,12 +93,20 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
   private static final Set<String> EMPTY_SCOPE = ConcurrentHashMap.newKeySet();
 
   /**
-   * Per-JVM instrumentation-failure report, read by the CI shadow summary next to the surefire
-   * reports. A statement whose warning chain could not be read is a gap the detector cannot see
-   * through, not a passing signal.
+   * Per-JVM instrumentation-failure report, written next to the surefire reports. A trigger that
+   * failed to install, or a statement whose warning chain failed to read, is a gap the detector
+   * cannot see through, not a passing signal. The CI step fails the shard on a non-zero count,
+   * which also covers a failure recorded after the last test.
    */
   static final String INSTRUMENTATION_FAILURE_REPORT_FILE =
       "writeattr-instrumentation-failures.txt";
+
+  /** Opening line of the failure message of a test during which the detector went blind. */
+  static final String INSTRUMENTATION_FAILURE_MARKER =
+      "Write-attribution: the detector failed to observe every write";
+
+  /** How many instrumentation failures of this JVM a test has already failed on. */
+  private static final AtomicInteger INSTRUMENTATION_FAILURES_REPORTED = new AtomicInteger();
 
   public WriteAttrGateExtension() {
     if (ENABLED) {
@@ -125,19 +131,47 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
     lastKeyed = keyed(violations);
     lastKeyed.forEach(PRODUCED::add);
     recordEmptyScope(violations);
+    failOnFreshInstrumentationFailures();
     List<String> offending = offendingSignatures(violations);
     if (!offending.isEmpty()) {
       fail(
           FAILURE_MARKER
               + " a tenant_id outside the request or job scope "
               + "(a wrong-tenant write, or a null tenant on a strict table):\n  "
-              + String.join("\n  ", offending)
+              + describeOffendingWrites(violations, WAIVED)
               + "\n"
               + ATTRIBUTE_MARKER
               + " from the request's write scope (an HTTP TxCtx selector, or the "
               + "tenant-scoped primitive in background code). If it is intentional and safe, add the "
               + "signature to writeattr-baseline.txt with a reason.");
     }
+  }
+
+  /**
+   * Fails the test when an instrumentation failure is recorded between the close of the last test
+   * and the close of this one, context startup included. Each failure fails one test only.
+   */
+  private static void failOnFreshInstrumentationFailures() {
+    List<String> all = WriteAttrDetectorRecorder.instrumentationFailures();
+    List<String> fresh =
+        freshInstrumentationFailures(all, INSTRUMENTATION_FAILURES_REPORTED.getAndSet(all.size()));
+    if (!fresh.isEmpty()) {
+      fail(
+          INSTRUMENTATION_FAILURE_MARKER
+              + " (a gap, not a pass):\n  "
+              + String.join("\n  ", fresh)
+              + "\nThe report "
+              + INSTRUMENTATION_FAILURE_REPORT_FILE
+              + " lists every failure of this JVM.");
+    }
+  }
+
+  /**
+   * The failures recorded after the first {@code alreadyReported} ones. A list shorter than that (a
+   * test discarded its own deliberate failure) yields nothing.
+   */
+  static List<String> freshInstrumentationFailures(List<String> all, int alreadyReported) {
+    return all.size() <= alreadyReported ? List.of() : all.subList(alreadyReported, all.size());
   }
 
   /**
@@ -165,12 +199,32 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
    * method is called. See {@link #emptyScopeSignatures} for its own, separate channel.
    */
   private static List<String> keyed(Collection<Violation> violations) {
+    return keyedWrites(violations).map(WriteAttrGateExtension::signatureOf).distinct().toList();
+  }
+
+  /**
+   * The offending signatures of the failure message, each followed by the threads that made its
+   * writes, so a write from a scheduler, consumer or indexing thread shows as such.
+   */
+  static String describeOffendingWrites(Collection<Violation> violations, Set<String> waived) {
+    Map<String, Set<String>> threads = new LinkedHashMap<>();
+    keyedWrites(violations)
+        .filter(v -> !waived.contains(signatureOf(v)))
+        .forEach(
+            v -> threads.computeIfAbsent(signatureOf(v), s -> new TreeSet<>()).add(v.thread()));
+    return threads.entrySet().stream()
+        .map(e -> e.getKey() + "\n    on thread " + String.join(", ", e.getValue()))
+        .collect(Collectors.joining("\n  "));
+  }
+
+  private static Stream<Violation> keyedWrites(Collection<Violation> violations) {
     return violations.stream()
         .filter(v -> v.entryFrame() != null)
-        .filter(v -> !v.scope().isEmpty())
-        .map(v -> WriteAttrSignature.of(v.table(), v.relation(), v.entryFrame()))
-        .distinct()
-        .toList();
+        .filter(v -> !v.scope().isEmpty());
+  }
+
+  private static String signatureOf(Violation violation) {
+    return WriteAttrSignature.of(violation.table(), violation.relation(), violation.entryFrame());
   }
 
   /**
@@ -236,10 +290,9 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
 
   /**
    * Writes which baseline lines this JVM produced and which it did not next to the surefire
-   * reports, where the CI shadow summary reads. The console markers above never reach that summary:
-   * surefire keeps the fork's stdout out of its report files. Best effort, never throws; a shard
-   * sees only its own classes, so the summary states the count per shard, and a line is stale only
-   * when no shard produced it.
+   * reports. The console markers above do not reach those reports: surefire leaves the fork's
+   * stdout out of its report files. Best effort, never throws; a shard sees only its own classes,
+   * so the count is per shard, and a line is stale only when no shard produced it.
    */
   static void writeWaiverReport() {
     try {
@@ -279,9 +332,9 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
   }
 
   /**
-   * Writes the distinct empty-scope signatures this JVM recorded next to the surefire reports, for
-   * the CI shadow summary. Never a pass/fail signal: a shard sees only its own classes, so the
-   * count is per shard, same limit as {@link #writeWaiverReport()}. Best effort, never throws.
+   * Writes the distinct empty-scope signatures this JVM recorded next to the surefire reports.
+   * Never a pass/fail signal: a shard sees only its own classes, so the count is per shard, same
+   * limit as {@link #writeWaiverReport()}. Best effort, never throws.
    */
   static void writeEmptyScopeReport() {
     try {
@@ -313,10 +366,9 @@ public class WriteAttrGateExtension implements BeforeEachCallback, AfterEachCall
   }
 
   /**
-   * Writes the statements whose warning chain could not be read next to the surefire reports, for
-   * the CI shadow summary. Never a pass/fail signal on its own, same rule as {@link
-   * #writeEmptyScopeReport()}: a broken instrument must stay visible without turning the job red.
-   * Best effort, never throws.
+   * Writes the trigger installs and statements the detector failed to observe next to the surefire
+   * reports, for diagnosis. The CI step fails the shard when the count is not zero, and when the
+   * file is missing, since an armed JVM always writes it. Best effort, never throws.
    */
   static void writeInstrumentationFailureReport() {
     try {

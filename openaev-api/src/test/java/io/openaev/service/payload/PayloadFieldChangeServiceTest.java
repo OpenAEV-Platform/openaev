@@ -6,8 +6,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectorContractRepository;
+import io.openaev.database.repository.PayloadRepository;
 import io.openaev.rest.document.DocumentService;
-import io.openaev.service.FileService;
+import io.openaev.service.hash.CanonicalContent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -23,7 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class PayloadFieldChangeServiceTest {
 
-  @Mock private FileService fileService;
+  @Mock private PayloadRepository payloadRepository;
   @Mock private DocumentService documentService;
   @Mock private InjectorContractRepository injectorContractRepository;
 
@@ -32,7 +33,9 @@ class PayloadFieldChangeServiceTest {
 
   @BeforeEach
   void setUp() {
-    hashService = new PayloadContentHashService(fileService, documentService);
+    hashService =
+        new PayloadContentHashService(
+            new CanonicalContent(documentService), payloadRepository, injectorContractRepository);
     service = new PayloadFieldChangeService(hashService, injectorContractRepository);
   }
 

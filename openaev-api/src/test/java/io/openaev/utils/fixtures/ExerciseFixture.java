@@ -5,6 +5,7 @@ import static java.time.temporal.ChronoUnit.MINUTES;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Team;
+import io.openaev.database.model.Tenant;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -18,7 +19,7 @@ public class ExerciseFixture {
   }
 
   public static Exercise getExercise(List<Team> exerciseTeams) {
-    Exercise exercise = new Exercise();
+    Exercise exercise = newExercise();
     exercise.setName(EXERCISE_NAME);
     if (exerciseTeams != null) {
       exercise.setTeams(exerciseTeams);
@@ -30,7 +31,6 @@ public class ExerciseFixture {
     Exercise exercise = createDefaultExerciseWithDefaultName();
     exercise.setDescription("A default test exercise");
     exercise.setSubtitle("Default test exercise");
-    exercise.setFrom("default_exercise@mail.fr");
     exercise.setCategory("crisis-communication");
     return exercise;
   }
@@ -39,7 +39,6 @@ public class ExerciseFixture {
     Exercise exercise = createDefaultExerciseWithName("Crisis exercise");
     exercise.setDescription("A crisis exercise for my enterprise");
     exercise.setSubtitle("A crisis exercise");
-    exercise.setFrom("exercise@mail.fr");
     exercise.setCategory("crisis-communication");
     return exercise;
   }
@@ -52,7 +51,6 @@ public class ExerciseFixture {
     Exercise exercise = createDefaultExerciseWithName("Incident response exercise");
     exercise.setDescription("An incident response exercise for my enterprise");
     exercise.setSubtitle("An incident response exercise");
-    exercise.setFrom("exercise@mail.fr");
     exercise.setCategory("incident-response");
     exercise.setStatus(ExerciseStatus.SCHEDULED);
     exercise.setStart(startTime);
@@ -63,7 +61,6 @@ public class ExerciseFixture {
     Exercise exercise = createDefaultExerciseWithName("Draft incident response exercise");
     exercise.setDescription("An incident response exercise for my enterprise");
     exercise.setSubtitle("An incident response exercise");
-    exercise.setFrom("exercise@mail.fr");
     exercise.setCategory("attack-scenario");
     exercise.setMainFocus("incident-response");
     exercise.setStatus(ExerciseStatus.SCHEDULED);
@@ -79,7 +76,6 @@ public class ExerciseFixture {
     Exercise exercise = createDefaultExerciseWithName("Draft incident response exercise");
     exercise.setDescription("An incident response exercise for my enterprise");
     exercise.setSubtitle("An incident response exercise");
-    exercise.setFrom("exercise@mail.fr");
     exercise.setCategory("attack-scenario");
     exercise.setMainFocus("incident-response");
     exercise.setStatus(ExerciseStatus.RUNNING);
@@ -91,7 +87,6 @@ public class ExerciseFixture {
     Exercise exercise = createDefaultExerciseWithName("Draft incident response exercise");
     exercise.setDescription("An incident response exercise for my enterprise");
     exercise.setSubtitle("An incident response exercise");
-    exercise.setFrom("exercise@mail.fr");
     exercise.setCategory("attack-scenario");
     exercise.setMainFocus("incident-response");
     exercise.setStatus(ExerciseStatus.CANCELED);
@@ -107,7 +102,6 @@ public class ExerciseFixture {
     Exercise exercise = createDefaultExerciseWithName("Draft incident response exercise");
     exercise.setDescription("An incident response exercise for my enterprise");
     exercise.setSubtitle("An incident response exercise");
-    exercise.setFrom("exercise@mail.fr");
     exercise.setCategory("attack-scenario");
     exercise.setMainFocus("incident-response");
     exercise.setStatus(ExerciseStatus.FINISHED);
@@ -124,7 +118,6 @@ public class ExerciseFixture {
     exercise.setCurrentPause(startTime.minus(1, MINUTES));
     exercise.setDescription("An incident response exercise for my enterprise");
     exercise.setSubtitle("An incident response exercise");
-    exercise.setFrom("exercise@mail.fr");
     exercise.setCategory("attack-scenario");
     exercise.setMainFocus("incident-response");
     exercise.setStatus(ExerciseStatus.PAUSED);
@@ -138,8 +131,18 @@ public class ExerciseFixture {
 
   private static Exercise createDefaultExerciseWithName(String name) {
     String new_name = name == null ? "exercise-%s".formatted(UUID.randomUUID()) : name;
-    Exercise exercise = new Exercise();
+    Exercise exercise = newExercise();
     exercise.setName(new_name);
+    return exercise;
+  }
+
+  /**
+   * Stamps the default tenant: an unattributed simulation fails on the not-null tenant column. A
+   * test that needs another tenant sets it on the result.
+   */
+  private static Exercise newExercise() {
+    Exercise exercise = new Exercise();
+    exercise.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     return exercise;
   }
 }

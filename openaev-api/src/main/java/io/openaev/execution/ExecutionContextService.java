@@ -6,12 +6,12 @@ import io.openaev.api.url_access_token.UrlAccessTokenService;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Injection;
+import io.openaev.database.model.Scenario;
 import io.openaev.database.model.User;
 import io.openaev.database.model.Variable;
 import io.openaev.injector_contract.variables.contract.SimulationContract;
 import io.openaev.service.VariableService;
 import jakarta.annotation.Resource;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -49,9 +49,9 @@ public class ExecutionContextService {
               user,
               baseUrl + "/lessons/simulation/" + exerciseId + queryParams));
       executionContext.put(EXERCISE, SimulationContract.fromSimulation(injection.getExercise()));
-      fillDynamicSimulationVariable(executionContext, exerciseId);
+      fillDynamicSimulationVariable(executionContext, injection.getExercise());
     } else if (injection.getScenario() != null) {
-      fillDynamicScenarioVariable(executionContext, injection.getScenario().getId());
+      fillDynamicScenarioVariable(executionContext, injection.getScenario());
     }
 
     return executionContext;
@@ -61,7 +61,7 @@ public class ExecutionContextService {
       @NotNull final User user, Exercise exercise, String team) {
     ExecutionContext executionContext = new ExecutionContext(user, List.of(team));
     if (exercise != null) {
-      fillDynamicSimulationVariable(executionContext, exercise.getId());
+      fillDynamicSimulationVariable(executionContext, exercise);
     }
     return executionContext;
   }
@@ -69,14 +69,14 @@ public class ExecutionContextService {
   // -- PRIVATE --
 
   private void fillDynamicSimulationVariable(
-      @NotNull ExecutionContext executionContext, @NotBlank final String exerciseId) {
-    List<Variable> variables = this.variableService.variablesFromExercise(exerciseId);
+      @NotNull ExecutionContext executionContext, @NotNull final Exercise exercise) {
+    List<Variable> variables = this.variableService.variablesOfSimulation(exercise);
     variables.forEach((v) -> executionContext.put(v.getKey(), v.getValue()));
   }
 
   private void fillDynamicScenarioVariable(
-      @NotNull ExecutionContext executionContext, @NotBlank final String scenarioId) {
-    List<Variable> variables = this.variableService.variablesFromScenario(scenarioId);
+      @NotNull ExecutionContext executionContext, @NotNull final Scenario scenario) {
+    List<Variable> variables = this.variableService.variablesOfScenario(scenario);
     variables.forEach((v) -> executionContext.put(v.getKey(), v.getValue()));
   }
 }

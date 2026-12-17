@@ -43,10 +43,13 @@ import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.persistence.EntityManager;
 import java.sql.BatchUpdateException;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.javacrumbs.jsonunit.core.Option;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -134,6 +137,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("Updating attack pattern mappings succeeds")
       void updatingAttackPatternMappingsSucceeds() throws Exception {
         for (int i = 0; i < 3; ++i) {
@@ -160,6 +164,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName(
           "Updating attack pattern mappings with non-existing attack patterns fail with NOT FOUND")
       void updatingAttackPatternMappingsWithNonExistingAttackPatternsFailWithNotFound()
@@ -179,6 +184,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("Fetching by internal ID succeeds")
       void fetchByExternalIdSucceeds() throws Exception {
         InjectorContract ic = injectorContractComposer.generatedItems.getFirst();
@@ -201,6 +207,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Nested
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("When deleting an injector contract")
       class WhenDeletingAnInjectorContract {
 
@@ -244,6 +251,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("Updating contract succeeds")
       void updateContractSucceeds() throws Exception {
         VulnerabilityComposer.Composer vulnWrapper =
@@ -291,6 +299,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("Updating contract succeeds with external vuln IDs")
       void updateContractWithExtVulnIdsSucceeds() throws Exception {
         VulnerabilityComposer.Composer vulnWrapper =
@@ -344,6 +353,316 @@ public class InjectorContractApiTest extends IntegrationTest {
         assertThatJson(response)
             .node("injector_contract_vulnerabilities")
             .isEqualTo(mapper.writeValueAsString(List.of(otherVulnWrapper.get().getId())));
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+      @DisplayName("Updating contract links the vulnerabilities whatever the case of their ext IDs")
+      void updateContractWithExtVulnIdsInAnyCaseLinksOnlyTheMatchingVulnerabilities()
+          throws Exception {
+        // Arrange: ids stored in genuinely different cases, a vulnerability that must stay out,
+        // and the same id as a linked one in another tenant
+        Vulnerability storedUpperSentLower =
+            persistVulnerability("CVE-" + UUID.randomUUID().toString().toUpperCase());
+        Vulnerability storedLowerSentUpper =
+            persistVulnerability("cve-" + UUID.randomUUID().toString().toLowerCase());
+        Vulnerability storedLowerSentAsStored =
+            persistVulnerability("cve-" + UUID.randomUUID().toString().toLowerCase());
+        Vulnerability unrelated =
+            persistVulnerability(VulnerabilityFixture.getRandomExternalVulnerabilityId());
+        Tenant otherTenant = tenantHelper.createTenant("other-tenant-vulnerabilities");
+        Vulnerability sameIdInOtherTenant =
+            persistVulnerabilityInTenant(storedUpperSentLower.getExternalId(), otherTenant);
+        em.flush();
+        em.clear();
+
+        InjectorContractUpdateInput input = new InjectorContractUpdateInput();
+        input.setContent("{\"fields\":[], \"arbitrary_field\": \"test\"}");
+        input.setVulnerabilityExternalIds(
+            List.of(
+                storedUpperSentLower.getExternalId().toLowerCase(),
+                storedLowerSentUpper.getExternalId().toUpperCase(),
+                storedLowerSentAsStored.getExternalId()));
+
+        // Act
+        String response =
+            mvc.perform(
+                    put(INJECTOR_CONTRACT_URL
+                            + "/"
+                            + injectorContractComposer.generatedItems.getFirst().getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(input))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        // Assert: exactly the three matching vulnerabilities of the contract's tenant
+        assertThatJson(response)
+            .when(Option.IGNORING_ARRAY_ORDER)
+            .node("injector_contract_vulnerabilities")
+            .isEqualTo(
+                mapper.writeValueAsString(
+                    List.of(
+                        storedUpperSentLower.getId(),
+                        storedLowerSentUpper.getId(),
+                        storedLowerSentAsStored.getId())));
+        assertThat(response)
+            .doesNotContain(unrelated.getId())
+            .doesNotContain(sameIdInOtherTenant.getId());
+      }
+
+      private Vulnerability persistVulnerability(String externalId) {
+        return vulnerabilityComposer
+            .forVulnerability(VulnerabilityFixture.createVulnerabilityInput(externalId))
+            .persist()
+            .get();
+      }
+
+      private Vulnerability persistVulnerabilityInTenant(String externalId, Tenant tenant) {
+        Vulnerability vulnerability = VulnerabilityFixture.createVulnerabilityInput(externalId);
+        vulnerability.setTenant(tenant);
+        return vulnerabilityComposer.forVulnerability(vulnerability).persist().get();
+      }
+
+      @Nested
+      @DisplayName("When an injector sends the same update again")
+      class WhenAnInjectorSendsTheSameUpdateAgain {
+
+        private String contractId() {
+          return injectorContractComposer.generatedItems.getFirst().getId();
+        }
+
+        private InjectorContractUpdateInput update(String content, List<String> cveIds) {
+          InjectorContractUpdateInput input = new InjectorContractUpdateInput();
+          input.setLabels(Map.of("en", "Synced contract"));
+          input.setContent(content);
+          input.setVulnerabilityExternalIds(cveIds);
+          return input;
+        }
+
+        private void sendUpdate(InjectorContractUpdateInput input) throws Exception {
+          mvc.perform(
+                  put(INJECTOR_CONTRACT_URL + "/" + contractId())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(mapper.writeValueAsString(input))
+                      .with(csrf()))
+              .andExpect(status().isOk());
+          em.flush();
+          em.clear();
+        }
+
+        private InjectorContract reloadContract() {
+          return injectorContractRepository
+              .findByIdOrExternalId(contractId(), contractId())
+              .orElseThrow();
+        }
+
+        private Statistics contractStatistics() {
+          Statistics statistics =
+              em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+          statistics.setStatisticsEnabled(true);
+          statistics.clear();
+          return statistics;
+        }
+
+        private long contractUpdates(Statistics statistics) {
+          return statistics.getEntityStatistics(InjectorContract.class.getName()).getUpdateCount();
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given an unchanged update, should write nothing and keep the update date")
+        void given_unchangedUpdate_should_writeNothingAndKeepTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+          Statistics statistics = contractStatistics();
+
+          // -- ACT --
+          try {
+            sendUpdate(input);
+
+            // -- ASSERT --
+            assertThat(contractUpdates(statistics)).isZero();
+          } finally {
+            statistics.setStatisticsEnabled(false);
+          }
+          assertThat(reloadContract().getUpdatedAt()).isEqualTo(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName(
+            "Given an unchanged update with attack patterns, domains, CVEs and platforms, should"
+                + " write nothing")
+        void given_unchangedUpdateWithLinks_should_writeNothing() throws Exception {
+          // -- ARRANGE --
+          AttackPattern attackPattern =
+              attackPatternComposer
+                  .forAttackPattern(AttackPatternFixture.createDefaultAttackPattern())
+                  .persist()
+                  .get();
+          String cveId = VulnerabilityFixture.getRandomExternalVulnerabilityId();
+          persistVulnerability(cveId);
+          em.flush();
+          Set<Domain> domains =
+              domainComposer.forDomain(DomainFixture.getRandomDomain()).persist().getSet();
+          InjectorContractUpdateInput input =
+              update("{\"fields\":[{\"key\":\"target\"}]}", List.of(cveId));
+          input.setAttackPatternsIds(List.of(attackPattern.getId()));
+          input.setDomains(
+              domains.stream()
+                  .map(InjectorContractDomainDTO::fromDomain)
+                  .collect(Collectors.toSet()));
+          input.setPlatforms(new String[] {"Windows", "Linux"});
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+          Statistics statistics = contractStatistics();
+
+          // -- ACT --
+          try {
+            sendUpdate(input);
+
+            // -- ASSERT --
+            assertThat(contractUpdates(statistics)).isZero();
+            assertThat(statistics.getCollectionRecreateCount()).isZero();
+            assertThat(statistics.getCollectionRemoveCount()).isZero();
+            assertThat(statistics.getCollectionUpdateCount()).isZero();
+          } finally {
+            statistics.setStatisticsEnabled(false);
+          }
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getUpdatedAt()).isEqualTo(updatedAt);
+          assertThat(contract.getAttackPatterns()).hasSize(1);
+          assertThat(contract.getDomains()).hasSize(1);
+          assertThat(contract.getVulnerabilities()).hasSize(1);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given a changed label only, should write it and move the update date")
+        void given_changedLabelOnly_should_writeItAndMoveTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+
+          // -- ACT --
+          input.setLabels(Map.of("en", "Renamed contract"));
+          sendUpdate(input);
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getLabels()).containsEntry("en", "Renamed contract");
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given a new domain only, should link it and move the update date")
+        void given_newDomainOnly_should_linkItAndMoveTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          Set<Domain> domains =
+              domainComposer.forDomain(DomainFixture.getRandomDomain()).persist().getSet();
+          em.flush();
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+
+          // -- ACT --
+          input.setDomains(
+              domains.stream()
+                  .map(InjectorContractDomainDTO::fromDomain)
+                  .collect(Collectors.toSet()));
+          sendUpdate(input);
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getDomains())
+              .extracting(Domain::getId)
+              .containsExactlyElementsOf(domains.stream().map(Domain::getId).toList());
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given a changed content, should write it and move the update date")
+        void given_changedContent_should_writeItAndMoveTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          sendUpdate(update("{\"fields\":[]}", List.of()));
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+
+          // -- ACT --
+          sendUpdate(update("{\"fields\":[],\"changed\":true}", List.of()));
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getContent()).contains("changed");
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName("Given a new attack pattern only, should link it and move the update date")
+        void given_newAttackPatternOnly_should_linkItAndMoveTheUpdateDate() throws Exception {
+          // -- ARRANGE --
+          AttackPattern attackPattern =
+              attackPatternComposer
+                  .forAttackPattern(AttackPatternFixture.createDefaultAttackPattern())
+                  .persist()
+                  .get();
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of());
+          sendUpdate(input);
+          Instant updatedAt = reloadContract().getUpdatedAt();
+          em.clear();
+
+          // -- ACT --
+          input.setAttackPatternsIds(List.of(attackPattern.getId()));
+          sendUpdate(input);
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getAttackPatterns())
+              .extracting(AttackPattern::getId)
+              .containsExactly(attackPattern.getId());
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
+
+        @Test
+        @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+        @DisplayName(
+            "Given a CVE created after the first sync, should link it at the next same update")
+        void given_cveCreatedAfterTheFirstSync_should_linkItAtTheNextSameUpdate() throws Exception {
+          // -- ARRANGE --
+          String cveId = VulnerabilityFixture.getRandomExternalVulnerabilityId();
+          InjectorContractUpdateInput input = update("{\"fields\":[]}", List.of(cveId));
+          sendUpdate(input);
+          InjectorContract firstSync = reloadContract();
+          assertThat(firstSync.getVulnerabilities()).isEmpty();
+          Instant updatedAt = firstSync.getUpdatedAt();
+          em.clear();
+          Vulnerability cve = persistVulnerability(cveId);
+          em.flush();
+          em.clear();
+
+          // -- ACT --
+          sendUpdate(input);
+
+          // -- ASSERT --
+          InjectorContract contract = reloadContract();
+          assertThat(contract.getVulnerabilities())
+              .extracting(Vulnerability::getId)
+              .containsExactly(cve.getId());
+          assertThat(contract.getUpdatedAt()).isAfter(updatedAt);
+        }
       }
     }
 
@@ -855,6 +1174,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("Updating attack pattern mappings succeeds")
       void updatingAttackPatternMappingsSucceeds() throws Exception {
         for (int i = 0; i < 3; ++i) {
@@ -878,6 +1198,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName(
           "Updating attack pattern mappings with non-existing attack patterns fail with NOT FOUND")
       void updatingAttackPatternMappingsWithNonExistingAttackPatternsFailWithNotFound()
@@ -894,6 +1215,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("Fetching by External ID succeeds")
       void fetchByExternalIdSucceeds() throws Exception {
         InjectorContract ic = injectorContractComposer.generatedItems.getFirst();
@@ -914,6 +1236,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Nested
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("When deleting an injector contract")
       class WhenDeletingAnInjectorContract {
 
@@ -954,6 +1277,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
       @DisplayName("Updating contract succeeds")
       void updateContractSucceeds() throws Exception {
         VulnerabilityComposer.Composer vulnWrapper =
@@ -1207,6 +1531,7 @@ public class InjectorContractApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("With classic SearchPaginationInput, search returns expected items")
     void WithClassicSearchPaginationInput() throws Exception {
       SearchPaginationInput input =
@@ -1238,6 +1563,7 @@ public class InjectorContractApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
         "With SearchPaginationWithSerialisationOptionsInput and ignore content option is set,"
             + " search returns expected items with no content")
@@ -1272,6 +1598,7 @@ public class InjectorContractApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("Free-text search must not match the raw contract content JSON")
     void withTextSearch_should_notMatchRawContractContentJson() throws Exception {
       // Every real contract content embeds the built-in variable definitions ("user.email",
@@ -1316,6 +1643,164 @@ public class InjectorContractApiTest extends IntegrationTest {
       assertThat(returnedIds).contains(emailContract.getId());
       assertThat(returnedIds).doesNotContain(noiseContract.getId());
     }
+
+    @Nested
+    @DisplayName("Providing filter (injector_contract_providing)")
+    class ProvidingFilter {
+
+      private static final String TOKEN = "providingfilterprobe";
+
+      private InjectorContract nativePortContract;
+      private InjectorContract payloadPortContract;
+      private InjectorContract nativeReportContract;
+
+      @BeforeEach
+      void seed() throws Exception {
+        // A contract without payload declaring its outputs in its content, as a native injector
+        // (a network scanner) registers it.
+        nativePortContract =
+            InjectorContractFixture.createInjectorContract(
+                Map.of("en", TOKEN + " native scan"),
+                "{\"fields\": [], \"outputs\": [{\"type\": \"portscan\", \"field\": \"scan_results\","
+                    + " \"isMultiple\": true}, {\"type\": \"port\", \"field\": \"ports\","
+                    + " \"isMultiple\": true}]}");
+        injectorContractComposer
+            .forInjectorContract(nativePortContract)
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .persist();
+
+        // A payload-based contract whose output parser produces ports.
+        Payload command = PayloadFixture.createDefaultCommand();
+        command.setOutputParsers(
+            Set.of(
+                OutputParserFixture.getOutputParser(
+                    Set.of(
+                        OutputParserFixture.getContractOutputElement(
+                            ContractOutputType.Port,
+                            "(\\d+)",
+                            Set.of(OutputParserFixture.getDefaultRegexGroup()),
+                            false)))));
+        payloadPortContract =
+            InjectorContractFixture.createInjectorContract(
+                Map.of("en", TOKEN + " payload scan"), "{\"fields\": []}");
+        injectorContractComposer
+            .forInjectorContract(payloadPortContract)
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .withPayload(payloadComposer.forPayload(command))
+            .persist();
+
+        // A contract without payload whose content mentions ports, but declares no output.
+        nativeReportContract =
+            InjectorContractFixture.createInjectorContract(
+                Map.of("en", TOKEN + " native report"),
+                "{\"fields\": [], \"description\": \"export an open port report, import"
+                    + " port lists\"}");
+        injectorContractComposer
+            .forInjectorContract(nativeReportContract)
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .persist();
+        em.flush();
+        em.clear();
+      }
+
+      private SearchPaginationInput providingSearch(
+          Filters.FilterOperator operator, List<String> values) {
+        Filters.Filter filter = new Filters.Filter();
+        filter.setKey("injector_contract_providing");
+        filter.setMode(Filters.FilterMode.or);
+        filter.setOperator(operator);
+        filter.setValues(new ArrayList<>(values));
+        Filters.FilterGroup filterGroup = new Filters.FilterGroup();
+        filterGroup.setMode(Filters.FilterMode.and);
+        filterGroup.setFilters(new ArrayList<>(List.of(filter)));
+        return PaginationFixture.getDefault()
+            .size(100)
+            .textSearch(TOKEN)
+            .filterGroup(filterGroup)
+            .build();
+      }
+
+      private List<String> searchIds(SearchPaginationInput input) throws Exception {
+        String response =
+            mvc.perform(
+                    post(INJECTOR_CONTRACT_URL + "/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(input))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        List<String> ids = new ArrayList<>();
+        mapper
+            .readTree(response)
+            .get("content")
+            .forEach(node -> ids.add(node.get("injector_contract_id").asText()));
+        return ids;
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+      @DisplayName("eq matches native contracts by their declared outputs and payload contracts")
+      void eq_should_matchNativeAndPayloadContracts() throws Exception {
+        List<String> ids =
+            searchIds(providingSearch(Filters.FilterOperator.eq, List.of("port", "portscan")));
+
+        assertThat(ids).contains(nativePortContract.getId(), payloadPortContract.getId());
+        assertThat(ids).doesNotContain(nativeReportContract.getId());
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+      @DisplayName("eq port does not match a native contract that only mentions the word port")
+      void eqPort_should_notMatchContentMentioningPort() throws Exception {
+        List<String> ids = searchIds(providingSearch(Filters.FilterOperator.eq, List.of("port")));
+
+        assertThat(ids).contains(nativePortContract.getId(), payloadPortContract.getId());
+        assertThat(ids).doesNotContain(nativeReportContract.getId());
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+      @DisplayName("not_eq port excludes every contract providing ports")
+      void notEq_should_excludeProvidingContracts() throws Exception {
+        List<String> ids =
+            searchIds(providingSearch(Filters.FilterOperator.not_eq, List.of("port")));
+
+        assertThat(ids).contains(nativeReportContract.getId());
+        assertThat(ids).doesNotContain(nativePortContract.getId(), payloadPortContract.getId());
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+      @DisplayName("not_empty and empty split contracts on whether they provide any output")
+      void emptyAndNotEmpty_should_splitOnAnyOutput() throws Exception {
+        List<String> provides =
+            searchIds(providingSearch(Filters.FilterOperator.not_empty, List.of()));
+        List<String> providesNothing =
+            searchIds(providingSearch(Filters.FilterOperator.empty, List.of()));
+
+        assertThat(provides).contains(nativePortContract.getId(), payloadPortContract.getId());
+        assertThat(provides).doesNotContain(nativeReportContract.getId());
+        assertThat(providesNothing).contains(nativeReportContract.getId());
+        assertThat(providesNothing)
+            .doesNotContain(nativePortContract.getId(), payloadPortContract.getId());
+      }
+
+      @Test
+      @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+      @DisplayName("facet counts accept the providing filter")
+      void facetCounts_should_acceptProvidingFilter() throws Exception {
+        mvc.perform(
+                post(INJECTOR_CONTRACT_URL + "/facet-counts")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(
+                            providingSearch(Filters.FilterOperator.eq, List.of("port"))))
+                    .with(csrf()))
+            .andExpect(status().isOk());
+      }
+    }
   }
 
   @Nested
@@ -1333,6 +1818,17 @@ public class InjectorContractApiTest extends IntegrationTest {
     public UserComposer.Composer createTestUser(UserType userType, List<String> resourceIds) {
       return userTestHelper.createTestUser(
           UserTestHelper.UserType.valueOf(userType.name()), resourceIds);
+    }
+
+    /**
+     * Persists the test user and makes it a member of the default tenant, the tenant the static
+     * injector contracts below are created in: injectors_contracts is tenant-active, so a user with
+     * no tenant membership resolves no scope and sees nothing regardless of RBAC.
+     */
+    private User createAndPersistTestUser(UserType userType, List<String> resourceIds) {
+      User testUser = createTestUser(userType, resourceIds).persist().get();
+      tenantHelper.attachUserToTenant(testUser.getId(), Tenant.DEFAULT_TENANT_UUID);
+      return testUser;
     }
 
     private int preExistingContractsCount;
@@ -1409,7 +1905,7 @@ public class InjectorContractApiTest extends IntegrationTest {
         grantedResourceIds.add(injectorContractsCreated.get(i).getId());
       }
       // Create test user based on type
-      User testUser = createTestUser(userType, grantedResourceIds).persist().get();
+      User testUser = createAndPersistTestUser(userType, grantedResourceIds);
       Authentication auth = buildAuthenticationToken(testUser);
 
       // Perform the request with the test user context
@@ -1447,7 +1943,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       // Create test user based on type
-      User testUser = createTestUser(userType, grantedResourceIds).persist().get();
+      User testUser = createAndPersistTestUser(userType, grantedResourceIds);
 
       Authentication auth = buildAuthenticationToken(testUser);
 
@@ -1494,7 +1990,7 @@ public class InjectorContractApiTest extends IntegrationTest {
       }
 
       // Create test user based on type
-      User testUser = createTestUser(userType, grantedResourceIds).persist().get();
+      User testUser = createAndPersistTestUser(userType, grantedResourceIds);
 
       Authentication auth = buildAuthenticationToken(testUser);
 
@@ -1531,6 +2027,7 @@ public class InjectorContractApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
         "A contract with one attack pattern and several tags returns that attack pattern only once")
     void searchDoesNotDuplicateAttackPatternsWhenContractHasSeveralTags() throws Exception {
@@ -1580,6 +2077,7 @@ public class InjectorContractApiTest extends IntegrationTest {
   @DisplayName("When contracts are linked to security domains")
   class WhenContractsAreLinkedToDomains {
     @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName("It should aggregate counts correctly by domain category")
     void getDomainCountsReturnAggregation() throws Exception {
       domainRepository.deleteAll();

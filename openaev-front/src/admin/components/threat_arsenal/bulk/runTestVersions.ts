@@ -1,4 +1,4 @@
-import { fetchThreatArsenalVersions } from '../../../../actions/threat_arsenals/threatArsenal-version-actions';
+import { fetchThreatArsenalVersions } from '../../../../actions/threat_arsenals/threatArsenal-actions';
 import { generateFilterId } from '../../../../components/common/queryable/filter/FilterUtils';
 import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
 import { type InjectorContractSearchPaginationInput, type PayloadVersionOutput, type ThreatArsenalAction } from '../../../../utils/api-types';
@@ -9,17 +9,16 @@ import { type InjectorContractSearchPaginationInput, type PayloadVersionOutput, 
  * is never offered.
  */
 export const isRunnableVersion = (version: PayloadVersionOutput) => !!version.payload_action_id
-  && !!version.payload_installed
   && !version.payload_revoked
   && version.payload_approval_status === 'APPROVED';
 
-/** The installed versions a test could be asked to run, newest first (the API's order). */
+/** The versions a test could be asked to run, newest first (the API's order). */
 export const installedVersions = (versions: PayloadVersionOutput[]) => versions
-  .filter(version => version.payload_installed && version.payload_action_id);
+  .filter(version => version.payload_action_id);
 
 /** The row's own version can run as it is: no payload (nothing to approve) or an approved, live one. */
 export const rowRunsAsIs = (action: ThreatArsenalAction) => !action.action_payload
-  || (action.action_payload.payload_approval_status === 'APPROVED' && !action.action_payload.payload_revoked);
+  || action.action_payload.payload_approval_status === 'APPROVED';
 
 /** The action of one version: each version is its own action (injector contract). */
 export const actionOfVersion = (action: ThreatArsenalAction, version: PayloadVersionOutput): ThreatArsenalAction => ({
@@ -28,9 +27,6 @@ export const actionOfVersion = (action: ThreatArsenalAction, version: PayloadVer
   action_payload: action.action_payload && {
     ...action.action_payload,
     payload_id: version.payload_id,
-    payload_version: version.payload_version,
-    payload_status: version.payload_status,
-    payload_revoked: version.payload_revoked,
     payload_approval_status: version.payload_approval_status,
   },
 });

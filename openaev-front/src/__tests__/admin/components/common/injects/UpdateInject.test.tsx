@@ -16,19 +16,26 @@ vi.mock('../../../../../actions/Inject', () => ({ fetchInject: vi.fn(() => ({ ty
 
 vi.mock('../../../../../actions/injects/inject-action', () => ({ fetchDocumentsPayloadByInject: vi.fn(() => Promise.resolve([])) }));
 
-vi.mock('../../../../../store', () => ({ useHelper: vi.fn((selector: (helper: { getInject: () => unknown }) => unknown) => selector({ getInject: () => currentInject })) }));
+vi.mock('../../../../../store', () => ({
+  useHelper: vi.fn((selector: (helper: {
+    getInject: () => unknown;
+    getPlatformSettings: () => unknown;
+  }) => unknown) => selector({
+    getInject: () => currentInject,
+    getPlatformSettings: () => ({}),
+  })),
+}));
 
 vi.mock('../../../../../utils/hooks', () => ({ useAppDispatch: () => mockDispatch }));
 
 vi.mock('../../../../../utils/hooks/useDataLoader', async () => {
   const React = await import('react');
-  return {
-    default: (loader: () => Promise<void> | void) => {
-      React.useEffect(() => {
-        void loader();
-      }, []);
-    },
+  const useDataLoader = (loader: () => Promise<void> | void) => {
+    React.useEffect(() => {
+      void loader();
+    }, []);
   };
+  return { default: useDataLoader };
 });
 
 vi.mock('../../../../../components/i18n', async (importOriginal) => {

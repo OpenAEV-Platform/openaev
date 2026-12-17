@@ -2,8 +2,10 @@ import { IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/d
 import { RefreshOutlined } from '@mui/icons-material';
 import { Box, Typography } from '@mui/material';
 import { type FunctionComponent, useState } from 'react';
+import { generatePath } from 'react-router';
 
 import { useFormatter } from '../../../components/i18n';
+import { REPORTING_RENDER_ROUTE } from '../../../constants/BaseUrls';
 import { computeTenantBasename } from '../../../utils/url-helper';
 
 interface Props {
@@ -30,7 +32,7 @@ const ReportingPreviewTab: FunctionComponent<Props> = ({ reportingId, refreshTok
   // served under APP_BASE_PATH + a tenant segment: derive the absolute URL from
   // the router basename - a relative link from the current admin URL would not
   // resolve.
-  const renderUrl = `${computeTenantBasename()}/reporting/${reportingId}/render`;
+  const renderUrl = `${computeTenantBasename()}/${generatePath(REPORTING_RENDER_ROUTE, { reportingId })}`;
 
   return (
     <Box sx={{

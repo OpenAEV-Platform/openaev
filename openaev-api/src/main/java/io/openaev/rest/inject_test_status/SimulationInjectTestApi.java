@@ -1,6 +1,7 @@
 package io.openaev.rest.inject_test_status;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
+import static io.openaev.database.specification.InjectSpecification.fromSimulation;
 import static io.openaev.database.specification.InjectSpecification.testable;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
@@ -18,6 +19,8 @@ import io.openaev.rest.inject.form.InjectBulkProcessingInput;
 import io.openaev.rest.inject.output.InjectTestStatusOutput;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.InjectTestStatusService;
+import io.openaev.service.UserService;
+import io.openaev.utils.mapper.InjectStatusMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -36,6 +39,8 @@ public class SimulationInjectTestApi extends RestBehavior {
 
   private final InjectTestStatusService injectTestStatusService;
   private final InjectService injectService;
+  private final UserService userService;
+  private final InjectStatusMapper injectStatusMapper;
 
   /**
    * @deprecated since 1.16.0, forRemoval = true
@@ -91,7 +96,7 @@ public class SimulationInjectTestApi extends RestBehavior {
       @PathVariable @NotBlank String simulationId,
       @PathVariable @NotBlank String injectId)
       throws Exception {
-    return injectTestStatusService.testInject(injectId);
+    return injectTestStatusService.testInjectOfSimulation(simulationId, injectId);
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -99,13 +104,13 @@ public class SimulationInjectTestApi extends RestBehavior {
     EXERCISE_URI + "/injects/test/{testId}",
     TENANT_EXERCISE_URI + "/injects/test/{testId}"
   })
-  @AccessControl(
-      actionPerformed = Action.SEARCH,
-      resourceType =
-          ResourceType.SIMULATION) // fixme : should use action search on resourceType simulation
+  // The route names no simulation: the service checks the read right on the simulation of the test.
+  @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.SIMULATION)
   public InjectTestStatusOutput findInjectTestStatus(
       TxCtx ctx, @PathVariable @NotBlank String testId) {
-    return injectTestStatusService.findInjectTestStatusById(testId);
+    return injectStatusMapper.toInjectTestStatusOutput(
+        injectTestStatusService.findInjectTestStatusOfSimulation(
+            ctx, userService.currentUser(), testId));
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -119,7 +124,7 @@ public class SimulationInjectTestApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   public void deleteInjectTest(
       TxCtx ctx, @PathVariable @NotBlank String simulationId, @PathVariable String testId) {
-    injectTestStatusService.deleteInjectTest(testId);
+    injectTestStatusService.deleteInjectTestOfSimulation(simulationId, testId);
   }
 
   @Operation(
@@ -136,8 +141,8 @@ public class SimulationInjectTestApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   @LogExecutionTime
   public List<InjectTestStatusOutput> bulkTestInject(
-      // The TxCtx parameter is not used directly; it signals the transaction aspect to set the
-      // tenant scope (bulkTestInjects reads Inject#getInjector()/getFirstInjector() per inject).
+      // The TxCtx parameter sets the tenant scope (bulkTestInjects reads Inject#getInjector()/
+      // getFirstInjector() per inject) and the tenant of the bulk operation it reports.
       TxCtx ctx,
       @PathVariable @NotBlank String simulationId,
       @RequestBody @Valid final InjectBulkProcessingInput input) {
@@ -155,10 +160,13 @@ public class SimulationInjectTestApi extends RestBehavior {
 
     // Specification building
     Specification<Inject> filterSpecifications =
-        this.injectService.getInjectSpecification(input, Grant.GRANT_TYPE.PLANNER).and(testable());
+        this.injectService
+            .getInjectSpecification(ctx, input, Grant.GRANT_TYPE.PLANNER)
+            .and(fromSimulation(simulationId))
+            .and(testable());
 
     // Services calls
     // Bulk test
-    return injectTestStatusService.bulkTestInjects(filterSpecifications);
+    return injectTestStatusService.bulkTestInjects(ctx, filterSpecifications);
   }
 }

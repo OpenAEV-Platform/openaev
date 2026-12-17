@@ -113,7 +113,10 @@ public enum PrimitiveType {
   VulnerabilityName("vulnerability_name"),
 
   @JsonProperty("vulnerability_status")
-  VulnerabilityStatus("vulnerability_status");
+  VulnerabilityStatus("vulnerability_status"),
+
+  @JsonProperty("weakness_name")
+  WeaknessName("weakness_name");
 
   public final String label;
 

@@ -1,6 +1,5 @@
 import { LabelOutlined } from '@mui/icons-material';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
-import * as R from 'ramda';
 import { Component } from 'react';
 import { connect } from 'react-redux';
 import { withStyles } from 'tss-react/mui';
@@ -48,14 +47,14 @@ class TagFieldComponent extends Component {
     this.props.addTag(data).then((result) => {
       if (result.result) {
         const newTag = result.entities.tags[result.result];
-        const tags = R.append(
+        const tags = [
+          ...(values[name] || []),
           {
             id: newTag.tag_id,
             label: newTag.tag_name,
             color: validHexColor(newTag.tag_color),
           },
-          values[name],
-        );
+        ];
         setFieldValue(name, tags);
         return this.handleCloseTagCreation();
       }
@@ -75,13 +74,12 @@ class TagFieldComponent extends Component {
       placeholder,
       disabled,
     } = this.props;
-    const tagsOptions = R.map(
+    const tagsOptions = tags.map(
       n => ({
         id: n.tag_id,
         label: n.tag_name,
         color: validHexColor(n.tag_color),
       }),
-      tags,
     );
 
     return (
@@ -133,10 +131,6 @@ const select = (state) => {
   return { tags: helper.getTags().toJS() };
 };
 
-const TagField = R.compose(
-  connect(select, { addTag }),
-  inject18n,
-  Component => withStyles(Component, styles),
-)(TagFieldComponent);
+const TagField = connect(select, { addTag })(inject18n(withStyles(TagFieldComponent, styles)));
 
 export default TagField;

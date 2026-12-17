@@ -16,7 +16,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -32,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
  * endpoint.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=assets")
 @WithMockUser(isAdmin = true)
 @DisplayName("the eager Agent.asset association follows the tenant scope")
 class AgentAssetAssociationTenantScopeTest extends IntegrationTest {
@@ -73,8 +71,7 @@ class AgentAssetAssociationTenantScopeTest extends IntegrationTest {
     // assets on the way in; with no scope the inspector makes that side return nothing and the
     // agent row goes with it.
     //
-    // The v1 @Filter on Agent is not what does this: TenantContext holds the same value in
-    // scopedLoadResolvesTheAsset above, and that one finds the agent. The difference is the v2
+    // The difference with scopedLoadResolvesTheAsset above, which finds the agent, is the v2
     // scope alone.
     //
     // This matters more than a null association would. A caller reading agents outside a scope does

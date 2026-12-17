@@ -4,7 +4,6 @@ import static io.openaev.context.TxCtx.forTenant;
 import static io.openaev.database.specification.ExerciseSpecification.recurringInstanceNotStarted;
 
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Scenario;
@@ -15,7 +14,6 @@ import io.openaev.service.ScenarioToExerciseService;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioRecurrenceService;
 import io.openaev.service.scenario.ScenarioService;
-import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -25,17 +23,16 @@ import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.hibernate.Session;
 import org.quartz.DisallowConcurrentExecution;
 import org.quartz.Job;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 @DisallowConcurrentExecution
-@Slf4j
 public class ScenarioExecutionJob implements Job {
 
   private final ScenarioService scenarioService;
@@ -43,7 +40,6 @@ public class ScenarioExecutionJob implements Job {
   private final ExerciseRepository exerciseRepository;
   private final ScenarioToExerciseService scenarioToExerciseService;
   private final WorkflowService workflowService;
-  private final EntityManager entityManager;
   private final TenantScopedTransaction tenantTx;
   private final TenantRepository tenantRepository;
 
@@ -64,7 +60,6 @@ public class ScenarioExecutionJob implements Job {
     executeInTenant(
         tenantId,
         () -> {
-          enableV1TenantFilter(tenantId);
           // Find each scenario with cron where now is between start and end date
           List<Scenario> scenarios = this.scenarioService.recurringScenarios(now);
           // Filter on valid cron scenario -> Start date on cron is in 1 minute
@@ -123,36 +118,23 @@ public class ScenarioExecutionJob implements Job {
     }
   }
 
+  /**
+   * Runs one step of the pass in its tenant's transaction. A failure rolls that step back, is
+   * logged, and ends there: the job raises nothing, and the other steps of this tenant and the
+   * other tenants run all the same.
+   */
   private void executeInTenant(@NotNull final String tenantId, @NotNull final Runnable work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
     try {
       tenantTx.execute(forTenant(tenantId), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
+    } catch (RuntimeException e) {
+      log.error("Scheduled scenario pass failed for tenant {}: {}", tenantId, e.getMessage(), e);
     }
-  }
-
-  private void enableV1TenantFilter(String tenantId) {
-    // MT v1 compatibility: the tenant filter must be active for now
-    // we ust enable the filter here for lack of the @Transactional aspect
-    // (forbidden by usage of the TenantScopedTransaction)
-    entityManager
-        .unwrap(Session.class)
-        .enableFilter("tenantFilter")
-        .setParameter("tenantId", tenantId);
   }
 
   private void cleanOutdatedRecurringScenario(String tenantId) {
     executeInTenant(
         tenantId,
         () -> {
-          enableV1TenantFilter(tenantId);
           // Find each scenario with cron is outdated:
           List<Scenario> scenarios =
               this.scenarioService.potentialOutdatedRecurringScenario(Instant.now());

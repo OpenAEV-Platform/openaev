@@ -15,10 +15,13 @@ import io.openaev.config.TenantFilteringException;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.ee.EnterpriseEditionException;
+import io.openaev.exception.ActionRefusedException;
+import io.openaev.exception.UnknownEngineFieldException;
 import io.openaev.ratelimit.aop.RateLimitAspect;
 import io.openaev.ratelimit.exception.RateLimitedException;
 import io.openaev.rest.exception.*;
 import io.openaev.security.error.AuthenticationError;
+import io.openaev.service.exception.TooManyStreamsException;
 import io.openaev.stix.parsing.ParsingException;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -43,11 +46,13 @@ import org.springframework.core.MethodParameter;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.validation.method.ParameterValidationResult;
@@ -102,6 +107,8 @@ public class RestBehavior {
   }
 
   // -- 400 BAD_REQUEST --
+
+  private static final String TENANT_ACCESS_DENIED = "TENANT_ACCESS_DENIED";
 
   private static final int MAX_REJECTED_VALUE_LENGTH = 100;
   private static final int MAX_UNREADABLE_DETAIL_LENGTH = 300;
@@ -388,10 +395,21 @@ public class RestBehavior {
   @ResponseStatus(code = HttpStatus.TOO_MANY_REQUESTS)
   @ExceptionHandler(RateLimitedException.class)
   public ResponseEntity<Object> handleRateLimitingException(RateLimitedException ex) {
+    String reset = String.valueOf(ex.getReset());
     return ResponseEntity.of(ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS))
         .header("RateLimit-Limit", String.valueOf(ex.getQuota()))
         .header("RateLimit-Remaining", String.valueOf(ex.getRemaining()))
-        .header("RateLimit-Reset", String.valueOf(ex.getReset()))
+        .header("RateLimit-Reset", reset)
+        .header(HttpHeaders.RETRY_AFTER, reset)
+        .build();
+  }
+
+  // No body: the client asks for text/event-stream, which no body type of this answer matches.
+  @ExceptionHandler(TooManyStreamsException.class)
+  public ResponseEntity<Void> handleTooManyStreamsException(TooManyStreamsException ex) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .header(
+            HttpHeaders.RETRY_AFTER, String.valueOf(TooManyStreamsException.RETRY_AFTER_SECONDS))
         .build();
   }
 
@@ -444,12 +462,8 @@ public class RestBehavior {
     ViolationErrorBag bag = new ViolationErrorBag();
     bag.setType(ex.getClass().getSimpleName());
     bag.setMessage(ex.getMessage());
-
-    if (ex.getCause() instanceof Exception) {
-      bag.setError(ex.getCause().getMessage());
-    } else {
-      bag.setError("Resource still linked to other components.");
-    }
+    bag.setError("Resource still linked to other components.");
+    logDataLayerRefusal(bag, ex);
     return bag;
   }
 
@@ -458,6 +472,18 @@ public class RestBehavior {
     ErrorMessage message = new ErrorMessage(ex.getMessage());
     log.warn(String.format("FileTooBigException: %s", ex.getMessage()), ex);
     return new ResponseEntity<>(message, HttpStatus.BAD_REQUEST);
+  }
+
+  // Matched on the cause too: Spring Data and JPA wrap the timeout in their own exceptions.
+  @ExceptionHandler({
+    TransactionTimedOutException.class,
+    org.hibernate.TransactionException.class,
+    org.hibernate.QueryTimeoutException.class
+  })
+  public ResponseEntity<ErrorMessage> handleTransactionTimeout(Exception ex) {
+    log.error("Transaction stopped on {} {}: {}", requestMethod(), requestUri(), ex.getMessage());
+    return new ResponseEntity<>(
+        new ErrorMessage("The request took too long and was stopped."), HttpStatus.GATEWAY_TIMEOUT);
   }
 
   @ExceptionHandler(AlreadyExistingException.class)
@@ -509,6 +535,29 @@ public class RestBehavior {
     return new ResponseEntity<>(message, HttpStatus.BAD_REQUEST);
   }
 
+  // Spring also matches this handler when the exception arrives wrapped in another one.
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  @ExceptionHandler(ActionRefusedException.class)
+  public ResponseEntity<ErrorMessage> handleActionRefusedException(ActionRefusedException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.BAD_REQUEST);
+  }
+
+  @ExceptionHandler(UnknownEngineFieldException.class)
+  public ResponseEntity<ErrorMessage> handleUnknownEngineFieldException(
+      UnknownEngineFieldException ex) {
+    log.debug("UnknownEngineFieldException: {}", ex.getMessage(), ex);
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.BAD_REQUEST);
+  }
+
+  // A credential resolution refused with one of the error codes,
+  // so the injector can report it in the inject execution trace.
+  @ExceptionHandler(CredentialResolutionException.class)
+  public ResponseEntity<ErrorMessage> handleCredentialResolutionException(
+      CredentialResolutionException ex) {
+    return new ResponseEntity<>(
+        new ErrorMessage(ex.getErrorCode().name()), ex.getErrorCode().getStatus());
+  }
+
   // A chaining lifecycle operation refused by product decision (e.g. pausing a chained
   // simulation): a client error, not a platform failure, so it must carry its business message
   // with a 400 instead of the 500 the checked ChainingException produced. ChainingException itself
@@ -528,7 +577,37 @@ public class RestBehavior {
   public ResponseEntity<ErrorMessage> handleTenantSelectorRequiredException(
       TenantSelectorRequiredException ex) {
     return new ResponseEntity<>(
-        new ErrorMessage("TENANT_SELECTOR_REQUIRED"), HttpStatus.BAD_REQUEST);
+        new ErrorMessage(TenantSelectorRequiredException.CODE), HttpStatus.BAD_REQUEST);
+  }
+
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  @ExceptionHandler(TenantSingleScopeRequiredException.class)
+  public ResponseEntity<ErrorMessage> handleTenantSingleScopeRequiredException(
+      TenantSingleScopeRequiredException ex) {
+    log.debug("TenantSingleScopeRequiredException: {}", ex.getMessage(), ex);
+    return new ResponseEntity<>(
+        new ErrorMessage(TenantSingleScopeRequiredException.CODE), HttpStatus.BAD_REQUEST);
+  }
+
+  // A client that accepts plain text only (the agent install script) cannot read the JSON body of
+  // the two handlers above: it gets the same status with the code as its body.
+  @ExceptionHandler(
+      value = {TenantSelectorRequiredException.class, TenantSingleScopeRequiredException.class},
+      produces = MediaType.TEXT_PLAIN_VALUE)
+  public ResponseEntity<String> handleTenantSelectionAsPlainText(RuntimeException ex) {
+    String code =
+        ex instanceof TenantSingleScopeRequiredException
+            ? TenantSingleScopeRequiredException.CODE
+            : TenantSelectorRequiredException.CODE;
+    return ResponseEntity.badRequest().contentType(MediaType.TEXT_PLAIN).body(code);
+  }
+
+  @ResponseStatus(HttpStatus.BAD_REQUEST)
+  @ExceptionHandler(TenantMembershipRequiredException.class)
+  public ResponseEntity<ErrorMessage> handleTenantMembershipRequiredException(
+      TenantMembershipRequiredException ex) {
+    return new ResponseEntity<>(
+        new ErrorMessage(TenantMembershipRequiredException.CODE), HttpStatus.BAD_REQUEST);
   }
 
   @ResponseStatus(HttpStatus.BAD_REQUEST)
@@ -599,13 +678,55 @@ public class RestBehavior {
       })
   public ResponseEntity<ErrorMessage> handleTenantAccessDeniedException(
       TenantAccessDeniedException ex) {
+    logTenantAccessDenied(ex);
+    return new ResponseEntity<>(new ErrorMessage(TENANT_ACCESS_DENIED), HttpStatus.FORBIDDEN);
+  }
+
+  // Same refusal for a client that accepts plain text only (the agent install script).
+  @ExceptionHandler(
+      value = TenantAccessDeniedException.class,
+      produces = MediaType.TEXT_PLAIN_VALUE)
+  public ResponseEntity<String> handleTenantAccessDeniedAsPlainText(
+      TenantAccessDeniedException ex) {
+    logTenantAccessDenied(ex);
+    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+        .contentType(MediaType.TEXT_PLAIN)
+        .body(TENANT_ACCESS_DENIED);
+  }
+
+  private void logTenantAccessDenied(TenantAccessDeniedException ex) {
     log.warn(
         "TENANT_ACCESS_DENIED: {} (user={}, {} {})",
         ex.getMessage(),
         currentUser().getId(),
         requestMethod(),
         requestUri());
-    return new ResponseEntity<>(new ErrorMessage("TENANT_ACCESS_DENIED"), HttpStatus.FORBIDDEN);
+  }
+
+  @ResponseStatus(HttpStatus.FORBIDDEN)
+  @ExceptionHandler(TenantScopeForbiddenException.class)
+  public ResponseEntity<ErrorMessage> handleTenantScopeForbiddenException(
+      TenantScopeForbiddenException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getReason()), HttpStatus.FORBIDDEN);
+  }
+
+  // Same refusal for a client that accepts plain text only (the agent install script).
+  @ExceptionHandler(
+      value = TenantScopeForbiddenException.class,
+      produces = MediaType.TEXT_PLAIN_VALUE)
+  public ResponseEntity<String> handleTenantScopeForbiddenAsPlainText(
+      TenantScopeForbiddenException ex) {
+    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+        .contentType(MediaType.TEXT_PLAIN)
+        .body(ex.getReason());
+  }
+
+  // The code the client translates: the default 403 body drops the message of a ForbiddenException.
+  @ResponseStatus(HttpStatus.FORBIDDEN)
+  @ExceptionHandler(MarkingAboveClearanceException.class)
+  public ResponseEntity<ErrorMessage> handleMarkingAboveClearanceException(
+      MarkingAboveClearanceException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.FORBIDDEN);
   }
 
   // -- 500 INTERNAL_SERVER_ERROR --
@@ -691,21 +812,25 @@ public class RestBehavior {
   public ViolationErrorBag handleIntegrityException(Exception e) {
     ViolationErrorBag errorBag = new ViolationErrorBag();
     if (e instanceof DataIntegrityViolationException) {
-      errorBag.setType(DataIntegrityViolationException.class.getSimpleName());
-      if (e.getCause() instanceof ConstraintViolationException violationException) {
-        errorBag.setType(ConstraintViolationException.class.getSimpleName());
-        errorBag.setMessage("Error applying constraint " + violationException.getConstraintName());
-        errorBag.setError(violationException.getMessage());
-      } else {
-        errorBag.setMessage("Database integrity violation");
-        errorBag.setError(e.getMessage());
-      }
+      errorBag.setType(
+          e.getCause() instanceof ConstraintViolationException
+              ? ConstraintViolationException.class.getSimpleName()
+              : DataIntegrityViolationException.class.getSimpleName());
+      errorBag.setMessage("Database integrity violation");
+      errorBag.setError("The request conflicts with stored data.");
     } else if (e instanceof LockAcquisitionException) {
       errorBag.setType(LockAcquisitionException.class.getSimpleName());
       errorBag.setMessage("Resource is locked");
-      errorBag.setError(e.getMessage());
+      errorBag.setError("Another request holds this resource.");
     }
+    logDataLayerRefusal(errorBag, e);
     return errorBag;
+  }
+
+  // The statement, the values and the lock key of the exception go to the debug log only.
+  private static void logDataLayerRefusal(ViolationErrorBag bag, Exception ex) {
+    log.warn("{} on {} {}", bag.getType(), requestMethod(), requestUri());
+    log.debug("{} on {} {}", bag.getType(), requestMethod(), requestUri(), ex);
   }
 
   @ExceptionHandler(ConflictException.class)
@@ -850,13 +975,16 @@ public class RestBehavior {
   }
 
   /**
-   * Hydrates, inside the scoped transaction, the lazy {@code user_teams} collection every endpoint
-   * returning a raw {@link User} serializes. The collection is loaded after the controller returns,
-   * through open-in-view, where the tenant scope is already gone: a lazy load at that point runs
-   * unscoped and fails closed, so the array comes back empty although the memberships exist.
+   * Hydrates, inside the scoped transaction, the lazy {@code user_teams}, {@code user_tags} and
+   * {@code user_organization} associations every endpoint returning a raw {@link User} serializes.
+   * They are loaded after the controller returns, through open-in-view, where the tenant scope is
+   * already gone: a lazy load at that point runs unscoped and fails closed, so the array comes back
+   * empty although the memberships exist.
    */
   protected static User hydrateUserForResponse(User user) {
     Hibernate.initialize(user.getTeams());
+    Hibernate.initialize(user.getTags());
+    user.loadOrganizations();
     return user;
   }
 }

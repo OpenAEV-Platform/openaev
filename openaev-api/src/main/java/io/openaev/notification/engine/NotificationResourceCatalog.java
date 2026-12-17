@@ -1,12 +1,13 @@
 package io.openaev.notification.engine;
 
 import io.openaev.database.model.*;
+import io.openaev.database.model.catalog.CatalogRelease;
+import io.openaev.rest.finding.FindingService;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 
 /**
  * Curated catalog of resource types that notification triggers can watch.
@@ -16,12 +17,11 @@ import lombok.RequiredArgsConstructor;
  * /api/schemas/&#123;className&#125;}).
  */
 @Getter
-@RequiredArgsConstructor
 public enum NotificationResourceCatalog {
   SCENARIO(ResourceType.SCENARIO, Scenario.class),
   SIMULATION(ResourceType.SIMULATION, Exercise.class),
   INJECT(ResourceType.INJECT, Inject.class),
-  FINDING(ResourceType.FINDING, Finding.class),
+  FINDING(ResourceType.FINDING, Finding.class, FindingService.RENAMED_FILTER_KEYS),
   ASSET(ResourceType.ASSET, Endpoint.class),
   ASSET_GROUP(ResourceType.ASSET_GROUP, AssetGroup.class),
   TEAM(ResourceType.TEAM, Team.class),
@@ -31,23 +31,39 @@ public enum NotificationResourceCatalog {
   SECURITY_PLATFORM(ResourceType.SECURITY_PLATFORM, SecurityPlatform.class),
   DOCUMENT(ResourceType.DOCUMENT, Document.class),
   CHALLENGE(ResourceType.CHALLENGE, Challenge.class),
-  CATALOG(ResourceType.CATALOG, CatalogItem.class);
+  CATALOG_SYNC(ResourceType.CATALOG_SYNC, CatalogRelease.class);
 
   private final ResourceType resourceType;
   private final Class<? extends Base> entityClass;
+
+  /** Former filter keys an API client may still send, mapped to their current key. */
+  private final Map<String, String> renamedFilterKeys;
+
+  NotificationResourceCatalog(ResourceType resourceType, Class<? extends Base> entityClass) {
+    this(resourceType, entityClass, Map.of());
+  }
+
+  NotificationResourceCatalog(
+      ResourceType resourceType,
+      Class<? extends Base> entityClass,
+      Map<String, String> renamedFilterKeys) {
+    this.resourceType = resourceType;
+    this.entityClass = entityClass;
+    this.renamedFilterKeys = renamedFilterKeys;
+  }
 
   private static final Map<ResourceType, NotificationResourceCatalog> BY_RESOURCE_TYPE =
       Arrays.stream(values())
           .collect(
               LinkedHashMap::new, (map, entry) -> map.put(entry.resourceType, entry), Map::putAll);
 
-  /** Capability a recipient needs to be told about this resource; null when none is checked. */
-  public Capability requiredCapability() {
-    return switch (this) {
-      case SCENARIO -> Capability.ACCESS_ASSESSMENT;
-      case PAYLOAD, CATALOG -> Capability.ACCESS_THREAT_ARSENALS;
-      default -> null;
-    };
+  /**
+   * The resource type a recipient's read right is checked on. Every entry but the catalogue sync is
+   * checked on its own type; a catalogue sync event is about the catalogue, whose releases carry no
+   * permission of their own.
+   */
+  public ResourceType getAccessResourceType() {
+    return this == CATALOG_SYNC ? ResourceType.CATALOG : resourceType;
   }
 
   public static Optional<NotificationResourceCatalog> fromResourceType(ResourceType resourceType) {

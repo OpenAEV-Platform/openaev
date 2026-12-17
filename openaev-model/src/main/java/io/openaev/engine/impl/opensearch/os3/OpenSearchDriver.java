@@ -1,6 +1,7 @@
 package io.openaev.engine.impl.opensearch.os3;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.annotations.VisibleForTesting;
 import io.openaev.config.EngineConfig;
 import io.openaev.database.model.IndexingStatus;
 import io.openaev.database.repository.IndexingStatusRepository;
@@ -18,6 +19,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.net.URISyntaxException;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import javax.net.ssl.SSLContext;
@@ -25,6 +27,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.auth.AuthScope;
 import org.apache.hc.client5.http.auth.UsernamePasswordCredentials;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.auth.BasicCredentialsProvider;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManager;
 import org.apache.hc.client5.http.impl.nio.PoolingAsyncClientConnectionManagerBuilder;
@@ -32,6 +36,7 @@ import org.apache.hc.client5.http.ssl.ClientTlsStrategyBuilder;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.nio.ssl.TlsStrategy;
 import org.apache.hc.core5.reactor.ssl.TlsDetails;
+import org.apache.hc.core5.util.Timeout;
 import org.apache.http.conn.ssl.NoopHostnameVerifier;
 import org.apache.http.ssl.SSLContextBuilder;
 import org.springframework.stereotype.Component;
@@ -88,7 +93,8 @@ public class OpenSearchDriver {
    * @return the OpenSearchClient
    * @throws URISyntaxException throw an exception in case of a malformed URI
    */
-  private OpenSearchClient standardClient() throws URISyntaxException {
+  @VisibleForTesting
+  OpenSearchClient standardClient() throws URISyntaxException {
     final HttpHost host = HttpHost.create(config.getUrl());
     final ApacheHttpClient5TransportBuilder builder =
         ApacheHttpClient5TransportBuilder.builder(host);
@@ -101,8 +107,17 @@ public class OpenSearchDriver {
     }
     builder.setHttpClientConfigCallback(
         httpClientBuilder -> {
+          // Same engine limits as the Elasticsearch drivers, instead of the library defaults.
+          Timeout socketTimeout = Timeout.ofMilliseconds(config.getSocketTimeoutMs());
           PoolingAsyncClientConnectionManagerBuilder managerBuilder =
-              PoolingAsyncClientConnectionManagerBuilder.create();
+              PoolingAsyncClientConnectionManagerBuilder.create()
+                  .setMaxConnTotal(config.getMaxConnections())
+                  .setMaxConnPerRoute(config.getMaxConnections())
+                  .setDefaultConnectionConfig(
+                      ConnectionConfig.custom()
+                          .setConnectTimeout(Timeout.ofMilliseconds(config.getConnectTimeoutMs()))
+                          .setSocketTimeout(socketTimeout)
+                          .build());
           if (!config.isRejectUnauthorized()) {
             // Create an SSLContext that trusts all certificates
             try {
@@ -131,12 +146,27 @@ public class OpenSearchDriver {
           final PoolingAsyncClientConnectionManager connectionManager = managerBuilder.build();
           return httpClientBuilder
               .setDefaultCredentialsProvider(credentialsProvider)
-              .setConnectionManager(connectionManager);
+              .setConnectionManager(connectionManager)
+              .setDefaultRequestConfig(
+                  RequestConfig.custom()
+                      .setResponseTimeout(socketTimeout)
+                      .setConnectionRequestTimeout(socketTimeout)
+                      .build());
         });
     JacksonJsonpMapper jsonpMapper = new JacksonJsonpMapper(engineObjectMapper);
     builder.setMapper(jsonpMapper);
     final OpenSearchTransport transport = builder.build();
     return new OpenSearchClient(transport);
+  }
+
+  /** HTTP client of the AWS transport, with the engine limits instead of the AWS SDK defaults. */
+  @VisibleForTesting
+  SdkHttpClient awsHttpClient() {
+    return ApacheHttpClient.builder()
+        .connectionTimeout(Duration.ofMillis(config.getConnectTimeoutMs()))
+        .socketTimeout(Duration.ofMillis(config.getSocketTimeoutMs()))
+        .maxConnections(config.getMaxConnections())
+        .build();
   }
 
   /**
@@ -151,7 +181,7 @@ public class OpenSearchDriver {
       return standardClient();
     }
     // If client is directly to AWS opensearch service
-    SdkHttpClient httpClient = ApacheHttpClient.builder().build();
+    SdkHttpClient httpClient = awsHttpClient();
     return new OpenSearchClient(
         new AwsSdk2Transport(
             httpClient,
@@ -476,6 +506,18 @@ public class OpenSearchDriver {
   public <T extends EsBase> OpenSearchClient opensearchClient() throws Exception {
     log.info("Creating OpensearchClient");
     OpenSearchClient openClient = getOpensearchClient();
+    try {
+      prepareEngine(openClient);
+    } catch (Throwable failure) {
+      // The client runs its own I/O threads: left open after a failed startup, they keep the JVM
+      // alive with no web server.
+      closeAfterFailure(openClient, failure);
+      throw failure;
+    }
+    return openClient;
+  }
+
+  private <T extends EsBase> void prepareEngine(OpenSearchClient openClient) throws Exception {
     // Try to client configuration
     try {
       InfoResponse info = openClient.info();
@@ -541,7 +583,14 @@ public class OpenSearchDriver {
             "Error while setting up index " + modelName + " with Opensearch", e);
       }
     }
-    return openClient;
+  }
+
+  private static void closeAfterFailure(OpenSearchClient client, Throwable failure) {
+    try {
+      client._transport().close();
+    } catch (Exception closeFailure) {
+      failure.addSuppressed(closeFailure);
+    }
   }
 
   /**

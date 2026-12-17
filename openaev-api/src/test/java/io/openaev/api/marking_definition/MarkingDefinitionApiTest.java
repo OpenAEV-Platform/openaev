@@ -4,16 +4,23 @@ import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createDefaultMarkingDefinition;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.opencsv.CSVReaderBuilder;
 import io.openaev.IntegrationTest;
+import io.openaev.api.marking_definition.form.MarkingDefinitionInput;
+import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Filters;
@@ -21,6 +28,7 @@ import io.openaev.database.model.Group;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.MarkingDefinitionRepository;
+import io.openaev.rest.exception.MarkingAboveClearanceException;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.MarkingDefinitionFixture;
@@ -28,11 +36,15 @@ import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.MarkingDefinitionComposer;
 import io.openaev.utils.fixtures.composers.TenantGroupComposer;
+import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utils.pagination.SortField;
 import jakarta.persistence.EntityManager;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -41,15 +53,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=marking_definitions")
 @DisplayName("Marking definition API")
 class MarkingDefinitionApiTest extends IntegrationTest {
 
@@ -62,6 +76,8 @@ class MarkingDefinitionApiTest extends IntegrationTest {
   @Autowired private MarkingDefinitionComposer markingDefinitionComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private TenantGroupComposer tenantGroupComposer;
+  @Autowired private TestUserHolder testUserHolder;
+  @Autowired private MarkingClearanceCacheManager markingClearanceCacheManager;
 
   @Nested
   @WithMockUser(
@@ -89,6 +105,15 @@ class MarkingDefinitionApiTest extends IntegrationTest {
             "marking_definition_order": 6
           }
           """;
+      // Creating is bounded by the caller's own clearance on the type.
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              Tenant.DEFAULT_TENANT_UUID,
+              "TLP",
+              "TLP:CLEARANCE-CEILING",
+              "#000000",
+              100,
+              Instant.now()));
 
       // Act & Assert
       mvc.perform(
@@ -306,10 +331,38 @@ class MarkingDefinitionApiTest extends IntegrationTest {
       protectedDefinition.setTenant(
           entityManager.getReference(Tenant.class, Tenant.DEFAULT_TENANT_UUID));
       MarkingDefinition saved = repository.save(protectedDefinition);
+      // Cleared for it, so the refusal can only come from the protection.
+      grantToCaller(saved);
 
       // Act & Assert
       mvc.perform(delete(URI + "/{id}", Tenant.DEFAULT_TENANT_UUID, saved.getId()).with(csrf()))
           .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    @DisplayName("given_definitionGrantedToCallersGroup_should_deleteAndRevokeGrant")
+    void given_definitionGrantedToCallersGroup_should_deleteAndRevokeGrant() throws Exception {
+      // Arrange - the caller's group holds the definition, so the group sits in the session
+      // through the caller when the delete is flushed.
+      MarkingDefinition granted =
+          createPersistedMarkingDefinition(
+              Tenant.DEFAULT_TENANT_UUID, "TLP", uniqueDefinition(), "#00AA00", 61, Instant.now());
+      Group group = TenantGroupFixture.getGroup("marking-delete-" + uniqueDefinition());
+      group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
+      group.getMarkings().add(granted);
+      tenantGroupComposer.forGroup(group).persist();
+      entityManager.flush();
+
+      // Act
+      mvc.perform(delete(URI + "/{id}", Tenant.DEFAULT_TENANT_UUID, granted.getId()).with(csrf()))
+          .andExpect(status().isNoContent());
+      // The test transaction never commits: flush to run what the commit would.
+      entityManager.flush();
+      entityManager.clear();
+
+      // Assert
+      assertThat(repository.findById(granted.getId())).isEmpty();
+      assertThat(entityManager.find(Group.class, group.getId()).getMarkings()).isEmpty();
     }
   }
 
@@ -352,6 +405,8 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               20,
               Instant.parse("2026-01-01T11:00:00Z"));
 
+      // Cleared for both, so only the tenant scope can exclude the other tenant's row.
+      grantToCaller(tenantARow, tenantBRow);
       SearchPaginationInput input = new SearchPaginationInput();
 
       // Act
@@ -404,6 +459,8 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               20,
               Instant.parse("2026-01-01T11:00:00Z"));
 
+      // Cleared for both, so only the tenant scope can exclude the other tenant's row.
+      grantToCaller(tenantARow, tenantBRow);
       SearchPaginationInput input = new SearchPaginationInput();
 
       // Act
@@ -495,6 +552,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
       // Arrange
       MarkingDefinition marking = persistedMarking(Tenant.DEFAULT_TENANT_UUID);
       persistedAssetCarrying(marking);
+      grantCeilingAbove(Tenant.DEFAULT_TENANT_UUID, marking);
 
       // Act & Assert
       mvc.perform(
@@ -513,6 +571,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
       // Arrange - no entity carries the marking, so only groups_markings can make it assigned.
       MarkingDefinition marking = persistedMarking(Tenant.DEFAULT_TENANT_UUID);
       persistedGroupGranting(marking);
+      grantCeilingAbove(Tenant.DEFAULT_TENANT_UUID, marking);
 
       // Act & Assert
       mvc.perform(
@@ -530,6 +589,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
     void given_markingCarriedByNoEntity_should_returnFalse() throws Exception {
       // Arrange
       MarkingDefinition marking = persistedMarking(Tenant.DEFAULT_TENANT_UUID);
+      grantCeilingAbove(Tenant.DEFAULT_TENANT_UUID, marking);
       entityManager.flush();
 
       // Act & Assert
@@ -572,6 +632,23 @@ class MarkingDefinitionApiTest extends IntegrationTest {
       // Act & Assert - the tenant B caller must not learn whether tenant A's definition is in use.
       mvc.perform(
               get(URI + "/{id}/assigned", tenantB.getId(), tenantAMarking.getId())
+                  .accept(MediaType.APPLICATION_JSON))
+          .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser(
+        withCapabilities = Capability.ACCESS_MARKING_DEFINITION,
+        autoJoinDefaultTenant = true)
+    @DisplayName("given_markingAboveOwnClearance_should_notRevealAssignment")
+    void given_markingAboveOwnClearance_should_notRevealAssignment() throws Exception {
+      // Arrange - search does not reveal it, so whether it is in use must not leak either.
+      MarkingDefinition marking = persistedMarking(Tenant.DEFAULT_TENANT_UUID);
+      persistedAssetCarrying(marking);
+
+      // Act & Assert
+      mvc.perform(
+              get(URI + "/{id}/assigned", Tenant.DEFAULT_TENANT_UUID, marking.getId())
                   .accept(MediaType.APPLICATION_JSON))
           .andExpect(status().isNotFound());
     }
@@ -647,6 +724,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               3,
               Instant.parse("2026-03-01T12:00:00Z"));
 
+      grantToCaller(matching, wrongColor, wrongType);
       SearchPaginationInput input = new SearchPaginationInput();
       input.setFilterGroup(
           Filters.FilterGroup.filterGroupWithFilters(
@@ -675,9 +753,10 @@ class MarkingDefinitionApiTest extends IntegrationTest {
       assertThat(ids).doesNotContain(wrongColor.getId(), wrongType.getId());
     }
 
-    @Test
-    @DisplayName("given_textSearch_should_matchDefinition")
-    void given_textSearch_should_matchDefinition() throws Exception {
+    @ParameterizedTest(name = "search {0}")
+    @ValueSource(strings = {"SEARCH-ME", "1a2b3c", "#1A2B3C"})
+    @DisplayName("given_textInDefinitionOrColor_should_matchItsRowOnly")
+    void given_textInDefinitionOrColor_should_matchItsRowOnly(String textSearch) throws Exception {
       // Arrange
       Tenant tenant =
           tenantIsolationTestHelper.createTenantWithCapabilities(
@@ -688,7 +767,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               tenant.getId(),
               "TLP",
               "SEARCH-ME-DEFINITION",
-              "#101010",
+              "#1A2B3C",
               4,
               Instant.parse("2026-04-01T09:00:00Z"));
       MarkingDefinition other =
@@ -700,8 +779,9 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               5,
               Instant.parse("2026-04-01T10:00:00Z"));
 
+      grantToCaller(matching, other);
       SearchPaginationInput input = new SearchPaginationInput();
-      input.setTextSearch("SEARCH-ME");
+      input.setTextSearch(textSearch);
 
       // Act
       String response =
@@ -746,6 +826,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               9,
               Instant.parse("2026-05-01T09:00:00Z"));
 
+      grantToCaller(low, high);
       SearchPaginationInput input = new SearchPaginationInput();
       input.setSorts(
           List.of(
@@ -794,6 +875,7 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               3,
               Instant.parse("2026-06-01T10:00:00Z"));
 
+      grantToCaller(oldest, newest);
       SearchPaginationInput input = new SearchPaginationInput();
       input.setSorts(
           List.of(
@@ -823,222 +905,473 @@ class MarkingDefinitionApiTest extends IntegrationTest {
 
   @Nested
   @WithMockUser(withCapabilities = Capability.ACCESS_MARKING_DEFINITION)
-  @DisplayName("GET /options - search by name")
-  class OptionsByName {
+  @DisplayName("GET /assignable")
+  class Assignable {
 
     @Test
-    @DisplayName("given_searchTextMatchingType_should_returnMatchingOption")
-    void given_searchTextMatchingType_should_returnMatchingOption() throws Exception {
+    @DisplayName("given_partialClearance_should_onlyReturnAssignableDefinitionsByOrder")
+    void given_partialClearance_should_onlyReturnAssignableDefinitionsByOrder() throws Exception {
       // Arrange
       Tenant tenant =
           tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-name-type", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      MarkingDefinition matching =
+              "marking-assignable-partial", Set.of(Capability.ACCESS_MARKING_DEFINITION));
+      MarkingDefinition tlpMid =
           createPersistedMarkingDefinition(
-              tenant.getId(), "PAP", "AMBER", "#FFB300", 6, Instant.parse("2026-07-01T08:00:00Z"));
-      MarkingDefinition other =
+              tenant.getId(), "TLP", "ASSIGNABLE-MID", "#AAAA00", 62, Instant.now());
+      MarkingDefinition tlpLow =
           createPersistedMarkingDefinition(
-              tenant.getId(),
-              "TLP",
-              "GREEN-CUSTOM",
-              "#4CAF50",
-              7,
-              Instant.parse("2026-07-01T09:00:00Z"));
+              tenant.getId(), "TLP", "ASSIGNABLE-LOW", "#00AA00", 61, Instant.now());
+      MarkingDefinition tlpHigh =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "NOT-ASSIGNABLE-HIGH", "#AA0000", 63, Instant.now());
+      MarkingDefinition papOther =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "PAP", "NOT-ASSIGNABLE-PAP", "#0000AA", 61, Instant.now());
+      // Clearance is cumulative per type: holding the mid TLP also clears the lower one.
+      grantToCaller(tlpMid);
 
       // Act
-      String response =
-          mvc.perform(
-                  get(URI + "/options", tenant.getId())
-                      .queryParam("searchText", "pap")
-                      .accept(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
+      List<String> ids = assignableIds(tenant.getId());
 
       // Assert
-      List<String> ids = JsonPath.read(response, "$[*].id");
-      assertThat(ids).containsExactly(matching.getId()).doesNotContain(other.getId());
+      assertThat(ids)
+          .containsExactly(tlpLow.getId(), tlpMid.getId())
+          .doesNotContain(tlpHigh.getId(), papOther.getId());
     }
 
     @Test
-    @DisplayName("given_searchTextMatchingDefinition_should_returnMatchingOption")
-    void given_searchTextMatchingDefinition_should_returnMatchingOption() throws Exception {
+    @DisplayName("given_noClearance_should_returnNoDefinition")
+    void given_noClearance_should_returnNoDefinition() throws Exception {
       // Arrange
       Tenant tenant =
           tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-name-def", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      MarkingDefinition matching =
-          createPersistedMarkingDefinition(
-              tenant.getId(),
-              "TLP",
-              "BESPOKE-CUSTOM-LABEL",
-              "#123123",
-              6,
-              Instant.parse("2026-07-02T08:00:00Z"));
-      MarkingDefinition other =
-          createPersistedMarkingDefinition(
-              tenant.getId(),
-              "TLP",
-              "UNRELATED-LABEL",
-              "#321321",
-              7,
-              Instant.parse("2026-07-02T09:00:00Z"));
-
-      // Act
-      // lower-case search text also exercises the case-insensitive match on the stored definition.
-      String response =
-          mvc.perform(
-                  get(URI + "/options", tenant.getId())
-                      .queryParam("searchText", "bespoke-custom")
-                      .accept(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // Assert
-      List<String> ids = JsonPath.read(response, "$[*].id");
-      assertThat(ids).containsExactly(matching.getId()).doesNotContain(other.getId());
-    }
-
-    @Test
-    @DisplayName("given_noSearchText_should_returnOptionsOrderedByOrderAscending")
-    void given_noSearchText_should_returnOptionsOrderedByOrderAscending() throws Exception {
-      // Arrange
-      Tenant tenant =
-          tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-name-order", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      MarkingDefinition lowOrder =
-          createPersistedMarkingDefinition(
-              tenant.getId(),
-              "TLP",
-              "ORDER-OPTION-LOW",
-              "#111111",
-              0,
-              Instant.parse("2026-07-03T08:00:00Z"));
-      MarkingDefinition highOrder =
-          createPersistedMarkingDefinition(
-              tenant.getId(),
-              "TLP",
-              "ORDER-OPTION-HIGH",
-              "#222222",
-              100,
-              Instant.parse("2026-07-03T09:00:00Z"));
-
-      // Act
-      String response =
-          mvc.perform(
-                  get(URI + "/options", tenant.getId())
-                      .accept(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // Assert
-      List<String> ids = JsonPath.read(response, "$[*].id");
-      assertThat(ids.indexOf(lowOrder.getId())).isLessThan(ids.indexOf(highOrder.getId()));
-    }
-
-    @Test
-    @DisplayName("given_definitionAlreadyPrefixedWithType_should_useStoredDefinitionAsLabel")
-    void given_definitionAlreadyPrefixedWithType_should_useStoredDefinitionAsLabel()
-        throws Exception {
-      // Arrange
-      Tenant tenant =
-          tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-name-canonical-prefixed",
-              Set.of(Capability.ACCESS_MARKING_DEFINITION));
+              "marking-assignable-none", Set.of(Capability.ACCESS_MARKING_DEFINITION));
       createPersistedMarkingDefinition(
-          tenant.getId(),
-          "TLP",
-          "TLP:ALREADY-PREFIXED-TEST",
-          "#E53935",
-          6,
-          Instant.parse("2026-07-04T08:00:00Z"));
+          tenant.getId(), "TLP", "NOT-ASSIGNABLE", "#AA0000", 61, Instant.now());
 
       // Act
-      String response =
-          mvc.perform(
-                  get(URI + "/options", tenant.getId())
-                      .queryParam("searchText", "already-prefixed")
-                      .accept(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
+      List<String> ids = assignableIds(tenant.getId());
 
-      // Assert: the definition already carries the "TLP:" prefix, so the label must not double it.
-      List<String> labels = JsonPath.read(response, "$[*].label");
-      assertThat(labels).containsExactly("TLP:ALREADY-PREFIXED-TEST");
+      // Assert
+      assertThat(ids).isEmpty();
     }
 
     @Test
-    @DisplayName("given_definitionStoredBareWithoutTypePrefix_should_prefixLabelWithType")
-    void given_definitionStoredBareWithoutTypePrefix_should_prefixLabelWithType() throws Exception {
+    @WithMockUser(isAdmin = true)
+    @DisplayName("given_otherAdmin_should_onlyReturnGrantedDefinitions")
+    void given_otherAdmin_should_onlyReturnGrantedDefinitions() throws Exception {
       // Arrange
       Tenant tenant =
           tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-name-canonical-bare", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      createPersistedMarkingDefinition(
-          tenant.getId(), "PAP", "AMBER", "#FFB300", 6, Instant.parse("2026-07-05T08:00:00Z"));
+              "marking-assignable-admin", Set.of(Capability.ACCESS_MARKING_DEFINITION));
+      MarkingDefinition tlp =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "ADMIN-TLP", "#AA0000", 61, Instant.now());
+      MarkingDefinition pap =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "PAP", "ADMIN-PAP", "#0000AA", 61, Instant.now());
+
+      grantToCaller(tlp);
 
       // Act
-      String response =
-          mvc.perform(
-                  get(URI + "/options", tenant.getId())
-                      .queryParam("searchText", "pap")
-                      .accept(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
+      List<String> ids = assignableIds(tenant.getId());
 
-      // Assert: the stored definition is bare ("AMBER"), so the label must prefix it with the type.
-      List<String> labels = JsonPath.read(response, "$[*].label");
-      assertThat(labels).containsExactly("PAP:AMBER");
+      // Assert
+      assertThat(ids).containsExactly(tlp.getId());
     }
 
     @Test
-    @DisplayName("given_tenantBPath_should_excludeTenantARowFromNameSearch")
-    void given_tenantBPath_should_excludeTenantARowFromNameSearch() throws Exception {
+    @DisplayName("given_tenantBPath_should_excludeTenantADefinition")
+    void given_tenantBPath_should_excludeTenantADefinition() throws Exception {
       // Arrange
       Tenant tenantA =
           tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-name-cross-a", Set.of(Capability.ACCESS_MARKING_DEFINITION));
+              "marking-assignable-cross-a", Set.of(Capability.ACCESS_MARKING_DEFINITION));
       Tenant tenantB =
           tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-name-cross-b", Set.of(Capability.ACCESS_MARKING_DEFINITION));
+              "marking-assignable-cross-b", Set.of(Capability.ACCESS_MARKING_DEFINITION));
       MarkingDefinition tenantARow =
           createPersistedMarkingDefinition(
-              tenantA.getId(),
-              "TLP",
-              "ONLY-IN-TENANT-A-OPTION",
-              "#0066CC",
-              6,
-              Instant.parse("2026-07-06T08:00:00Z"));
+              tenantA.getId(), "TLP", "ONLY-IN-TENANT-A", "#0066CC", 61, Instant.now());
       MarkingDefinition tenantBRow =
           createPersistedMarkingDefinition(
-              tenantB.getId(),
-              "TLP",
-              "ONLY-IN-TENANT-B-OPTION",
-              "#CC6600",
-              7,
-              Instant.parse("2026-07-06T09:00:00Z"));
+              tenantB.getId(), "TLP", "ONLY-IN-TENANT-B", "#CC6600", 61, Instant.now());
+      // Cleared for both, so only the tenant scope can exclude the other tenant's row.
+      grantToCaller(tenantARow, tenantBRow);
 
       // Act
-      // A single test method stays on one tenant path: TenantScopeTransactionAspect refuses to
-      // redefine the tenant scope already set on this transaction.
+      List<String> ids = assignableIds(tenantB.getId());
+
+      // Assert
+      assertThat(ids).contains(tenantBRow.getId()).doesNotContain(tenantARow.getId());
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("given_noCapability_should_returnClearedDefinitions")
+    void given_noCapability_should_returnClearedDefinitions() throws Exception {
+      // Arrange
+      Tenant tenant =
+          tenantIsolationTestHelper.createTenantWithCurrentUser("marking-assignable-no-capability");
+      MarkingDefinition held =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-WITHOUT-CAPABILITY", "#00AA00", 61, Instant.now());
+      grantToCaller(held);
+
+      // Act
+      List<String> ids = assignableIds(tenant.getId());
+
+      // Assert
+      assertThat(ids).containsExactly(held.getId());
+    }
+
+    private List<String> assignableIds(String tenantId) throws Exception {
       String response =
           mvc.perform(
-                  get(URI + "/options", tenantB.getId())
+                  get(URI + "/assignable", tenantId)
                       .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      return JsonPath.read(response, "$[*].marking_definition_id");
+    }
+  }
+
+  @Nested
+  @DisplayName("GET /assignable - authentication")
+  class AssignableAuthentication {
+
+    @Test
+    @DisplayName("given_noAuthentication_should_return401")
+    void given_noAuthentication_should_return401() throws Exception {
+      // Act & Assert
+      mvc.perform(get(URI + "/assignable", Tenant.DEFAULT_TENANT_UUID).with(csrf()))
+          .andExpect(status().isUnauthorized());
+    }
+  }
+
+  @Nested
+  @WithMockUser(
+      withCapabilities = {
+        Capability.MANAGE_MARKING_DEFINITION,
+        Capability.DELETE_MARKING_DEFINITION,
+        Capability.ACCESS_MARKING_DEFINITION
+      })
+  @DisplayName("Write clearance")
+  class WriteClearance {
+
+    @Test
+    @DisplayName("given_orderAboveOwnClearance_should_forbidCreation")
+    void given_orderAboveOwnClearance_should_forbidCreation() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-create-above");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+
+      // Act
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "TLP:ABOVE-CLEARANCE", 63)))
+                  .with(csrf()))
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.message").value(MarkingAboveClearanceException.CODE));
+
+      // Assert
+      assertThat(
+              repository.existsByTypeAndDefinitionAndTenantIdExcludingId(
+                  "TLP", "TLP:ABOVE-CLEARANCE", tenant.getId(), null))
+          .isFalse();
+    }
+
+    @Test
+    @DisplayName("given_orderEqualToOwnClearance_should_createDefinition")
+    void given_orderEqualToOwnClearance_should_createDefinition() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-create-equal");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+
+      // Act & Assert
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "TLP:AT-CLEARANCE", 62)))
+                  .with(csrf()))
+          .andExpect(status().isCreated())
+          .andExpect(jsonPath("$.marking_definition_order").value(62));
+    }
+
+    @Test
+    @DisplayName("given_typeNotInTenant_should_createDefinitionWithoutClearance")
+    void given_typeNotInTenant_should_createDefinitionWithoutClearance() throws Exception {
+      // Arrange - the caller holds no marking at all.
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-create-new-type");
+
+      // Act & Assert
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("NEWTYPE", "NEWTYPE:HIGH", 999)))
+                  .with(csrf()))
+          .andExpect(status().isCreated())
+          .andExpect(jsonPath("$.marking_definition_type").value("NEWTYPE"));
+    }
+
+    @Test
+    @DisplayName("given_existingTypeNotHeld_should_forbidCreation")
+    void given_existingTypeNotHeld_should_forbidCreation() throws Exception {
+      // Arrange - holding TLP says nothing about PAP, which the tenant already has.
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-create-unheld-type");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-TOP", "#AA0000", 100, Instant.now()));
+      createPersistedMarkingDefinition(
+          tenant.getId(), "PAP", "PAP:UNHELD", "#00AA00", 50, Instant.now());
+
+      // Act
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("PAP", "PAP:LOW", 0)))
+                  .with(csrf()))
+          .andExpect(status().isForbidden());
+
+      // Assert
+      assertThat(
+              repository.existsByTypeAndDefinitionAndTenantIdExcludingId(
+                  "PAP", "PAP:LOW", tenant.getId(), null))
+          .isFalse();
+    }
+
+    @Test
+    @DisplayName("given_definitionAboveOwnClearance_should_notLowerIt")
+    void given_definitionAboveOwnClearance_should_notLowerIt() throws Exception {
+      // Arrange - lowering it into the caller's range would grant them every row it marks.
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-update-uncleared");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+      MarkingDefinition uncleared =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "NOT-CLEARED-HIGH", "#AA0000", 63, Instant.now());
+
+      // Act
+      mvc.perform(
+              put(URI + "/{id}", tenant.getId(), uncleared.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "NOT-CLEARED-HIGH", 1)))
+                  .with(csrf()))
+          .andExpect(status().isNotFound());
+
+      // Assert
+      assertThat(repository.findById(uncleared.getId()).orElseThrow().getOrder()).isEqualTo(63);
+    }
+
+    @Test
+    @DisplayName("given_orderRaisedAboveOwnClearance_should_forbidUpdate")
+    void given_orderRaisedAboveOwnClearance_should_forbidUpdate() throws Exception {
+      // Arrange - raising the caller's own top level would lock them out of it.
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-update-raise");
+      MarkingDefinition held =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now());
+      grantToCaller(held);
+
+      // Act
+      mvc.perform(
+              put(URI + "/{id}", tenant.getId(), held.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "HELD-MID", 63)))
+                  .with(csrf()))
+          .andExpect(status().isForbidden());
+
+      // Assert
+      assertThat(repository.findById(held.getId()).orElseThrow().getOrder()).isEqualTo(62);
+    }
+
+    @Test
+    @DisplayName("given_orderAboveOwnClearanceAndHiddenDuplicateName_should_forbidUpdate")
+    void given_orderAboveOwnClearanceAndHiddenDuplicateName_should_forbidUpdate() throws Exception {
+      // Arrange - a duplicate-name 400 instead of the 403 an unknown name gets would reveal the
+      // hidden definition through a request the caller may not make.
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-update-hidden-duplicate");
+      MarkingDefinition held =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now());
+      grantToCaller(held);
+      createPersistedMarkingDefinition(
+          tenant.getId(), "TLP", "NOT-CLEARED-HIGH", "#AA0000", 63, Instant.now());
+
+      // Act
+      mvc.perform(
+              put(URI + "/{id}", tenant.getId(), held.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "NOT-CLEARED-HIGH", 64)))
+                  .with(csrf()))
+          .andExpect(status().isForbidden());
+
+      // Assert
+      MarkingDefinition reloaded = repository.findById(held.getId()).orElseThrow();
+      assertThat(reloaded.getDefinition()).isEqualTo("HELD-MID");
+      assertThat(reloaded.getOrder()).isEqualTo(62);
+    }
+
+    @Test
+    @DisplayName("given_orderLoweredWithinOwnClearance_should_update")
+    void given_orderLoweredWithinOwnClearance_should_update() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-update-lower");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+      MarkingDefinition covered =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "COVERED-LOW", "#00AA00", 61, Instant.now());
+
+      // Act & Assert
+      mvc.perform(
+              put(URI + "/{id}", tenant.getId(), covered.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "COVERED-LOW", 60)))
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.marking_definition_order").value(60));
+    }
+
+    @Test
+    @DisplayName("given_definitionAboveOwnClearance_should_notDeleteIt")
+    void given_definitionAboveOwnClearance_should_notDeleteIt() throws Exception {
+      // Arrange - the delete-time scrub would declassify every row the caller cannot see.
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-delete-uncleared");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+      MarkingDefinition uncleared =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "NOT-CLEARED-HIGH", "#AA0000", 63, Instant.now());
+
+      // Act
+      mvc.perform(delete(URI + "/{id}", tenant.getId(), uncleared.getId()).with(csrf()))
+          .andExpect(status().isNotFound());
+
+      // Assert
+      assertThat(repository.findById(uncleared.getId())).isPresent();
+    }
+
+    @Test
+    @DisplayName("given_definitionWithinOwnClearance_should_deleteIt")
+    void given_definitionWithinOwnClearance_should_deleteIt() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-delete-covered");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+      MarkingDefinition covered =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "COVERED-LOW", "#00AA00", 61, Instant.now());
+
+      // Act
+      mvc.perform(delete(URI + "/{id}", tenant.getId(), covered.getId()).with(csrf()))
+          .andExpect(status().isNoContent());
+
+      // Assert
+      assertThat(repository.findById(covered.getId())).isEmpty();
+    }
+
+    private Tenant tenantWithWriteCapabilities(String name) throws Exception {
+      return tenantIsolationTestHelper.createTenantWithCapabilities(
+          name,
+          Set.of(
+              Capability.MANAGE_MARKING_DEFINITION,
+              Capability.DELETE_MARKING_DEFINITION,
+              Capability.ACCESS_MARKING_DEFINITION));
+    }
+
+    private MarkingDefinitionInput input(String type, String definition, int order) {
+      return new MarkingDefinitionInput(type, definition, "#123456", order);
+    }
+  }
+
+  @Nested
+  @WithMockUser(
+      withCapabilities = {
+        Capability.MANAGE_MARKING_DEFINITION,
+        Capability.ACCESS_MARKING_DEFINITION
+      })
+  @DisplayName("CSV export and import")
+  class ExportAndImport {
+
+    private static final String EXPORT_URI = URI + "/export/csv";
+    private static final String IMPORT_URI = URI + "/import/csv";
+    private static final String HEADER = "type,definition,color,order\n";
+
+    @Test
+    @DisplayName("given_markingsInTwoTenants_should_exportOnlyTheCallersTenantSortedAsCsv")
+    void given_markingsInTwoTenants_should_exportOnlyTheCallersTenantSortedAsCsv()
+        throws Exception {
+      // Arrange
+      Tenant tenantA = tenantWithManageAndAccess("marking-export-a");
+      Tenant tenantB = tenantWithManageAndAccess("marking-export-b");
+      createPersistedMarkingDefinition(
+          tenantA.getId(), "ZZEXPORT", "ZZEXPORT:HIGH", "#111111", 62, Instant.now());
+      createPersistedMarkingDefinition(
+          tenantA.getId(), "ZZEXPORT", "ZZEXPORT:LOW", "#222222", 61, Instant.now());
+      createPersistedMarkingDefinition(
+          tenantB.getId(), "ZZEXPORT", "ZZEXPORT:OTHER", "#333333", 61, Instant.now());
+      MarkingDefinition protectedRow =
+          MarkingDefinitionFixture.createProtectedMarkingDefinition(
+              "ZZEXPORT", "ZZEXPORT:PROTECTED", 63, "#444444");
+      protectedRow.setTenant(entityManager.getReference(Tenant.class, tenantA.getId()));
+      repository.save(protectedRow);
+
+      // Act
+      List<String[]> rows = parse(export(tenantA.getId(), new SearchPaginationInput()));
+
+      // Assert
+      assertThat(rows.get(0))
+          .extracting(String::toLowerCase)
+          .containsExactly("type", "definition", "color", "order");
+      assertThat(rows).allSatisfy(row -> assertThat(row).hasSize(4));
+      List<String> definitions = rows.stream().skip(1).map(row -> row[1]).toList();
+      assertThat(definitions)
+          .contains("ZZEXPORT:LOW", "ZZEXPORT:HIGH", "ZZEXPORT:PROTECTED")
+          .doesNotContain("ZZEXPORT:OTHER");
+      assertThat(definitions.indexOf("ZZEXPORT:LOW"))
+          .isLessThan(definitions.indexOf("ZZEXPORT:HIGH"));
+      assertThat(rows.stream().filter(row -> row[1].equals("ZZEXPORT:LOW")).findFirst())
+          .get()
+          .satisfies(
+              row -> assertThat(row).containsExactly("ZZEXPORT", "ZZEXPORT:LOW", "#222222", "61"));
+    }
+
+    @Test
+    @DisplayName("given_aTextSearch_should_exportExactlyWhatSearchReturnsForTheSameInput")
+    void given_aTextSearch_should_exportExactlyWhatSearchReturnsForTheSameInput() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithManageAndAccess("marking-export-filter");
+      String token = MarkingDefinitionFixture.uniqueSearchToken();
+      createPersistedMarkingDefinition(
+          tenant.getId(), "ZZFILTER", token + ":A", "#111111", 1, Instant.now());
+      createPersistedMarkingDefinition(
+          tenant.getId(), "ZZFILTER", token + ":B", "#111111", 2, Instant.now());
+      createPersistedMarkingDefinition(
+          tenant.getId(), "ZZFILTER", "UNRELATED", "#111111", 3, Instant.now());
+      SearchPaginationInput input = new SearchPaginationInput();
+      input.setTextSearch(token);
+
+      // Act
+      List<String> exported =
+          parse(export(tenant.getId(), input)).stream().skip(1).map(row -> row[1]).toList();
+      String searched =
+          mvc.perform(
+                  post(URI + "/search", tenant.getId())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(asJsonString(input))
                       .with(csrf()))
               .andExpect(status().isOk())
               .andReturn()
@@ -1046,232 +1379,282 @@ class MarkingDefinitionApiTest extends IntegrationTest {
               .getContentAsString();
 
       // Assert
-      List<String> ids = JsonPath.read(response, "$[*].id");
-      assertThat(ids).contains(tenantBRow.getId()).doesNotContain(tenantARow.getId());
+      List<String> searchedDefinitions =
+          JsonPath.read(searched, "$.content[*].marking_definition_definition");
+      assertThat(exported)
+          .containsExactlyInAnyOrder(token + ":A", token + ":B")
+          .containsExactlyInAnyOrderElementsOf(searchedDefinitions);
+    }
+
+    @Test
+    @DisplayName("given_aValueStartingAFormula_should_exportItNeutralisedAndImportItBackUnchanged")
+    void given_aValueStartingAFormula_should_exportItNeutralisedAndImportItBackUnchanged()
+        throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithManageAndAccess("marking-export-roundtrip");
+      MarkingDefinition formula =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "ZZFORMULA", "=1+1", "#444444", 5, Instant.now());
+      SearchPaginationInput input = new SearchPaginationInput();
+      input.setTextSearch("1+1");
+
+      // Act
+      String csv = export(tenant.getId(), input);
+      repository.delete(formula);
+      entityManager.flush();
+      importCsv(tenant.getId(), "markings.csv", csv)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.import_created").value(1));
+
+      // Assert
+      assertThat(parse(csv).get(1)[1]).isEqualTo("'=1+1");
+      assertThat(repository.findByTypeAndDefinitionAndTenantId("ZZFORMULA", "=1+1", tenant.getId()))
+          .isPresent();
+    }
+
+    @Test
+    @DisplayName("given_nonAsciiDefinitions_should_exportUtf8BytesAndImportThemBackUnchanged")
+    void given_nonAsciiDefinitions_should_exportUtf8BytesAndImportThemBackUnchanged()
+        throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithManageAndAccess("marking-export-utf8");
+      // One type per row: the caller holds no marking, so a second definition of a type the file
+      // just created would be above its clearance.
+      List<String> types = List.of("ZZUTF8A", "ZZUTF8B");
+      // Upper case, as the platform stores them: create and import both normalise the value.
+      List<String> definitions = List.of("CONFIDENTIEL DÉFENSE", "機密 СЕКРЕТ");
+      List<MarkingDefinition> persisted = new ArrayList<>();
+      for (int i = 0; i < definitions.size(); i++) {
+        persisted.add(
+            createPersistedMarkingDefinition(
+                tenant.getId(), types.get(i), definitions.get(i), "#555555", 1, Instant.now()));
+      }
+
+      // Act
+      byte[] exported = exportBytes(tenant.getId(), new SearchPaginationInput());
+      repository.deleteAll(persisted);
+      entityManager.flush();
+      importCsv(tenant.getId(), "markings.csv", exported)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.import_created").value(definitions.size()));
+
+      // Assert
+      for (int i = 0; i < definitions.size(); i++) {
+        assertThat(exported).containsSequence(definitions.get(i).getBytes(StandardCharsets.UTF_8));
+        assertThat(
+                repository.findByTypeAndDefinitionAndTenantId(
+                    types.get(i), definitions.get(i), tenant.getId()))
+            .isPresent();
+      }
+    }
+
+    @Test
+    @DisplayName("given_aMixedFile_should_createTheValidRowsAndReportEveryRowWithoutOverwriting")
+    void given_aMixedFile_should_createTheValidRowsAndReportEveryRowWithoutOverwriting()
+        throws Exception {
+      // Arrange - the caller holds no marking, so a row of an existing type is above its clearance.
+      Tenant tenant = tenantWithManageAndAccess("marking-import-mixed");
+      createPersistedMarkingDefinition(
+          tenant.getId(), "ZZMIX", "ZZMIX:X", "#123456", 62, Instant.now());
+      String csv =
+          HEADER
+              + "ZZNEW,ZZNEW:A,#111111,1\n"
+              + "ZZNEW,ZZNEW:B,not-a-color,2\n"
+              + "ZZMIX,ZZMIX:X,#999999,62\n"
+              + "ZZMIX,ZZMIX:X,#123456,62\n"
+              + "ZZMIX,ZZMIX:NEW,#123456,63\n";
+
+      // Act
+      importCsv(tenant.getId(), "markings.csv", csv)
+          // Assert
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.import_created").value(1))
+          .andExpect(jsonPath("$.import_skipped").value(3))
+          .andExpect(jsonPath("$.import_ignored").value(1))
+          .andExpect(jsonPath("$.import_columns[0]").value("type"))
+          .andExpect(jsonPath("$.import_rows[0].import_row_status").value("CREATED"))
+          .andExpect(jsonPath("$.import_rows[0].import_row_params").isEmpty())
+          .andExpect(jsonPath("$.import_rows[1].import_row_position").value(2))
+          .andExpect(jsonPath("$.import_rows[1].import_row_reason").value("INVALID_VALUE"))
+          .andExpect(jsonPath("$.import_rows[1].import_row_params.column").value("color"))
+          .andExpect(jsonPath("$.import_rows[1].import_row_values.color").value("not-a-color"))
+          .andExpect(jsonPath("$.import_rows[2].import_row_reason").value("CONFLICT"))
+          .andExpect(jsonPath("$.import_rows[2].import_row_params.color").value("#999999"))
+          .andExpect(jsonPath("$.import_rows[2].import_row_params.known_color").value("#123456"))
+          .andExpect(jsonPath("$.import_rows[2].import_row_message").doesNotExist())
+          .andExpect(jsonPath("$.import_rows[3].import_row_status").value("IGNORED"))
+          .andExpect(jsonPath("$.import_rows[4].import_row_reason").value("INSUFFICIENT_ACCESS"))
+          .andExpect(jsonPath("$..tenant_id").doesNotExist());
+      assertThat(repository.findByTypeAndDefinitionAndTenantId("ZZNEW", "ZZNEW:A", tenant.getId()))
+          .isPresent();
+      assertThat(repository.findByTypeAndDefinitionAndTenantId("ZZNEW", "ZZNEW:B", tenant.getId()))
+          .isEmpty();
+      MarkingDefinition untouched =
+          repository.findByTypeAndDefinitionAndTenantId("ZZMIX", "ZZMIX:X", tenant.getId()).get();
+      assertThat(untouched.getColor()).isEqualTo("#123456");
+      assertThat(untouched.getOrder()).isEqualTo(62);
+    }
+
+    @Test
+    @DisplayName("given_unacceptableFiles_should_refuseThemAndCreateNothing")
+    void given_unacceptableFiles_should_refuseThemAndCreateNothing() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithManageAndAccess("marking-import-refused");
+      long countBefore = repository.count();
+
+      // Act & Assert
+      importCsv(tenant.getId(), "markings.txt", HEADER + "ZZREFUSED,ZZREFUSED:A,#111111,1\n")
+          .andExpect(status().isUnsupportedMediaType());
+      importCsv(tenant.getId(), "markings.csv", "x".repeat(1024 * 1024 + 1))
+          .andExpect(status().isBadRequest());
+      importCsv(tenant.getId(), "markings.csv", HEADER).andExpect(status().isBadRequest());
+      importCsv(tenant.getId(), "markings.csv", "type,definition,color\nA,B,#111111\n")
+          .andExpect(status().isBadRequest());
+      assertThat(repository.count()).isEqualTo(countBefore);
+    }
+
+    @Test
+    @DisplayName("given_theSameKeyInAnotherTenant_should_createItWithoutAConflict")
+    void given_theSameKeyInAnotherTenant_should_createItWithoutAConflict() throws Exception {
+      // Arrange
+      Tenant tenantA = tenantWithManageAndAccess("marking-import-iso-a");
+      Tenant tenantB = tenantWithManageAndAccess("marking-import-iso-b");
+      createPersistedMarkingDefinition(
+          tenantB.getId(), "ZZISO", "ZZISO:SHARED", "#111111", 5, Instant.now());
+
+      // Act
+      importCsv(tenantA.getId(), "markings.csv", HEADER + "ZZISO,ZZISO:SHARED,#222222,7\n")
+          // Assert
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.import_created").value(1))
+          .andExpect(jsonPath("$.import_skipped").value(0))
+          .andExpect(jsonPath("$.import_ignored").value(0));
+      assertThat(
+              repository.findByTypeAndDefinitionAndTenantId(
+                  "ZZISO", "ZZISO:SHARED", tenantA.getId()))
+          .get()
+          .satisfies(created -> assertThat(created.getOrder()).isEqualTo(7));
+    }
+
+    private Tenant tenantWithManageAndAccess(String name) throws Exception {
+      return tenantIsolationTestHelper.createTenantWithCapabilities(
+          name, Set.of(Capability.MANAGE_MARKING_DEFINITION, Capability.ACCESS_MARKING_DEFINITION));
     }
   }
 
   @Nested
   @WithMockUser(withCapabilities = Capability.ACCESS_MARKING_DEFINITION)
-  @DisplayName("POST /options - resolve by id")
-  class OptionsById {
+  @DisplayName("CSV export and import - read-only caller")
+  class ExportAndImportReadOnly {
 
     @Test
-    @DisplayName("given_knownIds_should_resolveLabelsForEachId")
-    void given_knownIds_should_resolveLabelsForEachId() throws Exception {
+    @DisplayName("given_accessWithoutManage_should_exportButRefuseTheImport")
+    void given_accessWithoutManage_should_exportButRefuseTheImport() throws Exception {
       // Arrange
       Tenant tenant =
           tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-id-known", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      MarkingDefinition rowA =
-          createPersistedMarkingDefinition(
-              tenant.getId(),
-              "TLP",
-              "ID-RESOLVE-A",
-              "#AABBCC",
-              6,
-              Instant.parse("2026-07-07T08:00:00Z"));
-      MarkingDefinition rowB =
-          createPersistedMarkingDefinition(
-              tenant.getId(),
-              "PAP",
-              "ID-RESOLVE-B",
-              "#CCBBAA",
-              7,
-              Instant.parse("2026-07-07T09:00:00Z"));
-
-      // Act
-      String response =
-          mvc.perform(
-                  post(URI + "/options", tenant.getId())
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(asJsonString(List.of(rowA.getId(), rowB.getId())))
-                      .accept(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // Assert
-      List<String> ids = JsonPath.read(response, "$[*].id");
-      assertThat(ids).containsExactlyInAnyOrder(rowA.getId(), rowB.getId());
-      List<String> labels = JsonPath.read(response, "$[*].label");
-      assertThat(labels).containsExactlyInAnyOrder("TLP:ID-RESOLVE-A", "PAP:ID-RESOLVE-B");
-    }
-
-    @Test
-    @DisplayName("given_unknownId_should_excludeItFromResult")
-    void given_unknownId_should_excludeItFromResult() throws Exception {
-      // Arrange
-      Tenant tenant =
-          tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-id-unknown", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      MarkingDefinition known =
-          createPersistedMarkingDefinition(
-              tenant.getId(),
-              "TLP",
-              "ID-RESOLVE-KNOWN",
-              "#AABBCC",
-              6,
-              Instant.parse("2026-07-08T08:00:00Z"));
-
-      // Act
-      String response =
-          mvc.perform(
-                  post(URI + "/options", tenant.getId())
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(asJsonString(List.of(known.getId(), UUID.randomUUID().toString())))
-                      .accept(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // Assert: an id that resolves to no row is silently dropped, not an error.
-      List<String> ids = JsonPath.read(response, "$[*].id");
-      assertThat(ids).containsExactly(known.getId());
-    }
-
-    @Test
-    @DisplayName("given_emptyIdList_should_returnEmptyList")
-    void given_emptyIdList_should_returnEmptyList() throws Exception {
-      // Arrange
-      Tenant tenant =
-          tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-id-empty", Set.of(Capability.ACCESS_MARKING_DEFINITION));
+              "marking-readonly-csv", Set.of(Capability.ACCESS_MARKING_DEFINITION));
 
       // Act & Assert
-      mvc.perform(
-              post(URI + "/options", tenant.getId())
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(List.of()))
-                  .accept(MediaType.APPLICATION_JSON)
-                  .with(csrf()))
-          .andExpect(status().isOk())
-          .andExpect(jsonPath("$").isArray())
-          .andExpect(jsonPath("$").isEmpty());
-    }
-
-    @Test
-    @DisplayName("given_idFromAnotherTenant_should_excludeCrossTenantId")
-    void given_idFromAnotherTenant_should_excludeCrossTenantId() throws Exception {
-      // Arrange
-      Tenant tenantA =
-          tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-id-cross-a", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      Tenant tenantB =
-          tenantIsolationTestHelper.createTenantWithCapabilities(
-              "marking-options-id-cross-b", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      MarkingDefinition tenantARow =
-          createPersistedMarkingDefinition(
-              tenantA.getId(),
-              "TLP",
-              "CROSS-TENANT-ID-A",
-              "#0066CC",
-              6,
-              Instant.parse("2026-07-09T08:00:00Z"));
-      MarkingDefinition tenantBRow =
-          createPersistedMarkingDefinition(
-              tenantB.getId(),
-              "TLP",
-              "CROSS-TENANT-ID-B",
-              "#CC6600",
-              7,
-              Instant.parse("2026-07-09T09:00:00Z"));
-
-      // Act
-      // Explicitly request both ids under tenant B's path: tenant A's row must not resolve even
-      // though its id was asked for by name.
-      String response =
-          mvc.perform(
-                  post(URI + "/options", tenantB.getId())
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(asJsonString(List.of(tenantARow.getId(), tenantBRow.getId())))
-                      .accept(MediaType.APPLICATION_JSON)
-                      .with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // Assert
-      List<String> ids = JsonPath.read(response, "$[*].id");
-      assertThat(ids).containsExactly(tenantBRow.getId());
+      export(tenant.getId(), new SearchPaginationInput());
+      importCsv(
+              tenant.getId(),
+              "markings.csv",
+              "type,definition,color,order\nZZRO,ZZRO:A,#111111,1\n")
+          .andExpect(status().isForbidden());
+      assertThat(repository.findByTypeAndDefinitionAndTenantId("ZZRO", "ZZRO:A", tenant.getId()))
+          .isEmpty();
     }
   }
 
   @Nested
-  @DisplayName("Options authorization")
-  class OptionsAuthorization {
+  @WithMockUser(autoJoinDefaultTenant = true)
+  @DisplayName("CSV export and import - caller without capability")
+  class ExportAndImportWithoutCapability {
 
     @Test
-    @DisplayName("given_noAuthentication_should_return401OnOptionsByName")
-    void given_noAuthentication_should_return401OnOptionsByName() throws Exception {
-      // Act & Assert
-      mvc.perform(get(URI + "/options", Tenant.DEFAULT_TENANT_UUID).with(csrf()))
-          .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    @DisplayName("given_noAuthentication_should_return401OnOptionsById")
-    void given_noAuthentication_should_return401OnOptionsById() throws Exception {
+    @DisplayName("given_noCapability_should_refuseBothEndpoints")
+    void given_noCapability_should_refuseBothEndpoints() throws Exception {
       // Act & Assert
       mvc.perform(
-              post(URI + "/options", Tenant.DEFAULT_TENANT_UUID)
+              post(URI + "/export/csv", Tenant.DEFAULT_TENANT_UUID)
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(List.of()))
-                  .with(csrf()))
-          .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    @WithMockUser
-    @DisplayName("given_noCapability_should_forbidOptionsByName")
-    void given_noCapability_should_forbidOptionsByName() throws Exception {
-      // Arrange
-      Tenant tenant =
-          tenantIsolationTestHelper.createTenantWithCurrentUser("marking-options-authz-nocap-name");
-
-      // Act & Assert
-      mvc.perform(get(URI + "/options", tenant.getId()).with(csrf()))
-          .andExpect(status().isForbidden());
-    }
-
-    @Test
-    @WithMockUser
-    @DisplayName("given_noCapability_should_forbidOptionsById")
-    void given_noCapability_should_forbidOptionsById() throws Exception {
-      // Arrange
-      Tenant tenant =
-          tenantIsolationTestHelper.createTenantWithCurrentUser("marking-options-authz-nocap-id");
-
-      // Act & Assert
-      mvc.perform(
-              post(URI + "/options", tenant.getId())
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(List.of()))
+                  .content(asJsonString(new SearchPaginationInput()))
                   .with(csrf()))
           .andExpect(status().isForbidden());
-    }
-
-    @Test
-    @WithMockUser(withCapabilities = Capability.ACCESS_MARKING_DEFINITION)
-    @DisplayName("given_tenantCallerIsNotMemberOf_should_forbidOptionsByName")
-    void given_tenantCallerIsNotMemberOf_should_forbidOptionsByName() throws Exception {
-      // Arrange: capability granted in a tenant the caller belongs to, but the request targets a
-      // different tenant the caller was never attached to.
-      tenantIsolationTestHelper.createTenantWithCapabilities(
-          "marking-options-authz-home", Set.of(Capability.ACCESS_MARKING_DEFINITION));
-      Tenant foreignTenant =
-          tenantIsolationTestHelper.createTenant(
-              "marking-options-authz-foreign-" + UUID.randomUUID());
-
-      // Act & Assert
-      mvc.perform(get(URI + "/options", foreignTenant.getId()).with(csrf()))
+      importCsv(
+              Tenant.DEFAULT_TENANT_UUID,
+              "markings.csv",
+              "type,definition,color,order\nZZNONE,ZZNONE:A,#111111,1\n")
           .andExpect(status().isForbidden());
     }
+  }
+
+  private String export(String tenantId, SearchPaginationInput input) throws Exception {
+    return new String(exportBytes(tenantId, input), StandardCharsets.UTF_8);
+  }
+
+  private byte[] exportBytes(String tenantId, SearchPaginationInput input) throws Exception {
+    return mvc.perform(
+            post(URI + "/export/csv", tenantId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(asJsonString(input))
+                .with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith("text/csv"))
+        .andExpect(
+            header()
+                .string(
+                    "Content-Disposition",
+                    matchesPattern("attachment; filename=MarkingDefinitions\\d{12}\\.csv")))
+        .andReturn()
+        .getResponse()
+        .getContentAsByteArray();
+  }
+
+  private List<String[]> parse(String csv) throws Exception {
+    return new CSVReaderBuilder(new StringReader(csv)).build().readAll();
+  }
+
+  private ResultActions importCsv(String tenantId, String filename, String content)
+      throws Exception {
+    return importCsv(tenantId, filename, content.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private ResultActions importCsv(String tenantId, String filename, byte[] content)
+      throws Exception {
+    return mvc.perform(
+        multipart(URI + "/import/csv", tenantId)
+            .file(new MockMultipartFile("file", filename, "text/csv", content))
+            .with(csrf()));
+  }
+
+  /**
+   * Grants the markings to the caller through a group: the assigned check, the assignable list and
+   * the writes only reach the definitions the caller's clearance covers.
+   */
+  private void grantToCaller(MarkingDefinition... markings) {
+    Group group = TenantGroupFixture.getGroup("marking-clearance-" + uniqueDefinition());
+    group.setUsers(new ArrayList<>(List.of(testUserHolder.get())));
+    group.getMarkings().addAll(List.of(markings));
+    tenantGroupComposer.forGroup(group).persist();
+    entityManager.flush();
+    markingClearanceCacheManager.evictForUser(testUserHolder.get().getId());
+  }
+
+  /**
+   * Covers {@code marking} through a higher definition of its type rather than a direct grant: a
+   * grant is itself an assignment, which would skew an assigned check.
+   */
+  private void grantCeilingAbove(String tenantId, MarkingDefinition marking) {
+    grantToCaller(
+        createPersistedMarkingDefinition(
+            tenantId,
+            marking.getType(),
+            uniqueDefinition(),
+            "#000000",
+            marking.getOrder() + 1,
+            Instant.now()));
   }
 
   private MarkingDefinition createPersistedMarkingDefinition(

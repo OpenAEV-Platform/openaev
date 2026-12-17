@@ -1,32 +1,38 @@
 package io.openaev.executors.tanium.service;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.model.AgentRegisterInput;
 import io.openaev.executors.tanium.client.TaniumExecutorClient;
 import io.openaev.executors.tanium.config.TaniumExecutorConfig;
 import io.openaev.executors.tanium.model.DataComputerGroup;
 import io.openaev.executors.tanium.model.NodeEndpoint;
+import io.openaev.executors.tanium.model.TaniumAction;
 import io.openaev.executors.tanium.model.TaniumComputerGroup;
 import io.openaev.integration.impl.executors.tanium.TaniumExecutorIntegration;
 import io.openaev.service.AgentService;
 import io.openaev.service.AssetGroupService;
 import io.openaev.service.EndpointService;
 import io.openaev.utils.fixtures.*;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,9 +49,7 @@ public class TaniumExecutorServiceTest {
 
   @Mock private TaniumExecutorClient client;
   @Mock private TaniumExecutorConfig config;
-  @Mock private LicenseCacheManager licenseCacheManager;
   @Mock private AssetGroupService assetGroupService;
-  @Mock private EnterpriseEditionService enterpriseEditionService;
   @Mock private EndpointService endpointService;
   @Mock private AgentService agentService;
   @Mock private ExecutorService executorService;
@@ -62,11 +66,12 @@ public class TaniumExecutorServiceTest {
 
   @BeforeEach
   void setUp() {
+    lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
     taniumEndpoint = TaniumDeviceFixture.createDefaultTaniumEndpoint();
     taniumExecutor = new Executor();
     taniumExecutor.setName(TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME);
     taniumExecutor.setType(TaniumExecutorIntegration.TANIUM_EXECUTOR_TYPE);
-    taniumExecutor.setTenantId(TenantContext.getCurrentTenant());
+    taniumExecutor.setTenantId(Tenant.DEFAULT_TENANT_UUID);
     // The service wraps run() in tenantTx.execute(...): make the mock actually invoke the
     // supplied work, otherwise doRun() never happens and the tests below have nothing to verify.
     lenient()
@@ -96,7 +101,7 @@ public class TaniumExecutorServiceTest {
     ArgumentCaptor<String> executorIdCaptor = ArgumentCaptor.forClass(String.class);
     verify(agentService)
         .getAgentsByExecutorIdAndTenantId(
-            executorIdCaptor.capture(), eq(TenantContext.getCurrentTenant()));
+            executorIdCaptor.capture(), eq(Tenant.DEFAULT_TENANT_UUID));
     assertEquals(taniumExecutor.getId(), executorIdCaptor.getValue());
 
     ArgumentCaptor<List<AgentRegisterInput>> inputsCaptor = ArgumentCaptor.forClass(List.class);
@@ -121,8 +126,6 @@ public class TaniumExecutorServiceTest {
   void test_launchBatchExecutorSubprocess_tanium()
       throws JsonProcessingException, InterruptedException {
     // Init datas
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsPackageId()).thenReturn(112200);
     Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
@@ -146,7 +149,7 @@ public class TaniumExecutorServiceTest {
     when(openAEVConfig.getBaseUrlForAgent()).thenReturn("http://localhost:8080");
     // Run method to test
     taniumExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
     // Executor scheduled so we have to wait before the execution
     Thread.sleep(1000);
     // Asserts
@@ -165,8 +168,6 @@ public class TaniumExecutorServiceTest {
   void given_legacyInjectWithoutInjector_should_fallbackToContractAndExecuteAction()
       throws InterruptedException, com.fasterxml.jackson.core.JsonProcessingException {
     // Arrange
-    when(licenseCacheManager.getEnterpriseEditionInfo()).thenReturn(null);
-    doNothing().when(enterpriseEditionService).throwEEExecutorService(any(), any(), any());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsPackageId()).thenReturn(112200);
     Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
@@ -190,10 +191,51 @@ public class TaniumExecutorServiceTest {
 
     // Act
     taniumExecutorContextService.launchBatchExecutorSubprocess(
-        inject, new HashSet<>(agents), injectStatus, "token");
+        inject, injectStatus, new HashSet<>(agents), "token");
     Thread.sleep(1000);
 
     // Assert
     verify(client).executeAction(any(), any(), any());
+  }
+
+  @Test
+  @DisplayName("dispatchCleanup should dispatch the rest of the batch when one agent fails")
+  void given_failureOnOneAgent_should_stillDispatchTheFollowingAgents() {
+    // Arrange: one batch of 3 actions, the second agent fails
+    taniumExecutorContextService.setScheduler(immediateScheduler());
+    when(config.getApiBatchExecutionActionPagination()).thenReturn(3);
+    List<TaniumAction> actions = new ArrayList<>();
+    for (int i = 1; i <= 3; i++) {
+      TaniumAction action = new TaniumAction();
+      action.setAgentExternalReference("agent-" + i);
+      action.setScriptId(42);
+      action.setCommandEncoded("encoded-" + i);
+      actions.add(action);
+    }
+    lenient()
+        .doThrow(new RuntimeException("vendor unavailable"))
+        .when(client)
+        .executeAction(eq("agent-2"), any(), any());
+
+    // Act
+    assertDoesNotThrow(() -> taniumExecutorContextService.dispatchCleanup(actions));
+
+    // Assert: agent 3 is still dispatched after the failure on agent 2
+    for (int i = 1; i <= 3; i++) {
+      verify(client).executeAction("agent-" + i, 42, "encoded-" + i);
+    }
+  }
+
+  private static ScheduledExecutorService immediateScheduler() {
+    ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
+    doAnswer(
+            invocation -> {
+              Runnable runnable = invocation.getArgument(0);
+              runnable.run();
+              return mock(ScheduledFuture.class);
+            })
+        .when(scheduler)
+        .schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    return scheduler;
   }
 }

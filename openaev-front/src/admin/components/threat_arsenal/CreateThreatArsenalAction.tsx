@@ -20,10 +20,9 @@ import { type ThreatArsenalActionCreateCustomInput } from '../../../utils/api-ty
 import { MESSAGING$ } from '../../../utils/Environment';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
-import { type DetectionRemediationForm } from '../payloads/utils/payloadFormToPayloadInput';
-import { type ThreatArsenalActionFormValues } from './actionFormValues';
 import notifySubmittedForApproval from './approval/notifySubmittedForApproval';
 import ThreatArsenalActionForm from './ThreatArsenalActionForm';
+import { type ActionFormValues, toActionInput } from './utils/actionFormValues';
 
 interface Props {
   onCreate?: (action: ThreatArsenalAction) => void;
@@ -35,33 +34,17 @@ interface Props {
   onDraftsChange?: () => void;
 }
 
-function handleCleanupCommandValue(cleanupCommand: string | null | undefined): string | null {
-  return cleanupCommand === '' ? null : (cleanupCommand ?? null);
-}
-
-function handleCleanupExecutorValue(
-  cleanupExecutor: string | null | undefined,
-  cleanupCommand: string | null | undefined,
-): string | null {
-  if (cleanupExecutor !== '' && handleCleanupCommandValue(cleanupCommand) !== null) {
-    return cleanupExecutor ?? null;
-  }
-  return null;
-}
-
 const CreateThreatArsenalAction: FunctionComponent<Props> = ({ onCreate, renderTrigger, draft, onDraftsChange }) => {
   const [open, setOpen] = useState(false);
   const { t } = useFormatter();
-  const ability = useAbility();
-  const canApprove = ability.can(ACTIONS.APPROVE, SUBJECTS.THREAT_ARSENALS);
+  const canApprove = useAbility().can(ACTIONS.APPROVE, SUBJECTS.THREAT_ARSENALS);
   // Payload drafts: the draft of this new action, once saved; it has no version until published.
   const [draftId, setDraftId] = useState<string | undefined>(draft?.draft_id);
   const [discarding, setDiscarding] = useState(false);
 
   const handleOpen = () => setOpen(true);
   // Opened from Create (no draft given): a draft saved meanwhile is kept, but the next Create starts
-  // a new action instead of overwriting it. It is found again in the Active list (Drafts of new
-  // actions), shared with everyone.
+  // a new action instead of overwriting it.
   const handleClose = () => {
     setOpen(false);
     if (!draft) {
@@ -71,23 +54,10 @@ const CreateThreatArsenalAction: FunctionComponent<Props> = ({ onCreate, renderT
 
   const onSubmit = (data: ThreatArsenalActionCreateCustomInput) => {
     const inputValues: ApiThreatArsenalActionCreateInput = {
-      ...data,
+      ...toActionInput(data),
       action_source: 'MANUAL',
       action_status: 'VERIFIED',
-      action_cleanup_executor: handleCleanupExecutorValue(data.action_cleanup_executor, data.action_cleanup_command),
-      action_cleanup_command: handleCleanupCommandValue(data.action_cleanup_command),
-      action_detection_remediations: Object.entries(data.remediations ?? {})
-        .filter(([, value]) => value)
-        .map(([key, value]) => {
-          const remediation = value as unknown as DetectionRemediationForm;
-          return {
-            detection_remediation_security_platform: key,
-            detection_remediation_values: remediation.content,
-            detection_remediation_id: remediation.remediationId,
-            author_rule: remediation.author_rule,
-          };
-        }),
-    } as ApiThreatArsenalActionCreateInput;
+    };
 
     const created = draftId ? publishNewActionDraft(draftId, inputValues) : addThreatArsenalAction(inputValues);
     return created.then(({ data }: { data: ThreatArsenalAction }) => {
@@ -140,7 +110,7 @@ const CreateThreatArsenalAction: FunctionComponent<Props> = ({ onCreate, renderT
           editing={false}
           onSubmit={onSubmit}
           handleClose={handleClose}
-          initialValues={draft ? draft.draft_content as ThreatArsenalActionFormValues : undefined}
+          initialValues={draft ? draft.draft_content as ActionFormValues : undefined}
           draft={{
             publishLabel: canApprove ? t('Publish version') : t('Send for approval'),
             saved: draftId !== undefined,

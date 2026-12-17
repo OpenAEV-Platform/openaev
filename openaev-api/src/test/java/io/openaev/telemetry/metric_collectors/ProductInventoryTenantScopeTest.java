@@ -14,27 +14,22 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.TestPropertySource;
 
 /**
  * The product inventory gauges are deliberately platform-wide: telemetry is per-instance, not
  * per-tenant. Under v1 that came for free, because the suppliers run on the OpenTelemetry exporter
- * thread outside any {@code @Transactional} method and the Hibernate {@code tenantFilter} is only
- * enabled by {@code HibernateFilterTransactionAspect} on a transactional call.
+ * thread outside any {@code @Transactional} method, where the Hibernate {@code tenantFilter} was
+ * never enabled.
  *
  * <p>That reasoning is v1-specific and v2 falsifies it. {@code TenantStatementInspector} does not
- * care whether a transaction is active: with the table in {@code openaev.tenant.active-tables} and
- * {@code app.current_tenants} unset, {@code can_access_tenant} returns false and the count is zero.
- * The gauge keeps reporting, it just reports nothing, which is worse than failing.
+ * care whether a transaction is active: on a gated table with {@code app.current_tenants} unset,
+ * {@code can_access_tenant} returns false and the count is zero. The gauge reports, but it reports
+ * nothing, which is worse than failing.
  *
  * <p>This test pins the asset-group gauge across the {@code asset_groups} activation (#6435). The
  * class is not {@code @Transactional}: the scoped primitive refuses to open inside an active
  * transaction, so seeding goes through an auto-committing {@link JdbcTemplate}.
  */
-@TestPropertySource(
-    properties =
-        "openaev.tenant.active-tables=asset_groups,assets,import_mappers,findings,documents,teams,"
-            + "scenarios,injects,workflows")
 @DisplayName("product inventory gauges keep counting across tenants once a table is v2-active")
 class ProductInventoryTenantScopeTest extends IntegrationTest {
 
@@ -324,12 +319,11 @@ class ProductInventoryTenantScopeTest extends IntegrationTest {
         "telemetry-inject-" + value,
         tenantId);
     jdbc.update(
-        "INSERT INTO findings (finding_id, finding_field, finding_type, finding_value,"
-            + " finding_inject_id, finding_created_at, finding_updated_at, tenant_id)"
-            + " VALUES (?, 'hostname', 'text', ?, ?, now(), now(), ?)",
+        "INSERT INTO findings (finding_id, finding_type, finding_value, finding_created_at,"
+            + " finding_updated_at, tenant_id)"
+            + " VALUES (?, 'text', ?, now(), now(), ?)",
         UUID.randomUUID().toString(),
         value,
-        injectId,
         tenantId);
   }
 
@@ -387,8 +381,8 @@ class ProductInventoryTenantScopeTest extends IntegrationTest {
   private String seedRecurringScenario(String tenantId, String name) {
     String scenarioId = UUID.randomUUID().toString();
     jdbc.update(
-        "INSERT INTO scenarios (scenario_id, scenario_name, scenario_mail_from,"
-            + " scenario_recurrence, tenant_id) VALUES (?, ?, 'telemetry@openaev.io',"
+        "INSERT INTO scenarios (scenario_id, scenario_name,"
+            + " scenario_recurrence, tenant_id) VALUES (?, ?,"
             + " '0 0 8 * * *', ?)",
         scenarioId,
         name,

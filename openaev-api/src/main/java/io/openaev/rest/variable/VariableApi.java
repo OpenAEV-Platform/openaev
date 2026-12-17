@@ -6,8 +6,10 @@ import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
+import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.variable.form.VariableInput;
@@ -39,12 +41,15 @@ public class VariableApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public Variable createVariableForExercise(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String exerciseId,
       @Valid @RequestBody final VariableInput input) {
     Variable variable = new Variable();
     variable.setUpdateAttributes(input);
-    Exercise exercise = this.exerciseService.exercise(exerciseId);
+    Exercise exercise =
+        this.exerciseService
+            .findByIdInScope(ctx, exerciseId)
+            .orElseThrow(ElementNotFoundException::new);
     variable.setExercise(exercise);
     return this.variableService.createVariable(variable);
   }
@@ -60,7 +65,7 @@ public class VariableApi extends RestBehavior {
       resourceType = ResourceType.SIMULATION)
   public Iterable<Variable> variablesFromExercise(
       TxCtx ctx, @PathVariable @NotBlank final String exerciseId) {
-    return this.variableService.variablesFromExercise(exerciseId);
+    return this.variableService.variablesFromExercise(ctx, exerciseId);
   }
 
   @PutMapping({
@@ -73,10 +78,13 @@ public class VariableApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public Variable updateVariableForExercise(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String exerciseId,
       @PathVariable @NotBlank final String variableId,
       @Valid @RequestBody final VariableInput input) {
+    this.exerciseService
+        .findByIdInScope(ctx, exerciseId)
+        .orElseThrow(ElementNotFoundException::new);
     Variable variable = this.variableService.variableForExercise(variableId, exerciseId);
     variable.setUpdateAttributes(input);
     return this.variableService.updateVariable(variable);
@@ -92,9 +100,12 @@ public class VariableApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SIMULATION)
   public void deleteVariableForExercise(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String exerciseId,
       @PathVariable @NotBlank final String variableId) {
+    this.exerciseService
+        .findByIdInScope(ctx, exerciseId)
+        .orElseThrow(ElementNotFoundException::new);
     this.variableService.variableForExercise(variableId, exerciseId);
     this.variableService.deleteVariable(variableId);
   }
@@ -111,12 +122,12 @@ public class VariableApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public Variable createVariableForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @Valid @RequestBody final VariableInput input) {
     Variable variable = new Variable();
     variable.setUpdateAttributes(input);
-    Scenario scenario = this.scenarioService.scenario(scenarioId);
+    Scenario scenario = this.scenarioService.scenario(ctx, scenarioId);
     variable.setScenario(scenario);
     return this.variableService.createVariable(variable);
   }
@@ -132,7 +143,7 @@ public class VariableApi extends RestBehavior {
       resourceType = ResourceType.SCENARIO)
   public Iterable<Variable> variablesFromScenario(
       TxCtx ctx, @PathVariable @NotBlank final String scenarioId) {
-    return this.variableService.variablesFromScenario(scenarioId);
+    return this.variableService.variablesFromScenario(ctx, scenarioId);
   }
 
   @PutMapping({
@@ -145,10 +156,13 @@ public class VariableApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public Variable updateVariableForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @PathVariable @NotBlank final String variableId,
       @Valid @RequestBody final VariableInput input) {
+    this.scenarioService
+        .findByIdInScope(ctx, scenarioId)
+        .orElseThrow(ElementNotFoundException::new);
     Variable variable = this.variableService.variableForScenario(variableId, scenarioId);
     variable.setUpdateAttributes(input);
     return this.variableService.updateVariable(variable);
@@ -164,9 +178,12 @@ public class VariableApi extends RestBehavior {
       actionPerformed = Action.WRITE,
       resourceType = ResourceType.SCENARIO)
   public void deleteVariableForScenario(
-      TxCtx ctx,
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
       @PathVariable @NotBlank final String scenarioId,
       @PathVariable @NotBlank final String variableId) {
+    this.scenarioService
+        .findByIdInScope(ctx, scenarioId)
+        .orElseThrow(ElementNotFoundException::new);
     this.variableService.variableForScenario(variableId, scenarioId);
     this.variableService.deleteVariable(variableId);
   }

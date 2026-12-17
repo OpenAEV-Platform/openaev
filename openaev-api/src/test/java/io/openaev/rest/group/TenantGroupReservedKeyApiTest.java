@@ -14,11 +14,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.groups.dto.TenantGroupCreateInput;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Role;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
@@ -58,13 +58,13 @@ public class TenantGroupReservedKeyApiTest extends IntegrationTest {
   /** Computes the tenant-scoped reserved id used by the service-account group in this tenant. */
   private String reservedServiceGroupId() {
     return AbstractPrivilegeService.getUUIDFromName(
-        AGENT.access().groupId(), TenantContext.getCurrentTenant());
+        AGENT.access().groupId(), Tenant.DEFAULT_TENANT_UUID);
   }
 
   /** Computes the tenant-scoped reserved id used by the STIX-processor group in this tenant. */
   private String reservedStixGroupId() {
     return AbstractPrivilegeService.getUUIDFromName(
-        OPENCTI_CONNECTOR.access().groupId(), TenantContext.getCurrentTenant());
+        OPENCTI_CONNECTOR.access().groupId(), Tenant.DEFAULT_TENANT_UUID);
   }
 
   /** Persists a group with an explicitly assigned (reserved) id. */
@@ -228,10 +228,9 @@ public class TenantGroupReservedKeyApiTest extends IntegrationTest {
       // Seed a user with a reserved (service-*) email and attach to the current tenant
       // so it is found by `findAllByIdInAndTenantId`.
       User reservedUser =
-          UserFixture.getUser(
-              "Service", "Account", AGENT.emailPattern().formatted(UUID.randomUUID().toString()));
+          UserFixture.getUser("Service", "Account", AGENT.emailFor(UUID.randomUUID().toString()));
       reservedUser = userRepository.save(reservedUser);
-      tenantRepository.addUserToTenant(reservedUser.getId(), TenantContext.getCurrentTenant());
+      tenantRepository.addUserToTenant(reservedUser.getId(), Tenant.DEFAULT_TENANT_UUID);
       entityManager.flush();
 
       GroupUpdateUsersInput input = new GroupUpdateUsersInput();
@@ -268,7 +267,7 @@ public class TenantGroupReservedKeyApiTest extends IntegrationTest {
           TenantRoleFixture.getRole("ReservedRoleById", Set.of(Capability.ACCESS_ASSETS));
       roleWithReservedId.setId(
           AbstractPrivilegeService.getUUIDFromName(
-              AGENT.access().roleId(), TenantContext.getCurrentTenant()));
+              AGENT.access().roleId(), Tenant.DEFAULT_TENANT_UUID));
       Role reservedRole = tenantRoleComposer.forRole(roleWithReservedId).persist().get();
       GroupUpdateRolesInput input =
           GroupUpdateRolesInput.builder().roleIds(List.of(reservedRole.getId())).build();

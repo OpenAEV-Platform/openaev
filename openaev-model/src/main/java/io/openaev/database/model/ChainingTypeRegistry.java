@@ -97,6 +97,13 @@ public final class ChainingTypeRegistry {
                       Map.entry("host", PrimitiveType.Host),
                       Map.entry("asset_id", PrimitiveType.AssetId))),
               Map.entry(
+                  ContractOutputType.Weakness,
+                  Map.ofEntries(
+                      Map.entry("name", PrimitiveType.WeaknessName),
+                      Map.entry("severity", PrimitiveType.Severity),
+                      Map.entry("host", PrimitiveType.Host),
+                      Map.entry("asset_id", PrimitiveType.AssetId))),
+              Map.entry(
                   ContractOutputType.AccountWithPasswordNotRequired,
                   Map.ofEntries(
                       Map.entry("account", PrimitiveType.AccountWithPasswordNotRequired),

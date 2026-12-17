@@ -1,5 +1,6 @@
 package io.openaev.rest.injector_contract.output;
 
+import static io.openaev.database.model.InjectorContract.INJECTOR_CONTRACT_CONTENT;
 import static java.util.Optional.ofNullable;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -20,7 +21,7 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
   private Map<String, String> labels;
 
   @Schema(description = "Content")
-  @JsonProperty("injector_contract_content")
+  @JsonProperty(INJECTOR_CONTRACT_CONTENT)
   @NotBlank
   private String content;
 
@@ -61,19 +62,9 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
   @JsonProperty("injector_contract_injectors")
   private List<String> injectorIds;
 
-  @Schema(description = "Version of the contract's payload; empty without payload")
-  @JsonProperty("injector_contract_payload_version")
-  private String payloadVersion;
-
-  public enum PayloadOrigin {
-    CATALOG,
-    CUSTOMIZED,
-    LOCAL
-  }
-
-  @Schema(description = "Where the contract's payload comes from; empty without payload")
-  @JsonProperty("injector_contract_payload_origin")
-  private PayloadOrigin payloadOrigin;
+  @Schema(description = "True if the contract was created by a user")
+  @JsonProperty("injector_contract_custom")
+  private boolean custom;
 
   public InjectorContractFullOutput(
       String id,
@@ -89,7 +80,8 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
       String[] domains,
       Instant updatedAt,
       Payload.PAYLOAD_EXECUTION_ARCH arch,
-      Map<String, String> injectorNames) {
+      Map<String, String> injectorNames,
+      Boolean custom) {
     super(id, externalId, updatedAt);
     this.setLabels(labels);
     this.setContent(content);
@@ -106,6 +98,7 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
     this.setInjectorNames(
         injectorNames != null ? new LinkedHashMap<>(injectorNames) : new LinkedHashMap<>());
     this.setInjectorIds(new ArrayList<>(this.getInjectorNames().keySet()));
+    this.setCustom(Boolean.TRUE.equals(custom));
     this.setHasFullDetails(true);
   }
 
@@ -135,6 +128,7 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
         sourceContract.getDomains().stream().map(Domain::getId).toList().toArray(new String[0]),
         sourceContract.getUpdatedAt(),
         sourceContract.getPayload() == null ? null : sourceContract.getPayload().getExecutionArch(),
-        injectorNamesMap);
+        injectorNamesMap,
+        sourceContract.getCustom());
   }
 }

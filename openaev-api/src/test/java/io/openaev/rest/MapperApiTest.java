@@ -22,6 +22,8 @@ import io.openaev.rest.scenario.form.InjectsImportTestInput;
 import io.openaev.rest.scenario.response.ImportTestSummary;
 import io.openaev.service.InjectImportService;
 import io.openaev.service.MapperService;
+import io.openaev.service.UserService;
+import io.openaev.service.endpoint_import.EndpointCsvImportService;
 import io.openaev.utils.TxCtxTestArgumentResolver;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.mockMapper.MockMapperUtils;
@@ -61,6 +63,8 @@ import org.springframework.util.ResourceUtils;
 @ExtendWith(MockitoExtension.class)
 public class MapperApiTest extends IntegrationTest {
 
+  private static final String SCOPE_TENANT = "tenant-test";
+
   private MockMvc mvc;
 
   @Mock private ImportMapperRepository importMapperRepository;
@@ -68,6 +72,8 @@ public class MapperApiTest extends IntegrationTest {
   @Mock private MapperService mapperService;
   @Mock private InjectService injectService;
   @Mock private InjectImportService injectImportService;
+  @Mock private EndpointCsvImportService endpointCsvImportService;
+  @Mock private UserService userService;
 
   private MapperApi mapperApi;
 
@@ -81,7 +87,9 @@ public class MapperApiTest extends IntegrationTest {
             importMapperRepository,
             mapperService,
             injectImportService,
-            new TenantWriteScopeResolver());
+            new TenantWriteScopeResolver(),
+            endpointCsvImportService,
+            userService);
 
     Field sessionContextField = MapperApi.class.getSuperclass().getDeclaredField("mapper");
     sessionContextField.setAccessible(true);
@@ -90,7 +98,7 @@ public class MapperApiTest extends IntegrationTest {
     mvc =
         MockMvcBuilders.standaloneSetup(mapperApi)
             .setCustomArgumentResolvers(
-                new TxCtxTestArgumentResolver(TxCtx.forTenant("tenant-test")))
+                new TxCtxTestArgumentResolver(TxCtx.forTenant(SCOPE_TENANT)))
             .build();
   }
 
@@ -283,7 +291,7 @@ public class MapperApiTest extends IntegrationTest {
     when(injectImportService.importInjectIntoScenarioFromXLS(
             any(), any(), any(), any(), any(), anyInt(), anyBoolean()))
         .thenReturn(new ImportTestSummary());
-    when(mapperService.createImportMapper(any())).thenReturn(importMapper);
+    when(mapperService.createImportMapper(any(), eq(SCOPE_TENANT))).thenReturn(importMapper);
 
     // -- EXECUTE --
     String response =
@@ -301,5 +309,6 @@ public class MapperApiTest extends IntegrationTest {
 
     // -- ASSERT --
     assertNotNull(response);
+    verify(mapperService).createImportMapper(any(), eq(SCOPE_TENANT));
   }
 }

@@ -17,11 +17,21 @@ import io.openaev.database.audit.AuditableListener;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.Endpoint.PLATFORM_TYPE;
-import io.openaev.helper.CollectorTypeNameSerializer;
+import io.openaev.database.model.author.Authored;
+import io.openaev.database.model.author.Authorship;
+import io.openaev.database.model.catalog.CatalogContent;
+import io.openaev.database.model.catalog.ContentType;
+import io.openaev.database.model.hash.ContentHashed;
+import io.openaev.database.model.hash.Hashed;
+import io.openaev.database.model.hash.NotHashed;
+import io.openaev.database.model.payload.HasPayloadIdentity;
+import io.openaev.database.model.payload.PayloadChangeGuard;
+import io.openaev.database.model.payload.PayloadDeleteGuard;
+import io.openaev.database.model.payload.PayloadIdentity;
+import io.openaev.database.model.payload.PayloadLatestVersionListener;
 import io.openaev.helper.MonoIdDeserializerHelper;
 import io.openaev.helper.MonoIdSerializer;
 import io.openaev.jsonapi.IncludeOption;
-import io.openaev.jsonapi.JsonApiExtraAttributes;
 import io.swagger.v3.oas.annotations.media.DiscriminatorMapping;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
@@ -33,8 +43,10 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
+import lombok.ToString;
 import org.hibernate.annotations.*;
 import org.hibernate.type.SqlTypes;
 
@@ -43,10 +55,15 @@ import org.hibernate.type.SqlTypes;
 @Table(name = "payloads")
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "payload_type", discriminatorType = STRING)
-@EntityListeners({ModelBaseListener.class, AuditableListener.class})
-// payloads is fully on v2 (statement inspector + can_access_tenant); no v1 @Filter, no
-// TenantBaseListener (#6437, #6430). A create path that forgets to stamp the tenant fails loudly
-// on the NOT NULL constraint instead of being silently defaulted to the ambient tenant.
+@EntityListeners({
+  ModelBaseListener.class,
+  AuditableListener.class,
+  PayloadChangeGuard.class,
+  PayloadDeleteGuard.class,
+  PayloadLatestVersionListener.class
+})
+// payloads is scoped by the statement inspector (can_access_tenant). A create path that forgets to
+// stamp the tenant fails loudly on the NOT NULL constraint.
 @Schema(
     discriminatorProperty = "payload_type",
     oneOf = {
@@ -70,7 +87,14 @@ import org.hibernate.type.SqlTypes;
       @DiscriminatorMapping(value = AiAttack.AI_ATTACK_TYPE, schema = AiAttack.class)
     })
 @Grantable(Grant.GRANT_RESOURCE_TYPE.PAYLOAD)
-public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExtraAttributes {
+public class Payload
+    implements GrantableBase,
+        TenantBase,
+        Authored,
+        HasPayloadIdentity,
+        Auditable,
+        ContentHashed,
+        CatalogContent {
 
   private static final int DEFAULT_NUMBER_OF_ACTIONS_FOR_PAYLOAD = 1;
 
@@ -83,8 +107,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   public enum PAYLOAD_STATUS {
     UNVERIFIED,
     VERIFIED,
-    DEPRECATED,
-    REVOKED
+    DEPRECATED
   }
 
   /**
@@ -105,6 +128,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
     ALL_ARCHITECTURES,
   }
 
+  @NotHashed
   @Id
   @ControlledUuidGeneration
   @Column(name = "payload_id")
@@ -112,22 +136,26 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   @NotBlank
   private String id;
 
+  @NotHashed
   @Column(name = "payload_type", insertable = false, updatable = false)
   @JsonProperty("payload_type")
   @Setter(NONE)
   private String type;
 
+  @Hashed(change = Hashed.Change.PATCH)
   @Queryable(filterable = true, searchable = true, sortable = true)
   @Column(name = "payload_name")
   @JsonProperty("payload_name")
   @NotBlank
   private String name;
 
+  @Hashed(change = Hashed.Change.PATCH)
   @Queryable(filterable = true, sortable = true)
   @Column(name = "payload_description")
   @JsonProperty("payload_description")
   private String description;
 
+  @Hashed(order = Hashed.Order.SET)
   @Queryable(filterable = true, searchable = true)
   @Type(StringArrayType.class)
   @Column(name = "payload_platforms", columnDefinition = "text[]")
@@ -135,31 +163,37 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   @NotEmpty
   private PLATFORM_TYPE[] platforms = new PLATFORM_TYPE[0];
 
+  @Hashed
   @Setter
   @Column(name = "payload_cleanup_executor")
   @JsonProperty("payload_cleanup_executor")
   private String cleanupExecutor;
 
+  @Hashed(change = Hashed.Change.MINOR)
   @Setter
   @Column(name = "payload_cleanup_command")
   @JsonProperty("payload_cleanup_command")
   private String cleanupCommand;
 
+  @Hashed
   @Getter
   @Column(name = "payload_elevation_required")
   @JsonProperty("payload_elevation_required")
   private boolean elevationRequired;
 
+  @Hashed(order = Hashed.Order.LIST)
   @Type(JsonType.class)
   @Column(name = "payload_arguments", nullable = false)
   @JsonProperty("payload_arguments")
   private List<PayloadArgument> arguments = new ArrayList<>();
 
+  @Hashed(order = Hashed.Order.LIST)
   @Type(JsonType.class)
   @Column(name = "payload_prerequisites", nullable = false)
   @JsonProperty("payload_prerequisites")
   private List<PayloadPrerequisite> prerequisites = new ArrayList<>();
 
+  @Hashed(order = Hashed.Order.SET, change = Hashed.Change.MINOR)
   @Queryable(filterable = true, searchable = true)
   @Type(StringArrayType.class)
   @Column(name = "payload_expectations", columnDefinition = "text[]")
@@ -172,6 +206,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
    * means "any security platform" (legacy behaviour). Used to pre-seed only the relevant collectors
    * when this payload's predefined expectations are instantiated on an inject.
    */
+  @Hashed(order = Hashed.Order.SET, change = Hashed.Change.MINOR)
   @Setter
   @JdbcTypeCode(SqlTypes.JSON)
   @Column(name = "payload_expected_security_platforms", columnDefinition = "jsonb")
@@ -179,6 +214,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   private Map<EXPECTATION_TYPE, List<SecurityPlatform.SECURITY_PLATFORM_TYPE>>
       expectedSecurityPlatforms = new HashMap<>();
 
+  @NotHashed
   @Setter
   @Queryable(filterable = true)
   @Column(name = "payload_status")
@@ -187,6 +223,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   @NotNull
   private PAYLOAD_STATUS status;
 
+  @Hashed
   @Queryable(filterable = true, searchable = true)
   @Column(name = "payload_execution_arch", nullable = false)
   @JsonProperty("payload_execution_arch")
@@ -194,65 +231,144 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   @NotNull
   private PAYLOAD_EXECUTION_ARCH executionArch = Payload.PAYLOAD_EXECUTION_ARCH.ALL_ARCHITECTURES;
 
+  @NotHashed
   @ManyToOne
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)
   @JsonIgnore
   private Tenant tenant;
 
+  public void setTenant(Tenant tenant) {
+    this.tenant = tenant;
+    identity.setTenant(tenant);
+  }
+
   // -- IDENTITY --
 
-  // ADR-018: what every version shares. EAGER for the same reason as the collector type it holds:
-  // it is serialized after the controller's transaction and tenant scope have closed.
+  // EAGER: read after the transaction closes. The database deletes it with its last version.
+  @NotHashed
   @ManyToOne(
       fetch = FetchType.EAGER,
       cascade = {CascadeType.PERSIST, CascadeType.MERGE})
-  @JoinColumn(name = "identity_id", nullable = false)
+  @JoinColumn(name = "payload_identity", nullable = false)
   @JsonIgnore
-  private PayloadIdentity identity;
+  private PayloadIdentity identity = new PayloadIdentity();
 
-  // -- AUTHOR (polymorphic: a payload is authored by a user, a team OR an
-  // organization). The three FKs are mutually exclusive; collector-created
-  // payloads are authored by the collector's organization, manually created
-  // ones by the creating user. --
+  public static final String FIRST_VERSION = "1.0.0";
 
-  // The author must never travel with payload/action exports: the JSON:API
-  // exporter would embed the full user/team/organization resource and the
-  // import would then re-create it (duplicate email/name in the target
-  // environment). Authorship is environment-local by design.
+  @NotHashed
+  @Column(name = "payload_version", nullable = false)
+  @JsonIgnore
+  private String version = FIRST_VERSION;
+
+  // The Filigran version a customized copy is built from; null for any other payload.
+  @NotHashed
   @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "payload_author_user")
-  @JsonSerialize(using = MonoIdSerializer.class)
-  @JsonDeserialize(using = MonoIdDeserializerHelper.class)
+  @JoinColumn(name = "payload_base")
+  @JsonIgnore
+  @ToString.Exclude
+  @EqualsAndHashCode.Exclude
+  private Payload base;
+
+  @JsonIgnore
+  public boolean isCustomized() {
+    return base != null;
+  }
+
+  @NotHashed
+  @Formula("EXISTS (SELECT 1 FROM payload_revocations r WHERE r.payload_id = payload_id)")
+  @JsonIgnore
+  private boolean revoked;
+
+  // SHA-256 of the canonical content: same content, same hash, on any platform.
+  @NotHashed
+  @Column(name = "payload_content_hash")
+  @JsonIgnore
+  private String contentHash;
+
+  // The filter schema reads the JSON name on the same method as @Queryable.
+  @Override
+  @JsonProperty("payload_source")
+  @Queryable(filterable = true, path = "identity.source")
+  public PAYLOAD_SOURCE getSource() {
+    return HasPayloadIdentity.super.getSource();
+  }
+
+  // -- CATALOGUE --
+
+  @Override
+  public ContentType getCatalogType() {
+    return ContentType.PAYLOAD;
+  }
+
+  @Override
+  public String getCatalogRepository() {
+    return getIdentity().getRepository();
+  }
+
+  @Override
+  public String getCatalogExternalId() {
+    return getExternalId();
+  }
+
+  @Override
+  public String getCatalogVersion() {
+    return version;
+  }
+
+  @Override
+  public String getCatalogContentId() {
+    return getIdentity().getId();
+  }
+
+  /** The version the Threat Arsenal shows: its identity's latest, else a local payload. */
+  @JsonIgnore
+  public boolean isLatest() {
+    Payload latest = getIdentity().getLatestVersion();
+    return latest == null ? !isManaged() : latest.getId().equals(id);
+  }
+
+  /** The version the Threat Arsenal lists for this payload: its identity's latest, else itself. */
+  public Payload listedVersion() {
+    return Optional.ofNullable(getIdentity().getLatestVersion()).orElse(this);
+  }
+
+  // -- AUTHOR --
+  @NotHashed
+  @Embedded
+  @AssociationOverride(name = "user", joinColumns = @JoinColumn(name = "payload_author_user"))
+  @AssociationOverride(
+      name = "organization",
+      joinColumns = @JoinColumn(name = "payload_author_organization"))
+  @JsonIgnore
+  private Authorship author;
+
+  @Override
+  @JsonIgnore(false)
   @JsonProperty("payload_author_user")
-  @IncludeOption(key = "exclude from payload export")
-  @Queryable(dynamicValues = true, filterable = true, path = "authorUser.id")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @JsonDeserialize(using = MonoIdDeserializerHelper.class)
+  @Queryable(dynamicValues = true, filterable = true, path = "author.user.id")
   @Schema(description = "User author of the payload", type = "string")
-  private User authorUser;
+  public User getAuthorUser() {
+    return Authored.super.getAuthorUser();
+  }
 
-  @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "payload_author_team")
-  @JsonSerialize(using = MonoIdSerializer.class)
-  @JsonDeserialize(using = MonoIdDeserializerHelper.class)
-  @JsonProperty("payload_author_team")
-  @IncludeOption(key = "exclude from payload export")
-  @Queryable(dynamicValues = true, filterable = true, path = "authorTeam.id")
-  @Schema(description = "Team author of the payload", type = "string")
-  private Team authorTeam;
-
-  @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "payload_author_organization")
-  @JsonSerialize(using = MonoIdSerializer.class)
-  @JsonDeserialize(using = MonoIdDeserializerHelper.class)
+  @Override
+  @JsonIgnore(false)
   @JsonProperty("payload_author_organization")
-  @IncludeOption(key = "exclude from payload export")
-  @Queryable(dynamicValues = true, filterable = true, path = "authorOrganization.id")
+  @JsonSerialize(using = MonoIdSerializer.class)
+  @JsonDeserialize(using = MonoIdDeserializerHelper.class)
+  @Queryable(dynamicValues = true, filterable = true, path = "author.organization.id")
   @Schema(description = "Organization author of the payload", type = "string")
-  private Organization authorOrganization;
+  public Organization getAuthorOrganization() {
+    return Authored.super.getAuthorOrganization();
+  }
 
   // -- LAST MODIFIED BY --
   // The user whose create, update, duplicate or import last wrote the payload. Null for
   // collector and system writes, and for payloads written before it was recorded. Environment-local
   // like the author, so it never travels with exports.
+  @NotHashed
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "payload_last_modified_by")
   @JsonSerialize(using = MonoIdSerializer.class)
@@ -266,6 +382,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   // -- APPROVAL --
   // Fail-closed default: a payload written by a path that never decided its status is not trusted.
   // Environment-local, never exported: an imported payload is approved in its target environment.
+  @NotHashed
   @Column(name = "payload_approval_status", nullable = false)
   @Enumerated(EnumType.STRING)
   @JsonProperty("payload_approval_status")
@@ -274,6 +391,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   @NotNull
   private PAYLOAD_APPROVAL_STATUS approvalStatus = PAYLOAD_APPROVAL_STATUS.PENDING;
 
+  @Hashed(order = Hashed.Order.OBJECTS, change = Hashed.Change.MINOR)
   @OneToMany(
       mappedBy = "payload",
       cascade = CascadeType.ALL,
@@ -284,6 +402,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
 
   // -- OUTPUT PARSERS
 
+  @Hashed(order = Hashed.Order.OBJECTS, change = Hashed.Change.MINOR)
   @OneToMany(
       mappedBy = "payload",
       fetch = FetchType.EAGER,
@@ -292,6 +411,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   @JsonProperty("payload_output_parsers")
   private Set<OutputParser> outputParsers = new HashSet<>();
 
+  @NotHashed
   @Getter
   @OneToMany
   @JoinColumn(
@@ -303,134 +423,20 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
   @JsonIgnore
   private List<Grant> grants = new ArrayList<>();
 
-  // -- VERSIONING --
-  // ADR-018: a version row never changes once created; every payload has a version.
-
-  public static final String FIRST_VERSION = "1.0.0";
-
-  @Queryable(filterable = true, sortable = true)
-  @Column(name = "payload_version", nullable = false)
-  @JsonProperty("payload_version")
-  private String version = FIRST_VERSION;
-
-  @Column(name = "payload_content_hash")
-  @JsonProperty("payload_content_hash")
-  private String contentHash;
-
-  @Column(name = "payload_origin_id")
-  @JsonProperty("payload_origin_id")
-  private String originId;
-
   // -- AUDIT --
 
+  @NotHashed
   @Column(name = "payload_created_at", updatable = false)
   @JsonProperty("payload_created_at")
   @NotNull
   private Instant createdAt = now();
 
+  @NotHashed
   @Queryable(filterable = true, sortable = true)
   @Column(name = "payload_updated_at")
   @JsonProperty("payload_updated_at")
   @NotNull
   private Instant updatedAt = now();
-
-  // -- IDENTITY DELEGATES: the payload JSON keeps its flat shape --
-
-  /** The identity, a new local one when the payload has none yet. */
-  @JsonIgnore
-  public PayloadIdentity identityOrNew() {
-    if (identity == null) {
-      identity = new PayloadIdentity();
-      identity.setTenant(tenant);
-    }
-    return identity;
-  }
-
-  // Every payload belongs to an identity, a new local one by default.
-  @PrePersist
-  void ensureIdentity() {
-    identityOrNew();
-  }
-
-  public void setTenant(Tenant tenant) {
-    this.tenant = tenant;
-    if (identity != null && identity.getTenant() == null) {
-      identity.setTenant(tenant);
-    }
-  }
-
-  @JsonProperty("payload_external_id")
-  @Queryable(filterable = true, path = "identity.externalId")
-  public String getExternalId() {
-    return identity == null ? null : identity.getExternalId();
-  }
-
-  @JsonProperty("payload_external_id")
-  public void setExternalId(String externalId) {
-    identityOrNew().setExternalId(externalId);
-  }
-
-  @JsonProperty("payload_source")
-  @Queryable(filterable = true, sortable = true, path = "identity.source")
-  public PAYLOAD_SOURCE getSource() {
-    return identity == null ? null : identity.getSource();
-  }
-
-  @JsonProperty("payload_source")
-  public void setSource(PAYLOAD_SOURCE source) {
-    identityOrNew().setSource(source);
-  }
-
-  @JsonProperty("payload_collector_type")
-  @JsonSerialize(using = CollectorTypeNameSerializer.class)
-  @Schema(implementation = String.class)
-  public CollectorType getCollectorType() {
-    return identity == null ? null : identity.getCollectorType();
-  }
-
-  @JsonIgnore
-  public void setCollectorType(CollectorType collectorType) {
-    identityOrNew().setCollectorType(collectorType);
-  }
-
-  // The default version; never true on an uninstalled payload. Filtered through a dedicated filter.
-  @JsonProperty(value = "payload_is_latest", access = JsonProperty.Access.READ_ONLY)
-  public boolean isLatest() {
-    return identity != null
-        && !identity.isUninstalled()
-        && id != null
-        && id.equals(identity.getLatestPayloadId());
-  }
-
-  @JsonProperty(value = "payload_uninstalled", access = JsonProperty.Access.READ_ONLY)
-  public boolean isUninstalled() {
-    return identity != null && identity.isUninstalled();
-  }
-
-  /** Comes from the catalogue, hence read-only: replaces every former {@code version != null}. */
-  @JsonIgnore
-  public boolean isManaged() {
-    return identity != null && identity.isManaged();
-  }
-
-  // The export format stays flat: the identity's external ID and source travel as attributes.
-  @Override
-  public Map<String, Object> extraAttributes() {
-    Map<String, Object> attributes = new LinkedHashMap<>();
-    attributes.put("payload_external_id", getExternalId());
-    attributes.put("payload_source", getSource() == null ? null : getSource().name());
-    return attributes;
-  }
-
-  @Override
-  public void applyExtraAttributes(Map<String, Object> attributes) {
-    if (attributes.get("payload_external_id") instanceof String externalId) {
-      setExternalId(externalId);
-    }
-    if (attributes.get("payload_source") instanceof String source) {
-      setSource(PAYLOAD_SOURCE.valueOf(source));
-    }
-  }
 
   @JsonIgnore
   public String getCollectorTypeValue() {
@@ -440,14 +446,7 @@ public class Payload implements GrantableBase, TenantBase, Auditable, JsonApiExt
 
   @Transient
   public PayloadType getTypeEnum() {
-    if (type != null) {
-      return PayloadType.fromString(type);
-    }
-    // A row created in this session has no discriminator read back yet.
-    jakarta.persistence.DiscriminatorValue value =
-        org.hibernate.Hibernate.getClass(this)
-            .getAnnotation(jakarta.persistence.DiscriminatorValue.class);
-    return PayloadType.fromString(value == null ? null : value.value());
+    return PayloadType.fromString(type);
   }
 
   @JsonIgnore

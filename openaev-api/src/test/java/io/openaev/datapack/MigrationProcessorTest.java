@@ -3,7 +3,6 @@ package io.openaev.datapack;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
@@ -30,8 +29,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  * <p>Exercises {@link MigrationProcessor#createDependencyForTenant} (a single, explicit tenant)
  * rather than {@link MigrationProcessor#process()} (loops over every active tenant in the DB): this
  * test's DB is long-lived and may carry other tenants left over from other suites, and {@code
- * process()} would process all of them, leaving {@code TenantContext}'s thread-local pointed at
- * whichever tenant ran last instead of the one this test cares about.
+ * process()} would process all of them, including tenants this test does not own.
  */
 public class MigrationProcessorTest extends IntegrationTest {
   @Autowired private DataPackService dataPackService;
@@ -43,7 +41,7 @@ public class MigrationProcessorTest extends IntegrationTest {
 
   @AfterEach
   void cleanup() {
-    Tenant tenant = new Tenant(TenantContext.getCurrentTenant());
+    Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
     tenantTx.execute(
         TxCtx.forTenant(tenant.getId()),
         () -> {
@@ -67,15 +65,23 @@ public class MigrationProcessorTest extends IntegrationTest {
     MigrationProcessor processor =
         new MigrationProcessor(
             List.of(testDataPack), Collections.emptyList(), tenantRepository, tenantTx);
-    Tenant tenant = new Tenant(TenantContext.getCurrentTenant());
+    Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
 
     // act
     processor.createDependencyForTenant(tenant);
 
     // assert
-    assertThat(dataPackService.findByIdAndTenant(TestDataPack.class.getCanonicalName(), tenant))
+    assertThat(
+            tenantTx.execute(
+                TxCtx.forTenant(tenant.getId()),
+                () ->
+                    dataPackService.findByIdAndTenant(
+                        TestDataPack.class.getCanonicalName(), tenant)))
         .isPresent();
-    assertThat(tagRepository.findByNameAndTenantId(testDataPack.tagName, tenant.getId()))
+    assertThat(
+            tenantTx.execute(
+                TxCtx.forTenant(tenant.getId()),
+                () -> tagRepository.findByNameAndTenantId(testDataPack.tagName, tenant.getId())))
         .isPresent();
   }
 
@@ -85,17 +91,28 @@ public class MigrationProcessorTest extends IntegrationTest {
     MigrationProcessor processor =
         new MigrationProcessor(
             List.of(testDataPack), Collections.emptyList(), tenantRepository, tenantTx);
-    Tenant tenant = new Tenant(TenantContext.getCurrentTenant());
+    Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
     // fake registering the data pack
-    dataPackService.registerDataPack(testDataPack.getPackId(), tenant);
+    tenantTx.execute(
+        TxCtx.forTenant(tenant.getId()),
+        () -> dataPackService.registerDataPack(testDataPack.getPackId(), tenant));
 
     // act
     processor.createDependencyForTenant(tenant);
 
     // assert
-    assertThat(dataPackService.findByIdAndTenant(TestDataPack.class.getCanonicalName(), tenant))
+    assertThat(
+            tenantTx.execute(
+                TxCtx.forTenant(tenant.getId()),
+                () ->
+                    dataPackService.findByIdAndTenant(
+                        TestDataPack.class.getCanonicalName(), tenant)))
         .isPresent();
     // not that we prevented the pack from processing so we shouldn't find the contents in db
-    assertThat(tagRepository.findByNameAndTenantId(testDataPack.tagName, tenant.getId())).isEmpty();
+    assertThat(
+            tenantTx.execute(
+                TxCtx.forTenant(tenant.getId()),
+                () -> tagRepository.findByNameAndTenantId(testDataPack.tagName, tenant.getId())))
+        .isEmpty();
   }
 }

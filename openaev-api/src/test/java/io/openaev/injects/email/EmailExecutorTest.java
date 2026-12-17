@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.UserRepository;
@@ -109,17 +108,19 @@ public class EmailExecutorTest extends IntegrationTest {
     ExecutableInject executableInject =
         new ExecutableInject(true, true, inject, userInjectContexts);
     Execution execution = new Execution(executableInject.isRuntime());
+    // Rows committed before the test (another tenant, an earlier run) are not this call's doing.
+    long expectationsBefore = injectExpectationRepository.count();
 
     // -- EXECUTE --
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     io.openaev.executors.Injector emailExecutor =
         new EmailExecutor(injectorContext, emailService, injectExpectationService);
     emailExecutor.process(execution, executableInject);
 
     // -- ASSERT --
     // No BaseInjectExpectation should be created.
-    assertEquals(Collections.emptyList(), injectExpectationRepository.findAll());
+    assertEquals(expectationsBefore, injectExpectationRepository.count());
   }
 
   @Test
@@ -160,7 +161,7 @@ public class EmailExecutorTest extends IntegrationTest {
 
     // -- EXECUTE --
     builtinConnectorRegistration.register(
-        emailInjectorIntegrationFactory, TenantContext.getCurrentTenant());
+        emailInjectorIntegrationFactory, Tenant.DEFAULT_TENANT_UUID);
     io.openaev.executors.Injector emailExecutor =
         new EmailExecutor(injectorContext, emailService, injectExpectationService);
     emailExecutor.process(execution, executableInject);

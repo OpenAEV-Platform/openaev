@@ -9,7 +9,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.SecurityCoverageSendJob;
@@ -23,7 +22,6 @@ import io.openaev.stix.objects.Bundle;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -70,11 +68,6 @@ class SecurityCoverageJobTest {
         .execute(any(), any(Runnable.class));
   }
 
-  @AfterEach
-  void tearDown() {
-    TenantContext.clearCurrentTenant();
-  }
-
   private SecurityCoverageSendJob pendingJobForTenant() {
     Tenant tenant = new Tenant();
     tenant.setId(TENANT_ID);
@@ -108,7 +101,7 @@ class SecurityCoverageJobTest {
 
     // No bundle is built, nothing is pushed (so no ConnectorError -> no ERROR stack), and the job
     // stays pending until the connector registers.
-    verify(securityCoverageService, never()).createBundleFromSendJobs(anyList());
+    verify(securityCoverageService, never()).createBundleFromSendJobs(any(), anyList());
     verify(openCTIConnectorService, never()).pushSecurityCoverageStixBundle(any(), any());
     verify(securityCoverageSendJobService, never()).consumeJobs(anyList());
   }
@@ -121,7 +114,7 @@ class SecurityCoverageJobTest {
 
     job.execute(null);
 
-    verify(securityCoverageService, never()).createBundleFromSendJobs(anyList());
+    verify(securityCoverageService, never()).createBundleFromSendJobs(any(), anyList());
     verify(openCTIConnectorService, never()).pushSecurityCoverageStixBundle(any(), any());
     verify(securityCoverageSendJobService, never()).consumeJobs(anyList());
   }
@@ -135,11 +128,11 @@ class SecurityCoverageJobTest {
     when(openCTIConnectorService.getConnectorBase(TENANT_ID)).thenReturn(Optional.of(connector));
     // getId() is only used for a log line; leaving the mock default (null) keeps the test focused.
     Bundle bundle = mock(Bundle.class);
-    when(securityCoverageService.createBundleFromSendJobs(anyList())).thenReturn(bundle);
+    when(securityCoverageService.createBundleFromSendJobs(any(), anyList())).thenReturn(bundle);
 
     job.execute(null);
 
-    verify(securityCoverageService).createBundleFromSendJobs(anyList());
+    verify(securityCoverageService).createBundleFromSendJobs(any(), anyList());
     verify(openCTIConnectorService).pushSecurityCoverageStixBundle(eq(bundle), eq(TENANT_ID));
     verify(securityCoverageSendJobService).consumeJobs(List.of(sendJob));
   }

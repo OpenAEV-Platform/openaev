@@ -5,16 +5,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
 import io.openaev.IntegrationTest;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.form.InjectInput;
 import io.openaev.rest.inject.form.InjectUpdateActivationInput;
 import io.openaev.rest.inject.output.InjectOutput;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
+import io.openaev.utils.fixtures.PayloadFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectorContractComposer;
+import io.openaev.utils.fixtures.composers.PayloadComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,10 +36,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class ScenarioInjectServiceTest extends IntegrationTest {
 
+  private static final TxCtx DEFAULT_TENANT_SCOPE = TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
+
   @Autowired private ScenarioInjectService scenarioInjectService;
   @Autowired private InjectRepository injectRepository;
   @Autowired private ScenarioComposer scenarioComposer;
   @Autowired private InjectComposer injectComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private PayloadComposer payloadComposer;
+  @Autowired private InjectorFixture injectorFixture;
 
   private Scenario scenarioA;
   private Scenario scenarioB;
@@ -103,11 +116,44 @@ class ScenarioInjectServiceTest extends IntegrationTest {
       // -- ACT --
       InjectOutput result =
           scenarioInjectService.updateInjectForScenario(
-              scenarioA.getId(), injectInA.getId(), input);
+              DEFAULT_TENANT_SCOPE, scenarioA.getId(), injectInA.getId(), input);
 
       // -- ASSERT --
       assertThat(result.getId()).isEqualTo(injectInA.getId());
       assertThat(result.getTitle()).isEqualTo("Updated title");
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    void given_actionOfThePayloadVersionInUse_should_keepTheInjectOnIt() {
+      // -- ARRANGE --
+      InjectorContractComposer.Composer action =
+          injectorContractComposer
+              .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+              .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+              .withPayload(payloadComposer.forPayload(PayloadFixture.createDefaultCommand()));
+      InjectComposer.Composer injectComposerC =
+          injectComposer.forInject(InjectFixture.getDefaultInject()).withInjectorContract(action);
+      scenarioComposer
+          .forScenario(ScenarioFixture.createDefaultCrisisScenario())
+          .withInject(injectComposerC)
+          .persist();
+      Inject inject = injectComposerC.get();
+      InjectorContract inUse = inject.getInjectorContract().orElseThrow();
+      InjectInput input = new InjectInput();
+      input.setTitle("Updated title");
+      input.setDependsDuration(0L);
+      input.setInjectorContract(inUse.getId());
+
+      // -- ACT --
+      scenarioInjectService.updateInjectForScenario(
+          DEFAULT_TENANT_SCOPE, inject.getScenario().getId(), inject.getId(), input);
+
+      // -- ASSERT --
+      assertThat(injectRepository.findById(inject.getId()).orElseThrow().getInjectorContract())
+          .get()
+          .extracting(InjectorContract::getId)
+          .isEqualTo(inUse.getId());
     }
 
     @Test
@@ -122,7 +168,7 @@ class ScenarioInjectServiceTest extends IntegrationTest {
       assertThatThrownBy(
               () ->
                   scenarioInjectService.updateInjectForScenario(
-                      scenarioA.getId(), injectInB.getId(), input))
+                      DEFAULT_TENANT_SCOPE, scenarioA.getId(), injectInB.getId(), input))
           .isInstanceOf(ElementNotFoundException.class);
     }
   }
@@ -172,7 +218,8 @@ class ScenarioInjectServiceTest extends IntegrationTest {
     @WithMockUser(isAdmin = true)
     void given_injectBelongsToScenario_should_deleteInject() {
       // -- ACT --
-      scenarioInjectService.deleteInject(scenarioA.getId(), injectInA.getId());
+      scenarioInjectService.deleteInject(
+          DEFAULT_TENANT_SCOPE, scenarioA.getId(), injectInA.getId());
 
       // -- ASSERT --
       assertThat(injectRepository.findById(injectInA.getId())).isEmpty();
@@ -183,7 +230,9 @@ class ScenarioInjectServiceTest extends IntegrationTest {
     void given_injectBelongsToAnotherScenario_should_throwElementNotFoundException() {
       // -- ACT & ASSERT --
       assertThatThrownBy(
-              () -> scenarioInjectService.deleteInject(scenarioA.getId(), injectInB.getId()))
+              () ->
+                  scenarioInjectService.deleteInject(
+                      DEFAULT_TENANT_SCOPE, scenarioA.getId(), injectInB.getId()))
           .isInstanceOf(ElementNotFoundException.class);
     }
   }

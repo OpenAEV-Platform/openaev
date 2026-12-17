@@ -1,7 +1,4 @@
-import { useContext } from 'react';
-
 import { type DomainHelper } from '../../../../actions/domains/domain-helper';
-import LockedFields from '../../../../components/common/LockedFields';
 import AttackPatternFieldController from '../../../../components/fields/AttackPatternFieldController';
 import DomainFieldController from '../../../../components/fields/DomainFieldController';
 import SelectFieldController from '../../../../components/fields/SelectFieldController';
@@ -10,27 +7,21 @@ import TextFieldController from '../../../../components/fields/TextFieldControll
 import { useFormatter } from '../../../../components/i18n';
 import { useHelper } from '../../../../store';
 import type { Domain } from '../../../../utils/api-types';
-import VariantBaseContext from '../variants/VariantBaseContext';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
+import { ExpectationType, expectationTypeLabelKey, TECHNICAL_EXPECTATION_TYPES } from '../../common/injects/expectations/Expectation';
+import LockedFields from '../customization/LockedFields';
 import ExpectationSecurityPlatformsField from './ExpectationSecurityPlatformsField';
 
 const GeneralFormTab = () => {
   const { t } = useFormatter();
-  // A customized payload only changes its tags here.
-  const customizing = useContext(VariantBaseContext) !== null;
+  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
 
-  const expectationsItems = [
-    {
-      value: 'PREVENTION',
-      label: t('Prevention'),
-    },
-    {
-      value: 'DETECTION',
-      label: t('Detection'),
-    }, {
-      value: 'VULNERABILITY',
-      label: t('Vulnerability'),
-    },
-  ];
+  const expectationsItems = TECHNICAL_EXPECTATION_TYPES
+    .filter(type => isLoggingEnabled || type !== ExpectationType.LOGGING)
+    .map(type => ({
+      value: type,
+      label: t(expectationTypeLabelKey(type) ?? type),
+    }));
 
   const domainOptions: Domain[] = useHelper((helper: DomainHelper) => {
     return helper.getDomains();
@@ -38,13 +29,13 @@ const GeneralFormTab = () => {
 
   return (
     <>
-      <LockedFields locked={customizing}>
+      <LockedFields>
         <TextFieldController name="action_name" label={t('Name')} required />
         <TextFieldController name="action_description" label={t('Description')} multiline={true} rows={3} />
         <AttackPatternFieldController name="action_attack_patterns" label={t('Attack patterns')} />
       </LockedFields>
       <TagFieldController name="action_tags" label={t('Tags')} />
-      <LockedFields locked={customizing}>
+      <LockedFields>
         <DomainFieldController
           name="action_domains"
           label={t('Domains')}

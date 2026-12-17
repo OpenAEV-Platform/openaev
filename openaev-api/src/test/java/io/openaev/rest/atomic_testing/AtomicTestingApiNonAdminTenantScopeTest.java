@@ -6,11 +6,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.context.TenantContext;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Injector;
+import io.openaev.database.model.Tenant;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
@@ -27,10 +27,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-@TestPropertySource(properties = "openaev.tenant.active-tables=injectors")
 @WithMockUser(isAdmin = false)
 @DisplayName("A non-admin reading a simulation inject gets a resolved inject_type")
 class AtomicTestingApiNonAdminTenantScopeTest extends IntegrationTest {
@@ -60,19 +58,23 @@ class AtomicTestingApiNonAdminTenantScopeTest extends IntegrationTest {
         tenantA,
         () -> {
           Injector injector = InjectorFixture.createDefaultInjector(INJECTOR_NAME);
+          injector.setTenantId(tenantA);
           injectorType = injector.getType();
 
           InjectComposer.Composer inject =
               injectComposer
                   .forInject(InjectFixture.getInjectWithoutContract())
+                  .withTenant(new Tenant(tenantA))
                   .withInjectorContract(
                       injectorContractComposer
                           .forInjectorContract(
                               InjectorContractFixture.createDefaultInjectorContract())
+                          .withTenant(new Tenant(tenantA))
                           .withInjector(injector));
           simulation =
               exerciseComposer
                   .forExercise(ExerciseFixture.createDefaultExercise())
+                  .withTenant(new Tenant(tenantA))
                   .withInject(inject)
                   .persist();
           injectId = inject.get().getId();
@@ -91,7 +93,6 @@ class AtomicTestingApiNonAdminTenantScopeTest extends IntegrationTest {
           });
     }
     tenantHelper.deleteCommittedTenants(tenantA);
-    TenantContext.clearCurrentTenant();
   }
 
   @Test
@@ -103,17 +104,6 @@ class AtomicTestingApiNonAdminTenantScopeTest extends IntegrationTest {
   }
 
   private <T> T inTenant(String tenantId, Supplier<T> work) {
-    String previousTenant =
-        TenantContext.hasCurrentTenant() ? TenantContext.getCurrentTenant() : null;
-    TenantContext.setCurrentTenant(tenantId);
-    try {
-      return tenantTx.execute(TxCtx.forTenant(tenantId), work);
-    } finally {
-      if (previousTenant == null) {
-        TenantContext.clearCurrentTenant();
-      } else {
-        TenantContext.setCurrentTenant(previousTenant);
-      }
-    }
+    return tenantTx.execute(TxCtx.forTenant(tenantId), work);
   }
 }

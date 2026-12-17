@@ -17,7 +17,7 @@ import { tint } from '../../../../../utils/tint';
 import { PermissionsContext } from '../../../common/Context';
 import { expectationTypeIcon } from '../../../common/ExpectationIconByType';
 import type { InjectExpectationsStore } from '../../../common/injects/expectations/Expectation';
-import { isAgentExpectation, isAssetExpectation, isAssetGroupExpectation, isManualExpectation, isPlayerExpectation, isTechnicalExpectation, useIsManuallyUpdatable } from '../../../common/injects/expectations/ExpectationUtils';
+import { isAgentExpectation, isAssetExpectation, isAssetGroupExpectation, isManualExpectation, isManuallyUpdatable, isPlayerExpectation, isTechnicalExpectation } from '../../../common/injects/expectations/ExpectationUtils';
 import InjectExpectationContext from '../context/InjectExpectationContext';
 import ExpirationChip from '../ExpirationChip';
 import InjectExpectationAggregatedAgentsView from './InjectExpectationAggregatedAgentsView';
@@ -57,8 +57,7 @@ const InjectExpectationCard = ({ inject, injectExpectation, isAgentless, target 
 
   const { onOpenDeleteInjectExpectationResult, onOpenEditInjectExpectationResultResult } = useContext(InjectExpectationContext);
 
-  // Hooks must be called at top level - not in JSX or conditionally
-  const isManuallyUpdatable = useIsManuallyUpdatable(injectExpectation);
+  const manuallyUpdatable = isManuallyUpdatable(injectExpectation);
 
   const statusResult = computeInjectExpectationLabel(injectExpectation.inject_expectation_status, injectExpectation.inject_expectation_type);
   const statusColor = computeStatusStyle(injectExpectation.inject_expectation_status).color;
@@ -229,7 +228,7 @@ const InjectExpectationCard = ({ inject, injectExpectation, isAgentless, target 
         </div>
 
         {/* Create expectation result */}
-        {isManuallyUpdatable && canManage && (
+        {manuallyUpdatable && canManage && (
           <>
             {isManualExpectation(injectExpectation.inject_expectation_type)
               && (injectExpectation.inject_expectation_score != null) ? (
@@ -238,7 +237,7 @@ const InjectExpectationCard = ({ inject, injectExpectation, isAgentless, target 
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <IconButton
-                        icon={['DETECTION', 'PREVENTION', 'VULNERABILITY'].includes(injectExpectation.inject_expectation_type)
+                        icon={isTechnicalExpectation(injectExpectation.inject_expectation_type)
                           ? <AddModeratorOutlined color="primary" fontSize="medium" />
                           : <InventoryOutlined color="primary" fontSize="medium" />}
                         aria-label={t('Add')}
@@ -441,7 +440,7 @@ const InjectExpectationCard = ({ inject, injectExpectation, isAgentless, target 
         // surfaced in a per-line "i" tooltip rather than a heavy expandable table. Else show the
         // injects expectations for the selected target (agents, endpoints agentless,...)
         (isAssets(target) && !isAgentless) ? (
-          ['DETECTION', 'PREVENTION', 'VULNERABILITY'].includes(injectExpectation.inject_expectation_type)
+          isTechnicalExpectation(injectExpectation.inject_expectation_type)
           && (injectExpectation.inject_expectation_results?.length ?? 0) > 0 && (
             <InjectExpectationAggregatedAgentsView
               inject={inject}
@@ -454,7 +453,7 @@ const InjectExpectationCard = ({ inject, injectExpectation, isAgentless, target 
           // Asset-group expectations show their result list too: their verdict carries a real
           // source attribution (e.g. the Nuclei security platform) that must be visible at the
           // group level, not only on the child assets.
-          (['DETECTION', 'PREVENTION', 'VULNERABILITY'].includes(injectExpectation.inject_expectation_type) && (injectExpectation.inject_expectation_results?.length ?? 0) > 0)
+          (isTechnicalExpectation(injectExpectation.inject_expectation_type) && (injectExpectation.inject_expectation_results?.length ?? 0) > 0)
           && (
             <InjectExpectationResultList
               injectExpectation={injectExpectation}

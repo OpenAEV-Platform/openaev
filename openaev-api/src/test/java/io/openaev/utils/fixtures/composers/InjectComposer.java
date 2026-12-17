@@ -1,9 +1,11 @@
 package io.openaev.utils.fixtures.composers;
 
-import io.openaev.context.TenantContext;
+import static io.openaev.utils.fixtures.FindingOccurrenceFixture.createOccurrence;
+
 import io.openaev.database.model.*;
 import io.openaev.database.repository.InjectDocumentRepository;
 import io.openaev.database.repository.InjectRepository;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -16,8 +18,9 @@ import org.springframework.stereotype.Component;
 public class InjectComposer extends ComposerBase<Inject> {
   @Autowired private InjectRepository injectRepository;
   @Autowired private InjectDocumentRepository injectDocumentRepository;
+  @Autowired private FindingOccurrenceComposer findingOccurrenceComposer;
 
-  public class Composer extends InnerComposerBase<Inject> {
+  public class Composer extends TenantInnerComposerBase<Inject> {
     private final Inject inject;
     private Optional<InjectorContractComposer.Composer> injectorContractComposer = Optional.empty();
     private final List<TagComposer.Composer> tagComposers = new ArrayList<>();
@@ -31,9 +34,16 @@ public class InjectComposer extends ComposerBase<Inject> {
     private final List<AssetGroupComposer.Composer> assetGroupComposers = new ArrayList<>();
     private final List<InjectExpectationComposer.Composer> expectationComposers = new ArrayList<>();
     private final List<FindingComposer.Composer> findingComposers = new ArrayList<>();
+    private final List<FindingOccurrenceComposer.Composer> findingOccurrenceComposers =
+        new ArrayList<>();
 
     public Composer(Inject inject) {
       this.inject = inject;
+    }
+
+    public Composer withTenant(Tenant tenant) {
+      chooseTenant(tenant);
+      return this;
     }
 
     public Composer withTag(TagComposer.Composer tagComposer) {
@@ -131,15 +141,27 @@ public class InjectComposer extends ComposerBase<Inject> {
 
     public Composer withFinding(FindingComposer.Composer findingComposer) {
       findingComposers.add(findingComposer);
-      List<Finding> tmpFindings = this.inject.getFindings();
-      tmpFindings.add(findingComposer.get());
-      findingComposer.get().setInject(this.inject);
-      this.inject.setFindings(tmpFindings);
+      findingOccurrenceComposers.add(
+          findingOccurrenceComposer.forOccurrence(
+              createOccurrence(
+                  findingComposer.get(), this.inject, Instant.now(), findingComposer.field())));
       return this;
     }
 
     @Override
     public Composer persist() {
+      // An inject carries the tenant of its simulation, whether the test attached it with an
+      // exercise composer or set it on the entity, or of its scenario when the parent composer gave
+      // it one. A tenant chosen with withTenant, or set on the entity, is the one of the inject.
+      Optional.ofNullable(inject.getExercise())
+          .map(Exercise::getTenant)
+          .ifPresent(this::inheritTenant);
+      Tenant tenant = resolveTenant();
+      // The contract, the endpoints and the teams take the tenant of the inject unless the test
+      // chose another one for them.
+      injectorContractComposer.ifPresent(composer -> composer.inheritTenant(tenant));
+      endpointComposers.forEach(composer -> composer.inheritTenant(tenant));
+      teamComposers.forEach(composer -> composer.inheritTenant(tenant));
       this.injectorContractComposer.ifPresent(
           composer -> {
             composer.persist();
@@ -153,15 +175,14 @@ public class InjectComposer extends ComposerBase<Inject> {
       teamComposers.forEach(TeamComposer.Composer::persist);
       exerciseComposers.forEach(ExerciseComposer.Composer::persist);
       documentComposers.forEach(DocumentComposer.Composer::persist);
-      // The listener now fails fast on an unattributed write; stamp the ambient tenant here when
-      // the caller left it unset, mirroring EndpointComposer and SecurityPlatformComposer.
-      if (inject.getTenant() == null) {
-        inject.setTenant(new Tenant(TenantContext.getCurrentTenant()));
-      }
+      // A finding belongs to the tenant of the inject that produced it, and the inject save
+      // cascades to it
+      findingComposers.forEach(composer -> composer.get().setTenant(tenant));
       injectRepository.save(inject);
       injectStatusComposers.ifPresent(InjectStatusComposer.Composer::persist);
       expectationComposers.forEach(InjectExpectationComposer.Composer::persist);
       findingComposers.forEach(FindingComposer.Composer::persist);
+      findingOccurrenceComposers.forEach(FindingOccurrenceComposer.Composer::persist);
       injectDocumentRepository.saveAll(inject.getDocuments());
       return this;
     }
@@ -177,6 +198,7 @@ public class InjectComposer extends ComposerBase<Inject> {
       teamComposers.forEach(TeamComposer.Composer::delete);
       exerciseComposers.forEach(ExerciseComposer.Composer::delete);
       injectorContractComposer.ifPresent(InjectorContractComposer.Composer::delete);
+      findingOccurrenceComposers.forEach(FindingOccurrenceComposer.Composer::delete);
       findingComposers.forEach(FindingComposer.Composer::delete);
       expectationComposers.forEach(InjectExpectationComposer.Composer::delete);
       return this;

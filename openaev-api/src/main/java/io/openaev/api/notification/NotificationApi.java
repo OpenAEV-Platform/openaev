@@ -5,6 +5,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.aop.UserRoleDescription;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.context.TxCtx;
 import io.openaev.service.notification.NotificationService;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -58,6 +59,7 @@ public class NotificationApi {
   @GetMapping({NOTIFICATION_URI + "/me/unread-count", TENANT_NOTIFICATION_URI + "/me/unread-count"})
   // Self-service resource: scoped to the current user
   @AccessControl(skipRBAC = true)
+  @OpenToCallerOfNoTenant
   @Operation(
       summary = "My unread notifications count",
       description = "Number of unread notifications for the current user")

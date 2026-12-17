@@ -1,7 +1,7 @@
 import { Alert, Button, Dialog, DialogBody, DialogContent, DialogFooter, DialogTitle, Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue, Spinner, Text } from '@filigran/design-system';
 import { type FunctionComponent, useEffect, useRef, useState } from 'react';
 
-import { fetchThreatArsenalAction, updateThreatArsenalAction } from '../../../../actions/threat_arsenals/threatArsenal-actions';
+import { fetchThreatArsenalAction, fetchThreatArsenalVersions, updateThreatArsenalAction } from '../../../../actions/threat_arsenals/threatArsenal-actions';
 import {
   createNamedThreatArsenalDraft,
   createThreatArsenalDraft,
@@ -10,7 +10,7 @@ import {
   publishThreatArsenalDraft,
   saveThreatArsenalDraft,
 } from '../../../../actions/threat_arsenals/threatArsenal-draft-actions';
-import { fetchThreatArsenalContentChanges, fetchThreatArsenalVersions } from '../../../../actions/threat_arsenals/threatArsenal-version-actions';
+import { fetchThreatArsenalContentChanges } from '../../../../actions/threat_arsenals/threatArsenal-version-actions';
 import { type PayloadFieldChange } from '../../../../components/common/content_versions/payloadFieldChanges';
 import { useFormatter } from '../../../../components/i18n';
 import { type PayloadDraftOutput, type PayloadFieldChangeOutput, type PayloadVersionOutput, type ThreatArsenalAction, type ThreatArsenalActionFullOutput } from '../../../../utils/api-types';

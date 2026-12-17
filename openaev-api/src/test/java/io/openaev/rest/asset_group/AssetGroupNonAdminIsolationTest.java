@@ -21,7 +21,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
  * the scope taken from the request is what isolates, never the isAdmin flag.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.tenant.active-tables=asset_groups")
 @WithMockUser(isAdmin = false)
 @DisplayName("asset_groups isolation holds for a non-admin spanning two tenants")
 class AssetGroupNonAdminIsolationTest extends IntegrationTest {

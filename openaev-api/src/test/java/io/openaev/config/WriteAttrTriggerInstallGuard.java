@@ -32,7 +32,9 @@ final class WriteAttrTriggerInstallGuard {
     try {
       installer.install();
     } catch (Exception e) {
-      // Not marked: the next context retries, and this one fails its refresh loudly.
+      // Not marked: the next context retries, and this one fails its refresh loudly. Recorded so
+      // the gate and the shard report count it even when a later context installs the trigger.
+      WriteAttrDetectorRecorder.recordInstrumentationFailure("trigger install failed: " + e);
       throw new IllegalStateException("cannot install the write-attribution trigger", e);
     }
     installed.set(true);

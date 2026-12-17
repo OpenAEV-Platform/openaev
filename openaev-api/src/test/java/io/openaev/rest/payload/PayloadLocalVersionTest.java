@@ -1,67 +1,99 @@
 package io.openaev.rest.payload;
 
+import static org.apache.commons.collections4.ListUtils.emptyIfNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
 import io.openaev.IntegrationTest;
-import io.openaev.api.threat_arsenal.PayloadVersionChangeInput;
-import io.openaev.api.threat_arsenal.PayloadVersionChangeOutput;
-import io.openaev.context.TenantContext;
-import io.openaev.context.TxCtx;
-import io.openaev.database.model.*;
-import io.openaev.database.repository.ContentHistoryRepository;
+import io.openaev.database.model.Command;
+import io.openaev.database.model.ContractOutputElement;
+import io.openaev.database.model.DetectionRemediation;
+import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.OutputParser;
+import io.openaev.database.model.Payload;
+import io.openaev.database.model.PayloadArgument;
+import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.repository.InjectRepository;
+import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.PayloadRepository;
-import io.openaev.integration.ManagerFactory;
-import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
-import io.openaev.rest.payload.form.PayloadCreateInput;
+import io.openaev.rest.payload.contract_output_element.ContractOutputElementInput;
 import io.openaev.rest.payload.form.PayloadUpdateInput;
-import io.openaev.rest.payload.service.PayloadCreationService;
+import io.openaev.rest.payload.output_parser.OutputParserInput;
+import io.openaev.rest.payload.service.PayloadCreationService.PayloadInjectorContractCreationResult;
+import io.openaev.rest.payload.service.PayloadService;
 import io.openaev.rest.payload.service.PayloadUpdateService;
-import io.openaev.rest.payload.service.PayloadUpdateService.PayloadSaveResult;
-import io.openaev.service.payload.PayloadVersionChangeService;
+import io.openaev.utils.fixtures.CollectorTypeFixture;
+import io.openaev.utils.fixtures.DetectionRemediationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
-import io.openaev.utils.fixtures.PayloadInputFixture;
-import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
+import io.openaev.utils.fixtures.PayloadFixture;
+import io.openaev.utils.fixtures.SecurityPlatformFixture;
+import io.openaev.utils.fixtures.composers.CollectorTypeComposer;
+import io.openaev.utils.fixtures.composers.DetectionRemediationComposer;
+import io.openaev.utils.fixtures.composers.InjectorContractComposer;
+import io.openaev.utils.fixtures.composers.PayloadComposer;
+import io.openaev.utils.fixtures.composers.SecurityPlatformComposer;
+import io.openaev.utils.fixtures.payload_fixture.ContractOutputElementInputFixture;
+import io.openaev.utils.fixtures.payload_fixture.OutputParserInputFixture;
 import io.openaev.utils.mockUser.WithMockUser;
-import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
-import org.junit.jupiter.api.*;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 @TestInstance(PER_CLASS)
 @Transactional
-@DisplayName("Saving a local payload creates a version (ADR-018, point 4)")
+@WithMockUser(isAdmin = true)
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
+@DisplayName("Saving a local payload adds a version")
 class PayloadLocalVersionTest extends IntegrationTest {
 
   @Autowired private PayloadUpdateService payloadUpdateService;
-  @Autowired private PayloadVersionChangeService payloadVersionChangeService;
+  @Autowired private PayloadService payloadService;
   @Autowired private PayloadRepository payloadRepository;
   @Autowired private InjectRepository injectRepository;
-  @Autowired private ContentHistoryRepository contentHistoryRepository;
-  @Autowired private PayloadCreationService payloadCreationService;
-  @Autowired private InjectComposer injectComposer;
-  @Autowired private OpenaevInjectorIntegrationFactory openaevInjectorIntegrationFactory;
-  @Autowired private ManagerFactory managerFactory;
-  @Autowired private EntityManager entityManager;
+  @Autowired private InjectorContractRepository injectorContractRepository;
+  @Autowired private InjectorFixture injectorFixture;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private PayloadComposer payloadComposer;
+  @Autowired private CollectorTypeComposer collectorTypeComposer;
+  @Autowired private DetectionRemediationComposer detectionRemediationComposer;
+  @Autowired private SecurityPlatformComposer securityPlatformComposer;
 
   @BeforeEach
-  void registerPayloadInjector() throws Exception {
-    openaevInjectorIntegrationFactory.registerConnectorForTenant(TenantContext.getCurrentTenant());
-    managerFactory.getManager(TenantContext.getCurrentTenant()).monitorIntegrations();
+  void setUp() {
+    injectorContractComposer.reset();
+    payloadComposer.reset();
+    collectorTypeComposer.reset();
+    detectionRemediationComposer.reset();
+    securityPlatformComposer.reset();
   }
 
-  private InjectorContract localCommand() {
-    PayloadCreateInput input =
-        PayloadInputFixture.createDefaultPayloadCreateInputForCommandLine(List.of());
-    input.setName("Dump LSASS " + UUID.randomUUID());
-    return payloadCreationService
-        .createPayload(TxCtx.forTenant(TenantContext.getCurrentTenant()), input)
-        .injectorContract();
+  private Command localCommand() {
+    return persisted(payloadComposer.forPayload(PayloadFixture.createDefaultCommand()));
+  }
+
+  private Command persisted(PayloadComposer.Composer payload) {
+    InjectorContract action =
+        injectorContractComposer
+            .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .withPayload(payload)
+            .persist()
+            .get();
+    flush();
+    return reloaded(action.getPayload().getId());
   }
 
   private static PayloadUpdateInput inputFrom(Command command) {
@@ -73,20 +105,28 @@ class PayloadLocalVersionTest extends IntegrationTest {
     input.setExpectations(command.getExpectations());
     input.setExecutor(command.getExecutor());
     input.setContent(command.getContent());
-    input.setArguments(new ArrayList<>(command.getArguments()));
-    input.setPrerequisites(new ArrayList<>(command.getPrerequisites()));
+    input.setArguments(new ArrayList<>(emptyIfNull(command.getArguments())));
+    input.setPrerequisites(new ArrayList<>(emptyIfNull(command.getPrerequisites())));
     input.setCleanupExecutor(command.getCleanupExecutor());
     input.setCleanupCommand(command.getCleanupCommand());
-    input.setAttackPatternsIds(List.of());
-    input.setTagIds(List.of());
-    input.setDomainIds(List.of());
     return input;
   }
 
-  private Inject atomicTestingOn(InjectorContract contract) {
-    Inject inject = InjectFixture.getDefaultInject();
-    inject.setInjectorContract(contract);
-    return injectComposer.forInject(inject).persist().get();
+  private PayloadInjectorContractCreationResult save(Command command, String content) {
+    PayloadUpdateInput input = inputFrom(command);
+    input.setContent(content);
+    return save(command, input);
+  }
+
+  private PayloadInjectorContractCreationResult save(Command command, PayloadUpdateInput input) {
+    PayloadInjectorContractCreationResult result =
+        payloadUpdateService.updatePayload(command.getId(), input);
+    flush();
+    return result;
+  }
+
+  private Command reloaded(String payloadId) {
+    return (Command) payloadRepository.findById(payloadId).orElseThrow();
   }
 
   private void flush() {
@@ -94,176 +134,252 @@ class PayloadLocalVersionTest extends IntegrationTest {
     entityManager.clear();
   }
 
-  @Test
-  @DisplayName("Saving an unused payload adds 1.1.0, nobody to move")
-  @WithMockUser(isAdmin = true)
-  void given_unusedPayload_when_contentChanges_should_addMinorVersion() {
-    // Arrange
-    InjectorContract contract = localCommand();
-    Command v1 = (Command) contract.getPayload();
-    String v1Content = v1.getContent();
-    String v1Hash = v1.getContentHash();
-    PayloadUpdateInput input = inputFrom(v1);
-    input.setContent("procdump -ma lsass.exe");
+  @Nested
+  @DisplayName("A content change adds a version")
+  class NewVersion {
 
-    // Act
-    PayloadSaveResult result = payloadUpdateService.updatePayload(v1.getId(), input);
-    flush();
+    @Test
+    @DisplayName("A new content adds a version; the previous one and its injects stay as they were")
+    void given_contentChanged_should_addVersionAndKeepInjectsOnThePreviousOne() {
+      // Arrange
+      Command first = localCommand();
+      InjectorContract firstAction =
+          injectorContractRepository.findInjectorContractByPayload(first).orElseThrow();
+      Inject inject =
+          injectRepository.save(InjectFixture.createInject(firstAction, "Atomic testing"));
+      String firstContent = first.getContent();
 
-    // Assert
-    assertThat(result.newVersion()).isTrue();
-    assertThat(result.previousUsages()).isZero();
-    Payload v2 = payloadRepository.findById(result.payload().getId()).orElseThrow();
-    assertThat(v2.getId()).isNotEqualTo(v1.getId());
-    assertThat(v2.getVersion()).isEqualTo("1.1.0");
-    assertThat(v2.isLatest()).isTrue();
-    Command previous = (Command) payloadRepository.findById(v1.getId()).orElseThrow();
-    assertThat(previous.getContent()).isEqualTo(v1Content);
-    assertThat(previous.getContentHash()).isEqualTo(v1Hash);
-    assertThat(previous.getVersion()).isEqualTo(Payload.FIRST_VERSION);
-    assertThat(previous.isLatest()).isFalse();
+      // Act
+      PayloadInjectorContractCreationResult result = save(first, "procdump -ma lsass.exe");
+
+      // Assert
+      Command added = reloaded(result.payload().getId());
+      Command previous = reloaded(first.getId());
+      assertThat(added.getId()).isNotEqualTo(previous.getId());
+      assertThat(added.getVersion()).isEqualTo("1.1.0");
+      assertThat(added.getContent()).isEqualTo("procdump -ma lsass.exe");
+      assertThat(added.getIdentity().getId()).isEqualTo(previous.getIdentity().getId());
+      assertThat(added.isLatest()).isTrue();
+      assertThat(result.injectorContract().getId()).isNotEqualTo(firstAction.getId());
+      assertThat(previous.getVersion()).isEqualTo(Payload.FIRST_VERSION);
+      assertThat(previous.getContent()).isEqualTo(firstContent);
+      assertThat(previous.isLatest()).isFalse();
+      assertThat(
+              injectRepository
+                  .findById(inject.getId())
+                  .orElseThrow()
+                  .getInjectorContract()
+                  .orElseThrow()
+                  .getId())
+          .isEqualTo(firstAction.getId());
+    }
+
+    @Test
+    @DisplayName("Saving an older version numbers after the highest one")
+    void given_olderVersionSaved_should_numberAfterTheHighest() {
+      // Arrange
+      Command first = localCommand();
+      save(first, "procdump -ma lsass.exe");
+
+      // Act
+      PayloadInjectorContractCreationResult result =
+          save(reloaded(first.getId()), "rundll32 comsvcs.dll MiniDump 624 lsass.dmp full");
+
+      // Assert
+      assertThat(reloaded(result.payload().getId()).getVersion()).isEqualTo("1.2.0");
+    }
+
+    @Test
+    @DisplayName("Changing the arguments adds a major version")
+    void given_argumentAdded_should_addMajorVersion() {
+      // Arrange
+      Command first = localCommand();
+      PayloadUpdateInput input = inputFrom(first);
+      PayloadArgument argument = new PayloadArgument();
+      argument.setKey("target");
+      argument.setType(PrimitiveType.Text);
+      argument.setDefaultValue("lsass.exe");
+      input.setArguments(new ArrayList<>(List.of(argument)));
+
+      // Act
+      PayloadInjectorContractCreationResult result = save(first, input);
+
+      // Assert
+      assertThat(reloaded(result.payload().getId()).getVersion()).isEqualTo("2.0.0");
+    }
+
+    @Test
+    @DisplayName("The new version gets its own output parsers; the previous one keeps its own")
+    void given_outputParsersSentWithTheirIds_should_giveTheNewVersionItsOwn() {
+      // Arrange
+      Command first = localCommand();
+      PayloadUpdateInput withParser = inputFrom(first);
+      withParser.setContent("procdump -ma lsass.exe");
+      OutputParserInput parser = OutputParserInputFixture.createDefaultOutputParseInput();
+      parser.setContractOutputElements(
+          Set.of(ContractOutputElementInputFixture.createDefaultContractOutputElementInputIPV6()));
+      withParser.setOutputParsers(Set.of(parser));
+      Command previous = reloaded(save(first, withParser).payload().getId());
+      PayloadUpdateInput input = inputFrom(previous);
+      input.setContent("rundll32 comsvcs.dll MiniDump 624 lsass.dmp full");
+      input.setOutputParsers(
+          previous.getOutputParsers().stream()
+              .map(PayloadLocalVersionTest::inputWithIds)
+              .collect(Collectors.toSet()));
+
+      // Act
+      PayloadInjectorContractCreationResult result = save(previous, input);
+
+      // Assert
+      Command added = reloaded(result.payload().getId());
+      Set<String> previousIds = outputParserIds(reloaded(previous.getId()));
+      assertThat(previousIds).hasSize(2);
+      assertThat(outputParserIds(added)).hasSize(2).doesNotContainAnyElementsOf(previousIds);
+    }
+
+    @Test
+    @DisplayName("Detection rules not sent, without the licence, are kept on the new version")
+    void given_detectionRulesNotSent_should_keepThemOnTheNewVersion() {
+      // Arrange
+      Command first =
+          persisted(
+              payloadComposer
+                  .forPayload(PayloadFixture.createDefaultCommand())
+                  .withDetectionRemediation(
+                      detectionRemediationComposer
+                          .forDetectionRemediation(
+                              DetectionRemediationFixture.createDefaultDetectionRemediation())
+                          .withSecurityPlatform(
+                              securityPlatformComposer.forSecurityPlatform(
+                                  SecurityPlatformFixture.createDefault(
+                                      "CrowdStrike Falcon", "EDR")))));
+      PayloadUpdateInput input = inputFrom(first);
+      input.setContent("procdump -ma lsass.exe");
+      input.setDetectionRemediations(null);
+
+      // Act
+      PayloadInjectorContractCreationResult result = save(first, input);
+
+      // Assert
+      List<DetectionRemediation> kept =
+          reloaded(result.payload().getId()).getDetectionRemediations();
+      List<DetectionRemediation> previous = reloaded(first.getId()).getDetectionRemediations();
+      assertThat(kept)
+          .extracting(DetectionRemediation::getValues)
+          .containsExactlyElementsOf(
+              previous.stream().map(DetectionRemediation::getValues).toList());
+      assertThat(kept)
+          .extracting(DetectionRemediation::getId)
+          .doesNotContainAnyElementsOf(previous.stream().map(DetectionRemediation::getId).toList());
+    }
   }
 
-  @Test
-  @DisplayName("Saving a used payload tells how many usages stay on the previous version")
-  @WithMockUser(isAdmin = true)
-  void given_usedPayload_when_contentChanges_should_reportUsagesOnPreviousVersion() {
-    // Arrange
-    InjectorContract contract = localCommand();
-    Inject inject = atomicTestingOn(contract);
-    PayloadUpdateInput input = inputFrom((Command) contract.getPayload());
-    input.setContent("procdump -ma lsass.exe");
+  @Nested
+  @DisplayName("A save that adds no version updates the payload in place")
+  class InPlace {
 
-    // Act
-    PayloadSaveResult result =
-        payloadUpdateService.updatePayload(contract.getPayload().getId(), input);
-    flush();
+    @Test
+    @DisplayName("A save that keeps the hashed content updates the payload in place")
+    void given_sameContent_should_updateInPlace() {
+      // Arrange
+      Command first = localCommand();
 
-    // Assert
-    assertThat(result.previousUsages()).isEqualTo(1);
-    assertThat(
-            injectRepository
-                .findById(inject.getId())
-                .orElseThrow()
-                .getInjectorContract()
-                .orElseThrow()
-                .getId())
-        .isEqualTo(contract.getId());
+      // Act
+      PayloadInjectorContractCreationResult result = save(first, first.getContent());
+
+      // Assert
+      assertThat(result.payload().getId()).isEqualTo(first.getId());
+      assertThat(reloaded(first.getId()).getVersion()).isEqualTo(Payload.FIRST_VERSION);
+    }
+
+    @Test
+    @DisplayName("A collector payload stays one version, which its collector finds by external id")
+    void given_collectorPayload_should_updateInPlace() {
+      // Arrange
+      Payload collected = PayloadFixture.createDefaultCommand();
+      collected.setCollectorType(
+          collectorTypeComposer
+              .forCollectorType(CollectorTypeFixture.createDefaultCollectorType())
+              .persist()
+              .get());
+      Command first = persisted(payloadComposer.forPayload(collected));
+
+      // Act
+      PayloadInjectorContractCreationResult result = save(first, "procdump -ma lsass.exe");
+
+      // Assert
+      assertThat(result.payload().getId()).isEqualTo(first.getId());
+      Command saved = reloaded(first.getId());
+      assertThat(saved.getContent()).isEqualTo("procdump -ma lsass.exe");
+      assertThat(saved.getVersion()).isEqualTo(Payload.FIRST_VERSION);
+      assertThat(payloadRepository.findAllByIdentityId(saved.getIdentity().getId())).hasSize(1);
+    }
   }
 
-  @Test
-  @DisplayName("Changing the arguments is a major version")
-  @WithMockUser(isAdmin = true)
-  void given_argumentsChange_should_addMajorVersion() {
-    // Arrange
-    InjectorContract contract = localCommand();
-    PayloadUpdateInput input = inputFrom((Command) contract.getPayload());
-    PayloadArgument argument = new PayloadArgument();
-    argument.setKey("target");
-    argument.setType(PrimitiveType.Text);
-    argument.setDefaultValue("lsass.exe");
-    input.setArguments(new ArrayList<>(List.of(argument)));
+  @Nested
+  @DisplayName("Deleting a version")
+  class DeleteVersion {
 
-    // Act
-    PayloadSaveResult result =
-        payloadUpdateService.updatePayload(contract.getPayload().getId(), input);
+    @Test
+    @DisplayName("Deleting the latest version shows the highest version left")
+    void given_latestVersionDeleted_should_showTheHighestVersionLeft() {
+      // Arrange
+      Command first = localCommand();
+      String middleId = save(first, "procdump -ma lsass.exe").payload().getId();
+      String latestId =
+          save(reloaded(first.getId()), "rundll32 comsvcs.dll MiniDump 624 lsass.dmp full")
+              .payload()
+              .getId();
 
-    // Assert
-    assertThat(result.payload().getVersion()).isEqualTo("2.0.0");
+      // Act
+      payloadService.delete(latestId);
+      flush();
+
+      // Assert
+      assertThat(reloaded(middleId).isLatest()).isTrue();
+      assertThat(reloaded(first.getId()).isLatest()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Deleting an older version keeps the latest one")
+    void given_olderVersionDeleted_should_keepTheLatest() {
+      // Arrange
+      Command first = localCommand();
+      String latestId = save(first, "procdump -ma lsass.exe").payload().getId();
+
+      // Act
+      payloadService.delete(first.getId());
+      flush();
+
+      // Assert
+      assertThat(reloaded(latestId).isLatest()).isTrue();
+    }
   }
 
-  @Test
-  @DisplayName("A save that keeps the hashed content adds no version")
-  @WithMockUser(isAdmin = true)
-  void given_sameContent_should_keepVersion() {
-    // Arrange
-    InjectorContract contract = localCommand();
-    PayloadUpdateInput input = inputFrom((Command) contract.getPayload());
-
-    // Act
-    PayloadSaveResult result =
-        payloadUpdateService.updatePayload(contract.getPayload().getId(), input);
-
-    // Assert
-    assertThat(result.newVersion()).isFalse();
-    assertThat(result.payload().getId()).isEqualTo(contract.getPayload().getId());
+  private static OutputParserInput inputWithIds(OutputParser parser) {
+    OutputParserInput input = OutputParserInputFixture.createDefaultOutputParseInput();
+    input.setId(parser.getId());
+    input.setContractOutputElements(
+        parser.getContractOutputElements().stream()
+            .map(PayloadLocalVersionTest::inputWithId)
+            .collect(Collectors.toSet()));
+    return input;
   }
 
-  @Test
-  @DisplayName("The history of a saved version lists each changed field, before and after")
-  @WithMockUser(isAdmin = true)
-  void given_newVersion_should_recordChangedFields() {
-    // Arrange
-    InjectorContract contract = localCommand();
-    Command v1 = (Command) contract.getPayload();
-    String before = v1.getContent();
-    PayloadUpdateInput input = inputFrom(v1);
-    input.setContent("whoami /all");
-
-    // Act
-    PayloadSaveResult result = payloadUpdateService.updatePayload(v1.getId(), input);
-    flush();
-
-    // Assert
-    ContentHistory update =
-        contentHistoryRepository
-            .findAllByTypeAndEntityIdInOrderByCreatedAtDesc(
-                ContentType.PAYLOAD, List.of(result.payload().getId()), PageRequest.of(0, 10))
-            .getContent()
-            .getFirst();
-    assertThat(update.getAction()).isEqualTo(ContentHistory.ACTION.UPDATE);
-    assertThat(update.getDetails().path("changes"))
-        .singleElement()
-        .satisfies(
-            change -> {
-              assertThat(change.path("field").asText()).isEqualTo("command_content");
-              assertThat(change.path("before").asText()).isEqualTo(before);
-              assertThat(change.path("after").asText()).isEqualTo("whoami /all");
-            });
+  private static ContractOutputElementInput inputWithId(ContractOutputElement element) {
+    ContractOutputElementInput input =
+        ContractOutputElementInputFixture.createDefaultContractOutputElementInputIPV6();
+    input.setId(element.getId());
+    return input;
   }
 
-  @Test
-  @DisplayName("Injects go back to the previous version, and the history says who saved what")
-  @WithMockUser(isAdmin = true)
-  void given_newVersion_should_rollBackInjectsAndRecordHistory() {
-    // Arrange
-    InjectorContract contract = localCommand();
-    Payload v1 = contract.getPayload();
-    PayloadUpdateInput input = inputFrom((Command) v1);
-    input.setContent("procdump -ma lsass.exe");
-    PayloadSaveResult result = payloadUpdateService.updatePayload(v1.getId(), input);
-    Inject inject = atomicTestingOn(result.injectorContract());
-
-    // Act
-    PayloadVersionChangeOutput rollback =
-        payloadVersionChangeService.changeVersion(
-            result.injectorContract().getId(),
-            new PayloadVersionChangeInput(v1.getId(), List.of(inject.getId()), List.of()));
-    flush();
-
-    // Assert
-    assertThat(rollback.movedIds()).containsExactly(inject.getId());
-    assertThat(
-            injectRepository
-                .findById(inject.getId())
-                .orElseThrow()
-                .getInjectorContract()
-                .orElseThrow()
-                .getId())
-        .isEqualTo(contract.getId());
-    List<ContentHistory> history =
-        contentHistoryRepository
-            .findAllByTypeAndEntityIdInOrderByCreatedAtDesc(
-                ContentType.PAYLOAD,
-                List.of(v1.getId(), result.payload().getId()),
-                PageRequest.of(0, 10))
-            .getContent();
-    assertThat(history)
-        .anySatisfy(
-            entry -> {
-              assertThat(entry.getAction()).isEqualTo(ContentHistory.ACTION.UPDATE);
-              assertThat(entry.getFromVersion()).isEqualTo("1.0.0");
-              assertThat(entry.getVersion()).isEqualTo("1.1.0");
-            });
+  private static Set<String> outputParserIds(Payload payload) {
+    return payload.getOutputParsers().stream()
+        .flatMap(
+            parser ->
+                Stream.concat(
+                    Stream.of(parser.getId()),
+                    parser.getContractOutputElements().stream().map(ContractOutputElement::getId)))
+        .collect(Collectors.toSet());
   }
 }

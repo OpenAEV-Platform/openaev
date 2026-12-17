@@ -89,10 +89,10 @@ public class ChannelExecutor extends Injector {
         String publishedMessage = "Articles (" + articleNames + ") marked as published";
         execution.addTrace(getNewSuccessTrace(publishedMessage, ExecutionTraceAction.COMPLETE));
 
-        Exercise exercise = injection.getInjection().getExercise();
+        Exercise exercise = injection.getInjection().requireExercise();
         // Send the publication message.
         if (content.isEmailing()) {
-          String from = exercise.getFrom();
+          String from = this.context.getPlatformMailSender().getEmail();
           String fromName = exercise.getFromName();
           List<String> replyTos = exercise.getReplyTos();
           List<ExecutionContext> users = injection.getUsers();

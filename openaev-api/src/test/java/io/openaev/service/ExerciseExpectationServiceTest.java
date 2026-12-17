@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import io.openaev.IntegrationTest;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.service.expectation.ExpectationVerdict;
+import io.openaev.utils.InjectUtils;
 import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.TeamFixture;
@@ -33,6 +35,8 @@ public class ExerciseExpectationServiceTest extends IntegrationTest {
   @Autowired private InjectorContractFixture injectorContractFixture;
   @Autowired private InjectorContractRepository injectorContractRepository;
 
+  private static final TxCtx DEFAULT_SCOPE = TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID);
+
   static String EXERCISE_ID;
 
   @BeforeEach
@@ -48,7 +52,7 @@ public class ExerciseExpectationServiceTest extends IntegrationTest {
   @Test
   void retrieveInjectExpectations() {
     List<BaseInjectExpectation> expectations =
-        this.exerciseExpectationService.injectExpectations(EXERCISE_ID);
+        this.exerciseExpectationService.injectExpectations(DEFAULT_SCOPE, EXERCISE_ID);
     assertNotNull(expectations);
 
     assertEquals(EXPECTATION_NAME, expectations.getFirst().getName());
@@ -59,7 +63,7 @@ public class ExerciseExpectationServiceTest extends IntegrationTest {
   void updateInjectExpectation() {
     // -- PREPARE --
     List<BaseInjectExpectation> expectations =
-        this.exerciseExpectationService.injectExpectations(EXERCISE_ID);
+        this.exerciseExpectationService.injectExpectations(DEFAULT_SCOPE, EXERCISE_ID);
     assertNotNull(expectations);
     String id = expectations.getFirst().getId();
 
@@ -83,8 +87,8 @@ public class ExerciseExpectationServiceTest extends IntegrationTest {
   protected Exercise getExercise() {
     Exercise exercise = new Exercise();
     exercise.setName("Exercise name");
+    exercise.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     exercise.setStatus(SCHEDULED);
-    exercise.setFrom("test@test.com");
     exercise.setReplyTos(List.of("test@test.com"));
     exercise.setStart(Instant.now());
     return this.exerciseRepository.save(exercise);
@@ -100,7 +104,7 @@ public class ExerciseExpectationServiceTest extends IntegrationTest {
     Inject inject = new Inject();
     inject.setTitle("test");
     inject.setInjectorContract(injectorContractFixture.getWellKnownSingleEmailContract());
-    inject.setExercise(exerciseCreated);
+    InjectUtils.attachToExercise(inject, exerciseCreated);
     inject.setDependsDuration(0L);
     return this.injectRepository.save(inject);
   }

@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -44,38 +45,16 @@ public class OpenCTIService {
   private final OpenCTIConnectorPrivilegeService openCTIConnectorPrivilegeService;
   private final TagService tagService;
   private final DocumentService documentService;
+  private final OpenCTILinkMonitor linkMonitor;
 
-  public QueryTypeFields.ResponsePayload queryTypeFields(ConnectorBase connector, String typeName)
-      throws IOException, ConnectorError {
-    Response r =
-        openCTIClient.execute(
-            connector.getApiUrl(), connector.getToken(), new QueryTypeFields(connector, typeName));
-    if (r.isError()) {
-      throw new ConnectorError(
-          """
-              Failed to query type fields for type %s with OpenCTI at %s
-              Errors: %s
-              """
-              .formatted(
-                  typeName,
-                  connector.getApiUrl(),
-                  r.getErrors().stream().map(Error::toString).collect(Collectors.joining("\n"))));
-    } else {
-      return mapper.convertValue(r.getData(), QueryTypeFields.ResponsePayload.class);
-    }
-  }
+  public static final String JWKS_FIELD_UNKNOWN_ERROR = "Cannot query field \"jwks\"";
 
   public RegisterConnector.ResponsePayload registerConnector(ConnectorBase connector)
       throws IOException, ConnectorError {
     openCTIConnectorPrivilegeService.ensurePrivilegedUserExistsForConnector(connector);
 
-    QueryTypeFields.ResponsePayload typeFields = this.queryTypeFields(connector, "Connector");
-
     Response r =
-        openCTIClient.execute(
-            connector.getApiUrl(),
-            connector.getToken(),
-            new RegisterConnector(connector, typeFields.hasJwks()));
+        executeWithJwksFallback(connector, withJwks -> new RegisterConnector(connector, withJwks));
     if (r.isError()) {
       throw new ConnectorError(
           """
@@ -110,11 +89,7 @@ public class OpenCTIService {
     }
     openCTIConnectorPrivilegeService.ensurePrivilegedUserExistsForConnector(connector);
 
-    QueryTypeFields.ResponsePayload typeFields = this.queryTypeFields(connector, "Connector");
-
-    Response r =
-        openCTIClient.execute(
-            connector.getApiUrl(), connector.getToken(), new Ping(connector, typeFields.hasJwks()));
+    Response r = executeWithJwksFallback(connector, withJwks -> new Ping(connector, withJwks));
     if (r.isError()) {
       throw new ConnectorError(
           """
@@ -145,8 +120,11 @@ public class OpenCTIService {
     }
 
     Response r =
-        openCTIClient.execute(
-            connector.getApiUrl(), connector.getToken(), new WorkToReceived(workId, message));
+        execute(
+            connector.getTenantId(),
+            connector.getApiUrl(),
+            connector.getToken(),
+            new WorkToReceived(workId, message));
     if (r.isError()) {
       throw new ConnectorError(
           """
@@ -178,7 +156,8 @@ public class OpenCTIService {
     }
 
     Response r =
-        openCTIClient.execute(
+        execute(
+            connector.getTenantId(),
             connector.getApiUrl(),
             connector.getToken(),
             new WorkToProcessed(workId, message, inError));
@@ -212,7 +191,8 @@ public class OpenCTIService {
     }
 
     Response r =
-        openCTIClient.execute(
+        execute(
+            connector.getTenantId(),
             connector.getApiUrl(),
             connector.getToken(),
             new PushStixBundle(connector, bundle.toStix(mapper)));
@@ -247,7 +227,7 @@ public class OpenCTIService {
       throws Exception {
     OpenCTIConfig config = resolveConfig(tenantId);
     Mutation mut = new CreateCase(name, description);
-    Response response = openCTIClient.execute(config.getApiUrl(), config.getToken(), mut);
+    Response response = execute(tenantId, config.getApiUrl(), config.getToken(), mut);
     if (response.getStatus() == HttpStatus.SC_OK) {
       execution.addTrace(
           getNewSuccessTrace(
@@ -267,7 +247,7 @@ public class OpenCTIService {
       throws IOException, ConnectorError {
     OpenCTIConfig config = resolveConfig(tenantId);
     Mutation mut = new CreateReport(name, description, Instant.now());
-    Response response = openCTIClient.execute(config.getApiUrl(), config.getToken(), mut);
+    Response response = execute(tenantId, config.getApiUrl(), config.getToken(), mut);
     if (response.getStatus() == HttpStatus.SC_OK) {
       execution.addTrace(
           getNewSuccessTrace(
@@ -318,6 +298,66 @@ public class OpenCTIService {
   }
 
   // -- PRIVATE --
+
+  /**
+   * Retries without jwks only while OpenCTI has never returned it, and only when OpenCTI rejects
+   * the field itself (OpenCTI 6.x); any other error is returned to the caller.
+   */
+  private Response executeWithJwksFallback(
+      ConnectorBase connector, Function<Boolean, Mutation> mutation) throws IOException {
+    Response r =
+        openCTIClient.execute(connector.getApiUrl(), connector.getToken(), mutation.apply(true));
+    if (!r.isError()) {
+      connector.setSupportsJwks(true);
+      record(connector.getTenantId(), r);
+      return r;
+    }
+    if (connector.isSupportsJwks() || !rejectsJwksField(r)) {
+      record(connector.getTenantId(), r);
+      return r;
+    }
+    return execute(
+        connector.getTenantId(),
+        connector.getApiUrl(),
+        connector.getToken(),
+        mutation.apply(false));
+  }
+
+  /**
+   * Calls OpenCTI and records the outcome as the tenant's last call, read by the XTM One health
+   * data endpoint ({@code module_link}). A transport failure is recorded, then rethrown.
+   */
+  private Response execute(String tenantId, String apiUrl, String token, Mutation mutation)
+      throws IOException {
+    try {
+      Response r = openCTIClient.execute(apiUrl, token, mutation);
+      record(tenantId, r);
+      return r;
+    } catch (IOException | RuntimeException e) {
+      linkMonitor.failure(tenantId, e.getMessage());
+      throw e;
+    }
+  }
+
+  private void record(String tenantId, Response r) {
+    if (r != null && !r.isError() && r.getStatus() == HttpStatus.SC_OK) {
+      linkMonitor.success(tenantId);
+    } else if (r == null) {
+      linkMonitor.failure(tenantId, "no response");
+    } else {
+      linkMonitor.failure(
+          tenantId,
+          r.getErrors().isEmpty()
+              ? "HTTP " + r.getStatus()
+              : r.getErrors().stream().map(Error::getMessage).collect(Collectors.joining("; ")));
+    }
+  }
+
+  private static boolean rejectsJwksField(Response r) {
+    return r.getErrors().stream()
+        .map(Error::getMessage)
+        .anyMatch(m -> m != null && m.contains(JWKS_FIELD_UNKNOWN_ERROR));
+  }
 
   private ResponseFile downloadFile(String uri, final String tenantId)
       throws IOException, ConnectorError {

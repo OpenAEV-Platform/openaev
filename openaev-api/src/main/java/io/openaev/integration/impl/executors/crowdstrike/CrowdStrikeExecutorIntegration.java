@@ -5,13 +5,11 @@ import static java.util.Optional.ofNullable;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.config.OpenAEVConfig;
-import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.ConnectorInstance;
 import io.openaev.database.model.ConnectorType;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Executor;
-import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.executors.ExecutorService;
 import io.openaev.executors.crowdstrike.client.CrowdStrikeExecutorClient;
 import io.openaev.executors.crowdstrike.config.CrowdStrikeExecutorConfig;
@@ -42,7 +40,7 @@ public class CrowdStrikeExecutorIntegration extends Integration {
   public static final String CROWDSTRIKE_EXECUTOR_TYPE = "openaev_crowdstrike_executor";
   public static final String CROWDSTRIKE_EXECUTOR_NAME = "CrowdStrike";
   private static final String CROWDSTRIKE_EXECUTOR_DOCUMENTATION_LINK =
-      "https://docs.openaev.io/latest/deployment/ecosystem/executors/#crowdstrike-falcon-agent";
+      "https://filigran.io/docs/openaev/use/executors/crowdstrike/";
 
   private static final String CROWDSTRIKE_EXECUTOR_BACKGROUND_COLOR = "#E12E37";
 
@@ -60,8 +58,6 @@ public class CrowdStrikeExecutorIntegration extends Integration {
   private final AgentService agentService;
   private final AssetGroupService assetGroupService;
   private final ExecutorService executorService;
-  private final EnterpriseEditionService enterpriseEditionService;
-  private final LicenseCacheManager licenseCacheManager;
   private final ThreadPoolTaskScheduler taskScheduler;
   private final ConnectorInstanceService connectorInstanceService;
   private final HttpClientFactory httpClientFactory;
@@ -72,26 +68,23 @@ public class CrowdStrikeExecutorIntegration extends Integration {
   public CrowdStrikeExecutorIntegration(
       ConnectorInstance connectorInstance,
       ConnectorInstanceService connectorInstanceService,
+      String tenantId,
       EndpointService endpointService,
       AgentService agentService,
       AssetGroupService assetGroupService,
       ExecutorService executorService,
-      EnterpriseEditionService enterpriseEditionService,
-      LicenseCacheManager licenseCacheManager,
       ComponentRequestEngine componentRequestEngine,
       ThreadPoolTaskScheduler taskScheduler,
       BaseIntegrationConfigurationBuilder baseIntegrationConfigurationBuilder,
       HttpClientFactory httpClientFactory,
       OpenAEVConfig openAEVConfig,
       TenantScopedTransaction tenantTx) {
-    super(componentRequestEngine, connectorInstance, connectorInstanceService);
+    super(componentRequestEngine, connectorInstance, connectorInstanceService, tenantId);
     this.taskScheduler = taskScheduler;
     this.endpointService = endpointService;
     this.agentService = agentService;
     this.assetGroupService = assetGroupService;
     this.executorService = executorService;
-    this.enterpriseEditionService = enterpriseEditionService;
-    this.licenseCacheManager = licenseCacheManager;
     this.connectorInstanceService = connectorInstanceService;
     this.httpClientFactory = httpClientFactory;
     this.baseIntegrationConfigurationBuilder = baseIntegrationConfigurationBuilder;
@@ -142,16 +135,17 @@ public class CrowdStrikeExecutorIntegration extends Integration {
 
     client = new CrowdStrikeExecutorClient(config, httpClientFactory);
     crowdStrikeExecutorContextService =
-        new CrowdStrikeExecutorContextService(
-            config,
-            client,
-            enterpriseEditionService,
-            licenseCacheManager,
-            executorService,
-            openAEVConfig);
+        new CrowdStrikeExecutorContextService(config, client, executorService, openAEVConfig);
     crowdStrikeExecutorService =
         new CrowdStrikeExecutorService(
-            executor, client, config, endpointService, agentService, assetGroupService, tenantTx);
+            executor,
+            client,
+            config,
+            endpointService,
+            agentService,
+            assetGroupService,
+            tenantTx,
+            executorService);
     crowdStrikeGarbageCollectorService =
         new CrowdStrikeGarbageCollectorService(
             config, crowdStrikeExecutorContextService, agentService, executor, tenantTx);
@@ -181,5 +175,8 @@ public class CrowdStrikeExecutorIntegration extends Integration {
   protected void innerStop() {
     timers.forEach(timer -> timer.cancel(true));
     timers.clear();
+    if (crowdStrikeExecutorContextService != null) {
+      crowdStrikeExecutorContextService.shutdown();
+    }
   }
 }

@@ -111,7 +111,7 @@ public class MdeExecutorConfig extends BaseIntegrationConfiguration {
       key = "EXECUTOR_MDE_API_BATCH_EXECUTION_ACTION_PAGINATION",
       jsonType = CONNECTOR_CONFIGURATION_TYPE.INTEGER,
       description =
-          "Number of machines sent per 5 seconds to MDE Live Response API to execute a payload (MDE rate limit is stricter than CrowdStrike)")
+          "Number of machines sent per minute to MDE Live Response API to execute a payload (MDE allows 10 calls per minute)")
   @Getter
   @NotNull
   @Min(1)
@@ -131,9 +131,17 @@ public class MdeExecutorConfig extends BaseIntegrationConfiguration {
       key = "EXECUTOR_MDE_STALE_PENDING_THRESHOLD_MINUTES",
       jsonType = CONNECTOR_CONFIGURATION_TYPE.INTEGER,
       description =
-          "Age in minutes above which a stuck Pending MDE Live Response action is cancelled before a new dispatch. MDE allows a single Live Response session per machine, so a Pending action left by an offline machine blocks every later inject on it. Kept well above the inject timeout so a concurrent inject's fresh session is never cancelled.")
+          "Age in minutes above which a stuck MDE Live Response action is cancelled before a new dispatch: a Pending one whoever started it, an InProgress one only when OpenAEV started it. MDE allows a single Live Response session per machine, so a Pending action left by an offline machine, or an OpenAEV session MDE never ended, blocks every later inject on it. Kept well above the inject timeout so a concurrent inject's fresh session is never cancelled.")
   @Getter
   @NotNull
   @Min(1)
   private Integer stalePendingThresholdMinutes = DEFAULT_STALE_PENDING_THRESHOLD_MINUTES;
+
+  @IntegrationConfigKey(
+      key = "EXECUTOR_MDE_REQUESTOR",
+      isRequired = false,
+      description =
+          "Requestor that MDE shows on the actions OpenAEV starts: the display name of the Azure App Registration, as seen in Action center. When set, a stuck InProgress Live Response session is only cancelled if its requestor matches too, so an analyst session that carries the OpenAEV comment is never cut. Leave empty to recognise OpenAEV sessions by their comment only.")
+  @Getter
+  private String requestor;
 }

@@ -5,13 +5,21 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.context.BulkOperationContext;
+import io.openaev.context.TransactionTenantScope;
 import io.openaev.database.model.Base;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.model.Tenant;
+import io.openaev.database.model.TenantBase;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.context.request.RequestAttributes;
@@ -41,9 +49,6 @@ import org.springframework.web.context.request.RequestContextHolder;
 @Getter
 public class BaseEvent implements Cloneable {
 
-  /** The session ID from the current request context, if available. */
-  @JsonIgnore private final String sessionId;
-
   /** The entity instance that triggered this event. */
   @JsonIgnore private final Base instance;
 
@@ -55,6 +60,30 @@ public class BaseEvent implements Cloneable {
   @JsonIgnore private final String permissionResourceId;
 
   @JsonIgnore private final ResourceType permissionResourceType;
+
+  private static final String WRITE_TENANT_ATTRIBUTE = BaseEvent.class.getName() + ".writeTenant";
+
+  /**
+   * The tenant the change is made in: the one the request declared with {@link
+   * #attributeRequestEventsTo} for the type of the entity, else the one tenant the scope of the
+   * transaction pins ({@link TransactionTenantScope#pinnedTenant()}), on a request as off it: the
+   * row is written there, else the tenant column of the row. Null when the request declared an
+   * empty scope for the type with {@link #attributeRequestEventsToOneOf}, and when neither names a
+   * tenant (a scope of no tenant, of several, or none written): the change is made in no tenant. A
+   * value that depends on the tenant, such as the organization of a user, is only valid for the
+   * consumers of this tenant.
+   */
+  @JsonIgnore private final String tenantId;
+
+  /**
+   * Whether {@link #tenantId} names the tenant the change is made in. False when no tenant is
+   * declared for the type of the entity, the transaction scope pins none (a scope that holds no
+   * tenant or several, or no scope written) and the row has no tenant column. That holds on a
+   * request (a public route with no tenant in its path, or a caller in several tenants with no
+   * selector) and off it (background work across tenants). The stream delivers such an event of a
+   * row with no tenant column to the consumers of no tenant.
+   */
+  @JsonIgnore private final boolean tenantAttributed;
 
   /** The type of event (e.g., DATA_PERSIST, DATA_UPDATE, DATA_DELETE). */
   @JsonProperty("event_type")
@@ -92,7 +121,6 @@ public class BaseEvent implements Cloneable {
     // progress events instead (see BulkOperationContext).
     this.listened = data.isListened() && !BulkOperationContext.isActive();
     RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
-    this.sessionId = requestAttributes != null ? requestAttributes.getSessionId() : null;
     String resolvedPermissionResourceId = data.getId();
     ResourceType resolvedPermissionResourceType = data.getResourceType();
     try {
@@ -102,6 +130,9 @@ public class BaseEvent implements Cloneable {
       // Falls back to the entity itself, which consumers resolve through its own resource type.
       log.debug("Cannot resolve permission resource of {}", data.getClass().getSimpleName(), e);
     }
+    Attribution attribution = attributionOf(requestAttributes, data);
+    this.tenantId = attribution.tenantId();
+    this.tenantAttributed = attribution.attributed();
     this.permissionResourceId = resolvedPermissionResourceId;
     this.permissionResourceType = resolvedPermissionResourceType;
     Class<?> baseClass = data.getClass();
@@ -160,6 +191,107 @@ public class BaseEvent implements Cloneable {
         }
       }
     }
+
+    String streamSchema = data.getStreamSchema();
+    if (streamSchema != null) {
+      this.schema = streamSchema;
+    }
+  }
+
+  /**
+   * Declares the tenant the writes of the current request go to, for the events of the entities of
+   * one type. It comes before the tenant the scope of the transaction pins, for a writer that
+   * writes in a tenant its scope does not pin. Does nothing outside a request.
+   *
+   * <p>The attribution applies to the events of entities that are an instance of {@code
+   * entityType}, whenever in the request they are built. The events of every other entity take the
+   * tenant of the scope, if it pins one, so a writer names the type whose events carry a value that
+   * depends on the tenant, and never moves the events of other entities it touches.
+   *
+   * @param tenantId the tenant the request writes in; null declares nothing for the type
+   * @param entityType the type of the entities whose events are attributed to that tenant
+   */
+  public static void attributeRequestEventsTo(String tenantId, Class<? extends Base> entityType) {
+    if (tenantId != null) {
+      attributeRequestEventsToOneOf(List.of(tenantId), entityType);
+      return;
+    }
+    RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
+    if (requestAttributes != null) {
+      attributionsOf(requestAttributes).remove(entityType);
+    }
+  }
+
+  /**
+   * Declares the tenants a request reads the roles of a user in, for the events of the entities of
+   * one type: the value of such an event that depends on the roles is complete for the consumers of
+   * the tenant the event is attributed to, and for no other. The event is attributed to the one
+   * tenant the scope pins, else the default tenant, when it is one of {@code tenantIds}, and
+   * otherwise to the first of them in the order of their ids. Does nothing outside a request.
+   *
+   * @param tenantIds the tenants the request reads in
+   * @param entityType the type of the entities whose events are attributed
+   */
+  public static void attributeRequestEventsToOneOf(
+      Collection<String> tenantIds, Class<? extends Base> entityType) {
+    RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
+    if (requestAttributes != null) {
+      attributionsOf(requestAttributes).put(entityType, tenantIds.stream().sorted().toList());
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<Class<? extends Base>, List<String>> attributionsOf(
+      RequestAttributes requestAttributes) {
+    Object attributions =
+        requestAttributes.getAttribute(WRITE_TENANT_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+    if (attributions == null) {
+      attributions = new LinkedHashMap<Class<? extends Base>, List<String>>();
+      requestAttributes.setAttribute(
+          WRITE_TENANT_ATTRIBUTE, attributions, RequestAttributes.SCOPE_REQUEST);
+    }
+    return (Map<Class<? extends Base>, List<String>>) attributions;
+  }
+
+  private static Optional<String> tenantOfRow(Base data) {
+    return data instanceof TenantBase tenantScoped && tenantScoped.getTenant() != null
+        ? Optional.ofNullable(tenantScoped.getTenant().getId())
+        : Optional.empty();
+  }
+
+  /** The tenant of an event, and whether the change is known to be made in it. */
+  private record Attribution(String tenantId, boolean attributed) {}
+
+  @SuppressWarnings("unchecked")
+  private static Attribution attributionOf(RequestAttributes requestAttributes, Base data) {
+    String writeTenant =
+        TransactionTenantScope.pinnedTenant().or(() -> tenantOfRow(data)).orElse(null);
+    boolean scopeNamesTheWriteTenant = writeTenant != null;
+    if (requestAttributes == null) {
+      return new Attribution(writeTenant, scopeNamesTheWriteTenant);
+    }
+    Object attributions =
+        requestAttributes.getAttribute(WRITE_TENANT_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+    Optional<List<String>> declared =
+        attributions == null
+            ? Optional.empty()
+            : ((Map<Class<? extends Base>, List<String>>) attributions)
+                .entrySet().stream()
+                    .filter(attribution -> attribution.getKey().isInstance(data))
+                    .map(Map.Entry::getValue)
+                    .findFirst();
+    if (declared.isEmpty()) {
+      return new Attribution(writeTenant, scopeNamesTheWriteTenant);
+    }
+    List<String> tenantIds = declared.get();
+    if (tenantIds.isEmpty()) {
+      return new Attribution(null, true);
+    }
+    String preferredTenant = writeTenant != null ? writeTenant : Tenant.DEFAULT_TENANT_UUID;
+    if (tenantIds.contains(preferredTenant)) {
+      return new Attribution(preferredTenant, true);
+    }
+    return new Attribution(tenantIds.getFirst(), true);
   }
 
   /**

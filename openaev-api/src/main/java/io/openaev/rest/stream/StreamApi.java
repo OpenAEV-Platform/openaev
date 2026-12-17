@@ -1,12 +1,18 @@
 package io.openaev.rest.stream;
 
+import static io.openaev.config.SessionHelper.currentUser;
+import static io.openaev.config.TenantUriUtils.TENANT_ID_PATH_VARIABLE;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.service.StreamService.X_ACCEL_BUFFERING;
 
 import io.openaev.annotation.NoTenantScope;
 import io.openaev.aop.AccessControl;
+import io.openaev.config.OpenToCallerOfNoTenant;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.service.StreamService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -16,8 +22,8 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.context.request.RequestContextHolder;
 import reactor.core.publisher.Flux;
 
 @RestController
@@ -25,11 +31,15 @@ import reactor.core.publisher.Flux;
 @RequiredArgsConstructor
 @EnableAsync
 public class StreamApi extends RestBehavior {
+
+  public static final String STREAM_URI = "/api/stream";
+  public static final String TENANT_STREAM_URI = TENANT_PREFIX + "/stream";
+
   private final StreamService streamService;
 
   /** Create a flux for current user & session */
   @GetMapping(
-      path = {"/api/stream", TENANT_PREFIX + "/stream"},
+      path = {STREAM_URI, TENANT_STREAM_URI},
       produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   // The stream multiplexes every event of the tenant, so no single capability can gate the
   // subscription: a subscriber legitimately needs it for any resource it is entitled to read.
@@ -41,18 +51,29 @@ public class StreamApi extends RestBehavior {
   // this method, so TenantScopeTransactionAspect's set_config(..., true) would have no
   // transaction to scope (a silent no-op at best). The method also touches no v2-active table -
   // it only merges in-memory event fluxes - so there is nothing here that needs scoping.
+  // TenantInterceptor passes a caller of no tenant on this marker only: the method answers it with
+  // the ping alone, and the membership of the route bounds every other caller.
+  @OpenToCallerOfNoTenant
   @Transactional(
       propagation = Propagation.NEVER) // Don't start a transaction for the stream, it will be async
-  public ResponseEntity<Flux<Object>> streamFlux() {
-    String sessionId = RequestContextHolder.currentRequestAttributes().getSessionId();
-    // Build the database event flux.
-    Flux<Object> dataFlux = streamService.makeDataFlux(sessionId);
-    // Build the health check flux.
-    Flux<Object> ping = streamService.makePingFlux();
-    // Merge the 2 flux to create the final one.
+  public ResponseEntity<Flux<Object>> streamFlux(
+      @PathVariable(name = TENANT_ID_PATH_VARIABLE, required = false) String tenantId,
+      HttpServletRequest request) {
+    return stream(
+        streamService.makeStreamOfRoute(currentUser().getId(), sessionKey(request), tenantId));
+  }
+
+  // A request with no session (an API token client) gets a key of its own and creates no session,
+  // so no other stream shares it.
+  private String sessionKey(HttpServletRequest request) {
+    HttpSession session = request.getSession(false);
+    return session != null ? session.getId() : "request-" + UUID.randomUUID();
+  }
+
+  private static ResponseEntity<Flux<Object>> stream(Flux<Object> flux) {
     return ResponseEntity.ok()
         .header(HttpHeaders.CACHE_CONTROL, "no-cache")
         .header(X_ACCEL_BUFFERING, "no")
-        .body(Flux.merge(dataFlux, ping));
+        .body(flux);
   }
 }

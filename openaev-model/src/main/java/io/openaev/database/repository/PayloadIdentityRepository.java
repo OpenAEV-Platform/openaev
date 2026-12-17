@@ -1,57 +1,64 @@
 package io.openaev.database.repository;
 
-import io.openaev.database.model.PayloadIdentity;
+import io.openaev.database.model.payload.PayloadIdentity;
+import io.openaev.database.raw.RawInstalledPayloadVersion;
+import io.openaev.database.raw.RawOtherVersionAction;
+import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface PayloadIdentityRepository extends CrudRepository<PayloadIdentity, String> {
+public interface PayloadIdentityRepository extends JpaRepository<PayloadIdentity, String> {
+
+  // -- ONE IDENTITY --
+
+  Optional<PayloadIdentity> findByTenantIdAndRepositoryAndExternalId(
+      String tenantId, String repository, String externalId);
+
+  // -- CATALOGUE IDENTITIES --
+
+  List<PayloadIdentity> findAllByTenantIdAndRepositoryIsNotNull(String tenantId);
+
+  // -- INSTALLED VERSIONS --
 
   @Query(
-      "SELECT pi FROM PayloadIdentity pi WHERE pi.managed = true"
-          + " AND pi.repository = :repository AND pi.externalId = :externalId")
-  Optional<PayloadIdentity> findManaged(
-      @Param("repository") String repository, @Param("externalId") String externalId);
+      "SELECT i.repository AS repository, i.externalId AS externalId, v.version AS version"
+          + " FROM PayloadIdentity i JOIN i.latestVersion v"
+          + " WHERE i.tenant.id = :tenantId AND i.repository IS NOT NULL")
+  List<RawInstalledPayloadVersion> findInstalledVersions(@Param("tenantId") String tenantId);
 
-  /** Managed identities of an external ID, whatever their repository. */
-  @Query(
-      "SELECT pi FROM PayloadIdentity pi WHERE pi.managed = true AND pi.externalId = :externalId")
-  List<PayloadIdentity> findAllManagedByExternalId(@Param("externalId") String externalId);
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT i FROM PayloadIdentity i WHERE i.id = :id")
+  Optional<PayloadIdentity> findForUpdateById(@Param("id") String id);
 
-  // Concurrent installs of the same payload: the loser does nothing and reads the winner's row.
-  @Modifying
+  // -- OLDER VERSIONS IN USE --
+
+  /**
+   * Of these actions, the actions of the other versions of their payload, unless the older versions
+   * were kept for this one.
+   */
+  // Native: joins two versions of one identity, each to its action; a read.
   @Query(
       value =
-          "INSERT INTO payload_identities (identity_id, tenant_id, payload_repository,"
-              + " payload_external_id, payload_source, managed, uninstalled)"
-              + " VALUES (gen_random_uuid()::text, :tenantId, :repository, :externalId, :source,"
-              + " true, false)"
-              + " ON CONFLICT (payload_repository, payload_external_id, tenant_id) DO NOTHING",
+          """
+          SELECT ic.injector_contract_id AS actionId, vc.injector_contract_id AS otherVersionActionId
+          FROM injectors_contracts ic
+          JOIN payloads p ON p.payload_id = ic.injector_contract_payload AND p.tenant_id = ic.tenant_id
+          JOIN payload_identities pi ON pi.payload_identity_id = p.payload_identity
+          JOIN payloads v ON v.payload_identity = p.payload_identity AND v.tenant_id = p.tenant_id
+            AND v.payload_id <> p.payload_id
+          JOIN injectors_contracts vc
+            ON vc.injector_contract_payload = v.payload_id AND vc.tenant_id = v.tenant_id
+          WHERE ic.tenant_id = :tenantId AND ic.injector_contract_id IN (:actionIds)
+            AND (pi.payload_identity_older_versions_kept_for IS NULL
+              OR pi.payload_identity_older_versions_kept_for <> p.payload_id)""",
       nativeQuery = true)
-  void insertManagedIfAbsent(
-      @Param("tenantId") String tenantId,
-      @Param("repository") String repository,
-      @Param("externalId") String externalId,
-      @Param("source") String source);
-
-  /** The local identity the legacy collector upsert writes to (one per collector and ID). */
-  @Query(
-      "SELECT pi FROM PayloadIdentity pi WHERE pi.managed = false"
-          + " AND pi.collectorType.id = :collectorTypeId AND pi.externalId = :externalId")
-  Optional<PayloadIdentity> findCollectorIdentity(
-      @Param("collectorTypeId") String collectorTypeId, @Param("externalId") String externalId);
-
-  /** Local identities claiming this external ID, candidates for a promotion. */
-  @Query(
-      "SELECT pi FROM PayloadIdentity pi WHERE pi.managed = false AND pi.externalId = :externalId")
-  List<PayloadIdentity> findAllLocalByExternalId(@Param("externalId") String externalId);
-
-  @Query(
-      "SELECT pi.externalId FROM PayloadIdentity pi WHERE pi.managed = true AND pi.uninstalled = true")
-  List<String> findUninstalledExternalIds();
+  List<RawOtherVersionAction> findOtherVersionActionsByTenantId(
+      @Param("tenantId") String tenantId, @Param("actionIds") Collection<String> actionIds);
 }

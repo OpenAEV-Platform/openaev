@@ -8,10 +8,12 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.Scenario;
+import io.openaev.database.model.User;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.errors.ConnectorError;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.service.UserService;
 import io.openaev.service.stix.StixService;
 import io.openaev.service.stix.error.BundleValidationError;
 import io.openaev.stix.parsing.ParsingException;
@@ -38,9 +40,12 @@ public class StixApi extends RestBehavior {
 
   public static final String STIX_URI = "/api/stix";
   public static final String TENANT_STIX_URI = TENANT_PREFIX + "/stix";
+  public static final String DRAFT_SKIPPED_MESSAGE =
+      "Coverage is in an OpenCTI draft: OpenAEV builds its scenario when the draft is validated";
   private final StixService stixService;
   private final OpenCTIConnectorService openCTIService;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final UserService userService;
 
   @PostMapping(
       value = "/process-bundle",
@@ -64,14 +69,32 @@ public class StixApi extends RestBehavior {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     String workId = ctiEvent.getInternal().getWorkId();
     String stixBundle = ctiEvent.getEvent().getStixObjects();
+    // Resolved here, where the caller is authenticated: the service records it as the scheduler of
+    // the scenario and must not read it from the security context, which a background worker lacks.
+    User caller = userService.currentUser();
 
     log.debug("STIX bundle received from OpenCTI (workId={}). bundle={}", workId, stixBundle);
+
+    // OpenAEV has no draft concept: a coverage that only exists in an unvalidated OpenCTI draft
+    // must not build, schedule or run anything. Draft validation writes the coverage to the live
+    // graph, which triggers the enrichment again without a draft id; the scenario is built then.
+    if (ctiEvent.getInternal().isInDraft()) {
+      log.info(
+          "STIX bundle from an OpenCTI draft skipped (workId={}, draftId={}, trigger={})",
+          workId,
+          ctiEvent.getInternal().getDraftId(),
+          ctiEvent.getInternal().getTrigger());
+      openCTIService.acknowledgeReceivedOfCoverage(
+          workId, "OpenAEV ready to process the operation", tenantId);
+      openCTIService.acknowledgeProcessedOfCoverage(workId, DRAFT_SKIPPED_MESSAGE, false, tenantId);
+      return ResponseEntity.ok(new BundleImportReport(null, DRAFT_SKIPPED_MESSAGE));
+    }
 
     try {
       openCTIService.acknowledgeReceivedOfCoverage(
           workId, "OpenAEV ready to process the operation", tenantId);
 
-      Scenario scenario = stixService.processBundle(ctx, stixBundle);
+      Scenario scenario = stixService.processBundle(ctx, stixBundle, caller);
 
       openCTIService.acknowledgeProcessedOfCoverage(
           workId, "Coverage successfully created or updated", false, tenantId);

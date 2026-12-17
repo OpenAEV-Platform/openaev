@@ -1,5 +1,7 @@
 package io.openaev.service;
 
+import static io.openaev.utils.ExportFileNameUtils.META_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.getDocumentEntryName;
 import static io.openaev.utils.reflection.CollectionUtils.isCollection;
 import static io.openaev.utils.reflection.CollectionUtils.toCollection;
 import static io.openaev.utils.reflection.FieldUtils.getAllFields;
@@ -11,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectWriter;
 import io.openaev.database.model.Base;
 import io.openaev.database.model.Document;
 import io.openaev.database.model.DualScopeBase;
+import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.TenantBase;
 import io.openaev.database.repository.DocumentRepository;
 import io.openaev.jsonapi.*;
@@ -50,9 +53,6 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class ZipJsonService<T extends Base> {
 
-  /** Filename for the metadata entry in ZIP archives. */
-  private static final String META_ENTRY = "meta.json";
-
   @Resource private ObjectMapper mapper = new ObjectMapper();
   private final GenericJsonApiImporter<T> importer;
   private final GenericJsonApiExporter exporter;
@@ -77,6 +77,7 @@ public class ZipJsonService<T extends Base> {
     if (extras == null) {
       extras = new HashMap<>();
     }
+    String rootEntry = rootEntryName(resource);
 
     for (Field field : getAllFields(entity.getClass())) {
       if (!isRelation(field)) {
@@ -92,11 +93,18 @@ public class ZipJsonService<T extends Base> {
         Collection<?> col = toCollection(value);
         for (Object item : col) {
           if (item instanceof Document doc) {
-            addDocumentToExtras(doc, extras, owningTenantId(entity));
+            addDocumentToExtras(doc, extras, owningTenantId(entity), rootEntry);
           }
         }
       } else if (value instanceof Document doc) {
-        addDocumentToExtras(doc, extras, owningTenantId(entity));
+        addDocumentToExtras(doc, extras, owningTenantId(entity), rootEntry);
+      }
+    }
+    // The file of a threat arsenal action belongs to its payload, one level down.
+    if (entity instanceof InjectorContract contract && contract.getPayload() != null) {
+      Optional<Document> payloadFile = contract.getPayload().getAttachedDocument();
+      if (payloadFile.isPresent()) {
+        addDocumentToExtras(payloadFile.get(), extras, owningTenantId(entity), rootEntry);
       }
     }
 
@@ -152,8 +160,36 @@ public class ZipJsonService<T extends Base> {
       String suffix,
       String writeTenantId)
       throws IOException {
+    return handleImport(
+        fileBytes,
+        nameAttributeKey,
+        includeOptions,
+        sanityCheck,
+        suffix,
+        writeTenantId,
+        ImportTypes.ANY);
+  }
+
+  /** Same import, restricted to the given resource types. */
+  public ImportOutput<T> handleImport(
+      byte[] fileBytes,
+      String nameAttributeKey,
+      IncludeOptions includeOptions,
+      Function<T, T> sanityCheck,
+      String suffix,
+      String writeTenantId,
+      ImportTypes types)
+      throws IOException {
     ParsedZip parsed = this.readZip(fileBytes);
     JsonApiDocument<ResourceObject> doc = parsed.getDocument();
+
+    // Refuse an unsupported root before anything is written: handleImportDocument below uploads the
+    // bundle's document files to object storage, which a later refusal in handleImportEntity would
+    // not undo (object storage is not transactional).
+    String rootType = doc.data() != null ? doc.data().type() : null;
+    if (!types.allowsRoot(rootType)) {
+      throw new IllegalArgumentException("Unsupported resource type for this import: " + rootType);
+    }
 
     if (doc.data() != null && doc.data().attributes() != null) {
       Object current = doc.data().attributes().get(nameAttributeKey);
@@ -162,13 +198,59 @@ public class ZipJsonService<T extends Base> {
       }
     }
 
-    importer.handleImportDocument(doc, parsed.extras, writeTenantId);
-    T persisted = importer.handleImportEntity(doc, includeOptions, sanityCheck, writeTenantId);
+    importer.handleImportDocument(doc, parsed.extras, writeTenantId, types);
+    T persisted =
+        importer.handleImportEntity(doc, includeOptions, sanityCheck, writeTenantId, types);
 
     return new ImportOutput<>(exporter.handleExport(persisted, includeOptions), persisted, doc);
   }
 
-  private void addDocumentToExtras(Document doc, Map<String, byte[]> out, String owningTenantId) {
+  /**
+   * Returns the {@code data.type} of the JSON:API document of the archive, read by the same routine
+   * as {@link #handleImport}, or {@code null} when the document has no data or no type.
+   */
+  public String readRootType(byte[] fileBytes) throws IOException {
+    JsonApiDocument<ResourceObject> doc = readRootDocument(fileBytes);
+    return doc != null && doc.data() != null ? doc.data().type() : null;
+  }
+
+  /**
+   * Returns the root attribute {@code key} of the JSON:API document of the archive, read without
+   * importing anything (for instance the name of a bundled dashboard), or {@code null} when the
+   * document, its data or the attribute is absent.
+   */
+  public Object readRootAttribute(byte[] fileBytes, String key) throws IOException {
+    JsonApiDocument<ResourceObject> doc = readRootDocument(fileBytes);
+    if (doc == null || doc.data() == null || doc.data().attributes() == null) {
+      return null;
+    }
+    return doc.data().attributes().get(key);
+  }
+
+  private JsonApiDocument<ResourceObject> readRootDocument(byte[] fileBytes) throws IOException {
+    // Read only the JSON:API document entries to resolve the root type, without materializing the
+    // attachments: import dispatch reads the root type before handleImport parses the whole archive
+    // again, and a full readZip here would decompress and buffer every attachment a second time.
+    // The first JSON entry wins, exactly as readZip resolves the document handleImport imports, so
+    // dispatch and import always agree on the root.
+    try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(fileBytes))) {
+      ZipEntry entry;
+      while ((entry = zis.getNextEntry()) != null) {
+        if (isDocumentEntry(entry)) {
+          return mapper.readValue(
+              readAll(zis),
+              mapper
+                  .getTypeFactory()
+                  .constructParametricType(JsonApiDocument.class, ResourceObject.class));
+        }
+        zis.closeEntry();
+      }
+    }
+    return null;
+  }
+
+  private void addDocumentToExtras(
+      Document doc, Map<String, byte[]> out, String owningTenantId, String rootEntry) {
     Document resolved =
         documentRepository.findById(doc.getId()).orElseThrow(IllegalArgumentException::new);
 
@@ -176,7 +258,7 @@ public class ZipJsonService<T extends Base> {
     if (docStream.isPresent()) {
       try {
         byte[] bytes = docStream.get().readAllBytes();
-        out.put(resolved.getTarget(), bytes);
+        out.put(getDocumentEntryName(resolved.getTarget(), rootEntry), bytes);
       } catch (IOException e) {
         throw new IllegalArgumentException("Failed to read file");
       }
@@ -195,8 +277,7 @@ public class ZipJsonService<T extends Base> {
       throws IOException {
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (ZipOutputStream zos = new ZipOutputStream(bytes)) {
-      String rootType = document.data() != null ? document.data().type() : "document";
-      String entryName = rootType + ".json";
+      String entryName = rootEntryName(document);
 
       // document.json
       zos.putNextEntry(new ZipEntry(entryName));
@@ -224,6 +305,12 @@ public class ZipJsonService<T extends Base> {
     return bytes.toByteArray();
   }
 
+  /** The entry name of the JSON:API document of an archive: {@code <type>.json}. */
+  private static String rootEntryName(JsonApiDocument<ResourceObject> document) {
+    String rootType = document.data() != null ? document.data().type() : "document";
+    return rootType + ".json";
+  }
+
   private ParsedZip readZip(byte[] bytes) throws IOException {
     JsonApiDocument<ResourceObject> doc = null;
     Map<String, byte[]> extras = new HashMap<>();
@@ -232,7 +319,9 @@ public class ZipJsonService<T extends Base> {
       ZipEntry entry;
       while ((entry = zis.getNextEntry()) != null) {
         byte[] content = readAll(zis);
-        if (entry.getName().endsWith(".json") && !META_ENTRY.equals(entry.getName())) {
+        // The JSON:API document is the first JSON entry (writeZip writes it first): a later JSON
+        // entry is a document file, such as a JSON payload attachment.
+        if (doc == null && isDocumentEntry(entry)) {
           try {
             doc =
                 mapper.readValue(
@@ -255,6 +344,10 @@ public class ZipJsonService<T extends Base> {
       throw new IllegalArgumentException("ZIP must contain a json file");
     }
     return new ParsedZip(doc, extras);
+  }
+
+  private static boolean isDocumentEntry(ZipEntry entry) {
+    return entry.getName().endsWith(".json") && !META_ENTRY.equals(entry.getName());
   }
 
   private static byte[] readAll(InputStream in) throws IOException {

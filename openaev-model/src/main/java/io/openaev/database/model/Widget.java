@@ -25,9 +25,8 @@ import org.hibernate.annotations.UuidGenerator;
 @EntityListeners(ModelBaseListener.class)
 @InnerRelationship
 /**
- * Fully activated on multi-tenancy v2: reads are scoped by {@code TenantStatementInspector} and
- * writes are attributed explicitly before persist, so the v1 Hibernate filter and listener must not
- * come back.
+ * Reads are scoped by {@code TenantStatementInspector} and writes are attributed explicitly before
+ * persist.
  */
 public class Widget implements TenantBase {
 
