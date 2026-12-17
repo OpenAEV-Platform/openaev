@@ -57,12 +57,15 @@ public record MarkingPaths(List<List<String>> paths) {
     return paths.isEmpty();
   }
 
-  /** Both markings required: every path of one joined with every path of the other. */
+  /**
+   * Both markings required: every path of one joined with every path of the other. Equal markings
+   * return themselves: each joined path would only add markings to a path already kept.
+   */
   public MarkingPaths and(MarkingPaths other) {
     if (isUnmarked()) {
       return other;
     }
-    if (other.isUnmarked()) {
+    if (other.isUnmarked() || equals(other)) {
       return this;
     }
     List<List<String>> joined = new ArrayList<>();
