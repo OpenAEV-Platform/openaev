@@ -25,7 +25,7 @@ take the other's answer.
 | Approver's flow | Approve or reject a pending version; their own publish is approved at once | Publish or reject a submitted draft; publish their own draft; save directly with no draft |
 | Draft name | None: a draft shows its base's version number | Required, renamable, not unique (decision 17) |
 | Where a draft shows | Under the payload, in the History tab only; hidden from the version pickers | Drafts tab of the action, "Has a draft" on the card, review queue |
-| Version it came from | Inferred from identity and status | Named explicitly, kept if that version is deleted (open question 9, decided) |
+| Version it came from | Inferred from identity and status | Named explicitly, kept if that version is deleted (tech-design §9, question 9) |
 | Two drafts off one version | First published wins; the second **drops the first's changes** with no warning *(scope)* | `409 DRAFT_STALE`, then a rebase with conflict resolution *(scope)* |
 | Rejected content | Final; the fix restarts from the latest approved version and loses the rejected content | Final; a redraft copies the rejected draft and links it |
 | History | Every draft save logged (`DRAFT_SAVE`), plus approve and reject | Lifecycle steps only (create, submit, reject, publish…), not each edit (decision 14) |
@@ -33,7 +33,7 @@ take the other's answer.
 | Payloads created before the feature | Stay runnable through an exception in the filters for their `UNVERIFIED` / `VERIFIED` statuses | Stay runnable as they are: every version is trusted |
 | Behaviour on day one | New local payloads start `DRAFT`, not runnable, for every author | Nothing changes until an admin removes *Approve content* from a role |
 | Copies, customizations, imports, scenario import | Not covered by the study *(scope)* | Go through drafts without *Approve content* (tech-design §5) |
-| Catalogue and collector payloads | Catalogue out of scope; collector rule left open | Trusted, no draft (open questions 1 and 4, to confirm with product) |
+| Catalogue and collector payloads | Catalogue out of scope; collector rule left open | Trusted, no draft (tech-design §9, questions 1 and 4, to confirm with product) |
 
 ## Technical view
 
@@ -53,7 +53,7 @@ take the other's answer.
 
 ## Cost view
 
-Neither study has a day estimate. Cost is given in tasks (one reviewable PR each) and in what each option keeps
+Neither study has a day estimate or a task split. Cost is given in what each option touches, and in what it keeps
 costing after delivery.
 
 | | Option A | Option E |
@@ -68,57 +68,56 @@ costing after delivery.
 ## What option A still has to settle
 
 Option E's 21 decisions (spike §7) and its design (tech-design §2–§9), checked against the option A write-up on
-`approval-path-same-table`. Notes kept outside that write-up are not counted. Topics are listed by risk; many can
-take option E's answer as it is.
+`approval-path-same-table`; notes kept outside that write-up are not counted. Groups go from the highest risk down.
 
 **Could let unapproved content run**:
 
-| Topic | Option E | Option A |
+| Topic | Option A | Option E |
 |---|---|---|
-| Readers outside the filter list | None: a draft has no `payloads` row and no contract | Covers the inject picker, version list and move. Not covered: other contract searches, the inject API called with a contract id, exports, Elasticsearch indexing and global search |
-| Matching by content hash | A draft has no hash | A draft row gets `payload_content_hash`: scenario import re-matching and "already installed" detection could match a draft |
-| Legacy `/api/payloads` (client-python) | A named bypass, listed in the architecture test (decision 5) | Not covered: do its creates land as `DRAFT`, or skip review? |
-| Imports | `IMPORT` draft without *Approve content*; a scenario import with an unmatched payload is refused as a whole (decisions 7, 18) | Not covered |
-| Notifications | `DRAFT_*` events; the generic events never see a draft (tech-design §7) | Not covered: a draft is a `Payload`, so `CREATE` / `UPDATE` fire on every draft save and reach payload triggers |
-| Test-run a draft | Refused in every form (decision 6) | Hidden from the pickers; atomic testing not covered |
+| Readers outside the filter list | Covers the inject picker, version list and move. Not covered: other contract searches, the inject API called with a contract id, exports, Elasticsearch indexing and global search | None: a draft has no `payloads` row and no contract |
+| Matching by content hash | A draft row gets `payload_content_hash`: scenario import re-matching and "already installed" detection could match a draft | A draft has no hash |
+| Legacy `/api/payloads` (client-python) | Not covered: do its creates land as `DRAFT`, or skip review? | A named bypass, listed in the architecture test (decision 5) |
+| Imports | Not covered | `IMPORT` draft without *Approve content*; a scenario import with an unmatched payload is refused as a whole (decisions 7, 18) |
+| Notifications | Not covered: the generic `CREATE` / `UPDATE` events reach payload triggers on every draft save | `DRAFT_*` events; the generic events never see a draft (tech-design §7) |
+| Test-run a draft | Hidden from the pickers; atomic testing not covered | Refused in every form (decision 6) |
 
 **Rights and rollout**:
 
-| Topic | Option E | Option A |
+| Topic | Option A | Option E |
 |---|---|---|
-| Day one | A migration gives *Approve content* to every role that writes today: nothing changes until an admin removes it | Not covered: every new local payload starts `DRAFT`, so every author is blocked until roles change |
-| Feature flag | `PAYLOAD_APPROVAL` hides the routes and the write gate until the UI ships | Not covered |
-| Place of the capability | Under `ACCESS_`, not `MANAGE_`: a reviewer-only role is possible | "Sibling of `ACCESS_`"; its place in the role form and its link to `MANAGE_` not covered |
-| Author of the version | The drafter; the publisher is recorded as reviewer (decision 3) | Only `approved_by` is stored |
-| Editing someone else's draft | The author while open; an approver also while in review (decision 4) | Grants cover drafts; who may edit whose draft not covered |
-| Withdraw a pending version | The author withdraws, edits, resubmits | Not covered: only a `DRAFT` can be discarded |
+| Day one | Not covered: every new local payload starts `DRAFT`, so every author is blocked until roles change | A migration gives *Approve content* to every role that writes today: nothing changes until an admin removes it |
+| Feature flag | Not covered | `PAYLOAD_APPROVAL` hides the routes and the write gate until the UI ships |
+| Place of the capability | "Sibling of `ACCESS_`"; its place in the role form and its link to `MANAGE_` not covered | Under `ACCESS_`, not `MANAGE_`: a reviewer-only role is possible |
+| Author of the version | Only `approved_by` is stored | The drafter; the publisher is recorded as reviewer (decision 3) |
+| Editing someone else's draft | Grants cover drafts; who may edit whose draft not covered | The author while open; an approver also while in review (decision 4) |
+| Withdraw a pending version | Not covered: only a `DRAFT` can be discarded | The author withdraws, edits, resubmits |
 
 **Lifecycle**:
 
-| Topic | Option E | Option A |
+| Topic | Option A | Option E |
 |---|---|---|
-| Publish with only `@NotHashed` changes | Updates the version in place, recorded as `DRAFT_PUBLISH` | Not covered: new number, or overwrite of the approved row? |
-| Validation | Full, at every save: a draft is always complete (decision 8) | Not covered |
-| Customized copies | Refused while the Filigran base is revoked; a base update without the right becomes a draft (decision 9, tech-design §5) | Independent once approved; the revoked-base rule at copy time and the base update not covered |
-| Payload deleted or uninstalled with open drafts | Drafts deleted with it, after a count and a confirmation (decision 10) | Only discarding one draft is covered |
-| Rejected content piling up | Rejected drafts kept as the review record, outside `payloads` (decision 19) | Not covered: each rejected row stays in `payloads` with its contract |
-| History of a discarded draft | Rows kept, draft link set to null, name kept (decision 15) | Not covered: the new FK points to a row that is hard-deleted |
-| A new payload with only a draft | No card until publish; a list of new-payload drafts for approvers | Not covered: is an identity with only a `DRAFT` row listed in the Threat Arsenal? |
+| Publish with only `@NotHashed` changes | Not covered: new number, or overwrite of the approved row? | Updates the version in place, recorded as `DRAFT_PUBLISH` |
+| Validation | Not covered | Full, at every save: a draft is always complete (decision 8) |
+| Customized copies | Independent once approved; the revoked-base rule at copy time and the base update not covered | Refused while the Filigran base is revoked; a base update without the right becomes a draft (decision 9, tech-design §5) |
+| Payload deleted or uninstalled with open drafts | Only discarding one draft is covered | Drafts deleted with it, after a count and a confirmation (decision 10) |
+| Rejected content piling up | Not covered: each rejected row stays in `payloads` with its contract | Rejected drafts kept as the review record, outside `payloads` (decision 19) |
+| History of a discarded draft | Not covered: the new FK points to a row that is hard-deleted | Rows kept, draft link set to null, name kept (decision 15) |
+| A new payload with only a draft | Not covered: is an identity with only a `DRAFT` row listed in the Threat Arsenal? | No card until publish; a list of new-payload drafts for approvers |
 
 **Review**:
 
-| Topic | Option E | Option A |
+| Topic | Option A | Option E |
 |---|---|---|
-| Review screen | Diff against the base, preview of the bump | Approve and reject listed; what the reviewer compares against not covered |
-| Finding what waits | "Waiting for review" facet, counter, queue | Not covered |
-| Two drafts off one version | `409 DRAFT_STALE`, then a rebase | First publish wins, a choice; the second silently drops the first's changes, not discussed |
+| Review screen | Approve and reject listed; what the reviewer compares against not covered | Diff against the base, preview of the bump |
+| Finding what waits | Not covered | "Waiting for review" facet, counter, queue |
+| Two drafts off one version | First publish wins, by choice; the loss of the first's changes is not discussed | `409 DRAFT_STALE`, then a rebase |
 
-**Delivery**: option A has no test strategy yet. Nothing guards its list of readers the
-way the architecture test and the mirror test guard option E.
+**Delivery**: option A has no test strategy yet: nothing guards its list of readers the way the architecture test
+and the mirror test guard option E.
 
-The first group (reach of contracts and search, hash matching, legacy routes, imports, notifications) is what
-option A's safety rests on: it is the first to settle with its author. Several other rows can take option E's
-decision unchanged: author of the version, validation at save, the rollout migration and the flag.
+**Where to start**: the first group (reach of contracts and search, hash matching, legacy routes, imports,
+notifications) is what option A's safety rests on; settle it first with its author. Several other rows can take
+option E's answer unchanged: author of the version, validation at save, the rollout migration and the flag.
 
 ## Reading
 
