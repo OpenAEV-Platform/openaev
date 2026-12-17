@@ -30,7 +30,8 @@ public enum PreviewFeature {
   // Remediations (how to fix the weakness an action exploits) and mitigations (how to reduce the
   // risk while it exists).
   MITIGATION_REMEDIATION("MITIGATION_REMEDIATION"),
-  OCTI_APPROVAL_SCENARIO_PROCESS("OCTI_APPROVAL_SCENARIO_PROCESS");
+  OCTI_APPROVAL_SCENARIO_PROCESS("OCTI_APPROVAL_SCENARIO_PROCESS"),
+  PAYLOAD_APPROVAL("PAYLOAD_APPROVAL");
 
   private final String value;
 
