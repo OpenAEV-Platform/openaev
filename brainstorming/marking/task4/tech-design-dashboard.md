@@ -1,6 +1,7 @@
 # Task 4 — Markings and dashboards (Elasticsearch / OpenSearch): brainstorming
 
-**Status**: exploration, nothing implemented.
+**Status**: implemented as a POC in PR #8430 (issue #8565), behind the `MARKING` preview feature. Parts 1 to 3
+describe the situation on `main`; Part 4 describes the approach as built.
 
 Dashboards do not read PostgreSQL: they read a search engine (Elasticsearch 8/9 or OpenSearch,
 `engine.engine-selector`), fed by background jobs. Everything Task 3 / Task 4 built for markings is a
@@ -232,8 +233,8 @@ the reader. It was solved in two moves:
 1. **Denormalize the scope onto every document.** Every `Es*` extends `EsTenantBase`, whose
    `base_tenant_side` is filled by each handler from the row's `tenant_id`.
 2. **One central filter on every read.** Every query of the three engines goes through the private
-   `buildQuery` (`ElasticService.java:301-339`), which always adds `tenantFilter(ctx)`
-   (`ElasticService.java:357-378`), built from the request's `TxCtx`:
+   `buildQuery` (es8 `ElasticService.buildQuery`), which always adds `tenantFilter(ctx)`, built from
+   the request's `TxCtx`:
 
 ## 3.5 No per-user filtering exists today for GRANT or CAPABILITY
 
@@ -324,7 +325,7 @@ How each dimension is resolved, reusing what exists:
 
 | Dimension | Resolved in SQL / Java (source of truth) | Applied in ES |
 |---|---|---|
-| **Tenancy** | the tenants of the request's `TxCtx` (already checked against the user's memberships); in each of them, the user's rights through `PermissionService.hasCapabilityPermissionInTenant` (the user's groups in that tenant plus platform groups), never the ambient `TenantContext` | each tenant's rules are bound to `base_tenant_side = T`; a document without a tenant only gets what every tenant of the request allows |
+| **Tenancy** | the tenants of the request's `TxCtx` (already checked against the user's memberships); in each of them, the user's rights through `PermissionService.rightsIn(user, tenantId)` (the user's groups in that tenant plus platform groups), then `hasCapabilityPermission` on that view, never the ambient `TenantContext` | each tenant's rules are bound to `base_tenant_side = T`; a document without a tenant only gets what every tenant of the request allows |
 | **Capability** | for each index, its `ResourceType` (asset → `ASSET`, finding → `FINDING`, security-platform → `SECURITY_PLATFORM`…), checked with `PermissionService` / `Capability` READ | `terms(base_entity, readable types)` |
 | **Grant** | generic, per indexed type (§4.4): for a type managed by grants, `PermissionService` first checks the capability that makes grants irrelevant (e.g. `ACCESS_ASSESSMENT` for scenarios and simulations); without it, the user's grants of the matching `GRANT_RESOURCE_TYPE` (from `RawUserAuth`, already loaded) | on the fields the registry declares as grant keys for that type (today `base_scenario_side`, `base_simulation_side`, `base_id`, `base_inject_side`), within the granted ids, **checked on the document's parent resource only** (its simulation, else its scenario, else its atomic testing, §4.4), as the REST API does; a document with none of these fields set is not grant-filtered. Types not managed by grants (assets, tags, teams…) are only filtered by capability: OpenAEV has no grant on an asset today. Supporting one later is a registry entry, not new code |
 | **Marking** | `SELECT asset_id FROM assets WHERE marking_ids <> '{}' AND NOT is_marking_set_allowed(marking_ids)` under the user's clearance, over the tenants of the request, grouped per tenant (`SELECT asset_id, tenant_id`): **the same SQL function** as the REST API, so no copy of the rule | inside each tenant's clause, `must_not terms` on the asset reference of each type (asset: `base_id`; expectation, observations: `base_asset_side`; finding: `base_endpoint_side`; vulnerable-endpoint: `vulnerable_endpoint_id`). Aggregations on `base_assets_side` get `exclude: <hidden ids>` (see below), and the same ids are stripped from the `base_assets_side` of returned documents |
@@ -351,9 +352,10 @@ rights in that tenant, and the engine binds each tenant's rules to `base_tenant_
 | Assets | readable | **not readable** |
 | Scenarios | every scenario | only the granted ones |
 
-- The rights in a tenant come from `PermissionService.hasCapabilityPermissionInTenant(user,
-  tenantId, …)`, backed by `User.getCapabilitiesIn(tenantId)` and `hasTenantBypassIn(tenantId)`: the
-  same rule as `hasCapabilityPermission`, for an explicit tenant. `TenantContext` is never swapped.
+- The rights in a tenant come from `PermissionService.rightsIn(user, tenantId)`: the user with the
+  capabilities, grants and tenant bypass its groups give in that tenant, next to its platform groups
+  (a view for one decision, never persisted). The resolver takes it once per tenant, then asks the
+  same `hasCapabilityPermission` rule on it. `TenantContext` is never swapped.
 - Markings are per tenant too: each tenant's rules carry the hidden assets of that tenant, and its
   clause excludes them. Only two uses take the union of every tenant's hidden assets, because they
   are not bound to one tenant: the `exclude` of an aggregation (its buckets mix the tenants of the
@@ -363,10 +365,20 @@ rights in that tenant, and the engine binds each tenant's rules to `base_tenant_
 - Regression: `DashboardMultiTenantReaderScopeTest` (unprefixed search with `X-Tenant-Ids`,
   different capabilities in two member tenants).
 
-**Where the tenant filter stands.** es8 still applies `tenantFilter(ctx)` in `buildQuery`, next to
-the reader filter, which now also restricts documents to the tenants of its rules. The target is one
-filter, built from the scope: with `MARKING` off, every tenant of the `TxCtx` gets the rules "read
-everything", which is exactly `tenantFilter`. Then the engine no longer needs the `TxCtx` at all.
+**Where the tenant filter stands.** The three engines (es8, es9, OpenSearch) still apply
+`tenantFilter(ctx)` in `buildQuery`, next to the reader filter, which also restricts documents to the
+tenants of its rules. The target is one filter, built from the scope: with `MARKING` off, every
+tenant of the `TxCtx` gets the rules "read everything", which is exactly `tenantFilter`. Then the
+engine no longer needs the `TxCtx` at all.
+
+**Where the scope is resolved.** `EngineReadScopeResolver.resolve(ctx)` serves every dashboard read:
+widgets, ad-hoc widgets, attack paths, home / scenario / simulation dashboards, attack pattern
+coverage and the OpenGRC snapshot export. The global search uses `resolveForSearch(ctx)`: with
+`MARKING` on it is `resolve`; with `MARKING` off it keeps the grant rule of `main` (a scenario or
+simulation needs a grant on its own id, a document tied to them follows its simulation, else its
+scenario, every other type is kept), rebuilt as a scope. The engine-specific search code and its
+tests were removed. An admin, and a reader who sees everything with no hidden asset, get
+`EngineReadScope.unrestricted(null)`.
 
 > [!WARNING]
 > **Ambient-tenant capability checks elsewhere.** `PermissionService.hasCapabilityPermission`,
@@ -396,21 +408,26 @@ everything", which is exactly `tenantFilter`. Then the engine no longer needs th
 **Costs and limits**
 
 - **One extra SQL query per dashboard request** (the hidden asset ids), on the marked assets only
-  (`marking_ids` has a GIN index). Cacheable per (user, tenant), evicted when an asset's markings or
-  the user's clearance change.
+  (`cardinality(marking_ids) > 0`). **Not cached in the POC**: the scope is resolved per request. It
+  could be cached per (user, tenant) and evicted when an asset's markings or the user's clearance
+  change (§4.7).
 - **Deny-list size.** ES caps a `terms` query at 65 536 values by default (`index.max_terms_count`).
   The hidden list is the user's *restricted* assets, normally a minority. Above a threshold, fail
   closed (hide the asset-related types for that user).
 - **Multi-asset findings.** A deny-list hides a finding as soon as one of its assets is hidden (strict).
   The SQL rule is permissive ("visible if at least one visible asset"). Either accept strict in
   dashboards, or filter findings with the *allowed* list instead.
-- **Three engines** (es8, es9, OpenSearch): the filters are written three times, like `tenantFilter`.
+- **Three engines** (es8, es9, OpenSearch): the reader filter is written **once**, as a plain JSON
+  query tree (`EngineReadFilter`, in `openaev-model`), and each engine only parses it with its own
+  client. `EngineReadScopeQueryParityTest` checks that the three build the same query. Only
+  `tenantFilter` is still written three times.
 - **Where the scope is applied**: in `buildQuery` (documents), in every terms aggregation on an
   asset-id field (buckets), in `resolveIdsRepresentative` (labels), and on returned documents (the
   `*_side` arrays). Missing one leaks the id.
 
-**Effort: M.** No index change, no reindex, no handler change. A resolver service with its cache, the
-registry, the filters in three engines, and tests mirroring the tenant ones (plus one per dimension).
+**Effort: M.** No index change, no reindex, no handler change. A resolver service (no cache yet), the
+registry, one shared filter parsed by the three engines, and tests mirroring the tenant ones (plus one
+per dimension).
 
 ## 4.3 Classes: `EngineReadScopeResolver`, `EngineReadScope` vs `RawUserAuth`
 
@@ -429,7 +446,7 @@ already resolved from the source of truth. The engine only turns it into id filt
 | Capabilities | not carried | per tenant, `TenantRules.readableEntities` |
 | Grants | raw, untyped list of resource ids | per tenant, `TenantRules.grantFilters`: per type, the fields to match and the granted ids |
 | Markings | not carried | per tenant, `TenantRules.hiddenAssetIds`; their union (`EngineReadScope.hiddenAssetIds()`) for aggregations and returned documents |
-| Still used for | the snapshot export of es9 / OpenSearch until they are ported (`legacyGrantUser`) | every read of es8 |
+| Still used for | nothing: the engines read the scope only. The former grant-only filter of the snapshot export, with `MARKING` off, travels in the scope as `legacyGrantUser` (applied on an unrestricted scope) | every read of es8, es9 and OpenSearch |
 
 ### The scope object, on an example
 
@@ -466,7 +483,7 @@ EngineReadScope(
       hiddenAssetIds   = {A-RED}),                 # T1's assets outside the clearance
     T2: TenantRules.ALL   # every type, no grant filter, no hidden asset
   },
-  legacyGrantUser = <the user's RawUserAuth>     # used by es9 / OpenSearch only
+  legacyGrantUser = null     # only set for the snapshot export with MARKING off, on an unrestricted scope
 )
 ```
 
@@ -538,8 +555,9 @@ sequenceDiagram
     DS->>R: resolve(ctx)
     R->>DB: getUserWithAuth(userId) → RawUserAuth (grants, typed)
     loop each tenant T of ctx
+        R->>PS: rightsIn(user, T) → user with its rights in T
         loop each type of EngineSecurityRegistry
-            R->>PS: hasCapabilityPermissionInTenant(user, T, type's ResourceType, READ)
+            R->>PS: hasCapabilityPermission(rights, type's ResourceType, READ)
             Note right of R: readable in T? grant-managed without its bypass<br/>capability in T → GrantKeys from the user's grants
         end
     end
@@ -572,7 +590,8 @@ sequenceDiagram
 > | Expectation / observation on GREEN reported by a RED security platform | visible; the RED platform is not in the security platforms list | visible, RED stripped from `base_security_platforms_side` (and an observation's `attack_observation_platforms_succeeded`) and from "by security platform" buckets |
 >
 > **Findings.** A finding can be on several endpoints (`base_endpoint_side` is a set). "At least one
-> visible endpoint" cannot be expressed with a `terms` query, so es8 uses a small script (the one of
+> visible endpoint" cannot be expressed with a `terms` query, so `EngineReadFilter` uses a small
+> Painless script (`visibleReferencesScript`, the one of
 > the filters on targeted assets), only for readers with hidden assets. If it costs too much on a
 > large findings index (§4.7), the alternative is an indexed endpoint count and a `terms_set` query,
 > with no security data in the index.
@@ -667,8 +686,8 @@ it belongs to, as the REST API's parent permission (`Inject.getParentResourceId(
 | linked to nothing grant-managed | — | not grant-filtered |
 | observation (snapshot) with no simulation or scenario | an atomic testing, or a deleted simulation | not readable without the bypass (`ACCESS_ASSESSMENT`) |
 
-The registry declares a type's grant keys in that order, and es8's `grantedQuery` uses the **first
-one set** on the document:
+The registry declares a type's grant keys in that order, and `EngineReadFilter.grantedQuery` (shared
+by the three engines) uses the **first one set** on the document:
 
 ```text
 should (minimum_should_match = 1):
@@ -826,8 +845,9 @@ medium profile, and no query refused on the large profile.
 
 ### If it is too slow
 
-- **Resolve once per dashboard, not per widget**: cache the scope per (user, tenant) for a few seconds,
-  or evict it on the changes that already evict the clearance cache, plus grant changes.
+- **Resolve once per dashboard, not per widget**: the POC resolves per request with no cache. Cache
+  the scope per (user, tenant) for a few seconds, or evict it on the changes that already evict the
+  clearance cache, plus grant changes.
 - **Make the hidden-assets query indexable**: a partial index on the marked assets only
   (`WHERE cardinality(marking_ids) > 0`), or the list cached per (clearance, tenant) and evicted when
   an asset's markings change.
