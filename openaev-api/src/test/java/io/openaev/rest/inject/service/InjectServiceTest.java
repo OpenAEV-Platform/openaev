@@ -1670,48 +1670,6 @@ class InjectServiceTest {
       assertThat(code).isNull();
       verifyNoInteractions(injectAuthorisationRepository);
     }
-
-    @Test
-    @DisplayName("Implant launch of an inject with secret references should persist a code")
-    void given_injectWithSecretReferences_should_persistInjectAuthorisation() {
-      // Arrange
-      Inject inject = injectWithDocuments();
-      CredentialSecretReference credential = new CredentialSecretReference();
-      credential.setId("secret-1");
-      inject.setSecretReferences(new ArrayList<>(List.of(credential)));
-
-      // Act
-      String code = injectService.getAuthorisationCodeIfNeeded(inject);
-
-      // Assert
-      assertAuthorisationPersisted(code);
-    }
-
-    @Test
-    @DisplayName("Implant launch of an inject with documents should persist a code")
-    void given_injectWithDocuments_should_persistInjectAuthorisation() {
-      // Arrange
-      Document document = new Document();
-      document.setId("document-1");
-
-      // Act
-      String code = injectService.getAuthorisationCodeIfNeeded(injectWithDocuments(document));
-
-      // Assert
-      assertAuthorisationPersisted(code);
-    }
-
-    @Test
-    @DisplayName(
-        "Implant launch of an inject without secrets nor documents should not persist a code")
-    void given_injectWithoutSecretReferencesNorDocuments_should_notPersistInjectAuthorisation() {
-      // Act
-      String code = injectService.getAuthorisationCodeIfNeeded(injectWithDocuments());
-
-      // Assert
-      assertThat(code).isNull();
-      verifyNoInteractions(injectAuthorisationRepository);
-    }
   }
 
   @Nested

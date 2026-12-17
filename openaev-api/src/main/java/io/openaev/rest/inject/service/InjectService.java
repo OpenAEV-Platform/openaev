@@ -2273,7 +2273,7 @@ public class InjectService {
 
   /**
    * Creates and stores a fresh authorisation code when the inject carries secret references or
-   * documents; only its hash is stored. Injectors receive it with the inject.
+   * documents; only its hash is stored. The injector and the agents of one execution share it.
    *
    * @param executableInject Executable inject
    * @return the raw authorisation code, or {@code null} when the inject has neither
@@ -2287,23 +2287,6 @@ public class InjectService {
       return null;
     }
     return createAuthorisationCode(executableInject.getInjection().getInject());
-  }
-
-  /**
-   * Creates and stores a fresh authorisation code when the inject carries secret references or
-   * documents; only its hash is stored. The implant launch uses it: one code per inject, shared by
-   * all its agents.
-   *
-   * @param inject inject
-   * @return the raw authorisation code, or {@code null} when the inject has neither
-   */
-  public String getAuthorisationCodeIfNeeded(Inject inject) {
-    boolean hasSecretReferences =
-        inject.getSecretReferences() != null && !inject.getSecretReferences().isEmpty();
-    if (!hasSecretReferences && injectDocumentIds(inject).isEmpty()) {
-      return null;
-    }
-    return createAuthorisationCode(inject);
   }
 
   /**

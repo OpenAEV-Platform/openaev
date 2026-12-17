@@ -1,6 +1,5 @@
 package io.openaev.executors.execution.service;
 
-import static io.openaev.integration.impl.executors.caldera.CalderaExecutorIntegration.CALDERA_EXECUTOR_TYPE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -130,7 +129,7 @@ public class ExecutionExecutorServiceTest {
     assertThrows(
         ExecutionExecutorException.class,
         () -> {
-          executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
+          executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null);
         });
   }
 
@@ -258,7 +257,7 @@ public class ExecutionExecutorServiceTest {
     // Act & Assert
     assertThrows(
         ExecutionExecutorException.class,
-        () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS));
+        () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null));
 
     ArgumentCaptor<List<ExecutionTrace>> executionTraces = ArgumentCaptor.forClass(List.class);
     verify(executionTraceRepository, times(2)).saveAll(executionTraces.capture());
@@ -474,7 +473,7 @@ public class ExecutionExecutorServiceTest {
           .thenReturn(Optional.of("token"));
 
       // Act
-      executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
+      executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null);
 
       // Assert
       verify(connectorInstanceConfigurationRepository)
@@ -545,7 +544,7 @@ public class ExecutionExecutorServiceTest {
           .thenReturn(Optional.of("token"));
 
       // Act
-      executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
+      executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null);
 
       // Assert
       ArgumentCaptor<AuditEvent> eventCaptor = ArgumentCaptor.forClass(AuditEvent.class);
@@ -587,7 +586,8 @@ public class ExecutionExecutorServiceTest {
           .thenReturn(Optional.of("token"));
 
       // Act & Assert
-      assertThatThrownBy(() -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS))
+      assertThatThrownBy(
+              () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null))
           .isInstanceOf(ExecutionExecutorException.class)
           .hasMessageContaining("No asset executed");
 
@@ -616,7 +616,8 @@ public class ExecutionExecutorServiceTest {
       when(managerFactory.getManager(anyString())).thenReturn(manager);
 
       // Act & Assert: final for this executor, so no asset is executed
-      assertThatThrownBy(() -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS))
+      assertThatThrownBy(
+              () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null))
           .isInstanceOf(ExecutionExecutorException.class)
           .hasMessageContaining("No asset executed");
 
@@ -659,7 +660,8 @@ public class ExecutionExecutorServiceTest {
           .thenReturn(Optional.empty());
 
       // Act & Assert: final for this executor, so no asset is executed
-      assertThatThrownBy(() -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS))
+      assertThatThrownBy(
+              () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null))
           .isInstanceOf(ExecutionExecutorException.class)
           .hasMessageContaining("No asset executed");
 
@@ -748,16 +750,14 @@ public class ExecutionExecutorServiceTest {
           .thenReturn(List.of());
       when(agentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant(anyString()))
           .thenReturn(Optional.of("token"));
-      when(injectService.getAuthorisationCodeIfNeeded(inject)).thenReturn("authorisation-code");
 
       // Act
-      executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
+      executorService.launchExecutorContext(inject, RESOLVED_TARGETS, "authorisation-code");
 
       // Assert
       verify(manager).requestForInstance(eq(instance1), eq(ExecutorContextService.class));
       verify(manager).requestForInstance(eq(instance2), eq(ExecutorContextService.class));
-      // One authorisation code for the inject, the same for every executor and agent
-      verify(injectService, times(1)).getAuthorisationCodeIfNeeded(inject);
+      // The caller's code, the same for every executor and agent
       verify(mockCtx1)
           .launchBatchExecutorSubprocess(
               eq(inject), any(), any(), anyString(), eq("authorisation-code"));
@@ -787,94 +787,6 @@ public class ExecutionExecutorServiceTest {
               .map(String::valueOf)
               .toList();
       assertThat(queuedAgentIds).containsExactlyInAnyOrder(agent1.getId(), agent2.getId());
-    }
-
-    @Test
-    @DisplayName(
-        "Given a Caldera executor among the inject's executors, should always create one code")
-    void given_calderaExecutor_should_alwaysCreateOneAuthorisationCode() throws Exception {
-      // Arrange
-      Executor executor1 = new Executor();
-      executor1.setId("executor-cs-1");
-      executor1.setName("CrowdStrike 1");
-      executor1.setType("openaev_crowdstrike");
-      executor1.setExternal(true);
-
-      Executor executor2 = new Executor();
-      executor2.setId("executor-cs-2");
-      executor2.setName("Caldera");
-      executor2.setType(CALDERA_EXECUTOR_TYPE);
-      executor2.setExternal(true);
-
-      Endpoint endpoint1 = EndpointFixture.createEndpoint();
-      endpoint1.setId("endpoint-1");
-      Agent agent1 = AgentFixture.createDefaultAgentSession(executor1);
-      agent1.setAsset(endpoint1);
-      agent1.setLastSeen(Instant.now());
-      agent1.setStatus(AgentStatus.ACTIVE);
-
-      Endpoint endpoint2 = EndpointFixture.createEndpoint();
-      endpoint2.setId("endpoint-2");
-      Agent agent2 = AgentFixture.createDefaultAgentSession(executor2);
-      agent2.setAsset(endpoint2);
-      agent2.setLastSeen(Instant.now());
-      agent2.setStatus(AgentStatus.ACTIVE);
-
-      Command payloadCommand = PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami");
-      Injector injector = InjectorFixture.createDefaultPayloadInjector();
-      Inject inject =
-          InjectFixture.createTechnicalInject(
-              InjectorContractFixture.createPayloadInjectorContract(injector, payloadCommand),
-              "Inject",
-              endpoint1);
-      inject.setStatus(InjectStatusFixture.createPendingInjectStatus());
-
-      when(injectService.toAgentsAndAgentlessAssets(RESOLVED_TARGETS))
-          .thenReturn(
-              new AgentsAndAssetsAgentless(
-                  new HashSet<>(Set.of(agent1, agent2)),
-                  new HashSet<>(),
-                  new HashSet<>(),
-                  new HashSet<>()));
-
-      Manager manager = mock(Manager.class);
-      when(managerFactory.getManager(anyString())).thenReturn(manager);
-
-      ConnectorInstancePersisted instance1 = new ConnectorInstancePersisted();
-      instance1.setId("instance-cs-1");
-      ConnectorInstancePersisted instance2 = new ConnectorInstancePersisted();
-      instance2.setId("instance-cs-2");
-
-      stubConnectorInstanceOfExecutor("executor-cs-1", instance1);
-      stubConnectorInstanceOfExecutor("executor-cs-2", instance2);
-
-      ExecutorContextService mockCtx1 = mock(ExecutorContextService.class);
-      ExecutorContextService mockCtx2 = mock(ExecutorContextService.class);
-
-      when(manager.requestForInstance(eq(instance1), eq(ExecutorContextService.class)))
-          .thenReturn(mockCtx1);
-      when(manager.requestForInstance(eq(instance2), eq(ExecutorContextService.class)))
-          .thenReturn(mockCtx2);
-      when(mockCtx1.launchBatchExecutorSubprocess(any(), any(), any(), anyString(), any()))
-          .thenReturn(List.of());
-      when(mockCtx2.launchBatchExecutorSubprocess(any(), any(), any(), anyString(), any()))
-          .thenReturn(List.of());
-      when(agentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant(anyString()))
-          .thenReturn(Optional.of("token"));
-      when(injectService.createAuthorisationCode(inject)).thenReturn("authorisation-code");
-
-      // Act
-      executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
-
-      // Assert: Caldera needs the code to run the command, even without secrets nor documents
-      verify(injectService, times(1)).createAuthorisationCode(inject);
-      verify(injectService, never()).getAuthorisationCodeIfNeeded(any(Inject.class));
-      verify(mockCtx1)
-          .launchBatchExecutorSubprocess(
-              eq(inject), any(), any(), anyString(), eq("authorisation-code"));
-      verify(mockCtx2)
-          .launchBatchExecutorSubprocess(
-              eq(inject), any(), any(), anyString(), eq("authorisation-code"));
     }
   }
 }
