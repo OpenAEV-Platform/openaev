@@ -1,9 +1,11 @@
 # Payload Approval: Technical Design
 
-**Status**: draft. §1 describes what is already on `main`; §2 onward is the approval design, option E of the
-[draft spike](./draft-entity-spike.md) (drafts in their own typed tables), to review. Johanah Lekeu's research of
-option A (branch `approval-path-same-table`) is compared with it in §10;
-[options-comparison.md](./options-comparison.md) sums up both on functional, technical and cost views.
+**Status**: draft. §1 describes what is already on `main`; §2 onward is the approval design, **option A** of the
+[draft spike](./draft-entity-spike.md) (a draft is a `payloads` row with a lifecycle status, no new entity),
+worked out in full by Johanah Lekeu on branch `approval-path-same-table` — the design to review. Option E (a
+separate mirror entity for drafts) was considered first and is kept, compacted, in §11, with the reasoning for
+not choosing it; [options-comparison.md](./options-comparison.md) sums up both on functional, technical and cost
+views.
 
 **Builds on**: the Scenario Factory work (epic #5912, issue #8969): the platform side by Romuald Lemesle in
 this repository, and the Python side (`scenarios` repository and its collector) by Laurent Giovannoni (§1.1).
@@ -516,9 +518,297 @@ Points the approval design has to take into account, to be discussed in §2 onwa
 but cannot make anything runnable. An **approver** (user B, *Approve content* right) publishes: A's drafts after
 review, their own drafts, or a version saved directly with no draft at all.
 
-**Chosen design**: option E of the [draft spike](./draft-entity-spike.md) (§3 there compares it with the other
-options). A draft lives in its **own typed tables** that mirror `payloads`, with no version number and no injector
-contract. Publishing a draft maps it to the save input and runs the save path of `main`, as the approver.
+**Chosen design**: option A of the [draft spike](./draft-entity-spike.md) (§3 there compares it with option E). A
+draft is an ordinary `payloads` row carrying a lifecycle status; **publish** numbers it under the identity's
+existing lock and gives it its injector contract, reusing `main`'s own save path. No second table, no mirrored
+model, no sync test to keep two schemas in step.
+
+| Principle | Consequence |
+|---|---|
+| **A draft is a `payloads` row** | Every mechanism that already reads `payloads` — numbering, the content hash, files, the contract, history — works on a draft unchanged. The price: every mechanism that **offers a version to run** must learn to skip one that is not `APPROVED` (§5) |
+| **Numbering is deferred to publish** | A partial unique index, `UNIQUE (payload_identity, payload_version) WHERE payload_status != 'DRAFT'`, lets several concurrent drafts share a cosmetic, non-unique version string; the real number is given at publish, under the same lock `PayloadLocalVersioning.addVersion` already takes (§3, §4) |
+| **A draft keeps an explicit, active link to the version it was created from** | `payload_based_on`, a self-referential FK (§3), answers "what is this a draft of" for display and "has the base moved since" for staleness, with no cross-model join |
+| **Every published version is approved** | Publish and approve are two different actions (§4): publish only assigns the number and opens the review; nothing a draft produces can run before `APPROVED` |
+| **Nothing changes by default** | The migration gives *Approve content* to every role that writes today; maker-checker starts when an admin removes it from the authors' roles |
+
+Several decisions carry over unchanged from the spike's §7, written for option E but option-agnostic per its
+updated Recommendation: decisions 1, 5, 6, 7, 9, 11, 12, 15, 18, 20 (direct save without a draft, legacy-route
+exemption, no test run of a draft, import without `APPROVE`, a revoked Filigran base, several redrafts of a
+rejected one, a redraft keeps its base, discarded history kept, scenario import refused whole, the rebase
+merge engine). They are referred to below as *decision N*.
+
+## 3. Data model
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT : create, duplicate, edit (new version), redraft from a rejected one
+  DRAFT --> DRAFT : edit, rename, rebase
+  DRAFT --> PENDING_APPROVAL : publish (author or approver) — numbers the row, gives it a contract
+  PENDING_APPROVAL --> APPROVED : approve
+  PENDING_APPROVAL --> NOT_APPROVED : reject, with a reason
+  DRAFT --> APPROVED : publish own draft, or direct save (approver) — self-approval
+  NOT_APPROVED --> DRAFT : new draft from it, a new row, same base (decision 12)
+  DRAFT --> [*] : discard
+  NOT_APPROVED --> [*]
+  APPROVED --> [*]
+```
+
+**On `payloads`**:
+
+| Column | Holds | Existing? |
+|---|---|---|
+| `payload_status` | Four new values beside the catalogue ones (`UNVERIFIED`, `VERIFIED`, `DEPRECATED`): `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `NOT_APPROVED` | ✏️ Changed — the column now carries two unrelated meanings (catalogue trust and approval lifecycle); `PayloadStatusComponent` and `threatArsenalStatusUtils` must learn the new values instead of rendering `-` |
+| `payload_approved_by`, `payload_approved_at` | Who approved, when | 🆕 |
+| `payload_rejection_reason` | Mandatory on reject | 🆕 |
+| `payload_based_on` | Self-referential FK, `ON DELETE SET NULL`: the exact version this draft or redraft was created from | 🆕 |
+| `payload_version` | Unchanged type, but a `DRAFT` row carries a **cosmetic**, non-unique string (its base's number, or a placeholder for a brand-new payload) until publish | ✏️ Changed, see index below |
+
+Not a new column: **origin** is inferred, not stored (decision, §9 question A3 and spike §9 question 9): a draft
+with no `payload_identity` yet and no `payload_base` is `NEW`; one with no identity and a `payload_based_on` is
+`DUPLICATE`; one with no identity, a `payload_based_on` **and** a `payload_base` (the Filigran version) is
+`CUSTOMIZE`, exactly as `customize` sets `payload_base` today (§1.7); one with an existing `payload_identity` is
+`NEW_VERSION`, `payload_based_on` the version edited; an `IMPORT` draft has neither.
+
+**On `payload_identities`**:
+
+| Column | Holds | Existing? |
+|---|---|---|
+| `payload_identity_latest_version` | Unchanged: the semver-max of every **non-draft** row (so numbering keeps increasing across a rejection) | ✏️ Computation changed, excludes `DRAFT` rows |
+| `payload_identity_latest_approved_payload_id` | The newest **`APPROVED`** version: what pickers and the Threat Arsenal card show | 🆕 |
+
+**Index**: `UNIQUE (payload_identity, payload_version)` becomes a **partial** index,
+`WHERE payload_status != 'DRAFT'`. Several concurrent drafts can carry the same cosmetic version string; the
+constraint only bites once a row is published and gets its real number.
+
+**On `content_changes`**: `content_change_payload_id` (FK to `payloads.payload_id`, `ON DELETE SET NULL`), used
+for a `DRAFT_SAVE`, `APPROVE` or `REJECT` row, since several drafts can share the `(contentId, version)` string
+their rows are otherwise keyed by. A published row's `SAVE` row keeps using `(contentId, version)` as it does
+today, once that pair is unique again.
+
+**No new table, no child table, no join table, no mirror model.**
+
+## 4. Lifecycle, publish and rebase
+
+| Transition | Who | What happens |
+|---|---|---|
+| Save draft | `MANAGE_` (`CREATE`/`WRITE` on the identity) | Normal save path, `PayloadLocalVersioning`-style: a hashed change still gets its own row (so several named drafts can coexist), but it stays `DRAFT`, keeps a cosmetic version, and its contract is synced as usual |
+| Edit, rename, rebase | The author while `DRAFT` | A further edit of the same open draft updates it in place — unlike `main` today, a `DRAFT` row is mutable until publish (`PayloadChangeGuard` grows a `DRAFT` exception, §5) |
+| Publish | `APPROVE`, **or** `MANAGE_` + `APPROVE` together for a direct save | Locks the identity, assigns the real number (`PayloadLocalVersioning.addVersion`, excluding `DRAFT` rows from "newest"), writes the `SAVE` history row, status → `PENDING_APPROVAL` |
+| Publish own draft / direct save | `APPROVE` | Publish and approve happen as one step: status goes straight to `APPROVED`, recorded as a self-approval (`payload_approved_by = payload_author`) (decision 1) |
+| Approve | `APPROVE` | Status → `APPROVED`; `payload_approved_by`/`_at` set; the identity's `latest_approved_payload_id` updated |
+| Reject | `APPROVE` | Comment mandatory (`payload_rejection_reason`); status → `NOT_APPROVED`, final |
+| New draft from a rejected one | `MANAGE_` or `APPROVE` | A **new** `payloads` row, content deep-copied, `payload_based_on` copied from the rejected row's own base, not the newest version (decision 12); several redrafts of the same rejected row are allowed (decision 11) |
+| Discard | The author, while `DRAFT` | Deletes the row (`PayloadDeleteGuard` already permits deleting an unused local row, §5); its `content_changes` rows are kept, `content_change_payload_id` set to null |
+
+**Stale draft**: a `NEW_VERSION` draft whose `payload_based_on` is no longer the identity's newest `APPROVED`
+version is refused at publish (`409 DRAFT_STALE`), with the newest version in the response. On `main` today,
+publishing from an older version silently loses the newer content (§1.4); this design makes that a refusal
+instead.
+
+**Rebase** (decision 20, option-agnostic — shared with the draft spike's §4.9): a three-way merge moves a draft
+onto another version of the same identity. Base = `payload_based_on`'s content, target = the version chosen
+(the newest `APPROVED` by default), mine = the draft's current content. The engine is **extracted from
+`PayloadCustomizationMerge`**, the same one the customized-copy update already uses (§1.7), so the two cannot
+drift: it compares every `@Hashed` field, settles related fields as a block, and takes `MergeChoice`
+(`KEEP_MINE`, `TAKE_APPLIED`, `EDIT`) per conflict. A `NEW` or `IMPORT` draft has no base and is refused with
+`400`. Rebasing rewrites the draft row's content in place and updates `payload_based_on` to the new target.
+
+## 5. Enforcement and write paths
+
+Unlike option E, **every** reader of `payloads` that can offer a version to run must learn to skip a row that is
+not `APPROVED`. This is option A's central cost (compared with option E in §11); the table below is the full
+list, each one a small, mechanical change to an existing filter:
+
+| Reader on `main` | What it does today | Change for option A |
+|---|---|---|
+| `InjectorContractSpecification.withLatestInstalledPayload` | One row per identity, `identity.latestVersion`'s contract | Reads `identity.latestApprovedPayloadId` instead |
+| `PayloadVersionService.versions()` | Every version row, newest first (inject form's version select, Versions tab) | Excludes `DRAFT` and `PENDING_APPROVAL`; a `NOT_APPROVED` row stays listed (grey, non-selectable), since it is still part of the payload's history |
+| `PayloadVersionService.refuseUnlessOtherVersion` | Refuses `VERSION_REVOKED` | Also refuses a new `VERSION_NOT_APPROVED` |
+| `PayloadLocalVersioning.addVersion`, numbering | `SemanticVersion.highest` of every version row | Excludes `DRAFT` rows (they carry a cosmetic number, not a real one) |
+| `PayloadLatestVersionListener` (`@PreRemove`) | Recomputes `latest_version` as the highest remaining row | Excludes `DRAFT`; also recomputes `latest_approved_payload_id` if the removed row was it |
+| `PayloadChangeGuard` (`@PreUpdate`) | Refuses writing a catalogue row | Also refuses an in-place write to a **non-`DRAFT`** local row (publish, approve and reject go through dedicated service methods, not a plain save); gains the inverse exception: a `DRAFT` row **may** be updated in place, which `main` never allows a version row to be today |
+| `PayloadDeleteGuard` (`@PreRemove`) | Refuses deleting a catalogue or in-use row | Unchanged: a `DRAFT` is never in use, so discarding one already works |
+| Launch check, executor, implant fetch (`PayloadRevocationService`, §1.8) | Refuse a revoked version | A new `PayloadApprovalService`, read at the same three points, refuses a non-`APPROVED` version the same way a revoked one is refused today |
+| Threat Arsenal search, catalogue matching, export | List / match contracts | Filtered the same way as the picker above |
+
+**Payloads that exist before the feature** are all `APPROVED` by the migration (Task 0): no version anyone runs
+today changes behaviour.
+
+**At write time**, every path that creates or changes a version requires `APPROVE`, or produces a `DRAFT`:
+
+| Path | With `APPROVE` | Without `APPROVE` |
+|---|---|---|
+| Threat Arsenal create / update / duplicate | Publishes straight to `APPROVED`, as today | Saves as `DRAFT` (`MANAGE_` only); the UI offers **Save draft**, never a direct publish |
+| Customize a catalogue payload | Publishes, as today | `CUSTOMIZE` draft, refused while its Filigran base is revoked, as `customize` is today |
+| Update a customized copy's base | Publishes, as today | The merge result becomes a `NEW_VERSION` draft of the copy |
+| Threat Arsenal import | Publishes, as today | `IMPORT` draft, `payload_status = DRAFT`, returned instead of the action (decision 7) |
+| Scenario import with embedded payloads | Publishes unmatched payloads, as today | Matched payloads reused as today; any unmatched one refuses the **whole** import, listing the payloads to publish first (decision 18) |
+| Legacy `/api/payloads` (client-python) | Unchanged | Unchanged: a known bypass, kept for now (decision 5) |
+| Catalogue install, collector upsert, starter packs, migrations | Unchanged: trusted or system paths, created `APPROVED` | Unchanged |
+
+**Guards, as tests**: an architecture test that every public method writing a `payloads` row through
+`PayloadLocalVersioning`, `PayloadCreationService` or `PayloadUpsertService` is reached only from an endpoint
+carrying `APPROVE` or a system path, or produces a `DRAFT`-status row; the legacy routes are listed as a named
+exception.
+
+**Feature flag** `PAYLOAD_APPROVAL` (`PreviewFeature`): the "`APPROVE` required to publish" gate stays off until
+the draft UI ships. The capability and its migration (Task 0) ship without the flag, changing nothing while every
+writer holds `APPROVE`.
+
+## 6. API and RBAC
+
+**Capability**, same as option E would have needed (Task 0, [#9798](https://github.com/OpenAEV-Platform/openaev/issues/9798)):
+
+| Capability | Parent | Action | Meaning |
+|---|---|---|---|
+| `ACCESS_THREAT_ARSENALS` | — | READ, SEARCH | See every status, including drafts and rejected versions (decision 4) |
+| `MANAGE_THREAT_ARSENALS` | `ACCESS_` | WRITE, CREATE, DUPLICATE | Save, edit, rebase and discard a `DRAFT` |
+| `APPROVE_THREAT_ARSENALS` 🆕 | `ACCESS_` | APPROVE 🆕 | Publish, approve, reject; with `MANAGE_`, save directly to `APPROVED` |
+
+- Built like `REVOKE_THREAT_ARSENALS`, under `ACCESS_`, not `MANAGE_`: `Capability.resolveWithParents` would
+  otherwise tick *Manage* with *Approve content*. A pure reviewer role is possible.
+- Capability-only: no per-resource grant gives `APPROVE`. Per-resource `THREAT_ARSENAL` grants on an identity
+  still decide which payloads an author may draft.
+- Migration: every tenant role holding `MANAGE_` or `DELETE_THREAT_ARSENALS` gets `APPROVE_` (and `ACCESS_` if
+  missing). Platform roles untouched, idempotent.
+
+**Routes**, added to the existing tenant Threat Arsenal API (`…/threat-arsenal/{actionId}/…`, §1.11): no new
+aggregate, since a draft is a payload.
+
+| Route | Right | Purpose |
+|---|---|---|
+| existing `POST`, `PUT /threat_arsenals[/{actionId}]`, `/duplicate`, customize, import | `MANAGE_` only (flag on) → saves `DRAFT`; `+ APPROVE` → publishes straight to `APPROVED` | Create / edit, as today |
+| `PUT …/threat-arsenal/{actionId}` while `DRAFT` | `MANAGE_` (author) or `APPROVE` | Edit, rename, rebase an open draft in place |
+| `POST …/threat-arsenal/{actionId}/publish` | `APPROVE` | Number the row, status → `PENDING_APPROVAL` |
+| `POST …/threat-arsenal/{actionId}/approve` | `APPROVE` | Status → `APPROVED` |
+| `POST …/threat-arsenal/{actionId}/reject` | `APPROVE` | Reason mandatory, status → `NOT_APPROVED` |
+| `POST …/threat-arsenal/{actionId}/redraft` | `MANAGE_` or `APPROVE` | New `DRAFT` row from a `NOT_APPROVED` one |
+| `GET`, `POST …/threat-arsenal/{actionId}/rebase` | `MANAGE_` (author) or `APPROVE` | Rebase preview, then apply |
+| `DELETE …/threat-arsenal/{actionId}` while `DRAFT` | `MANAGE_` (author) or `APPROVE` | Discard |
+| existing `POST …/threat_arsenals/search` | `ACCESS_` | Gains a `payload_status` facet: "my drafts", "waiting for review", "rejected" |
+
+**DTOs**: the existing `ThreatArsenalActionUpdateInput` / `…FullOutput` are reused unchanged — a draft is not a
+new shape, only a new `payload_status` value and the new `payload_based_on` / approval fields on the output.
+Never the entity, never `tenant_id`; the tenant is resolved in the API and passed to the services.
+
+## 7. History and notifications
+
+**History**: `content_changes` is reused, no second table, no second key.
+
+- New actions, none of which makes a version (`madeVersion()` false): `DRAFT_SAVE` (every explicit save while
+  `DRAFT`, so drafts show up in the history as they are written, not only at publish), `APPROVE`, `REJECT` (with
+  its comment), `DRAFT_REBASE`, `DRAFT_DISCARD`. A `DRAFT_SAVE`, `APPROVE` or `REJECT` row is found by
+  `content_change_payload_id`, since several drafts can share the cosmetic version string their row would
+  otherwise be keyed by (§3).
+- **Publish** keeps writing the existing `SAVE` row (`madeVersion()` true): nothing changes there, since publish
+  is exactly `PayloadLocalVersioning.addVersion` running under the identity lock.
+- Discarding a draft keeps its `content_changes` rows, `content_change_payload_id` set to null (mirrors decision
+  15 of the spike, option-agnostic).
+- The History tab gains a "versions / drafts / all" filter and shows `DRAFT_SAVE`/`APPROVE`/`REJECT` rows
+  alongside `SAVE`.
+
+**Notifications**: reuses the existing `PAYLOAD` trigger, new semantic event types rather than the generic
+`CREATE`/`UPDATE` (shared, option-agnostic, with the spike's §4.7/§4.8):
+
+| Event | Sent on |
+|---|---|
+| `DRAFT_SUBMITTED` | Publish (status → `PENDING_APPROVAL`) |
+| `DRAFT_REJECTED` | Reject, with the comment |
+| `DRAFT_PUBLISHED` | Approve |
+
+- Sent after commit, like revocations.
+- **Prerequisite on `main`**: the recipient check of every `PAYLOAD` event reads the deprecated
+  `ACCESS_PAYLOADS`, which no role holds since migration V5_09, so only admins and `BYPASS` holders receive
+  payload notifications today (to confirm with a test). Fixed first, by checking payload events on the threat
+  arsenal right.
+
+## 8. Frontend
+
+Paths under `openaev-front/src/admin/components/threat_arsenal/`.
+
+| Where | Author (A) | Approver (B) |
+|---|---|---|
+| Action form | **Save draft** | **Save draft**, **Publish** (goes straight to `APPROVED`) |
+| Action drawer | Status chip (`DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `NOT_APPROVED`); **Publish** on an open draft; **New draft from this one** on a `NOT_APPROVED` row | Same, plus **Approve**, **Reject** with a reason |
+| Versions tab | Only `APPROVED` versions selectable; a `NOT_APPROVED` version shows, greyed, in the history context only (§5) | Same, plus "waiting for review" facet and counter |
+| Rebase dialog | **Update from another version** on an open draft, and on `409 DRAFT_STALE` | Same |
+| Delete payload dialog | "This payload has 3 drafts (1 waiting for review). They will be deleted with it." | Same |
+| History tab | `DRAFT_SAVE`/`APPROVE`/`REJECT` rows, filter versions / drafts / all | Same |
+
+- `PayloadStatusComponent` and `threatArsenalStatusUtils` gain the four new `payload_status` values; an unknown
+  value still renders `-`, with no error, as today.
+- Gating with the CASL ability on the new `APPROVE` action and the `PAYLOAD_APPROVAL` flag; the server stays the
+  authority. Types come from `yarn generate-types-from-api`.
+- No new picker component: the version select of the inject form and the Versions tab reuse their existing
+  components, only their query changes (§5).
+
+## 9. Out of scope and open questions
+
+**Out of scope**: the approval on the factory side (reviewed pull requests, `release_approver`, §1); a tenant
+setting requiring a second approver; test runs of a draft (decision 6, kept from the spike); gating the legacy
+`/api/payloads` routes (decision 5).
+
+**The questions raised in §1**, with the answer this design gives:
+
+| # | Question | Answer | Status |
+|---|---|---|---|
+| 1 | Does a tenant still approve **catalogue versions**, or trust the Filigran release? | Trusted: a catalogue install is created `APPROVED`, no draft (§5). A tenant controls them by customizing, which goes through a draft | Proposed, to confirm with product |
+| 2 | Should the platform **store the factory approvals**? | Not needed by this design | Out of scope |
+| 3 | What happens to an approval when a **local version is saved in place**? | A `DRAFT` row may be updated in place (§5); any non-`DRAFT` row is never updated in place — a change always opens a new `DRAFT` | Answered |
+| 4 | Which rule applies to **collector payloads**? | Trusted service account, created `APPROVED`, no draft, as #9841 already does | Proposed, to confirm with product |
+| 5 | Does the approval of a **customized copy** depend on its Filigran base? | Publishing a `CUSTOMIZE` draft follows `customize`: refused while the base is revoked | Answered |
+| 6 | "Not approved" as a refusal reason in `PayloadRevocationService.refusal`, or its own service? | Its own service, `PayloadApprovalService`, read at the same three points (§5), to keep revocation and approval independently testable | Answered |
+| 7 | Is **`payload_status`** reused for approval? | Yes, extended with four new values (§3) — the trade-off this design takes, see §11 | Answered |
+| 8 | Which parts of the **prototype** are kept? | See [prototype-review.md](./prototype-review.md) §5 | Answered |
+
+**Logged for product** (from the [draft spike](./draft-entity-spike.md) §3, option A specifically — numbers are
+taken at publish, not reserved until approval, so the spike's decisions 7/11/12 do not transfer as directly as
+the option-agnostic ones above do):
+
+| # | Question |
+|---|---|
+| A1 | Can a draft be created from a `NOT_APPROVED` payload? |
+| A2 | How is the version managed when drafting from an older version, or from a rejected one? |
+| A3 | When duplicating an `APPROVED` payload, does the copy start as a `DRAFT`, or go straight to `PENDING_APPROVAL`? |
+
+---
+
+## 11. Option E in detail (considered, not chosen)
+
+Before Johanah Lekeu's branch `approval-path-same-table` (`098214cb23`) worked out option A in full, this
+document's chosen design was **option E**: a draft in its own typed tables, mirroring `payloads`, with no
+version number and no injector contract — "a draft cannot run, by construction." The full design is kept below
+as the record of the alternative; §§2–9 above describe what is built instead.
+
+**Why not option E**: a mirror model is a second schema to keep in step with `payloads` forever — a reflection
+test, a migration rule checked in review (§11.2), a mapper, a merge engine duplicated in spirit if not in code.
+Option A's cost is the opposite shape: no second schema, but a list of readers that must learn to skip a
+non-`APPROVED` row. That list turned out to be short and enumerable (§5), and every one of its entries was
+already a point revocation enforces today — so the list does not grow on its own the way a mirror model's
+upkeep does. The table below is option A's own cost table, read as the case for option E:
+
+| Option A's design (§2–§9 above) | Cost on `main` | Option E (this section) |
+|---|---|---|
+| Four new `payload_status` values, `DRAFT` → `PENDING_APPROVAL` → `APPROVED` / `NOT_APPROVED`, beside the catalogue ones | `payload_status` gets two meanings; `PayloadStatusComponent` and `threatArsenalStatusUtils` render the new values as `-` until updated | `payload_status` unchanged; drafts have `draft_status` |
+| A draft row keeps its base's number; the unique index becomes `UNIQUE (payload_identity, payload_version) WHERE payload_status != 'DRAFT'`; the real number is given at publish, under the identity lock | A migration on `payloads`; every reader of a version by number must skip drafts | No cosmetic number, no index change |
+| Editing anything but a `DRAFT` opens a new draft row; `PayloadChangeGuard` refuses an in-place write to a non-draft local row | A new rule in a guard every save goes through | Nothing is written to `payloads` before publish |
+| `payload_identities.latest_approved_payload_id` beside `latest_version`; `payload_approved_by`, `_at`, `payload_rejection_reason` flat on `payloads` | Two "latest" pointers, `PayloadLatestVersionListener` recomputes both | One pointer; the review state is on the draft |
+| Filters added to `withLatestInstalledPayload`, `versions()`, `refuseUnlessOtherVersion` (new `VERSION_NOT_APPROVED`), numbering, and a `PayloadApprovalService` read at the launch check, the executor and the implant fetch | One forgotten reader lets an unapproved row run; the draft row also gets a contract | None of these readers changes (§5 of this document, read in reverse) |
+| `NOT_APPROVED` final; fixing it drafts again from the latest approved version | The fix loses the rejected content and its link | `REJECTED` final too; a redraft copies the rejected draft, keeps its base and links it (decision 12) |
+| Several concurrent drafts, first published wins, no merge | The second publish drops the changes of the first, with no warning | `409 DRAFT_STALE` and a rebase (§11.3) |
+| Every draft save logged (`DRAFT_SAVE`), with a payload FK on `content_changes` | One history row per draft save | Draft edits not logged (decision 14); FK to the draft (§11.6) |
+| New `MANUAL` payloads start `DRAFT`, not the status sent at create | Changes today's behaviour for every author | Unchanged until an admin removes `APPROVE` from a role (§11.1) |
+| Routes under `…/threat-arsenal/{actionId}/publish`, `/approve`, `/reject`, `/discard`, capability `APPROVE_THREAT_ARSENALS` | — | Same capability; routes under `/api/threat_arsenals/drafts` |
+
+### 11.1 Goal and principles
+
+**Need**: maker-checker on Threat Arsenal content. An **author** (user A) creates payloads and drafts new versions
+but cannot make anything runnable. An **approver** (user B, *Approve content* right) publishes: A's drafts after
+review, their own drafts, or a version saved directly with no draft at all.
+
+**Design**: a draft lives in its **own typed tables** that mirror `payloads`, with no version number and no
+injector contract. Publishing a draft maps it to the save input and runs the save path of `main`, as the
+approver.
 
 | Principle | Consequence |
 |---|---|
@@ -530,7 +820,7 @@ contract. Publishing a draft maps it to the save input and runs the save path of
 
 The 21 decisions behind this design are in the spike's §7 and are referred to below as *decision N*.
 
-## 3. Data model
+### 11.2 Data model
 
 ```mermaid
 erDiagram
@@ -617,7 +907,7 @@ renamable at any time.
 (never submitted, or withdrawn) can be deleted by hand. Deleting a payload deletes all its drafts, after a
 confirmation in the UI (decision 10).
 
-## 4. Lifecycle, publish and rebase
+### 11.3 Lifecycle, publish and rebase
 
 ```mermaid
 stateDiagram-v2
@@ -710,12 +1000,12 @@ sequenceDiagram
   non-revoked Filigran version (`CUSTOMIZE`). `NEW` and `IMPORT` drafts have no base and are refused with `400`.
 - A deleted base falls back to a two-way comparison, every difference being a conflict.
 
-## 5. Enforcement and write paths
+### 11.4 Enforcement and write paths
 
 **At run time: nothing new.** A draft has no `payloads` row and no contract. The prototype's approval gate, read at
 about ten places, is not needed.
 
-With option A (§10), every reader of `payloads` below would have to skip draft rows. With option E, none changes:
+With option A, every reader of `payloads` listed in §5 has to skip draft rows. With option E, none changes:
 
 | Reader on `main` | What it does | Option E |
 |---|---|---|
@@ -747,14 +1037,14 @@ migration touches the existing rows.
 - an **architecture test**: every public method that writes a `payloads` row through `PayloadLocalVersioning`,
   `PayloadCreationService` or `PayloadUpsertService` is reached only from an endpoint carrying `APPROVE` or a system
   path. The legacy routes are listed as an exception, so the test names the bypass;
-- the **mirror sync test** (§3).
+- the **mirror sync test** (§11.2).
 
 **Feature flag** `PAYLOAD_APPROVAL` (`PreviewFeature`): the draft routes and the "`APPROVE` required" gate on the
 existing write paths stay off until the draft UI ships. Without it, an author whose role lacks `APPROVE` would get
 `403` on save before a draft can be saved. The capability and its migration (Task 0) ship without the flag: they
 change nothing while every writer holds `APPROVE`.
 
-## 6. API and RBAC
+### 11.5 API and RBAC
 
 **Capability** (Task 0, [#9798](https://github.com/OpenAEV-Platform/openaev/issues/9798)):
 
@@ -855,7 +1145,7 @@ classDiagram
   `ThreatArsenalService` today, plus the missing `@Valid` on arguments and prerequisites) and `PayloadMergeEngine`
   (from `PayloadCustomizationMerge`).
 
-## 7. History and notifications
+### 11.6 History and notifications
 
 **History**: `content_changes` is reused, no second table.
 
@@ -898,7 +1188,7 @@ so its saves never send the generic `CREATE` / `UPDATE`.
 
 Details and edge cases: spike §4.7 and §4.8.
 
-## 8. Frontend
+### 11.7 Frontend
 
 Paths under `openaev-front/src/admin/components/threat_arsenal/`. Component by component reuse:
 [reuse-api-ui.md](./reuse-api-ui.md) §3.
@@ -923,54 +1213,29 @@ Paths under `openaev-front/src/admin/components/threat_arsenal/`. Component by c
 - The draft status chip is its own component. `PayloadStatusComponent` and `threatArsenalStatusUtils` switch over
   the closed `payload_status` union and render an unknown value as `-` with no error; a draft status must never go
   through them.
-- No version picker changes: the version select of the inject form and the Versions tab never list a draft (§5).
+- No version picker changes: the version select of the inject form and the Versions tab never list a draft (§5
+  above).
 
-## 9. Out of scope and open questions
+### 11.8 Out of scope and open questions (as option E left them)
 
 **Out of scope**: the approval on the factory side (reviewed pull requests, `release_approver`, §1); a tenant
 setting requiring a second approver (decision 1); test runs of a draft (decision 6); gating the legacy
 `/api/payloads` routes (decision 5).
 
-**The questions raised in §1**, with the answer this design gives:
+**The questions raised in §1**, with the answer option E gave (superseded by §9 above, which answers them for the
+chosen design):
 
-| # | Question | Answer | Status |
-|---|---|---|---|
-| 1 | Does a tenant still approve **catalogue versions**, or trust the Filigran release? | Trusted: a catalogue install publishes with no draft (§5). A tenant controls them by customizing, which goes through a draft | Proposed, to confirm with product |
-| 2 | Should the platform **store the factory approvals**? | Not needed by this design | Out of scope |
-| 3 | What happens to an approval when a **local version is saved in place**? | No approval sits on a version. A save in place is itself a publish: it needs `APPROVE`, or comes from a draft | Answered |
-| 4 | Which rule applies to **collector payloads**? | Trusted service account, no draft (§5). The prototype went both ways: "Pending" first (its `BRIEF.md`, 2026-10-08: collectors bring third-party scripts, what maker-checker reviews), then auto-approved as the integrations service account (`4cec3d96d3`, #9841). This design takes the second | Proposed, to confirm with product |
-| 5 | Does the approval of a **customized copy** depend on its Filigran base? | Publishing a `CUSTOMIZE` draft follows `customize`: refused while the base is revoked (decision 9). Once published, the copy lives on its own, as revocation already treats it; option A (§10) gives the same answer | Answered |
-| 6 | "Not approved" as a refusal reason in `PayloadRevocationService.refusal`, or its own service? | Neither: nothing unapproved exists to refuse at run time (§5) | Answered |
-| 7 | Is **`payload_status`** reused for approval? | No: the draft carries its own status, `payload_status` is unchanged | Answered |
-| 8 | Which parts of the **prototype** are kept? | See [prototype-review.md](./prototype-review.md) §5 | Answered |
-
-**Raised by option A (§10)**:
-
-| # | Question | Answer | Status |
-|---|---|---|---|
-| 9 | Does a draft name what it is based on, or the rejected draft it reworks? | Yes: a draft names the payload version it was created from (`draft_copied_from`; `draft_copied_from_version` keeps the number if that version is deleted) and shows "Copied from vX" (§3, §8). A redraft also names the rejected draft (`draft_rejected_from`). `NEW` and `IMPORT` drafts come from no version. Option A infers all this from identity and status | Decided |
-| 10 | Does the Versions tab show a version waiting for review? | Nothing waits as a version: an open draft shows in the Drafts tab and on the card (§8) | Answered |
-
-## 10. Option A as researched: a draft as a status of `payloads`
-
-Branch `approval-path-same-table` (Johanah Lekeu, `098214cb23`) works out
-[option A of the spike](./draft-entity-spike.md#option-a--a-draft-is-a-payloads-row-with-a-lifecycle-status) in
-full: no new table, a draft is a `payloads` row told apart by its status. It is the reference for option A. Its
-findings on `main` are folded into §1.10, §4, §5, §7, §8 and §9.
-
-| Its design | Cost on `main` | Option E |
+| # | Question | Option E's answer |
 |---|---|---|
-| Four new `payload_status` values, `DRAFT` → `PENDING_APPROVAL` → `APPROVED` / `NOT_APPROVED`, beside the catalogue ones | `payload_status` gets two meanings; `PayloadStatusComponent` and `threatArsenalStatusUtils` render the new values as `-` until updated | `payload_status` unchanged; drafts have `draft_status` |
-| A draft row keeps its base's number; the unique index becomes `UNIQUE (payload_identity, payload_version) WHERE payload_status != 'DRAFT'`; the real number is given at publish, under the identity lock | A migration on `payloads`; every reader of a version by number must skip drafts | No cosmetic number, no index change |
-| Editing anything but a `DRAFT` opens a new draft row; `PayloadChangeGuard` refuses an in-place write to a non-draft local row | A new rule in a guard every save goes through | Nothing is written to `payloads` before publish |
-| `payload_identities.latest_approved_payload_id` beside `latest_version`; `payload_approved_by`, `_at`, `payload_rejection_reason` flat on `payloads` | Two "latest" pointers, `PayloadLatestVersionListener` recomputes both | One pointer; the review state is on the draft |
-| Filters added to `withLatestInstalledPayload`, `versions()`, `refuseUnlessOtherVersion` (new `VERSION_NOT_APPROVED`), numbering, and a `PayloadApprovalService` read at the launch check, the executor and the implant fetch | One forgotten reader lets an unapproved row run; the draft row also gets a contract | None of these readers changes (§5) |
-| `NOT_APPROVED` final; fixing it drafts again from the latest approved version | The fix loses the rejected content and its link | `REJECTED` final too; a redraft copies the rejected draft, keeps its base and links it (decision 12) |
-| Several concurrent drafts, first published wins, no merge | The second publish drops the changes of the first, with no warning | `409 DRAFT_STALE` and a rebase (§4) |
-| Every draft save logged (`DRAFT_SAVE`), with a payload FK on `content_changes` | One history row per draft save | Draft edits not logged (decision 14); FK to the draft (§7) |
-| New `MANUAL` payloads start `DRAFT`, not the status sent at create | Changes today's behaviour for every author | Unchanged until an admin removes `APPROVE` from a role (§2) |
-| Routes under `{TENANT_PREFIX}/payloads/{id}/publish`, `/approve`, `/reject`, `/discard`, capability `APPROVE_THREAT_ARSENALS` | — | Same capability (§6); routes under `/api/threat_arsenals/drafts` |
+| 1 | Does a tenant still approve **catalogue versions**, or trust the Filigran release? | Trusted: a catalogue install publishes with no draft. A tenant controls them by customizing, which goes through a draft |
+| 2 | Should the platform **store the factory approvals**? | Not needed by this design |
+| 3 | What happens to an approval when a **local version is saved in place**? | No approval sits on a version. A save in place is itself a publish: it needs `APPROVE`, or comes from a draft |
+| 4 | Which rule applies to **collector payloads**? | Trusted service account, no draft (§5 above) |
+| 5 | Does the approval of a **customized copy** depend on its Filigran base? | Publishing a `CUSTOMIZE` draft follows `customize`: refused while the base is revoked (decision 9) |
+| 6 | "Not approved" as a refusal reason in `PayloadRevocationService.refusal`, or its own service? | Neither: nothing unapproved exists to refuse at run time |
+| 7 | Is **`payload_status`** reused for approval? | No: the draft carries its own status, `payload_status` is unchanged |
+| 8 | Which parts of the **prototype** are kept? | See [prototype-review.md](./prototype-review.md) §5 |
 
-**Why option E**: option A is safe only while every reader of `payloads` skips drafts, a list that grows with the
-code. Option E keeps that list empty and pays with a mirrored model instead, held in step by the mirror test and the
-migration rule (§3).
+Questions this design would have raised about naming a draft's base and showing an in-review version in the
+Versions tab are answered for option A in §3 and §5 above (`payload_based_on`; nothing waits as a version — an
+open draft is itself the version row, status-filtered out of every picker).

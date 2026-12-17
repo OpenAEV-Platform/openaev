@@ -1,9 +1,13 @@
 # Spike: payload drafts and maker-checker publication
 
-**Status**: spike, exploration only (branch `payload-approval-draft-entity`). The questions raised during the
-exploration are answered in §7 (Decisions). Option E is carried into [tech-design.md](./tech-design.md) §2 onward,
-which is the design to review; this spike keeps the comparison of options, the decisions, the details the tech
-design points to, and the checklist to run in code (§8).
+**Status**: spike, exploration only (branch `payload-approval-draft-entity`). **Option A is the preferred option**,
+reconsidered after this spike: the "numbering" con in its pros/cons table (§3) is removed by numbering only at
+publish (a partial unique index excludes draft rows, tech-design.md §3.2), which was the main advantage E had
+over it. **Option A is carried into [tech-design.md](./tech-design.md) §2 onward**, which is the design to
+review, and into [implementation-plan.md](./implementation-plan.md) for the phased build. This spike keeps the
+comparison of options, the open questions logged for product (§3), option E's decisions (§7) and checklist (§8)
+as a record of the alternative considered and rejected — several of its pieces (the rebase three-way-merge
+engine, §4.9; the notification triggers, §4.7) are option-agnostic and still apply to option A.
 
 **Builds on**: [tech-design.md](./tech-design.md) §1 (payload versioning as it is on `main`), epic
 [#9797](https://github.com/OpenAEV-Platform/openaev/issues/9797), the prototype reviewed in
@@ -90,9 +94,19 @@ Johanah Lekeu worked this option out in full on branch `approval-path-same-table
 |---|---|
 | Reuses everything: typed columns, files, contract, hash, diff, history | **Every reader must filter drafts**: version select, Versions tab, usages, move, search, export, catalogue matching, implant fetch, executor, launch checks. One forgotten reader = a draft runs |
 | A draft could be test-run like any version | A draft gets a **contract**: it appears in contract searches, the inject API, the injector registration |
-| | **Numbering**: a draft takes a number at save. A rejected draft leaves a gap, two concurrent drafts take `1.1.0` and `1.2.0` while only one is published |
+| | ~~Numbering: a draft takes a number at save~~ **— removed**: a partial unique index, `UNIQUE (payload_identity, payload_version) WHERE payload_status != 'DRAFT'`, lets a draft carry a cosmetic, non-unique version string and defers the real number to publish, exactly like option E (tech-design.md §3.2) |
 | | On `main` a hashed change to a local payload **creates a new version** (only catalogue rows are strictly immutable, `PayloadChangeGuard`; a `@NotHashed`-only save updates in place). A draft is edited many times: `PayloadLocalVersioning` needs a "draft" exception so editing a draft does not create a version |
-| | Rejected / abandoned drafts accumulate as `payloads` rows with contracts |
+| | Rejected / abandoned drafts accumulate as `payloads` rows with contracts — kept deliberately, as the approval record (tech-design.md §3.1) |
+| **A draft keeps an explicit, active link to the version it was created from** (`payload_based_on`, a self-referential FK, tech-design.md §3.1) — the same field answers "what is this a draft of" for display and "has the base moved since" for staleness (§A2 above) | A contract still exists for it, so it needs the enforcement read at every point the contract is reachable (tech-design.md §4.4), not just hidden from pickers |
+
+**Open questions for product** (option A specifically — numbers are taken at save, not reserved only at
+publish, so the equivalents of decisions 7/11/12 below do not transfer as-is):
+
+| # | Question | Why it is not obvious under option A |
+|---|---|---|
+| A1 | Can a draft be created from a `NOT_APPROVED` payload? | Under option E a rejected *draft* never had a version number, so reworking it stays a draft (decision 11/12). Under A the rejected row **is** a numbered version; drafting from it means a new row copied from an already-numbered, rejected one — product has not said whether that is allowed, and if so what it is copied from |
+| A2 | How is the version managed when drafting from an older version, or from a rejected one? | A draft takes its number at save (cons table above). Two people drafting from `1.0.0` while `1.1.0` already exists, or from a rejected version, need the same stale/rebase handling §4.3/§4.9 describe for option E — but there numbering is deferred to publish, so nothing is "taken" until one wins. Under A, numbers are assigned immediately, so what happens to the ones never published is a product question, not just an engineering detail |
+| A3 | When duplicating an `APPROVED` payload, does the copy start as a `DRAFT`, or go straight to `PENDING_APPROVAL`? | Every other create/edit path decides this from whether the acting user holds the approval right (tech-design.md §3.3) — but duplication has not been asked of product specifically, and option A's "a draft is a numbered row" makes the two answers behave differently (a `DRAFT` copy is invisible to pickers; a `PENDING_APPROVAL` one already shows as a version awaiting review) |
 
 ### Option E — a typed "mirror" entity: a mutable payload with no version and no contract
 
@@ -168,15 +182,22 @@ chosen, **mine** = the draft. Only where the draft lives, and so how it is read 
 
 ### Recommendation
 
-**Option E, written as an independent copy with a sync test** (Java way 2), with the same column names as
-`payloads`. It meets the need by construction (a draft has no `payloads` row and no contract, so it cannot run) and
-leaves `main`'s versioning untouched. Its cost, a second copy of the model, is bounded by two guards:
+**Option A, reconsidered.** The reason E was first preferred — a draft could not accidentally become reachable,
+and numbering was clean — holds only against the *naive* reading of A. Once version numbering is deferred to
+publish (the partial unique index above), A's remaining cost is a closed, enumerable list of readers to teach
+about `DRAFT` (tech-design.md §3.5), not an open-ended one, because `Payload` rows are only ever read through a
+small set of services (backend.instructions.md layering) — the same property that made E's "every reader must
+filter drafts" con sound worse than it is. Against that, A keeps everything E would have had to duplicate:
+typed columns, files, the content hash, the diff engine, the history mechanism, one validation path, one model
+to evolve. It also makes the explicit `payload_based_on` link cheap: a self-referential FK on the same table,
+instead of a cross-model FK from a mirror entity into `payloads`.
 
-- a **reflection test** that fails when a field of `Payload` or a subclass has no counterpart on `PayloadDraft`;
-- a **migration rule**: a migration that changes a `payloads` column (or a child table) changes its mirror in the same
-  file, checked in review (decision 13).
-
-Option A stays the fallback only if keeping two models in step proves worse than filtering drafts in every reader.
+E's reusable pieces are not discarded: the three-way rebase/merge engine (§4.9, built on
+`PayloadCustomizationMerge`) and the notification trigger analysis (§4.7) are option-agnostic and are carried
+into option A's implementation plan as-is. What does not carry over is the mirror model itself (§4.1) and
+anything that depended on a draft having no `payloads` row (the "cannot run by construction" guarantee, §4
+intro) — option A gets the same guarantee a different way: enforcement reads the approval status at the same
+points revocation already does (tech-design.md §4.4), rather than from the absence of a row.
 
 ---
 
