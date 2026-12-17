@@ -65,6 +65,41 @@ costing after delivery.
 | Review | Every PR that reads `payloads` needs a reviewer who knows about drafts | Only PRs that change the payload model: the mirror rule |
 | A mistake | Unapproved content runs in a customer simulation: a security defect no test catches by default | A field missing from drafts: the mirror test fails in CI, before merge |
 
+## Open questions
+
+Sources: tech-design §9, spike §4.7, draft PR #10645, and the open-questions table of the option A write-up.
+
+**For both options**, product questions to settle whatever the storage:
+
+| # | Question | Option A | Option E |
+|---|---|---|---|
+| 1 | Does a tenant approve **catalogue versions**, or trust the Filigran release? | Open: the study covers locally authored payloads only | Proposed: trusted, a catalogue install publishes with no draft; a tenant who wants control customizes, which goes through a draft. To confirm with product |
+| 2 | Are **collector payloads** approved automatically, or reviewed? | Open | Proposed: trusted service account, no draft. To confirm with product. The prototype went both ways: "Pending" first (collectors bring third-party scripts), then auto-approved (`4cec3d96d3`) |
+
+**For option A only**, from its own table:
+
+| # | Question | Where it stands |
+|---|---|---|
+| 3 | Store the **factory approvals** (`release_approver`)? | Open, depends on question 1. Out of scope for option E |
+| 4 | Which parts of the **prototype** are kept? | Partly decided: not its schema; its capability shape and its three enforcement points are kept |
+| 5 | Does a draft name the **version it came from**? | The study infers it from identity and status. Decided since for the design (tech-design §9, question 9): a draft names it, so option A would need an explicit pointer |
+| 6 | Does the Versions tab show a **pending or rejected version** greyed out, or hide it? | Open, a product call |
+| 7 | Review of the **migrations on existing tables** (partial unique index on `payloads`, new `content_changes` column) | Not reviewed with `review-migration` yet |
+
+Beyond these, the topics the study does not cover are listed in the next section.
+
+**For option E only**, all technical; the rest of tech-design §9 and the spike's 21 decisions are answered:
+
+| # | Question | Where it stands |
+|---|---|---|
+| 8 | Do the four draft **link tables carry `tenant_id`**? | Open in #10645: none do, after the `contract_output_elements_tags` precedent, while the `add-tenant-table` skill expects a link table to carry its tenant. Decides whether that migration changes before review |
+| 9 | Do non-admins receive **payload notifications** on `main`? | Read in code: no, the recipient check reads the deprecated `ACCESS_PAYLOADS`. To confirm with a failing test, then fix before draft notifications |
+| 10 | **Instance triggers** follow one version; two events (`CREATE` and `DRAFT_PUBLISHED`) at publish | Left to the notification-trigger work (spike §4.7): store the identity in the trigger; two events accepted for now |
+| 11 | The legacy **`/api/payloads` routes** (client-python) publish without review | Decided as a known bypass, kept for now (decision 5); needs a follow-up |
+
+**First to settle**: questions 1 and 2 block both options and need product. For option E, question 8 comes next,
+before #10645 is reviewed.
+
 ## What option A still has to settle
 
 Option E's 21 decisions (spike §7) and its design (tech-design §2–§9), checked against the option A write-up on
