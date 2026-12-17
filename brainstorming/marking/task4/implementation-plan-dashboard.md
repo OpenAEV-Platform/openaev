@@ -617,6 +617,11 @@ Following §4.7 of the design.
   - scope build time (user load, hidden-assets query, `EXPLAIN ANALYZE`);
   - Elasticsearch `took` and `profile` on one widget;
   - endpoint p50 / p95, for a 10-widget dashboard with 1 and 20 concurrent users;
+  - the Painless scripts of the reader filter (`VISIBLE_REFERENCES_SCRIPT`: the filters of 7b on asset
+    reference fields, and the findings exclusion of 7c): `took` and `profile` with the largest
+    hidden-asset list. `params.hidden.contains(v)` is a linear scan of an `ArrayList` per value and
+    per document, and the list is copied into every clause. If it is slow: a set built once per
+    document, or an indexed count (7c option 2);
   - Elasticsearch query-cache hit rate and heap;
   - the size of the grant and hidden-asset lists.
 - Add `@LogExecutionTime` to the dashboard endpoints first (the convention requires it; they lack

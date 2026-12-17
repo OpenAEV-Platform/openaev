@@ -15,6 +15,7 @@ import io.openaev.engine.model.EsSearch;
 import io.openaev.engine.security.EngineReadScope;
 import io.openaev.engine.security.EngineReadScope.GrantKey;
 import io.openaev.engine.security.EngineReadScope.TenantRules;
+import io.openaev.engine.security.EngineSecurityRegistry;
 import io.openaev.service.CommonSearchService;
 import java.io.IOException;
 import java.io.StringWriter;
@@ -56,7 +57,8 @@ class EngineReadScopeQueryParityTest {
                       List.of(
                           new GrantKey("base_simulation_side", Set.of()),
                           new GrantKey("base_scenario_side", Set.of(GRANTED_SCENARIO)))),
-                  Set.of(HIDDEN_ASSET)),
+                  Set.of(HIDDEN_ASSET),
+                  EngineSecurityRegistry.PARENT_REQUIRED_ENTITIES),
               "t2",
               TenantRules.ALL),
           null);
