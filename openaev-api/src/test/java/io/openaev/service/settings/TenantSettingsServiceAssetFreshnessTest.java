@@ -10,7 +10,6 @@ import io.openaev.database.model.Setting;
 import io.openaev.database.repository.SettingRepository;
 import io.openaev.opencti.config.XtmConfig;
 import io.openaev.rest.settings.form.AssetFreshnessSettingsInput;
-import io.openaev.service.PreviewFeatureService;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,7 +25,6 @@ class TenantSettingsServiceAssetFreshnessTest {
           settingRepository,
           mock(OpenAEVConfig.class),
           mock(ThemeAssetUrlValidator.class),
-          mock(PreviewFeatureService.class),
           mock(LicenseCacheManager.class),
           mock(XtmConfig.class));
 

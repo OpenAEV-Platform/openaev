@@ -22,12 +22,10 @@ import io.openaev.database.repository.SettingRepository;
 import io.openaev.opencrq.config.OpenCRQConfig;
 import io.openaev.opencti.config.OpenCTIConfig;
 import io.openaev.opencti.config.XtmConfig;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.settings.form.AssetFreshnessSettingsInput;
 import io.openaev.rest.settings.form.TenantSettingsUpdateInput;
 import io.openaev.rest.settings.form.ThemeInput;
 import io.openaev.rest.settings.response.TenantSettingsOutput;
-import io.openaev.service.PreviewFeatureService;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.Map;
@@ -51,7 +49,6 @@ public class TenantSettingsService {
   private final SettingRepository settingRepository;
   private final OpenAEVConfig openAEVConfig;
   private final ThemeAssetUrlValidator themeAssetUrlValidator;
-  private final PreviewFeatureService previewFeatureService;
   private final LicenseCacheManager licenseCacheManager;
 
   public String buildTenantUrl(String tenantId) {
@@ -173,22 +170,23 @@ public class TenantSettingsService {
 
   /**
    * Whether the scenarios created from an automated OpenCTI Security Coverage wait for a Launch in
-   * this tenant: true only when the feature flag is on, the Enterprise Edition license is active
-   * and the tenant turned the rule on.
+   * this tenant: true only when the Enterprise Edition license is active and the tenant turned the
+   * rule on. The caller checks the feature flag.
    */
   @Transactional(readOnly = true)
   public boolean isSocApprovalRequired(TxCtx ctx, @NotBlank String tenantId) {
-    return isSocApprovalEffective(readSocApprovalRequired(loadTenantSettings(tenantId)));
+    if (!licenseCacheManager.isEnterpriseEditionActive()) {
+      return false;
+    }
+    return readSocApprovalRequired(tenantId);
   }
 
   /**
    * Stores the rule for this tenant and records its value before and after for the audit log of the
    * request: {@code Setting} is not diff-tracked, so the audit would miss the previous value.
-   *
-   * @return the effective value after the change
    */
-  public boolean updateSocApprovalRequired(@NotBlank String tenantId, boolean required) {
-    boolean before = readSocApprovalRequired(loadTenantSettings(tenantId));
+  public void updateSocApprovalRequired(@NotBlank String tenantId, boolean required) {
+    boolean before = readSocApprovalRequired(tenantId);
     Setting setting =
         upsert(
             new Tenant(tenantId),
@@ -201,17 +199,11 @@ public class TenantSettingsService {
             "update",
             Map.of(SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(), before),
             Map.of(SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(), required)));
-    return isSocApprovalEffective(required);
   }
 
-  private boolean isSocApprovalEffective(boolean stored) {
-    return previewFeatureService.isFeatureEnabled(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS)
-        && licenseCacheManager.isEnterpriseEditionActive()
-        && stored;
-  }
-
-  private boolean readSocApprovalRequired(Map<String, Setting> tenantSettings) {
-    String value = resolveValue(tenantSettings, SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL);
+  private boolean readSocApprovalRequired(String tenantId) {
+    String value =
+        resolveValue(loadTenantSettings(tenantId), SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL);
     return value != null && Boolean.parseBoolean(value.trim());
   }
 
