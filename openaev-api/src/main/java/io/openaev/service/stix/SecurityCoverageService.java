@@ -486,6 +486,7 @@ public class SecurityCoverageService {
     scenario.setTenant(securityCoverage.getTenant());
     scenario.setAwaitingApproval(
         automatic
+            && previewFeatureService.isFeatureEnabled(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS)
             && tenantSettingsService.isSocApprovalRequired(
                 ctx, securityCoverage.getTenant().getId()));
     updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
