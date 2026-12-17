@@ -4,9 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.openaev.database.model.Filters;
+import io.openaev.engine.model.EsBase;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +30,53 @@ class EngineReadFilterTest {
 
     // Assert
     assertThat(filter).isNull();
+  }
+
+  @Test
+  @DisplayName("given 400 tenants with identical rules, should write the rules once")
+  void given_manyTenantsWithEqualRules_should_writeTheRulesOnce() {
+    // Arrange
+    String marker = "granted-simulation";
+    EngineReadScope.TenantRules rules = rulesGrantedOn(marker);
+    Map<String, EngineReadScope.TenantRules> manyTenants = new HashMap<>();
+    IntStream.range(0, 400).forEach(i -> manyTenants.put("tenant-" + i, rules));
+
+    // Act
+    String one = EngineReadFilter.readerFilter(scopeOf(Map.of("tenant-0", rules))).toString();
+    String many = EngineReadFilter.readerFilter(scopeOf(manyTenants)).toString();
+
+    // Assert
+    assertThat(StringUtils.countMatches(many, marker))
+        .isEqualTo(StringUtils.countMatches(one, marker));
+    assertThat(many).contains("tenant-0", "tenant-399");
+  }
+
+  @Test
+  @DisplayName("given tenants with different rules, should keep a clause per rules")
+  void given_tenantsWithDifferentRules_should_keepOneClauseEach() {
+    // Arrange
+    Map<String, EngineReadScope.TenantRules> tenants =
+        Map.of("tenant-a", rulesGrantedOn("sim-a"), "tenant-b", rulesGrantedOn("sim-b"));
+
+    // Act
+    String filter = EngineReadFilter.readerFilter(scopeOf(tenants)).toString();
+
+    // Assert
+    assertThat(filter).contains("sim-a", "sim-b");
+  }
+
+  private static EngineReadScope scopeOf(Map<String, EngineReadScope.TenantRules> tenantRules) {
+    return new EngineReadScope(false, tenantRules, null);
+  }
+
+  private static EngineReadScope.TenantRules rulesGrantedOn(String simulationId) {
+    return new EngineReadScope.TenantRules(
+        false,
+        EngineSecurityRegistry.entities().keySet(),
+        Map.of(
+            EsBase.SIMULATION_ENTITY,
+            List.of(new EngineReadScope.GrantKey("base_id", Set.of(simulationId)))),
+        Set.of());
   }
 
   @Test
