@@ -1,11 +1,11 @@
 package io.openaev.utils.fixtures;
 
+import io.openaev.api.mitigation.dto.MitigationCreateInput;
 import io.openaev.api.mitigation.dto.MitigationInput;
+import io.openaev.api.mitigation.dto.MitigationUpdateInput;
 import io.openaev.database.model.MitigationControlType;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
-import io.openaev.api.mitigation.dto.MitigationCreateInput;
-import io.openaev.api.mitigation.dto.MitigationUpdateInput;
 import java.util.List;
 import java.util.UUID;
 
