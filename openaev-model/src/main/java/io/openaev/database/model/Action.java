@@ -19,6 +19,9 @@ public enum Action {
   DUPLICATE,
   REVOKE,
 
+  // specific to payload approval path
+  APPROVE,
+
   // Special actions for specific use cases
   SKIP_RBAC, // Used to skip RBAC checks in specific cases
 
