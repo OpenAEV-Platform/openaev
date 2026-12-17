@@ -35,7 +35,6 @@ import io.openaev.database.model.Mitigation;
 import io.openaev.database.model.MitigationControlType;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.guidance.GuidanceAuthor;
-import io.openaev.database.repository.CollectorMitigationRepository;
 import io.openaev.database.repository.MitigationRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.settings.PreviewFeature;
@@ -95,7 +94,6 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private MitigationRepository mitigationRepository;
-  @Autowired private CollectorMitigationRepository collectorMitigationRepository;
   @Autowired private RowTenantScope rowTenantScope;
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private AttackPatternComposer attackPatternComposer;
@@ -150,7 +148,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
     collectorMitigation.setExternalId("M-" + UUID.randomUUID().toString().substring(0, 8));
     collectorMitigation.setAttackPatterns(new ArrayList<>(List.of(attackPattern)));
     collectorMitigation.setTenant(new Tenant(TENANT));
-    rowTenantScope.write(TENANT, () -> collectorMitigationRepository.save(collectorMitigation));
+    rowTenantScope.write(TENANT, () -> mitigationRepository.save(collectorMitigation));
   }
 
   @AfterEach

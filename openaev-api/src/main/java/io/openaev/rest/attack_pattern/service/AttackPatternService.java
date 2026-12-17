@@ -406,7 +406,7 @@ public class AttackPatternService {
     return this.attackPatternRepository.findAllByExternalIdInIgnoreCase(new ArrayList<>(ids));
   }
 
-  private List<AttackPattern> getAttackPatternsByInternalIds(Set<String> ids, String tenantId) {
+  public List<AttackPattern> getAttackPatternsByInternalIds(Set<String> ids, String tenantId) {
     if (ids.isEmpty()) {
       return Collections.emptyList();
     }

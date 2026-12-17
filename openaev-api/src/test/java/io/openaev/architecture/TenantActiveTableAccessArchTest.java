@@ -33,7 +33,6 @@ import io.openaev.api.custom_domain.CustomDomainService;
 import io.openaev.api.detection_remediation.DetectionRemediationApi;
 import io.openaev.api.expectations.ExpectationsDriftService;
 import io.openaev.api.marking_definition.MarkingDefinitionApi;
-import io.openaev.api.mitigation.MitigationApi;
 import io.openaev.api.notification.NotificationApi;
 import io.openaev.api.notification_trigger.NotificationTriggerMapper;
 import io.openaev.api.notifier.NotifierApi;
@@ -76,7 +75,6 @@ import io.openaev.database.repository.CatalogItemRepository;
 import io.openaev.database.repository.CatalogReleaseRepository;
 import io.openaev.database.repository.ChallengeRepository;
 import io.openaev.database.repository.ChannelRepository;
-import io.openaev.database.repository.CollectorMitigationRepository;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.CollectorTypeRepository;
 import io.openaev.database.repository.ConditionRepository;
@@ -792,26 +790,12 @@ class TenantActiveTableAccessArchTest {
       noClasses()
           .that()
           .doNotBelongToAnyOf(
-              // Called only by ActionMitigationApi and InjectMitigationApi, whose entrypoints carry
-              // TxCtx (TenantScopedEntrypointsTxCtxArchTest); every query names its tenant too:
+              // Called only by MitigationApi, ActionMitigationApi and InjectMitigationApi, whose
+              // entrypoints carry TxCtx (TenantScopedEntrypointsTxCtxArchTest):
               MitigationService.class)
           .should()
           .dependOnClassesThat()
           .areAssignableTo(MitigationRepository.class)
-          .because(
-              "mitigations is tenant-active: an accessor without a tenant scope silently reads"
-                  + " zero rows. New accessors must carry a scope and be allowlisted here");
-
-  @ArchTest
-  static final ArchRule collector_mitigations_repository_access_is_reviewed =
-      noClasses()
-          .that()
-          .doNotBelongToAnyOf(
-              // TxCtx-carrying entrypoint, pinned by TenantScopedEntrypointsTxCtxArchTest:
-              MitigationApi.class)
-          .should()
-          .dependOnClassesThat()
-          .areAssignableTo(CollectorMitigationRepository.class)
           .because(
               "mitigations is tenant-active: an accessor without a tenant scope silently reads"
                   + " zero rows. New accessors must carry a scope and be allowlisted here");
@@ -1995,7 +1979,6 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               // TxCtx-carrying entrypoints, pinned by TenantScopedEntrypointsTxCtxArchTest:
               AttackPatternApi.class,
-              MitigationApi.class,
               // Services behind wired handlers; every lookup names the tenant it writes to, or
               // relies on the handler's scope:
               AttackPatternService.class,

@@ -2,36 +2,43 @@ package io.openaev.service.mitigation;
 
 import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.database.model.guidance.GuidanceAuthor.HUMAN;
-import static io.openaev.service.mitigation.MitigationInputRules.checkAction;
-import static io.openaev.service.mitigation.MitigationInputRules.checkInject;
+import static io.openaev.database.repository.MitigationRepository.isCollectorMitigation;
+import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.database.model.ActionMitigation;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.Collector;
+import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectMitigation;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Mitigation;
 import io.openaev.database.model.SecurityPlatform;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.MitigationRepository;
+import io.openaev.rest.attack_pattern.service.AttackPatternService;
 import io.openaev.rest.collector.service.CollectorService;
+import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.service.AssetService;
+import io.openaev.utils.pagination.SearchPaginationInput;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Mitigations written by a person on an action or an inject, and the list a user reads for them.
- * Collector mitigations are only read here: the collectors write them through their upsert.
+ * Mitigations written by a person on an action or an inject, the list a user reads for them, and
+ * the mitigations collectors import.
  */
 @Service
 @RequiredArgsConstructor
@@ -43,6 +50,7 @@ public class MitigationService {
   private final InjectService injectService;
   private final AssetService assetService;
   private final CollectorService collectorService;
+  private final AttackPatternService attackPatternService;
 
   // -- LIST --
 
@@ -83,6 +91,35 @@ public class MitigationService {
         .toList();
   }
 
+  @Transactional(readOnly = true)
+  public List<CollectorMitigation> collectorMitigations() {
+    return mitigationRepository.findCollectorMitigations();
+  }
+
+  @Transactional(readOnly = true)
+  public CollectorMitigation collectorMitigation(String mitigationId) {
+    return mitigationRepository
+        .findCollectorMitigation(mitigationId)
+        .orElseThrow(() -> new ElementNotFoundException("Mitigation not found"));
+  }
+
+  @Transactional(readOnly = true)
+  public List<AttackPattern> collectorMitigationAttackPatterns(String mitigationId) {
+    return new ArrayList<>(collectorMitigation(mitigationId).getAttackPatterns());
+  }
+
+  // -- SEARCH --
+
+  @Transactional(readOnly = true)
+  public Page<CollectorMitigation> searchCollectorMitigations(SearchPaginationInput input) {
+    return buildPaginationJPA(
+            (specification, pageable) ->
+                mitigationRepository.findAll(specification.and(isCollectorMitigation()), pageable),
+            input,
+            Mitigation.class)
+        .map(CollectorMitigation.class::cast);
+  }
+
   // -- CREATE --
 
   public ActionMitigation createForAction(String tenantId, String actionId, MitigationInput input) {
@@ -106,6 +143,39 @@ public class MitigationService {
     return mitigationRepository.save(mitigation);
   }
 
+  public CollectorMitigation createForCollector(String tenantId, MitigationInput input) {
+    checkCollector(input);
+    CollectorMitigation mitigation = new CollectorMitigation();
+    mitigation.setTenant(new Tenant(tenantId));
+    writeCollectorContent(mitigation, input, tenantId);
+    return mitigationRepository.save(mitigation);
+  }
+
+  /**
+   * Creates or replaces each mitigation by its external id, in the given tenant: a collector
+   * imports the same catalog again and again.
+   */
+  public List<CollectorMitigation> upsertForCollector(
+      String tenantId, List<MitigationInput> inputs) {
+    inputs.forEach(MitigationService::checkCollector);
+    List<CollectorMitigation> upserted = new ArrayList<>();
+    for (MitigationInput input : inputs) {
+      CollectorMitigation mitigation =
+          mitigationRepository
+              .findCollectorMitigationByExternalId(tenantId, input.externalId())
+              .orElseGet(
+                  () -> {
+                    CollectorMitigation created = new CollectorMitigation();
+                    created.setTenant(new Tenant(tenantId));
+                    return created;
+                  });
+      writeCollectorContent(mitigation, input, tenantId);
+      upserted.add(mitigation);
+    }
+    mitigationRepository.saveAll(upserted);
+    return upserted;
+  }
+
   // -- UPDATE --
 
   public ActionMitigation updateForAction(
@@ -125,6 +195,14 @@ public class MitigationService {
     return mitigationRepository.save(mitigation);
   }
 
+  public CollectorMitigation updateForCollector(String mitigationId, MitigationInput input) {
+    checkCollector(input);
+    CollectorMitigation mitigation = collectorMitigation(mitigationId);
+    writeCollectorContent(mitigation, input, mitigation.getTenant().getId());
+    mitigation.setUpdatedAt(Instant.now());
+    return mitigationRepository.save(mitigation);
+  }
+
   // -- DELETE --
 
   public void deleteForAction(String tenantId, String actionId, String mitigationId) {
@@ -133,6 +211,11 @@ public class MitigationService {
 
   public void deleteForInject(String tenantId, String injectId, String mitigationId) {
     mitigationRepository.delete(injectMitigation(tenantId, injectId, mitigationId));
+  }
+
+  // Loads the row first, so an id of an action or inject mitigation is not found here.
+  public void deleteForCollector(String mitigationId) {
+    mitigationRepository.delete(collectorMitigation(mitigationId));
   }
 
   // Not transactional: only called from this class, whose callers already run in a transaction.
@@ -155,6 +238,16 @@ public class MitigationService {
     mitigation.setAuthor(HUMAN);
     mitigation.setOutdated(false);
     mitigation.setUpdatedAt(Instant.now());
+  }
+
+  // Attack patterns are resolved in the tenant of the mitigation: an id of another tenant is an
+  // unknown id.
+  private void writeCollectorContent(
+      CollectorMitigation mitigation, MitigationInput input, String tenantId) {
+    copyContent(input, mitigation);
+    mitigation.setAttackPatterns(
+        attackPatternService.getAttackPatternsByInternalIds(
+            new HashSet<>(input.attackPatternsIds()), tenantId));
   }
 
   // The path may name the action by its external id: the contract lookup accepts both.
@@ -193,5 +286,49 @@ public class MitigationService {
         .orElseThrow(
             () ->
                 new ElementNotFoundException("Security platform not found: " + securityPlatformId));
+  }
+
+  // Every kind of mitigation shares one input, so each kind checks it takes only its own fields. A
+  // field of another kind is refused rather than dropped: a person must not set the external id a
+  // collector matches on, or a later import could overwrite their text.
+
+  // An action template applies to every host, so it names none.
+  private static void checkAction(MitigationInput input) {
+    refuse(input.assetId() != null, "mitigation_asset_id");
+    refuseCollectorFields(input);
+    requireControlType(input);
+  }
+
+  private static void checkInject(MitigationInput input) {
+    refuseCollectorFields(input);
+    requireControlType(input);
+  }
+
+  // A collector mitigation is matched on its external id and is about no host and no vendor.
+  private static void checkCollector(MitigationInput input) {
+    refuse(input.assetId() != null, "mitigation_asset_id");
+    refuse(input.securityPlatformId() != null, "mitigation_security_platform");
+    if (input.externalId() == null || input.externalId().isBlank()) {
+      throw new BadRequestException(
+          "mitigation_external_id is required for a collector mitigation");
+    }
+  }
+
+  private static void refuseCollectorFields(MitigationInput input) {
+    refuse(input.externalId() != null, "mitigation_external_id");
+    refuse(input.source() != null, "mitigation_source");
+    refuse(!input.attackPatternsIds().isEmpty(), "mitigation_attack_patterns");
+  }
+
+  private static void requireControlType(MitigationInput input) {
+    if (input.controlType() == null) {
+      throw new BadRequestException("mitigation_control_type is required");
+    }
+  }
+
+  private static void refuse(boolean present, String field) {
+    if (present) {
+      throw new BadRequestException(field + " is not allowed for this kind of mitigation");
+    }
   }
 }

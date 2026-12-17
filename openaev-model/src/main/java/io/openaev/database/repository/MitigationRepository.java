@@ -7,13 +7,16 @@ import io.openaev.database.model.Mitigation;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface MitigationRepository extends CrudRepository<Mitigation, String> {
+public interface MitigationRepository
+    extends CrudRepository<Mitigation, String>, JpaSpecificationExecutor<Mitigation> {
 
   // -- ACTION --
 
@@ -49,10 +52,29 @@ public interface MitigationRepository extends CrudRepository<Mitigation, String>
 
   // -- COLLECTOR --
 
+  // No tenant parameter: the collector routes run with a TxCtx, so the statement inspector limits
+  // these reads to the caller's tenants.
+  @Query("SELECT m FROM CollectorMitigation m ORDER BY m.name")
+  List<CollectorMitigation> findCollectorMitigations();
+
+  @Query("SELECT m FROM CollectorMitigation m WHERE m.id = :mitigationId")
+  Optional<CollectorMitigation> findCollectorMitigation(@Param("mitigationId") String mitigationId);
+
+  @Query(
+      "SELECT m FROM CollectorMitigation m WHERE m.tenant.id = :tenantId"
+          + " AND m.externalId = :externalId")
+  Optional<CollectorMitigation> findCollectorMitigationByExternalId(
+      @Param("tenantId") String tenantId, @Param("externalId") String externalId);
+
   @Query(
       "SELECT DISTINCT m FROM CollectorMitigation m JOIN m.attackPatterns ap"
           + " WHERE m.tenant.id = :tenantId AND ap.id IN :attackPatternIds ORDER BY m.name")
   List<CollectorMitigation> findCollectorMitigationsByAttackPatterns(
       @Param("tenantId") String tenantId,
       @Param("attackPatternIds") Collection<String> attackPatternIds);
+
+  /** Keeps a search on the collector mitigations only. */
+  static Specification<Mitigation> isCollectorMitigation() {
+    return (root, query, cb) -> cb.equal(root.type(), CollectorMitigation.class);
+  }
 }

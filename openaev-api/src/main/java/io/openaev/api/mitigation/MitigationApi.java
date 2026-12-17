@@ -1,10 +1,6 @@
 package io.openaev.api.mitigation;
 
-import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
-import static io.openaev.helper.StreamHelper.fromIterable;
-import static io.openaev.service.mitigation.MitigationInputRules.checkCollector;
-import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.api.mitigation.dto.MitigationInput;
@@ -15,25 +11,15 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.ResourceType;
-import io.openaev.database.model.Tenant;
-import io.openaev.database.repository.AttackPatternRepository;
-import io.openaev.database.repository.CollectorMitigationRepository;
-import io.openaev.database.specification.AttackPatternSpecification;
 import io.openaev.rest.attack_pattern.AttackPatternInitializer;
-import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
-import io.openaev.service.mitigation.MitigationInputRules;
+import io.openaev.service.mitigation.MitigationService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -51,8 +37,7 @@ public class MitigationApi extends RestBehavior {
   public static final String MITIGATION_URI = "/api/mitigations";
   public static final String TENANT_MITIGATION_URI = TENANT_PREFIX + "/mitigations";
 
-  private final CollectorMitigationRepository collectorMitigationRepository;
-  private final AttackPatternRepository attackPatternRepository;
+  private final MitigationService mitigationService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
   // -- READ --
@@ -66,7 +51,7 @@ public class MitigationApi extends RestBehavior {
   // TxCtx is resolved from the request and applied by the transaction aspect; it scopes this read
   // to the caller's tenants. The handler does not use it directly.
   public Iterable<CollectorMitigation> mitigations(TxCtx ctx) {
-    return hydrated(fromIterable(collectorMitigationRepository.findAll()));
+    return hydrated(mitigationService.collectorMitigations());
   }
 
   @PostMapping("/search")
@@ -79,11 +64,7 @@ public class MitigationApi extends RestBehavior {
   public Page<CollectorMitigation> mitigations(
       TxCtx ctx, @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
     Page<CollectorMitigation> page =
-        buildPaginationJPA(
-            (Specification<CollectorMitigation> specification, Pageable pageable) ->
-                this.collectorMitigationRepository.findAll(specification, pageable),
-            searchPaginationInput,
-            CollectorMitigation.class);
+        mitigationService.searchCollectorMitigations(searchPaginationInput);
     // Same reason as the list and detail reads above: attackPatterns is lazy, so without this
     // Jackson loads it after the transaction has closed, outside the scope, and an in-scope link
     // serializes as an empty array.
@@ -99,23 +80,17 @@ public class MitigationApi extends RestBehavior {
   // yet
   // TxCtx scopes this read to the caller's tenants. The handler does not use it directly.
   public CollectorMitigation mitigation(TxCtx ctx, @PathVariable String mitigationId) {
-    return hydrated(
-        collectorMitigationRepository
-            .findById(mitigationId)
-            .orElseThrow(ElementNotFoundException::new));
+    return hydrated(mitigationService.collectorMitigation(mitigationId));
   }
 
   @GetMapping("/{mitigationId}/attack_patterns")
   @Transactional
   @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
+      skipRBAC = true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
   // yet
   // TxCtx scopes the parent lookup to the caller's tenants. The handler does not use it directly.
   public Iterable<AttackPattern> injectorContracts(TxCtx ctx, @PathVariable String mitigationId) {
-    collectorMitigationRepository.findById(mitigationId).orElseThrow(ElementNotFoundException::new);
-    return attackPatternRepository.findAll(
-        AttackPatternSpecification.fromAttackPattern(mitigationId));
+    return mitigationService.collectorMitigationAttackPatterns(mitigationId);
   }
 
   // -- CREATE --
@@ -125,14 +100,8 @@ public class MitigationApi extends RestBehavior {
   @Transactional(rollbackFor = Exception.class)
   public CollectorMitigation createMitigation(
       TxCtx ctx, @Valid @RequestBody MitigationInput input) {
-    checkCollector(input);
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    CollectorMitigation mitigation = new CollectorMitigation();
-    copyContent(input, mitigation);
-    mitigation.setAttackPatterns(
-        attackPatternRepository.findAllByIdInTenant(input.attackPatternsIds(), tenantId));
-    mitigation.setTenant(new Tenant(tenantId));
-    return hydrated(collectorMitigationRepository.save(mitigation));
+    return hydrated(mitigationService.createForCollector(tenantId, input));
   }
 
   // -- UPDATE --
@@ -149,17 +118,7 @@ public class MitigationApi extends RestBehavior {
       TxCtx ctx,
       @NotBlank @PathVariable final String mitigationId,
       @Valid @RequestBody MitigationInput input) {
-    checkCollector(input);
-    CollectorMitigation mitigation =
-        this.collectorMitigationRepository
-            .findById(mitigationId)
-            .orElseThrow(ElementNotFoundException::new);
-    copyContent(input, mitigation);
-    mitigation.setAttackPatterns(
-        attackPatternRepository.findAllByIdInTenant(
-            input.attackPatternsIds(), mitigation.getTenant().getId()));
-    mitigation.setUpdatedAt(Instant.now());
-    return hydrated(collectorMitigationRepository.save(mitigation));
+    return hydrated(mitigationService.updateForCollector(mitigationId, input));
   }
 
   // -- UPSERT --
@@ -170,35 +129,7 @@ public class MitigationApi extends RestBehavior {
   public Iterable<CollectorMitigation> upsertMitigation(
       TxCtx ctx, @Valid @RequestBody MitigationUpsertInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    List<MitigationInput> mitigations = input.mitigations();
-    mitigations.forEach(MitigationInputRules::checkCollector);
-    return hydrated(new ArrayList<>(upsertMitigations(mitigations, tenantId)));
-  }
-
-  private List<CollectorMitigation> upsertMitigations(
-      List<MitigationInput> mitigations, String tenantId) {
-    List<CollectorMitigation> upserted = new ArrayList<>();
-    mitigations.forEach(
-        mitigationInput -> {
-          Optional<CollectorMitigation> optionalMitigation =
-              collectorMitigationRepository.findByExternalId(mitigationInput.externalId());
-          List<AttackPattern> attackPatterns =
-              !mitigationInput.attackPatternsIds().isEmpty()
-                  ? attackPatternRepository.findAllByIdInTenant(
-                      mitigationInput.attackPatternsIds(), tenantId)
-                  : List.of();
-          CollectorMitigation mitigation =
-              optionalMitigation.orElseGet(
-                  () -> {
-                    CollectorMitigation newMitigation = new CollectorMitigation();
-                    newMitigation.setTenant(new Tenant(tenantId));
-                    return newMitigation;
-                  });
-          copyContent(mitigationInput, mitigation);
-          mitigation.setAttackPatterns(attackPatterns);
-          upserted.add(mitigation);
-        });
-    return fromIterable(this.collectorMitigationRepository.saveAll(upserted));
+    return hydrated(mitigationService.upsertForCollector(tenantId, input.mitigations()));
   }
 
   // -- DELETE --
@@ -212,7 +143,7 @@ public class MitigationApi extends RestBehavior {
   // TxCtx scopes the delete to the caller's tenants; a delete outside the scope matches no row and
   // removes nothing. The handler does not use it directly.
   public void deleteMitigation(TxCtx ctx, @PathVariable String mitigationId) {
-    collectorMitigationRepository.deleteById(mitigationId);
+    mitigationService.deleteForCollector(mitigationId);
   }
 
   /**

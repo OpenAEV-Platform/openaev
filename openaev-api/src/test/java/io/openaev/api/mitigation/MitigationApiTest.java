@@ -2,6 +2,7 @@ package io.openaev.api.mitigation;
 
 import static io.openaev.api.mitigation.MitigationApi.MITIGATION_URI;
 import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
+import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.config.TenantUriUtils.TENANT_ID_PATH_VARIABLE;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createDefaultMitigationInput;
@@ -21,7 +22,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.Tenant;
-import io.openaev.database.repository.CollectorMitigationRepository;
+import io.openaev.database.repository.MitigationRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RowTenantScope;
@@ -95,7 +96,7 @@ class MitigationApiTest extends IntegrationTest {
   record Stored(String seededName, String seededIdByExternalId, boolean created) {}
 
   @Autowired private MockMvc mvc;
-  @Autowired private CollectorMitigationRepository collectorMitigationRepository;
+  @Autowired private MitigationRepository mitigationRepository;
   @Autowired private RowTenantScope rowTenantScope;
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private TenantIsolationTestHelper tenantHelper;
@@ -108,9 +109,9 @@ class MitigationApiTest extends IntegrationTest {
   @BeforeEach
   void seedMitigation() {
     CollectorMitigation mitigation = new CollectorMitigation();
-    mitigation.setUpdateAttributes(createDefaultMitigationInput());
+    copyContent(createDefaultMitigationInput(), mitigation);
     mitigation.setTenant(new Tenant(TENANT));
-    rowTenantScope.write(TENANT, () -> collectorMitigationRepository.save(mitigation));
+    rowTenantScope.write(TENANT, () -> mitigationRepository.save(mitigation));
     seededId = mitigation.getId();
     seededName = mitigation.getName();
     seededExternalId = mitigation.getExternalId();
@@ -247,14 +248,16 @@ class MitigationApiTest extends IntegrationTest {
         TxCtx.forTenant(TENANT),
         () ->
             new Stored(
-                collectorMitigationRepository
-                    .findById(seededId)
+                mitigationRepository
+                    .findCollectorMitigation(seededId)
                     .map(CollectorMitigation::getName)
                     .orElse(null),
-                collectorMitigationRepository
-                    .findByExternalId(seededExternalId)
+                mitigationRepository
+                    .findCollectorMitigationByExternalId(TENANT, seededExternalId)
                     .map(CollectorMitigation::getId)
                     .orElse(null),
-                collectorMitigationRepository.findByExternalId(createdExternalId).isPresent()));
+                mitigationRepository
+                    .findCollectorMitigationByExternalId(TENANT, createdExternalId)
+                    .isPresent()));
   }
 }
