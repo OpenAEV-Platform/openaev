@@ -56,8 +56,9 @@ public class SecurityCoverageSettingsApi {
   public SecurityCoverageSettingsOutput securityCoverageSettings(
       TxCtx ctx, @PathVariable String tenantId) {
     refuseIfFeatureDisabled();
-    return new SecurityCoverageSettingsOutput(
-        tenantSettingsService.isSocApprovalRequired(ctx, tenantId));
+    return SecurityCoverageSettingsOutput.builder()
+        .requireSocApproval(tenantSettingsService.isSocApprovalRequired(ctx, tenantId))
+        .build();
   }
 
   // -- UPDATE --
@@ -79,8 +80,10 @@ public class SecurityCoverageSettingsApi {
       @PathVariable String tenantId,
       @Valid @RequestBody SecurityCoverageSettingsInput input) {
     refuseIfFeatureDisabled();
-    return new SecurityCoverageSettingsOutput(
-        tenantSettingsService.updateSocApprovalRequired(tenantId, input.requireSocApproval()));
+    tenantSettingsService.updateSocApprovalRequired(tenantId, input.requireSocApproval());
+    return SecurityCoverageSettingsOutput.builder()
+        .requireSocApproval(input.requireSocApproval())
+        .build();
   }
 
   private void refuseIfFeatureDisabled() {

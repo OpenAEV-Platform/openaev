@@ -13,8 +13,6 @@ import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.model.Setting;
 import io.openaev.database.repository.SettingRepository;
 import io.openaev.opencti.config.XtmConfig;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,20 +34,16 @@ class TenantSettingsServiceSocApprovalTest {
   private static final String KEY = SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key();
 
   private final SettingRepository settingRepository = mock(SettingRepository.class);
-  private final PreviewFeatureService previewFeatureService = mock(PreviewFeatureService.class);
   private final LicenseCacheManager licenseCacheManager = mock(LicenseCacheManager.class);
   private final TenantSettingsService service =
       new TenantSettingsService(
           settingRepository,
           mock(OpenAEVConfig.class),
           mock(ThemeAssetUrlValidator.class),
-          previewFeatureService,
           licenseCacheManager,
           mock(XtmConfig.class));
 
-  private void givenFlagAndLicense(boolean flag, boolean license) {
-    when(previewFeatureService.isFeatureEnabled(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS))
-        .thenReturn(flag);
+  private void givenLicense(boolean license) {
     when(licenseCacheManager.isEnterpriseEditionActive()).thenReturn(license);
   }
 
@@ -62,22 +56,18 @@ class TenantSettingsServiceSocApprovalTest {
   @DisplayName("Effective value")
   class EffectiveValue {
 
-    @ParameterizedTest(name = "flag {0}, license {1}, stored {2} -> {3}")
+    @ParameterizedTest(name = "license {0}, stored {1} -> {2}")
     @CsvSource({
-      "true, true, true, true",
-      "true, true, false, false",
-      "true, false, true, false",
-      "true, false, false, false",
-      "false, true, true, false",
-      "false, true, false, false",
-      "false, false, true, false",
-      "false, false, false, false"
+      "true, true, true",
+      "true, false, false",
+      "false, true, false",
+      "false, false, false"
     })
-    @DisplayName("given the flag, the license and the stored value should apply only when all hold")
-    void given_flagLicenseAndStoredValue_should_applyOnlyWhenAllHold(
-        boolean flag, boolean license, String stored, boolean expected) {
+    @DisplayName("given the license and the stored value should apply only when both hold")
+    void given_licenseAndStoredValue_should_applyOnlyWhenBothHold(
+        boolean license, String stored, boolean expected) {
       // Arrange
-      givenFlagAndLicense(flag, license);
+      givenLicense(license);
       givenStoredValue(stored);
 
       // Act
@@ -91,7 +81,7 @@ class TenantSettingsServiceSocApprovalTest {
     @DisplayName("given no stored value should not apply")
     void given_noStoredValue_should_notApply() {
       // Arrange
-      givenFlagAndLicense(true, true);
+      givenLicense(true);
       givenStoredValue(null);
 
       // Act
@@ -123,7 +113,6 @@ class TenantSettingsServiceSocApprovalTest {
     @DisplayName("given the rule turned on should record the value before and after for the audit")
     void given_ruleTurnedOn_should_recordBeforeAndAfterForTheAudit() {
       // Arrange
-      givenFlagAndLicense(true, true);
       givenStoredValue(null);
       Setting saved = new Setting(KEY, "true");
       saved.setId("setting-id");
@@ -131,10 +120,9 @@ class TenantSettingsServiceSocApprovalTest {
       when(settingRepository.save(any(Setting.class))).thenReturn(saved);
 
       // Act
-      boolean required = service.updateSocApprovalRequired(TENANT, true);
+      service.updateSocApprovalRequired(TENANT, true);
 
       // Assert
-      assertThat(required).isTrue();
       Map<String, AuditLogContext.EntitySnapshot> snapshots = AuditLogContext.consumeAllSnapshots();
       assertThat(snapshots).containsOnlyKeys("setting-id");
       AuditLogContext.EntitySnapshot snapshot = snapshots.get("setting-id");
