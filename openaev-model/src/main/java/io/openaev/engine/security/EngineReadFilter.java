@@ -10,6 +10,7 @@ import io.openaev.database.model.Filters;
 import jakarta.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -74,12 +75,18 @@ public final class EngineReadFilter {
     if (scope.unrestricted()) {
       return null;
     }
-    List<JsonNode> perTenant = new ArrayList<>();
+    // Tenants with equal rules share one clause (one terms on their ids): a request over hundreds
+    // of tenants with the same rights stays one rules subtree, not one per tenant.
+    Map<EngineReadScope.TenantRules, List<String>> tenantsByRules = new LinkedHashMap<>();
     scope
         .tenantRules()
         .forEach(
             (tenantId, rules) ->
-                perTenant.add(tenantClause(term("base_tenant_side.keyword", tenantId), rules)));
+                tenantsByRules.computeIfAbsent(rules, key -> new ArrayList<>()).add(tenantId));
+    List<JsonNode> perTenant = new ArrayList<>();
+    tenantsByRules.forEach(
+        (rules, tenantIds) ->
+            perTenant.add(tenantClause(keywordTerms("base_tenant_side", tenantIds), rules)));
     perTenant.add(
         tenantClause(
             new Bool().mustNot(exists("base_tenant_side.keyword")).build(), scope.sharedRules()));
