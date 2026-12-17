@@ -444,21 +444,34 @@ public class UserService {
 
   /**
    * Checks, in the transaction of a write of the user and before it, that the caller may write it:
-   * writing a platform administrator takes a platform administrator. The rule is decided on the
-   * state the database holds once the locks of {@link #lockForWrite} are taken. They hold until the
-   * transaction ends, so a membership, a link or a capability that makes the user a platform
-   * administrator is written either before the decision, which reads it, or after the write.
+   * writing a platform administrator takes a platform administrator, as {@link
+   * #isPlatformAdministratorForWrite} decides it.
    *
    * @param caller the user who asks for the write
    * @param userId the user the write changes
    * @throws ForbiddenException when the user is a platform administrator and the caller is not
    */
   public void assertMayWrite(@NotNull final User caller, @NotBlank final String userId) {
-    Set<Capability> platformCapabilities = lockForWrite(List.of(userId));
     permissionServiceProvider
         .getObject()
-        .assertMayWriteUser(
-            caller, userRepository.existsByIdAndAdminTrue(userId), platformCapabilities);
+        .assertMayWriteUser(caller, isPlatformAdministratorForWrite(userId));
+  }
+
+  /**
+   * Whether the user is a platform administrator, decided in the transaction of a write that
+   * depends on it, on the state the database holds once the locks of {@link #lockForWrite} are
+   * taken. They hold until the transaction ends, so a membership, a link or a capability that makes
+   * the user a platform administrator is written either before the decision, which reads it, or
+   * after the write.
+   *
+   * @param userId the user the write changes
+   */
+  public boolean isPlatformAdministratorForWrite(@NotBlank final String userId) {
+    Set<Capability> platformCapabilities = lockForWrite(List.of(userId));
+    return permissionServiceProvider
+        .getObject()
+        .isPlatformAdministratorOnState(
+            userRepository.existsByIdAndAdminTrue(userId), platformCapabilities);
   }
 
   /**
