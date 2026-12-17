@@ -6,10 +6,10 @@ import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
 /**
- * Lets the mitigations table hold every kind of mitigation: the ones collectors import (MITRE,
- * Sigma), the templates written on an action, and the ones written for one inject. The existing
- * rows are collector ones and keep their values; the new columns only add, so nothing is backfilled
- * but the type, which the column default fills.
+ * Lets the mitigations table hold every kind of mitigation: the ones collectors import, the
+ * templates written on an action, and the ones written for one inject. The existing rows are
+ * collector ones and keep their values; the new columns only add, so nothing is backfilled but the
+ * type, which the column default fills.
  */
 @Component
 public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigration {

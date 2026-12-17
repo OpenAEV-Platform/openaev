@@ -94,7 +94,7 @@ public abstract class Mitigation implements TenantBase {
   @JsonProperty("mitigation_os_version")
   private String osVersion;
 
-  // The body of the mitigation when it is one text, e.g. a detection query or a Sigma rule.
+  // The body of the mitigation when it is one text, e.g. a detection query or a detection rule.
   @Column(name = "mitigation_content", columnDefinition = "text")
   @JsonProperty("mitigation_content")
   private String content;

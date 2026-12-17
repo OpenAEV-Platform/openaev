@@ -15,8 +15,8 @@ import lombok.Setter;
 import org.hibernate.annotations.Type;
 
 /**
- * A mitigation imported by a collector (MITRE ATT&CK, MITRE ATLAS, SigmaHQ). Only the collector
- * writes it, through the upsert; an action finds it through the attack patterns they share.
+ * A mitigation imported by a collector. Only the collector writes it, through the upsert; an action
+ * finds it through the attack patterns they share.
  */
 @Getter
 @Setter
