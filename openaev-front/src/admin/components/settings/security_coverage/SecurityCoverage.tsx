@@ -1,4 +1,5 @@
 import { Alert, Paper, Switch, Text } from '@filigran/design-system';
+import { useTheme } from '@mui/material/styles';
 import { useEffect, useState } from 'react';
 
 import { fetchSecurityCoverageSettings, updateSecurityCoverageSettings } from '../../../../actions/settings/tenant-settings-action';
@@ -14,21 +15,21 @@ import CustomizationMenu from '../CustomizationMenu';
 
 const SecurityCoverage = () => {
   const { t } = useFormatter();
+  const theme = useTheme();
   const ability = useAbility();
   const { isValidated: isEnterpriseEdition } = useEnterpriseEdition();
   const canManage = ability.can(ACTIONS.MANAGE, SUBJECTS.TENANT_SETTINGS);
 
   const [requireSocApproval, setRequireSocApproval] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState(true);
 
   useEffect(() => {
     let current = true;
-    setLoaded(false);
+    setPending(true);
     fetchSecurityCoverageSettings().then((response: { data: SecurityCoverageSettingsOutput }) => {
       if (current) {
         setRequireSocApproval(response.data.security_coverage_require_soc_approval);
-        setLoaded(true);
+        setPending(false);
       }
     }).catch(() => {
     });
@@ -38,15 +39,14 @@ const SecurityCoverage = () => {
   }, [isEnterpriseEdition]);
 
   const toggle = (checked: boolean) => {
-    const previous = requireSocApproval;
-    setRequireSocApproval(checked);
-    setSaving(true);
+    setPending(true);
     updateSecurityCoverageSettings({ security_coverage_require_soc_approval: checked })
       .then((response: { data: SecurityCoverageSettingsOutput }) => {
         setRequireSocApproval(response.data.security_coverage_require_soc_approval);
       })
-      .catch(() => setRequireSocApproval(previous))
-      .finally(() => setSaving(false));
+      .catch(() => {
+      })
+      .finally(() => setPending(false));
   };
 
   return (
@@ -56,7 +56,7 @@ const SecurityCoverage = () => {
         minWidth: 0,
         display: 'flex',
         flexDirection: 'column',
-        gap: 16,
+        gap: theme.spacing(2),
       }}
       >
         <Breadcrumbs
@@ -77,7 +77,7 @@ const SecurityCoverage = () => {
           <div style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: 16,
+            gap: theme.spacing(2),
           }}
           >
             <Text variant="content-compact" className="text-default-secondary">
@@ -87,7 +87,7 @@ const SecurityCoverage = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 16,
+              gap: theme.spacing(2),
             }}
             >
               <div>
@@ -100,7 +100,7 @@ const SecurityCoverage = () => {
               </div>
               <Switch
                 checked={isEnterpriseEdition && requireSocApproval}
-                disabled={!isEnterpriseEdition || !canManage || !loaded || saving}
+                disabled={!isEnterpriseEdition || !canManage || pending}
                 onCheckedChange={checked => toggle(checked === true)}
                 aria-label={t('Require SOC approval for scenarios from OpenCTI Security Coverages')}
               />
