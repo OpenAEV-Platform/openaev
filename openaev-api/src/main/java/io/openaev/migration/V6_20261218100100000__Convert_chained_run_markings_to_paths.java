@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
  * with a short timeout and retried. A column already {@code jsonb} is left as it is.
  */
 @Component
-public class V6_20261217100100000__Convert_chained_run_markings_to_paths extends BaseJavaMigration {
+public class V6_20261218100100000__Convert_chained_run_markings_to_paths extends BaseJavaMigration {
 
   private static final List<String> TABLES =
       List.of("attackpath_execution", "attackpath_finding", "workflow_state_entries");

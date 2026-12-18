@@ -32,7 +32,7 @@ import org.springframework.stereotype.Component;
  * </ul>
  */
 @Component
-public class V6_20261217100000000__Add_marking_paths_functions extends BaseJavaMigration {
+public class V6_20261218100000000__Add_marking_paths_functions extends BaseJavaMigration {
 
   /** A merge function: {@code %1$s} its name, {@code %2$s} the cover test of two paths. */
   private static final String MERGE =

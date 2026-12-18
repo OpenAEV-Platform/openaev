@@ -1472,13 +1472,13 @@ sequenceDiagram
   includes the reader's clearance.
 - Migration: the three `ADD COLUMN` locks are taken together with `NOWAIT` and a bounded retry
   (`MigrationTableLocks.runLocked`).
-- Migration to paths (ADR-027, `V6_20261214100100000__Convert_chained_run_markings_to_paths`): the three
+- Migration to paths (ADR-027, `V6_20261218100100000__Convert_chained_run_markings_to_paths`): the three
   columns go from `text[]` to `jsonb`, a stored marking becoming its only path (`{TLP:4}` → `[["TLP:4"]]`, empty
   → `NULL`). Paced per ADR-023: a `jsonb` column added next to the old one, a trigger filling it from what a node
   of the previous release writes, a walk by page ranges with `WalLagPacer`, then the three swaps together under
   a short lock. After the swap, a node of the previous release fails on these columns (an error, never a wrong
   marking) until it is upgraded. `step_data._chaining_markings` is not migrated: a flat list is read as one
-  path. The SQL functions are in `V6_20261214100000000__Add_marking_paths_functions`.
+  path. The SQL functions are in `V6_20261218100000000__Add_marking_paths_functions`.
 
 **Behaviour.**
 
