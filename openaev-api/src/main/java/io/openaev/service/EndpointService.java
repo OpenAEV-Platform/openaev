@@ -33,6 +33,7 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.security.ssrf.HostResolver;
 import io.openaev.security.ssrf.PublicAddressPolicy;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
+import io.openaev.service.asset.AgentSessionReported;
 import io.openaev.service.settings.RuntimeSetting;
 import io.openaev.service.settings.RuntimeSettingsService;
 import io.openaev.utils.AgentUtils;
@@ -592,6 +593,10 @@ public class EndpointService implements AuditLoggedService {
       }
     }
 
+    // The account the agent runs as has a session on the endpoint, linked after the commit.
+    eventPublisher.publishEvent(
+        new AgentSessionReported(
+            tenantId, endpoint.getId(), input.getExecutedByUser(), Instant.now()));
     return endpoint;
   }
 
