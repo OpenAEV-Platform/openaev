@@ -40,11 +40,14 @@ public record MitigationInput(
                 "The collector that imported it, by name or id; collector mitigations only")
         @JsonProperty("mitigation_source")
         String source,
-    @ArraySchema(schema = @Schema(type = "string")) @JsonProperty("mitigation_attack_patterns")
+    @ArraySchema(
+            schema = @Schema(type = "string"),
+            arraySchema =
+                @Schema(description = "Required for collector mitigations, even when empty"))
+        @JsonProperty("mitigation_attack_patterns")
         List<String> attackPatternsIds) {
 
   public MitigationInput {
     content = requireNonNullElse(content, GuidanceContent.empty());
-    attackPatternsIds = requireNonNullElse(attackPatternsIds, List.of());
   }
 }

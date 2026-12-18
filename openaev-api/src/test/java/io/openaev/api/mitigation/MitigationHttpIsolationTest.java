@@ -230,10 +230,10 @@ class MitigationHttpIsolationTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("under tenant A's path: deleting B's mitigation is a no-op and leaves it in place")
+  @DisplayName("under tenant A's path: deleting B's mitigation is not found and leaves it in place")
   void deleteUnderTenantAOfBMitigationIsBlocked() throws Exception {
     mvc.perform(delete(TENANT_MITIGATION_BY_ID, tenantA, mitigationB).with(csrf()))
-        .andExpect(status().is2xxSuccessful());
+        .andExpect(status().isNotFound());
     assertEquals(
         1L, rawCount(mitigationB), "B's mitigation must survive tenant A's delete attempt");
   }

@@ -82,6 +82,6 @@ public class MitigationInputFixture {
         null,
         externalId,
         "test-collector",
-        null);
+        List.of());
   }
 }

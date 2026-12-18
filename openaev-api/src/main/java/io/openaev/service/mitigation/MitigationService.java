@@ -313,12 +313,19 @@ public class MitigationService {
       throw new BadRequestException(
           "mitigation_external_id is required for a collector mitigation");
     }
+    // The update replaces the links, so a missing list would silently remove them all.
+    if (input.attackPatternsIds() == null) {
+      throw new BadRequestException(
+          "mitigation_attack_patterns is required for a collector mitigation");
+    }
   }
 
   private static void refuseCollectorFields(MitigationInput input) {
     refuse(input.externalId() != null, "mitigation_external_id");
     refuse(input.source() != null, "mitigation_source");
-    refuse(!input.attackPatternsIds().isEmpty(), "mitigation_attack_patterns");
+    refuse(
+        input.attackPatternsIds() != null && !input.attackPatternsIds().isEmpty(),
+        "mitigation_attack_patterns");
   }
 
   private static void requireControlType(MitigationInput input) {
