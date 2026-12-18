@@ -50,6 +50,7 @@ import attackPathStatusColor from './attack-path-colors';
 import { AP_ALL_ENDPOINTS, AP_CHILD_WALK_PASSES, AP_FLOW_CAUSAL_EDGE_TYPE, AP_FLOW_NODE_TYPE, AP_SHARED_EP_CLUSTER_ID, applyFindingFilter, type AttackPathFindingFilter, type AttackPathFlowEdge, type AttackPathFlowNode, buildCausalChainFlow, buildCausalEdges, buildClusteredAttackPathFlow, buildFindingPathFlow, buildKillChainMeta, buildLocalActionExecIndex, displayFindingValue, ENDPOINT_BATCH_SIZE, expandPathSet, FILTER_TO_FINDING_TYPES, FINDING_BATCH_SIZE, findingCategoryNoun, friendlyNodeId, LOCAL_ACTION_ID_PREFIX, orderSimulationPickerOptions, type PathFinding, pivotEndpointIds, scopeChainFlowToEndpoint, scopeChainFlowToSeeds } from './attack-path-flow-helpers';
 import AttackPathLoggingContext from './attack-path-logging-context';
 import { AP_GLOBAL_STYLES, AP_PANEL_DEFAULT_WIDTH, AP_PANEL_MAX_WIDTH, AP_PANEL_MIN_WIDTH, AP_VIEW_HEIGHT, AP_VISUALLY_HIDDEN } from './attack-path-styles';
+import AttackPathExportMenu from './AttackPathExportMenu';
 import AttackPathHeader, { type FindingCard, type SearchOption } from './AttackPathHeader';
 import AttackPathLegend from './AttackPathLegend';
 import AttackPathTableView, { type AttackPathEndpointRow } from './AttackPathTableView';
@@ -2745,10 +2746,18 @@ const SimulationAttackPath = ({ scenarioExerciseIds, scenarioId, hideLaunchCta =
         onViewChange={setView}
         fullscreen={fullscreen}
         onToggleFullscreen={() => setFullscreen(f => !f)}
-        onExportPng={graphHasContent ? requestPngExport : undefined}
-        exportingPng={exportingPng}
+        exportMenu={(
+          <AttackPathExportMenu
+            simulationId={simulationId ?? undefined}
+            hasExecutions={(dto?.attackPathEdges ?? []).some(e => e.type === 'EDGE_EXECUTIONS')}
+            chokepointRows={tableRows}
+            chokepointTypeColumns={endpointTypeColumns}
+            view={view}
+            onExportPng={graphHasContent ? requestPngExport : undefined}
+            exportingPng={exportingPng}
+          />
+        )}
         graphSimulationId={simulationId ?? undefined}
-        hasExecutions={(dto?.attackPathEdges ?? []).some(e => e.type === 'EDGE_EXECUTIONS')}
         searchOptions={searchOptions}
         searchInput={searchInput}
         onSearchInputChange={setSearchInput}

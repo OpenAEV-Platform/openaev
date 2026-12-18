@@ -429,11 +429,11 @@ describe('SimulationAttackPath findings drawer + cross-focus', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Table' }));
 
     // The single exposed endpoint (score 1) is listed with its friendly hostname and total findings,
-    // and the CSV export action is available. The hostname appears twice on purpose here: the table
-    // cell AND the still-open panel's title — the td is the row under test.
+    // and the Export menu keeps its place in the header. The hostname appears twice on purpose here:
+    // the table cell AND the still-open panel's title — the td is the row under test.
     const rowCell = (await screen.findAllByText('CORP-HOST')).find(el => el.tagName === 'TD');
     expect(rowCell).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Export CSV/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Export' })).toBeTruthy();
 
     // Clicking the row focuses the graph on that endpoint's own causal path (same as a chokepoint card
     // or a search pick): the table is a way IN to an endpoint, so it lands on the focused graph rather
@@ -558,12 +558,19 @@ describe('SimulationAttackPath live delta updates', () => {
       },
     });
     await mounted();
-    const exportButton = () => screen.getByRole('button', { name: 'Export results as CSV' });
-    expect(exportButton()).toHaveProperty('disabled', true);
+    // Radix opens its menu on `pointerdown`, and jsdom implements neither PointerEvent nor pointer capture.
+    const trigger = screen.getByRole('button', { name: 'Export' });
+    fireEvent.pointerDown(trigger, {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(trigger);
+    const resultsItem = () => screen.getByRole('menuitem', { name: /Results \(CSV\)/ });
+    expect(resultsItem().getAttribute('aria-disabled')).toBe('true');
 
     await tick();
 
-    expect(exportButton()).toHaveProperty('disabled', false);
+    expect(resultsItem().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('re-reads the snapshot when the backend cannot answer the cursor', async () => {
