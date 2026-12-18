@@ -1,0 +1,1248 @@
+package io.openaev.service.stix;
+
+import static io.openaev.config.SessionHelper.currentUser;
+import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAsset;
+import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAssetGroup;
+import static io.openaev.utils.constants.StixConstants.STIX_PLATFORMS_AFFINITY;
+import static io.openaev.utils.constants.StixConstants.STIX_TYPE_AFFINITY;
+import static io.openaev.utils.fixtures.VulnerabilityFixture.CVE_2023_48788;
+import static java.util.Collections.emptyList;
+import static org.assertj.core.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockserver.model.HttpRequest.request;
+import static org.mockserver.model.HttpResponse.response;
+
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.IntegrationTest;
+import io.openaev.context.TxCtx;
+import io.openaev.database.model.*;
+import io.openaev.database.model.Tag;
+import io.openaev.database.repository.DocumentRepository;
+import io.openaev.database.repository.InjectRepository;
+import io.openaev.database.repository.ScenarioRepository;
+import io.openaev.database.repository.SecurityCoverageRepository;
+import io.openaev.database.repository.TagRepository;
+import io.openaev.service.AssetGroupService;
+import io.openaev.service.scenario.ScenarioService;
+import io.openaev.service.stix.error.BundleValidationError;
+import io.openaev.stix.objects.constants.CommonProperties;
+import io.openaev.stix.parsing.ParsingException;
+import io.openaev.utils.constants.StixConstants;
+import io.openaev.utils.fixtures.*;
+import io.openaev.utils.fixtures.composers.*;
+import io.openaev.utils.fixtures.files.AttackPatternFixture;
+import io.openaev.utils.mockUser.TestUserHolder;
+import io.openaev.utils.mockUser.WithMockUser;
+import jakarta.annotation.Resource;
+import jakarta.persistence.EntityManager;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import org.apache.commons.io.IOUtils;
+import org.junit.jupiter.api.*;
+import org.mockserver.configuration.Configuration;
+import org.mockserver.integration.ClientAndServer;
+import org.mockserver.socket.PortFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+@TestInstance(PER_CLASS)
+@Transactional
+@WithMockUser(withCapabilities = {Capability.MANAGE_STIX_BUNDLE})
+@DisplayName("STIX API Integration Tests")
+class StixServiceTest extends IntegrationTest {
+
+  public static final String T_1531 = "T1531";
+  public static final String T_1003 = "T1003";
+
+  @Resource protected ObjectMapper mapper;
+  @Autowired private MockMvc mvc;
+  @Autowired private EntityManager entityManager;
+
+  @Autowired private ScenarioRepository scenarioRepository;
+  @Autowired private InjectRepository injectRepository;
+  @Autowired private DocumentRepository documentRepository;
+  @Autowired private TagRepository tagRepository;
+  @Autowired private SecurityCoverageRepository securityCoverageRepository;
+  @Autowired private AssetGroupService assetGroupService;
+
+  @Autowired private AttackPatternComposer attackPatternComposer;
+  @Autowired private VulnerabilityComposer vulnerabilityComposer;
+  @Autowired private TagRuleComposer tagRuleComposer;
+  @Autowired private AssetGroupComposer assetGroupComposer;
+  @Autowired private EndpointComposer endpointComposer;
+  @Autowired private PayloadComposer payloadComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private TagComposer tagComposer;
+  @Autowired private DomainComposer domainComposer;
+  @Autowired private UserComposer userComposer;
+  @Autowired protected TestUserHolder testUserHolder;
+
+  @Autowired private InjectorFixture injectorFixture;
+  @Autowired private InjectorContractFixture injectorContractFixture;
+  @MockitoSpyBean private SecurityCoverageService securityCoverageService;
+  @Autowired private StixService stixService;
+  @Autowired private ScenarioService scenarioService;
+
+  private JsonNode stixSecurityCoverage;
+  private JsonNode stixSecurityCoverageTwoCoverages;
+  private JsonNode stixSecurityCoverageNoDuration;
+  private JsonNode stixSecurityCoverageNoPlatformAffinity;
+  private JsonNode stixSecurityCoverageWithoutTtps;
+  private JsonNode stixSecurityCoverageWithoutVulns;
+  private JsonNode stixSecurityCoverageWithoutObjects;
+  private JsonNode stixSecurityCoverageOnlyVulns;
+  private JsonNode stixSecurityCoverageWithDomainName;
+  private JsonNode stixSecurityCoverageWithArtifact;
+  private JsonNode stixSecurityCoverageWithFailingArtifact;
+
+  private static ClientAndServer mockServer;
+
+  @DynamicPropertySource
+  static void registerProperties(DynamicPropertyRegistry registry) {
+    mockServer = new ClientAndServer(Configuration.configuration(), PortFactory.findFreePort());
+    String tenantKey = "openaev.xtm.opencti." + Tenant.DEFAULT_TENANT_UUID;
+    registry.add(
+        tenantKey + ".url", () -> String.format("http://localhost:%d/", mockServer.getLocalPort()));
+    registry.add(tenantKey + ".enable", () -> "true");
+    registry.add(tenantKey + ".token", () -> "test-token");
+    registry.add(
+        "openaev.test.connector.url",
+        () -> String.format("http://localhost:%d/", mockServer.getLocalPort()));
+  }
+
+  @AfterAll
+  void after() {
+    if (mockServer != null) {
+      mockServer.stop();
+    }
+  }
+
+  @BeforeEach
+  void setUp() throws Exception {
+
+    attackPatternComposer.reset();
+    vulnerabilityComposer.reset();
+    tagRuleComposer.reset();
+    endpointComposer.reset();
+    assetGroupComposer.reset();
+    payloadComposer.reset();
+    injectorContractComposer.reset();
+    tagComposer.reset();
+    userComposer.reset();
+
+    stixSecurityCoverage =
+        loadJsonWithStixObjects("src/test/resources/stix-bundles/security-coverage.json");
+
+    stixSecurityCoverageTwoCoverages =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-two-coverage-objects.json");
+
+    stixSecurityCoverageNoDuration =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-no-duration.json");
+
+    stixSecurityCoverageNoPlatformAffinity =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-no-platform-affinity.json");
+
+    stixSecurityCoverageWithoutTtps =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-without-ttps.json");
+
+    stixSecurityCoverageWithoutVulns =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-without-vulns.json");
+
+    stixSecurityCoverageWithoutObjects =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-without-objects.json");
+
+    stixSecurityCoverageOnlyVulns =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-only-vulns.json");
+
+    stixSecurityCoverageWithDomainName =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-with-domain-name.json");
+
+    stixSecurityCoverageWithArtifact =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-with-artifact.json");
+
+    stixSecurityCoverageWithFailingArtifact =
+        loadJsonWithStixObjects(
+            "src/test/resources/stix-bundles/security-coverage-with-failing-artifact.json");
+
+    attackPatternComposer
+        .forAttackPattern(AttackPatternFixture.createAttackPatternsWithExternalId(T_1003))
+        .persist();
+
+    Asset hostname =
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpointOnlyWithHostname())
+            .persist()
+            .get();
+    Asset seenIp =
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpointOnlyWithSeenIP())
+            .persist()
+            .get();
+    Asset localIp =
+        endpointComposer
+            .forEndpoint(EndpointFixture.createEndpointOnlyWithLocalIP())
+            .persist()
+            .get();
+
+    assetGroupComposer
+        .forAssetGroup(AssetGroupFixture.createAssetGroupWithAssets("no assets", new ArrayList<>()))
+        .persist();
+
+    assetGroupComposer
+        .forAssetGroup(
+            AssetGroupFixture.createAssetGroupWithAssets(
+                "Complete", new ArrayList<>(Arrays.asList(hostname, seenIp, localIp))))
+        .persist();
+
+    injectorContractComposer
+        .forInjectorContract(
+            InjectorContractFixture.createInjectorContract(createContentWithFieldAsset()))
+        .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+        .withVulnerability(
+            vulnerabilityComposer.forVulnerability(
+                VulnerabilityFixture.createVulnerabilityInput("CVE-2025-56785")))
+        .persist();
+
+    injectorContractComposer
+        .forInjectorContract(
+            InjectorContractFixture.createInjectorContract(createContentWithFieldAssetGroup()))
+        .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+        .withVulnerability(
+            vulnerabilityComposer.forVulnerability(
+                VulnerabilityFixture.createVulnerabilityInput("CVE-2025-56786")))
+        .persist();
+
+    injectorContractComposer
+        .forInjectorContract(injectorContractFixture.getWellKnownSingleManualContract())
+        .persist();
+
+    entityManager.flush();
+    entityManager.clear();
+  }
+
+  @Nested
+  @DisplayName("Import STIX Bundles")
+  class ImportStixBundles {
+
+    @Test
+    @DisplayName(
+        "When Security Coverage SDO has no platforms affinity property, should force adding default platforms tag to scenario")
+    void
+        whenSecurityCoverageSDOHasNoPlatformsAffinityProperty_shouldForceAddingDefaultPlatformsTagToScenario()
+            throws Exception {
+      Scenario created =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageNoPlatformAffinity.asText(),
+              testUserHolder.get());
+
+      Tag customTagLinux = tagRepository.findByName(Tag.SECURITY_COVERAGE_LINUX_TAG_NAME).get();
+      Tag customTagWindows = tagRepository.findByName(Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME).get();
+      Tag customTagMacOS = tagRepository.findByName(Tag.SECURITY_COVERAGE_MACOS_TAG_NAME).get();
+
+      assertThat(created.getTags())
+          .containsExactlyInAnyOrder(customTagLinux, customTagWindows, customTagMacOS);
+    }
+
+    @Test
+    @DisplayName("Eligible asset groups are assigned by tag rule")
+    void eligibleAssetGroupsAreAssignedByTagRule() throws Exception {
+      domainComposer.forDomain(DomainFixture.getRandomDomain()).persist();
+      String label = "custom-label";
+      tagRuleComposer
+          .forTagRule(TagRuleFixture.createDefaultTagRule())
+          .withTag(
+              tagComposer.forTag(TagFixture.getTagWithText(Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME)))
+          .withAssetGroup(
+              assetGroupComposer
+                  .forAssetGroup(
+                      AssetGroupFixture.createDefaultAssetGroup("%s asset group".formatted(label)))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint())))
+          .persist();
+
+      AttackPatternComposer.Composer attackPatternWrapper =
+          attackPatternComposer.forAttackPattern(
+              AttackPatternFixture.createAttackPatternsWithExternalId(T_1531));
+      injectorContractComposer
+          .forInjectorContract(
+              InjectorContractFixture.createInjectorContractWithPlatforms(
+                  List.of(Endpoint.PLATFORM_TYPE.Windows).toArray(Endpoint.PLATFORM_TYPE[]::new)))
+          .withAttackPattern(attackPatternWrapper)
+          .withPayload(payloadComposer.forPayload(PayloadFixture.createDefaultCommand()))
+          .persist();
+
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverage, CommonProperties.LABELS.toString(), null, List.of(label), 0);
+
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+
+      entityManager.flush();
+      entityManager.clear();
+
+      Tag customTagLinux = tagRepository.findByName(Tag.SECURITY_COVERAGE_LINUX_TAG_NAME).get();
+      Tag customTagWindows = tagRepository.findByName(Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME).get();
+      Tag customTagMacOS = tagRepository.findByName(Tag.SECURITY_COVERAGE_MACOS_TAG_NAME).get();
+
+      assertThat(createdScenario.getTags())
+          .containsExactlyInAnyOrder(customTagLinux, customTagWindows, customTagMacOS);
+
+      List<Inject> injects =
+          createdScenario.getInjects().stream()
+              .filter(i -> i.getInjectorContract().get().getPayload() != null)
+              .toList();
+      assertThat(injects).hasSize(1);
+
+      Inject inject = injects.getFirst();
+      Set<AssetGroup> desiredAssetGroups =
+          assetGroupService.fetchAssetGroupsFromScenarioTagRules(createdScenario);
+      assertThat(inject.getAssetGroups())
+          .containsExactlyInAnyOrderElementsOf(desiredAssetGroups.stream().toList());
+    }
+
+    @Test
+    @DisplayName("Should throw when STIX bundle has no security coverage")
+    void shouldReturn200OKWhenNoSecurityCoverage() throws Exception {
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.TYPE.toString(),
+              "x-other-type",
+              emptyList(),
+              0);
+
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      updated.asText(),
+                      testUserHolder.get()))
+          .isInstanceOf(BundleValidationError.class)
+          .hasMessage("STIX bundle must contain exactly one security-coverage");
+    }
+
+    @Test
+    @DisplayName("Should throw when STIX bundle has multiple security coverages")
+    void shouldReturn200OKWhenMultipleSecurityCoverages() throws Exception {
+      // Simulate bundle with two identical security coverages
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      stixSecurityCoverageTwoCoverages.asText(),
+                      testUserHolder.get()))
+          .isInstanceOf(BundleValidationError.class)
+          .hasMessage("STIX bundle must contain exactly one security-coverage");
+    }
+
+    @Test
+    @DisplayName("Should throw when STIX JSON is malformed")
+    void shouldReturnBadRequestWhenStixJsonIsInvalid() throws Exception {
+      String invalidJson =
+          """
+            {
+              "not-a-valid-json":
+            }
+          """;
+
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      invalidJson,
+                      testUserHolder.get()))
+          .isInstanceOf(JsonParseException.class);
+    }
+
+    @Test
+    @DisplayName("Should throw when STIX bundle has invalid structure")
+    void shouldReturnBadRequestWhenStixStructureInvalid() throws Exception {
+      String structurallyInvalidStix =
+          """
+            {
+              "type": "bundle",
+              "id": "bundle--1234"
+            }
+          """;
+
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      structurallyInvalidStix,
+                      testUserHolder.get()))
+          .isInstanceOf(ParsingException.class)
+          .hasMessage("Invalid STIX: bundle does not contain attribute 'objects'.");
+    }
+
+    @Test
+    @DisplayName(
+        "Should create the scenario from stix bundle and not set recurrence end if not specified")
+    void shouldCreateScenarioNoEnd() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageNoDuration.asText(),
+              testUserHolder.get());
+
+      // -- ASSERT Scenario --
+      assertThat(createdScenario.getRecurrence()).isEqualTo("P1D");
+      assertThat(createdScenario.getRecurrenceEnd()).isNull();
+      assertThat(createdScenario.getTags().stream().map(Tag::getName).toList())
+          .containsExactlyInAnyOrder(
+              Tag.SECURITY_COVERAGE_LINUX_TAG_NAME,
+              Tag.SECURITY_COVERAGE_MACOS_TAG_NAME,
+              Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME);
+    }
+
+    @Test
+    @DisplayName("Should record the caller as scheduler of the scenario it schedules")
+    void given_scheduledCoverage_should_recordCallerAsScheduler() throws Exception {
+      // Arrange
+      String callerId = currentUser().getId();
+
+      // Act
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+
+      // Assert
+      assertThat(createdScenario.getScheduledBy()).extracting(User::getId).isEqualTo(callerId);
+    }
+
+    @Test
+    @DisplayName("Should keep the scheduler of a scenario already scheduled")
+    void given_alreadyScheduledScenario_should_keepItsScheduler() throws Exception {
+      // Arrange
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+      User scheduler = userComposer.forUser(UserFixture.getUser()).persist().get();
+      scenario.setScheduledBy(scheduler);
+      scenarioRepository.save(scenario);
+      JsonNode newerCoverage =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Act
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              newerCoverage.asText(),
+              testUserHolder.get());
+
+      // Assert
+      assertThat(updatedScenario.getScheduledBy())
+          .extracting(User::getId)
+          .isEqualTo(scheduler.getId());
+    }
+
+    @Test
+    @DisplayName("Should record the caller as scheduler of a scheduled scenario that has none")
+    void given_scheduledScenarioWithoutScheduler_should_recordCallerAsScheduler() throws Exception {
+      // Arrange
+      String callerId = currentUser().getId();
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+      scenario.setScheduledBy(null);
+      scenarioRepository.save(scenario);
+      JsonNode newerCoverage =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Act
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              newerCoverage.asText(),
+              testUserHolder.get());
+
+      // Assert
+      assertThat(updatedScenario.getRecurrence()).isNotNull();
+      assertThat(updatedScenario.getScheduledBy()).extracting(User::getId).isEqualTo(callerId);
+    }
+
+    @Test
+    @DisplayName("Should throw when security coverage is already saved")
+    void shouldReturn200OKEvenWhenSecurityCoverageIsAlreadySaved() throws Exception {
+      // arrange
+      stixService.processBundle(
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          stixSecurityCoverage.asText(),
+          testUserHolder.get());
+
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      stixSecurityCoverage.asText(),
+                      testUserHolder.get()))
+          .isInstanceOf(BundleValidationError.class)
+          .hasMessageContaining(
+              "Duplicate STIX bundle detected for externalId: security-coverage--");
+    }
+
+    @Test
+    @DisplayName("Should return 200 OK even when security coverage is Obsolete")
+    void shouldReturn200OKEvenWhenSecurityCoverageIsObsolete() throws Exception {
+      Instant reference = Instant.parse("2025-12-31T10:43:56Z");
+      JsonNode referenceInput =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              reference.toString(),
+              emptyList(),
+              0);
+
+      stixService.processBundle(
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          referenceInput.asText(),
+          testUserHolder.get());
+
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              reference.minus(30, ChronoUnit.DAYS).toString(),
+              emptyList(),
+              0);
+
+      // Push an old Stix
+      assertThatThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      updated.asText(),
+                      testUserHolder.get()))
+          .isInstanceOf(BundleValidationError.class)
+          .hasMessage(
+              "The STIX package is obsolete because a newer version has already been computed.");
+    }
+
+    @Test
+    @DisplayName("Should create the scenario from stix bundle")
+    void shouldCreateScenario() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+
+      // -- ASSERT Scenario --
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+      assertThat(createdScenario.getDescription())
+          .isEqualTo("Security coverage test plan for threat context XYZ.");
+      assertThat(createdScenario.getSecurityCoverage().getExternalId())
+          .isEqualTo("security-coverage--4c3b91e2-3b47-4f84-b2e6-d27e3f0581c1");
+      assertThat(createdScenario.getRecurrence()).asString().isEqualTo("P1D");
+      // recurrence duration is set to P30D
+      assertThat(createdScenario.getRecurrenceStart().getNano()).isEqualTo(0);
+      assertThat(createdScenario.getRecurrenceEnd())
+          .isEqualTo(createdScenario.getRecurrenceStart().plus(30, ChronoUnit.DAYS));
+      assertThat(createdScenario.getTags().stream().map(Tag::getName).toList())
+          .containsExactlyInAnyOrder(
+              Tag.SECURITY_COVERAGE_LINUX_TAG_NAME,
+              Tag.SECURITY_COVERAGE_MACOS_TAG_NAME,
+              Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME);
+
+      // -- ASSERT Security Coverage --
+      assertThat(createdScenario.getSecurityCoverage().getAttackPatternRefs()).hasSize(3);
+
+      StixRefToExternalRef stixRef1 =
+          new StixRefToExternalRef(
+              "attack-pattern--a24d97e6-401c-51fc-be24-8f797a35d1f1", List.of(T_1531));
+      StixRefToExternalRef stixRef2 =
+          new StixRefToExternalRef(
+              "attack-pattern--033921be-85df-5f05-8bc0-d3d9fc945db9", List.of(T_1003));
+      StixRefToExternalRef stixRef3 =
+          new StixRefToExternalRef(
+              "attack-pattern--c1fad538-bb66-4e3f-97f5-9a9a15fd34b1", List.of("Attack!"));
+
+      // -- Vulnerabilities --
+      assertThat(createdScenario.getSecurityCoverage().getVulnerabilitiesRefs()).hasSize(1);
+
+      StixRefToExternalRef stixRefVuln =
+          new StixRefToExternalRef(
+              "vulnerability--de1172d3-a3e8-51a8-9014-30e572f3b975", List.of(CVE_2023_48788));
+
+      assertTrue(
+          createdScenario
+              .getSecurityCoverage()
+              .getAttackPatternRefs()
+              .containsAll(List.of(stixRef1, stixRef2, stixRef3)));
+      assertThat(createdScenario.getSecurityCoverage().getVulnerabilitiesRefs())
+          .containsAll(List.of(stixRefVuln));
+      assertThat(createdScenario.getSecurityCoverage().getContent()).isNotBlank();
+      assertThat(createdScenario.getTypeAffinity()).isEqualTo("Endpoint");
+
+      // -- ASSERT Injects --
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(4);
+    }
+
+    @Test
+    @DisplayName("Should set type affinity null when absent from stix")
+    void shouldSetTypeAffinityNullWhenAbsentFromStix() throws Exception {
+      JsonNode updated = deleteStixObjectField(stixSecurityCoverage, STIX_TYPE_AFFINITY);
+
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+
+      assertThat(createdScenario.getTypeAffinity()).isNull();
+    }
+
+    @Test
+    @DisplayName("Should update type affinity when changed")
+    void shouldUpdateTypeAffinityWhenChanged() throws Exception {
+      // create once
+      stixService.processBundle(
+          TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          stixSecurityCoverage.asText(),
+          testUserHolder.get());
+
+      JsonNode updated =
+          updateStixObjectField(stixSecurityCoverage, STIX_TYPE_AFFINITY, "New value", null, 0);
+      updated =
+          updateStixObjectField(
+              updated,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // should update
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+
+      assertThat(createdScenario.getTypeAffinity()).isEqualTo("New value");
+    }
+
+    @Test
+    @DisplayName(
+        "Should create scenario with 1 injects with 3 assets when contract has no field asset group but asset")
+    void shouldCreateScenarioWithOneInjectWithThreeEndpointsWhenContractHasNotAssetGroupField()
+        throws Exception {
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageOnlyVulns, STIX_PLATFORMS_AFFINITY, null, List.of("windows"), 0);
+
+      tagRuleComposer
+          .forTagRule(TagRuleFixture.createDefaultTagRule())
+          .withTag(
+              tagComposer.forTag(TagFixture.getTagWithText(Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME)))
+          .withAssetGroup(
+              assetGroupComposer
+                  .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("windows asset group"))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint()))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint()))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint())))
+          .persist();
+
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(1);
+      Inject inject = injects.stream().findFirst().get();
+      assertThat(inject.getAssets()).hasSize(3);
+      assertThat(inject.getAssetGroups()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should create scenario with 1 injects with 1 asset group when contract has field asset group")
+    void shouldCreateScenarioWithOneInjectWithOneAssetGroupWhenContractHasAssetGroupField()
+        throws Exception {
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageOnlyVulns, STIX_PLATFORMS_AFFINITY, null, List.of("windows"), 0);
+
+      tagRuleComposer
+          .forTagRule(TagRuleFixture.createDefaultTagRule())
+          .withTag(
+              tagComposer.forTag(TagFixture.getTagWithText(Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME)))
+          .withAssetGroup(
+              assetGroupComposer
+                  .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("windows asset group"))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint()))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint()))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint())))
+          .persist();
+      updated =
+          updateStixObjectField(updated, StixConstants.STIX_NAME, "CVE-2025-56786", emptyList(), 1);
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(1);
+      Inject inject = injects.stream().findFirst().get();
+      assertThat(inject.getAssets()).isEmpty();
+      assertThat(inject.getAssetGroups()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName(
+        "Should create scenario with 1 inject for vulnerability when no asset group is present")
+    void shouldCreateScenarioWithOneInjectWhenNoAssetGroupsExist() throws Exception {
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageOnlyVulns,
+              CommonProperties.LABELS.toString(),
+              null,
+              List.of("no-asset-groups"),
+              0);
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(1);
+      Inject inject = injects.stream().findFirst().get();
+      assertThat(inject.getAssets()).isEmpty();
+      assertThat(inject.getAssetGroups()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should create scenario with 1 inject when platforms affinity are no defined")
+    void shouldCreateScenarioWithOneInjectWhenPlatformsAffinityAreNotDefined() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageOnlyVulns.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(1);
+      Inject inject = injects.stream().findFirst().get();
+      assertThat(inject.getAssets()).isEmpty();
+      assertThat(inject.getAssetGroups()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should update scenario from same security coverage and keep same number inject when updated stix has the same attacks")
+    void shouldUpdateScenarioAndKeepSameNumberInjectsWhenUpdatedStixHasSameAttacks()
+        throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(4);
+
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Push same stix in order to check the number of created injects
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(updatedScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+      // ASSERT injects for updated stix
+      injects = injectRepository.findByScenarioId(updatedScenario.getId());
+      assertThat(injects).hasSize(4);
+    }
+
+    @Test
+    @DisplayName(
+        "Should update scenario from same security coverage but deleting injects when attack-objects are not defined in stix")
+    void shouldUpdateScenarioAndDeleteInjectWhenStixNotContainsAttacks() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(4);
+
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageWithoutTtps,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Push stix without object type attack-pattern
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(updatedScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ -- UPDATED");
+
+      // ASSERT injects for updated stix
+      injects = injectRepository.findByScenarioId(updatedScenario.getId());
+      assertThat(injects).hasSize(1); // After update with only one object type vulnerability
+      Inject inject = injects.stream().findFirst().get();
+      assertTrue(inject.getTitle().contains("[CVE-2023-48788]"));
+      assertTrue(
+          inject
+              .getDescription()
+              .contains(
+                  "This placeholder is disabled because the Vulnerability CVE-2023-48788 is"
+                      + " currently not covered: no affected product or version range is stored"
+                      + " for it (the NVD collector sends them)."));
+    }
+
+    @Test
+    @DisplayName(
+        "Should update scenario from same security coverage but deleting injects when vulnerabilities are not defined in stix")
+    void shouldUpdateScenarioAndDeleteInjectWhenStixNotContainsVulnerabilities() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(4);
+
+      entityManager.flush();
+      entityManager.clear();
+
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageWithoutVulns,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Push stix without object type attack-pattern
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(updatedScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ -- UPDATED");
+
+      // ASSERT injects for updated stix
+      injects = injectRepository.findByScenarioId(updatedScenario.getId());
+      assertThat(injects).hasSize(1); // After update with only one object type vulnerability
+      Inject inject = injects.stream().findFirst().get();
+      assertTrue(inject.getTitle().contains("[T1003]"));
+      assertTrue(
+          inject
+              .getDescription()
+              .contains(
+                  "This placeholder is disabled because the Attack Pattern T1003 is currently not covered. "
+                      + "Please create the payloads for platform [any platform] and architecture [any architecture]."));
+    }
+
+    @Test
+    @DisplayName(
+        "Should update scenario from same security coverage but deleting injects when none objects are not defined in stix")
+    void shouldUpdateScenarioAndDeleteInjectWhenStixNotContainsOtherObjects() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(4);
+
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageWithoutObjects,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Push stix without object type attack-pattern
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(updatedScenario.getName())
+          .isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ -- UPDATED");
+
+      // ASSERT injects for updated stix
+      injects = injectRepository.findByScenarioId(updatedScenario.getId());
+      assertThat(injects).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should not update existing injects when some target is removed")
+    void shouldNotUpdateInjectsWhenSomeTargetIsRemoved() throws Exception {
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageOnlyVulns, STIX_PLATFORMS_AFFINITY, null, List.of("windows"), 0);
+
+      tagRuleComposer
+          .forTagRule(TagRuleFixture.createDefaultTagRule())
+          .withTag(
+              tagComposer.forTag(TagFixture.getTagWithText(Tag.SECURITY_COVERAGE_WINDOWS_TAG_NAME)))
+          .withAssetGroup(
+              assetGroupComposer
+                  .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("windows asset group"))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint()))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint()))
+                  .withAsset(endpointComposer.forEndpoint(EndpointFixture.createEndpoint())))
+          .persist();
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(scenario.getName()).isEqualTo("Security Coverage Q3 2025 - Threat Report XYZ");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(scenario.getId());
+      assertThat(injects).hasSize(1);
+      assertThat(injects.stream().findFirst().get().getAssets()).hasSize(3);
+
+      updated =
+          updateStixObjectField(
+              updated, CommonProperties.LABELS.toString(), null, List.of("empty-asset-groups"), 0);
+      updated =
+          updateStixObjectField(
+              updated,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      injects = injectRepository.findByScenarioId(scenario.getId());
+      assertThat(injects).hasSize(1);
+      assertThat(injects.stream().findFirst().get().getAssets()).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("Should normalise tag names from platform affinity")
+    void shouldNormaliseTagNamesFromPlatformAffinity() throws Exception {
+      String platformName = "Platform Name";
+      // create a tag for the security coverage
+      tagComposer
+          .forTag(TagFixture.getTagWithText("security coverage: %s".formatted(platformName)))
+          .persist();
+
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageOnlyVulns,
+              STIX_PLATFORMS_AFFINITY,
+              null,
+              List.of(platformName),
+              0);
+
+      assertThatNoException()
+          .isThrownBy(
+              () ->
+                  stixService.processBundle(
+                      TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                      updated.asText(),
+                      testUserHolder.get()));
+    }
+
+    @Test
+    @DisplayName("Should not update existing injects when more targets are added")
+    void shouldNotUpdateInjectsWhenTargetsAreAdded() throws Exception {
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverageOnlyVulns,
+              CommonProperties.LABELS.toString(),
+              null,
+              List.of("empty-asset-groups"),
+              0);
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      Set<Inject> injects = injectRepository.findByScenarioId(scenario.getId());
+      assertThat(injects).hasSize(1);
+
+      Inject inject = injects.stream().findFirst().get();
+      assertThat(inject.getAssets()).isEmpty();
+
+      updated =
+          updateStixObjectField(
+              updated, CommonProperties.LABELS.toString(), null, List.of("coverage"), 0);
+      updated =
+          updateStixObjectField(
+              updated,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      injects = injectRepository.findByScenarioId(scenario.getId());
+      assertThat(injects).hasSize(1);
+      assertThat(
+              injects.stream()
+                  .filter(updatedInject -> updatedInject.getId().equals(inject.getId()))
+                  .flatMap(i -> i.getAssets().stream())
+                  .toList())
+          .isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should update security coverage stix modified")
+    void shouldUpdateSecurityCoverageStixModified() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getSecurityCoverage().getStixModified())
+          .isEqualTo("2025-12-31T14:00:00Z");
+
+      String modifiedDateForTesting = Instant.now().toString();
+      JsonNode updated =
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              modifiedDateForTesting,
+              emptyList(),
+              0);
+      Scenario updatedScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), updated.asText(), testUserHolder.get());
+      assertThat(updatedScenario.getSecurityCoverage().getStixModified())
+          .isEqualTo(modifiedDateForTesting);
+    }
+
+    @Test
+    @DisplayName("Should not remove security coverage even if scenario is deleted")
+    void shouldExistSecurityCoverage() throws Exception {
+      Scenario scenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+      String securityCoverageId = scenario.getSecurityCoverage().getId();
+      scenarioRepository.deleteById(scenario.getId());
+      assertThat(
+              securityCoverageRepository.findAllByExternalIdAndTenantId(
+                  securityCoverageId, scenario.getTenant().getId()))
+          .isNotNull();
+    }
+
+    @Test
+    @DisplayName("Should not duplicate security coverage reference when scenario is duplicated")
+    @WithMockUser(withCapabilities = {Capability.MANAGE_STIX_BUNDLE, Capability.MANAGE_ASSESSMENT})
+    void shouldNotDuplicatedReferenceSecurityCoverage() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverage.asText(),
+              testUserHolder.get());
+
+      Scenario duplicatedScenario =
+          scenarioService.duplicateScenario(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), createdScenario.getId());
+      assertThat(duplicatedScenario.getSecurityCoverage()).isNull();
+    }
+
+    @Test
+    @DisplayName("Should create scenario with domain resolution injects")
+    void shouldCreateScenarioWithDomainNameResolutionInjects() throws Exception {
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageWithDomainName.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getName()).isEqualTo("test domain name");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(7);
+      assertThat(injects)
+          .anyMatch(
+              inject ->
+                  inject.getPayload().isPresent()
+                      && inject.getPayload().get() instanceof DnsResolution);
+    }
+
+    @Test
+    @DisplayName("Should create scenario with drop file injects")
+    void shouldCreateScenarioWithDropFileInjects() throws Exception {
+      // PREPARE
+      byte[] fileContent =
+          getClass().getResourceAsStream("/stix-bundles/artifact-file-test.txt").readAllBytes();
+
+      mockServer
+          .when(
+              request()
+                  .withMethod("GET")
+                  .withPath(
+                      "/%2Fstorage%2Fget%2Fimport%2FArtifact%2Fc0cbb7ff-5a68-47cb-8db6-3da247d8d6cf%2Fartifact-file-test.txt")
+                  .withHeader("Authorization", "Bearer .*"))
+          .respond(response().withStatusCode(200).withBody(fileContent));
+
+      // EXECUTE
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageWithArtifact.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getName()).isEqualTo("test artifacts");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(1);
+      assertThat(injects)
+          .anyMatch(
+              inject ->
+                  inject.getPayload().isPresent()
+                      && inject.getPayload().get() instanceof FileDrop
+                      && "artifact-file-test.txt"
+                          .equals(
+                              ((FileDrop) inject.getPayload().get()).getFileDropFile().getName()));
+      Document fileDropDocument =
+          ((FileDrop) injects.iterator().next().getPayload().orElseThrow()).getFileDropFile();
+      assertThat(documentRepository.findById(fileDropDocument.getId()).orElseThrow().getScenarios())
+          .extracting(Scenario::getId)
+          .contains(createdScenario.getId());
+    }
+
+    @Test
+    @DisplayName("Should create scenario with placeholder drop file injects")
+    void shouldCreateScenarioWithPlaceholderDropFileInjects() throws Exception {
+      // PREPARE
+      mockServer
+          .when(
+              request()
+                  .withMethod("GET")
+                  .withPath(
+                      "/%2Fstorage%2Fget%2Fimport%2FArtifact%2Fc0cbb7ff-5a68-47cb-8db6-3da247d8d6cf%2Fartifact-file-test2.txt")
+                  .withHeader("Authorization", "Bearer .*"))
+          .respond(response().withStatusCode(404));
+
+      // EXECUTE
+      Scenario createdScenario =
+          stixService.processBundle(
+              TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+              stixSecurityCoverageWithFailingArtifact.asText(),
+              testUserHolder.get());
+      assertThat(createdScenario.getName()).isEqualTo("test failing artifacts");
+
+      Set<Inject> injects = injectRepository.findByScenarioId(createdScenario.getId());
+      assertThat(injects).hasSize(1);
+      assertEquals(injects.iterator().next().getTitle(), "[artifact-file-test2.txt] Placeholder");
+    }
+  }
+
+  private JsonNode loadJsonWithStixObjects(String filePath) throws IOException {
+    String rawJson = IOUtils.toString(new FileInputStream(filePath), StandardCharsets.UTF_8);
+    JsonNode rootNode = mapper.readTree(rawJson);
+
+    JsonNode eventNode = rootNode.get("event");
+    if (eventNode != null && eventNode.has("stix_objects")) {
+      JsonNode stixObjectsNode = eventNode.get("stix_objects");
+
+      if (!stixObjectsNode.isTextual()) {
+        ((ObjectNode) eventNode).put("stix_objects", mapper.writeValueAsString(stixObjectsNode));
+      }
+    }
+
+    return rootNode.get("event").get("stix_objects");
+  }
+
+  private JsonNode deleteStixObjectField(JsonNode rootNode, String fieldName)
+      throws JsonProcessingException {
+    ObjectNode stixNode = (ObjectNode) mapper.readTree(rootNode.asText());
+    JsonNode objectsNode = stixNode.path("objects");
+    if (!objectsNode.isArray() || objectsNode.isEmpty()) {
+      return rootNode;
+    }
+
+    ObjectNode objectNode = (ObjectNode) objectsNode.get(0);
+
+    objectNode.remove(fieldName);
+
+    return mapper.valueToTree(stixNode.toString());
+  }
+
+  private JsonNode updateStixObjectField(
+      JsonNode rootNode, String fieldName, String newValue, List<String> newValues, int index)
+      throws JsonProcessingException {
+    ObjectNode stixNode = (ObjectNode) mapper.readTree(rootNode.asText());
+
+    JsonNode objectsNode = stixNode.path("objects");
+    if (!objectsNode.isArray() || objectsNode.isEmpty()) {
+      return rootNode;
+    }
+
+    ObjectNode objectNode = (ObjectNode) objectsNode.get(index);
+
+    if (newValues != null && !newValues.isEmpty()) {
+      ArrayNode arrayNode = mapper.createArrayNode();
+      newValues.forEach(arrayNode::add);
+      objectNode.set(fieldName, arrayNode);
+    } else if (newValue != null) {
+      objectNode.put(fieldName, newValue);
+    }
+
+    return mapper.valueToTree(stixNode.toString());
+  }
+}

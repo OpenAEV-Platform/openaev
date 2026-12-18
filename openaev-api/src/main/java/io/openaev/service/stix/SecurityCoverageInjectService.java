@@ -25,6 +25,7 @@ import io.openaev.service.AssetGroupService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.SecurityCoverageUtils;
+import jakarta.persistence.EntityManager;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -64,6 +65,7 @@ public class SecurityCoverageInjectService {
   private final SecurityCoverageUtils securityCoverageUtils;
   private final ScenarioService scenarioService;
   private final ApplicationEventPublisher eventPublisher;
+  private final EntityManager entityManager;
 
   /**
    * The scenario inject rebuild deletes are native queries: no JPA lifecycle event fires, so the
@@ -474,7 +476,7 @@ public class SecurityCoverageInjectService {
             .peek(inject -> InjectUtils.attachToScenario(inject, scenario))
             .toList();
     injectService.saveAll(placeholdersInject);
-
+    entityManager.refresh(scenario);
     // 4. Fetch covered vulnerabilities and endpoints
     Map<Vulnerability, Set<Inject>> currentlyCoveredCveInjectsMap =
         buildCoveredCveInjectsMap(scenario.getInjects());
