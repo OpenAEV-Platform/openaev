@@ -86,7 +86,7 @@ const theme = createTheme();
 
 const renderActionTabs = () => render(
   <ThemeProvider theme={theme}>
-    <ActionTabs workflowId="workflow-1" injectorContractId="contract-1" configuration={<div data-testid="config">Configuration form</div>} />
+    <ActionTabs workflowId="workflow-1" injectorContractId="contract-1" configuration={<div data-testid="config" />} />
   </ThemeProvider>,
 );
 
@@ -139,7 +139,9 @@ describe('ActionTabs', () => {
   it('shows no overview while the details are still loading, then shows it once they arrive', async () => {
     // Arrange
     let resolveDetails: (value: WorkflowActionDetailsOutput) => void = () => {};
-    mocks.fetchDetails.mockImplementation(() => new Promise((resolve) => { resolveDetails = resolve; }));
+    mocks.fetchDetails.mockImplementation(() => new Promise((resolve) => {
+      resolveDetails = resolve;
+    }));
     renderActionTabs();
 
     // Act
