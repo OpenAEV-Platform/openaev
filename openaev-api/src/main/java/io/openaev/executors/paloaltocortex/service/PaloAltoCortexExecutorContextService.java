@@ -34,16 +34,18 @@ public class PaloAltoCortexExecutorContextService
 
   @Override
   protected PaloAltoCortexAction newAction(
-      Injector injector, Inject inject, Agent agent, String token) {
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
     Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
     PaloAltoCortexAction action = new PaloAltoCortexAction();
     action.setAgentExternalReference(agent.getExternalReference());
     if (platform == Endpoint.PLATFORM_TYPE.Windows) {
       action.setScriptId(this.config.getWindowsScriptUid());
-      action.setCommandWindows(getWindowsCommand(injector, inject, agent, token));
+      action.setCommandWindows(
+          getWindowsCommand(injector, inject, agent, token, injectAuthorisation));
     } else {
       action.setScriptId(this.config.getUnixScriptUid());
-      action.setCommandUnix(getUnixCommand(injector, inject, agent, platform, token));
+      action.setCommandUnix(
+          getUnixCommand(injector, inject, agent, platform, token, injectAuthorisation));
     }
     return action;
   }
@@ -82,7 +84,7 @@ public class PaloAltoCortexExecutorContextService
   // -- COMMAND --
 
   private PaloAltoCortexCommandList getWindowsCommand(
-      Injector injector, Inject inject, Agent agent, String token) {
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
     String implantLocation =
         "$location="
             + ExecutorHelper.IMPLANT_LOCATION_WINDOWS
@@ -111,6 +113,7 @@ public class PaloAltoCortexExecutorContextService
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
@@ -132,7 +135,8 @@ public class PaloAltoCortexExecutorContextService
       Inject inject,
       Agent agent,
       Endpoint.PLATFORM_TYPE platform,
-      String token) {
+      String token,
+      String injectAuthorisation) {
     String implantLocation =
         "location="
             + ExecutorHelper.IMPLANT_LOCATION_UNIX
@@ -151,6 +155,7 @@ public class PaloAltoCortexExecutorContextService
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),

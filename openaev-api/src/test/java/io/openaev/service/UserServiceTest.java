@@ -69,6 +69,9 @@ class UserServiceTest extends IntegrationTest {
   @Autowired private TestUserHolder testUserHolder;
   @PersistenceContext private EntityManager entityManager;
 
+  // Not a platform administrator, as none of the users these tests update.
+  private final User operator = getUser();
+
   // -- CREATE --
 
   @Test
@@ -206,6 +209,7 @@ class UserServiceTest extends IntegrationTest {
 
     // -- ACT --
     userService.updateUser(
+        operator,
         persisted.getId(),
         getUserInputWithTenants(
             "auto-assign-update@test.invalid",
@@ -248,7 +252,7 @@ class UserServiceTest extends IntegrationTest {
 
     // -- ACT --
     // A later update from the platform screen keeps the very same tenants attached.
-    userService.updateUser(created.getId(), input);
+    userService.updateUser(operator, created.getId(), input);
 
     // -- ASSERT --
     entityManager.flush();
@@ -280,7 +284,7 @@ class UserServiceTest extends IntegrationTest {
 
     // -- ACT --
     // Updating the user without changing his tenants must not trigger any auto-assignment.
-    userService.updateUser(created.getId(), input);
+    userService.updateUser(operator, created.getId(), input);
 
     // -- ASSERT --
     entityManager.flush();
@@ -315,6 +319,7 @@ class UserServiceTest extends IntegrationTest {
     // -- ACT --
     // The platform screen drops one of the two tenants.
     userService.updateUser(
+        operator,
         created.getId(),
         getUserInputWithTenants(
             "detach-tenant@test.invalid",
@@ -400,6 +405,7 @@ class UserServiceTest extends IntegrationTest {
     // -- ACT --
     // The platform screen drops one of the two tenants.
     userService.updateUser(
+        operator,
         created.getId(),
         getUserInputWithTenants(
             "teams-detach@test.invalid", "Teams", "Detach", "secureP@ss1", List.of(kept.getId())));
@@ -470,7 +476,7 @@ class UserServiceTest extends IntegrationTest {
     // -- ACT --
     UserInput input =
         getUserInputWithPgpKey("updated@test.invalid", "Updated", "Lastname", "pgp-key-123");
-    User updated = userService.updateUser(persisted.getId(), input);
+    User updated = userService.updateUser(operator, persisted.getId(), input);
 
     // -- ASSERT --
     assertThat(updated.getEmail()).isEqualTo("update@test.invalid");

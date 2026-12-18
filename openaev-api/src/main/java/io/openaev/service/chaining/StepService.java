@@ -1446,6 +1446,11 @@ public class StepService {
     return stepRepository.findTemplateStepsByInjectorContractIds(List.of(contractId), tenantId);
   }
 
+  /** The step templates of the tenant whose inject content still holds a plaintext cloud secret. */
+  public List<Step> findTemplateStepsWithLegacyCloudSecrets(String tenantId) {
+    return stepRepository.findTemplateStepsWithLegacyCloudSecrets(tenantId);
+  }
+
   /** Points a step template at another injector contract, with a fresh copy of it in its data. */
   @Transactional(rollbackFor = Exception.class)
   public Step updateStepTemplateInjectorContract(Step stepTemplate, InjectorContract contract) {

@@ -1,5 +1,6 @@
 package io.openaev.service.account;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -36,6 +37,31 @@ class PrivilegeEscalationValidatorTest {
     User user = new User();
     user.setGroups(List.of(group));
     return user;
+  }
+
+  private static Role roleWithId(String id) {
+    Role role = new Role();
+    role.setId(id);
+    return role;
+  }
+
+  @Nested
+  @DisplayName("addedOrRemoved")
+  class AddedOrRemoved {
+
+    @Test
+    @DisplayName("given_rolesListedTwice_should_returnEachAddedAndRemovedRoleOnce")
+    void given_rolesListedTwice_should_returnEachAddedAndRemovedRoleOnce() {
+      // Arrange
+      List<Role> before = List.of(roleWithId("kept"), roleWithId("removed"), roleWithId("removed"));
+      List<Role> after = List.of(roleWithId("added"), roleWithId("kept"), roleWithId("added"));
+
+      // Act
+      Set<Role> changed = PrivilegeEscalationValidator.addedOrRemoved(before, after);
+
+      // Assert
+      assertThat(changed).extracting(Role::getId).containsExactlyInAnyOrder("added", "removed");
+    }
   }
 
   @Nested

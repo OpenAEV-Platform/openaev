@@ -1,5 +1,6 @@
 package io.openaev.config;
 
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -11,8 +12,10 @@ import io.openaev.database.repository.SpringSessionRepository.ExpiredSession;
 import io.openaev.service.LogService;
 import io.openaev.service.SessionService;
 import io.openaev.service.settings.SettingService;
+import jakarta.servlet.http.HttpSession;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectOutputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.MapSession;
 import org.springframework.session.Session;
@@ -43,8 +47,12 @@ class SessionManagerTest {
 
   @BeforeEach
   void setUp() {
-    sessionManager =
-        new SessionManager(sessionRepository, logService, settingService, sessionServiceProvider);
+    sessionManager = sessionManagerWith(Duration.ZERO);
+  }
+
+  private SessionManager sessionManagerWith(Duration maxLifetime) {
+    return new SessionManager(
+        sessionRepository, logService, settingService, sessionServiceProvider, maxLifetime);
   }
 
   /** An expired row, as the repository projects it; the record components are the getters. */
@@ -143,6 +151,56 @@ class SessionManagerTest {
               eq("inactivity_timeout"),
               eq(null),
               eq(null));
+    }
+  }
+
+  @Nested
+  @DisplayName("maximum lifetime")
+  class MaximumLifetime {
+
+    @Test
+    @DisplayName("given_noMaximumLifetime_should_notEndTheSessionOfTheRequest")
+    void given_noMaximumLifetime_should_notEndTheSessionOfTheRequest() {
+      // Arrange
+      HttpSession httpSession = mock(HttpSession.class);
+      MockHttpServletRequest request = new MockHttpServletRequest();
+      request.setSession(httpSession);
+
+      // Act
+      sessionManager.expireIfOverAge(request);
+
+      // Assert
+      verifyNoInteractions(httpSession);
+    }
+
+    @Test
+    @DisplayName("given_noMaximumLifetime_should_runOnlyTheExpiryQueriesInTheCleanup")
+    void given_noMaximumLifetime_should_runOnlyTheExpiryQueriesInTheCleanup() {
+      // Arrange
+      when(sessionServiceProvider.getObject()).thenReturn(sessionService);
+
+      // Act
+      sessionManager.cleanUpExpiredSessions();
+
+      // Assert
+      verify(sessionService)
+          .findExpiredSessions(eq(SessionManager.AUTH_SESSION_CONTEXT), anyLong());
+      verify(sessionService).deleteExpiredSessions(anyLong());
+      verify(sessionService, never()).findOverAgeSessions(any(), anyLong());
+      verify(sessionService, never()).deleteOverAgeSessions(anyLong());
+    }
+
+    @Test
+    @DisplayName("given_negativeMaximumLifetime_should_refuseTheStartup")
+    void given_negativeMaximumLifetime_should_refuseTheStartup() {
+      // Arrange
+      Duration negative = Duration.ofHours(-1);
+
+      // Act
+      Throwable thrown = catchThrowable(() -> sessionManagerWith(negative));
+
+      // Assert
+      assertInstanceOf(IllegalStateException.class, thrown);
     }
   }
 

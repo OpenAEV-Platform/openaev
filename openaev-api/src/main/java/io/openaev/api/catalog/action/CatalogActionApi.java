@@ -4,13 +4,11 @@ import static io.openaev.api.catalog.CatalogRoutes.TENANT_CATALOG_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.catalog.action.dto.AvailableActionOutput;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.catalog.action.AvailableActionService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,7 +23,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** The catalogue actions a tenant does not have yet. */
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class CatalogActionApi {
 

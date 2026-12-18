@@ -1066,7 +1066,6 @@ class TenantActiveTableAccessArchTest {
               io.openaev.rest.asset_group.AssetGroupApi.class,
               io.openaev.rest.document.DocumentApi.class,
               io.openaev.rest.challenge.ChallengeApi.class,
-              io.openaev.rest.asset.ai_targets.AiTargetApi.class,
               io.openaev.rest.asset.security_platforms.SecurityPlatformApi.class,
               // Services behind the entrypoints above and import/export paths using explicit
               // tenant-scoped tag lookups:
@@ -1076,6 +1075,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.service.scenario.ScenarioService.class,
               io.openaev.rest.user.PlayerService.class,
               io.openaev.service.EndpointService.class,
+              io.openaev.service.asset.AiTargetService.class,
               // Bulk asset update: resolves the tags to add with findAllByIdInTenant(ids, tenantId)
               // in the caller's write tenant.
               io.openaev.service.AssetService.class,
@@ -4893,13 +4893,15 @@ class TenantActiveTableAccessArchTest {
               AgentUtils.class,
               // The reader's status of one inject, from the traces of a status the inject and
               // execution-log endpoints loaded in their TxCtx-carrying scoped transaction:
-              io.openaev.service.InjectVisibleStatusService.class,
-              // isTestProven / untestedReason read the traces of the inject of a vulnerability
-              // leaf to tell a tested leaf from an untested one. Reached from expireLeaves, run
-              // by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
-              // for the tenant being expired, and from the execution callback of that inject
-              // (InjectExecutionService), which already loaded its status:
-              io.openaev.service.expectation.VulnerabilityBehavior.class)
+              io.openaev.service.InjectVisibleStatusService.class)
+          // TargetExecutionProof (package-private, named by its fully qualified name) reads the
+          // traces of the inject of a technical leaf (vulnerability, detection, prevention) to
+          // tell a target the payload ran on from one it never ran on. Reached from expireLeaves,
+          // run by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
+          // for the tenant being expired, and from the execution callback of that inject
+          // (InjectExecutionService), which already loaded its status:
+          .and()
+          .doNotHaveFullyQualifiedName("io.openaev.service.expectation.TargetExecutionProof")
           .should(callOrReferenceMethod(InjectStatus.class, "getTraces"))
           .because(
               "execution_traces is reached through InjectStatus's EAGER traces association WITHOUT"

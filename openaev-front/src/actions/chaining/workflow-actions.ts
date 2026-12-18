@@ -1,7 +1,13 @@
 import type { Dispatch } from 'redux';
 
 import { getReferential, putReferential, simpleCall, simplePostCall } from '../../utils/Action';
-import type { ScopeAssetOutput, ScopeTeamOutput, WorkflowConfigurationInput } from '../../utils/api-types';
+import type {
+  Document,
+  ScopeAssetOutput,
+  ScopeTeamOutput,
+  WorkflowActionDetailsOutput,
+  WorkflowConfigurationInput,
+} from '../../utils/api-types';
 import { arrayOfAssetGroups } from '../asset_groups/assetgroup-schema';
 import { arrayOfEndpoints } from '../assets/asset-schema';
 import workflowConfigurationSchema from './workflow-schema';
@@ -58,4 +64,14 @@ export const findWorkflowScopeAssetGroups = (workflowId: string, assetGroupIds: 
 // parent simulation or scenario without the threat arsenal capabilities.
 export const directFetchWorkflowInjectorContract = (workflowId: string, injectorContractId: string) => {
   return simpleCall(`${WORKFLOW_URI}/${workflowId}/injector_contracts/${injectorContractId}`);
+};
+
+// What the action of a step runs (payload, arguments, cleanup) and the files its payload uses,
+// read through the workflow for the same reason as the contract above.
+export const fetchWorkflowActionDetails = (workflowId: string, injectorContractId: string): Promise<WorkflowActionDetailsOutput> => {
+  return simpleCall(`${WORKFLOW_URI}/${workflowId}/injector_contracts/${injectorContractId}/details`).then(response => response.data);
+};
+
+export const fetchWorkflowActionPayloadDocuments = (workflowId: string, injectorContractId: string): Promise<Document[]> => {
+  return simpleCall(`${WORKFLOW_URI}/${workflowId}/injector_contracts/${injectorContractId}/payload/documents`).then(response => response.data);
 };

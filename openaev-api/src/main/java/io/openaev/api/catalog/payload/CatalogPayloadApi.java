@@ -4,7 +4,6 @@ import static io.openaev.api.catalog.CatalogRoutes.TENANT_CATALOG_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.catalog.CatalogItemMapper;
 import io.openaev.api.catalog.dto.payload.CatalogPayloadOutput;
 import io.openaev.context.TxCtx;
@@ -12,7 +11,6 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.catalog.CatalogPayload;
 import io.openaev.rest.payload.form.PayloadUpsertInput;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.catalog.CatalogListService;
 import io.openaev.service.catalog.payload.CatalogPayloadInstaller;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,7 +24,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** The released versions of a catalogue payload, and their content. */
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class CatalogPayloadApi {
 

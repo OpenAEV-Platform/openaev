@@ -270,6 +270,7 @@ public class AttackPathDeltaService {
       AttackPathNodeDTO node = nodesById.get(AttackPathIds.endpointNode(endpointKey));
       if (node != null) {
         node.setFindingCounts(countsByEndpoint.getOrDefault(endpointKey, Map.of()));
+        AttackPathGraphService.applyChokepointScore(node);
       }
     }
 

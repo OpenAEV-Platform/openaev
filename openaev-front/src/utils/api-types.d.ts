@@ -303,6 +303,8 @@ export interface AiResult {
 
 export interface AiTargetInput {
   ai_target_configuration?: Record<string, any>;
+  /** API token credential used to reach the target */
+  ai_target_credential?: string | null;
   ai_target_endpoint?: string | null;
   ai_target_modality?: "TEXT" | "VISION" | "AUDIO" | "MULTIMODAL";
   ai_target_model?: string | null;
@@ -319,7 +321,6 @@ export interface AiTargetInput {
     | "AGENT_HTTP"
     | "XTM_ONE";
   ai_target_system_prompt?: string | null;
-  ai_target_token?: string | null;
   asset_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   asset_description?: string;
   asset_external_reference?: string;
@@ -378,6 +379,10 @@ export interface AiTargetTarget {
     | "UNKNOWN"
     | "SUCCESS";
 }
+
+export type ApiToken = Value & {
+  api_token?: string;
+};
 
 /** Installed arsenal + delivery substrate for custom actions */
 export interface ArsenalInventory {
@@ -458,6 +463,7 @@ export interface ArticleUpdateInput {
 
 export interface Asset {
   ai_target_configuration?: Record<string, any>;
+  ai_target_credential?: string;
   ai_target_endpoint?: string;
   ai_target_modality?: "TEXT" | "VISION" | "AUDIO" | "MULTIMODAL";
   ai_target_model?: string;
@@ -474,7 +480,6 @@ export interface Asset {
     | "AGENT_HTTP"
     | "XTM_ONE";
   ai_target_system_prompt?: string;
-  ai_target_token?: string;
   asset_category?:
     | "HOST"
     | "CONTAINER_WORKLOAD"
@@ -1350,6 +1355,10 @@ export interface AttackPathNodeDTO {
   arguments?: any[];
   assetNodeId?: string;
   attackPatterns?: AttackPathAttackPatternDTO[];
+  /** @format int64 */
+  chokepointScore?: number;
+  /** @format int32 */
+  chokepointWeight?: number;
   command?: string;
   consumedFindingKeys?: ConsumedFindingKeyDTO[];
   contractName?: string;
@@ -3713,8 +3722,14 @@ export interface CredentialContractOutput {
     | "AZURE_SERVICE_PRINCIPAL"
     | "AZURE_MANAGED_IDENTITY"
     | "GCP_SERVICE_ACCOUNT"
-    | "GCP_OAUTH2";
-  credential_type: "IDENTITY" | "CLOUD_AWS" | "CLOUD_AZURE" | "CLOUD_GCP";
+    | "GCP_OAUTH2"
+    | "API_TOKEN";
+  credential_type:
+    | "IDENTITY"
+    | "CLOUD_AWS"
+    | "CLOUD_AZURE"
+    | "CLOUD_GCP"
+    | "API";
   fields?: CredentialContractField[];
 }
 
@@ -3735,7 +3750,8 @@ export interface CredentialFullOutput {
     | "AZURE_SERVICE_PRINCIPAL"
     | "AZURE_MANAGED_IDENTITY"
     | "GCP_SERVICE_ACCOUNT"
-    | "GCP_OAUTH2";
+    | "GCP_OAUTH2"
+    | "API_TOKEN";
   /** AWS access key ID */
   credential_aws_access_key_id?: string;
   /** AWS account id */
@@ -3867,7 +3883,12 @@ export interface CredentialFullOutput {
    */
   credential_tags_ids?: string[];
   /** Credential type */
-  credential_type: "IDENTITY" | "CLOUD_AWS" | "CLOUD_AZURE" | "CLOUD_GCP";
+  credential_type:
+    | "IDENTITY"
+    | "CLOUD_AWS"
+    | "CLOUD_AZURE"
+    | "CLOUD_GCP"
+    | "API";
   /** Secret username */
   credential_username?: string;
 }
@@ -3943,6 +3964,7 @@ export interface CredentialInput {
   azure_scope?: string;
   azure_subscription_id?: string;
   azure_tenant_id?: string;
+  credential_api_token?: string;
   credential_auth_method:
     | "USERNAME_PASSWORD"
     | "HASH"
@@ -3951,7 +3973,8 @@ export interface CredentialInput {
     | "AZURE_SERVICE_PRINCIPAL"
     | "AZURE_MANAGED_IDENTITY"
     | "GCP_SERVICE_ACCOUNT"
-    | "GCP_OAUTH2";
+    | "GCP_OAUTH2"
+    | "API_TOKEN";
   credential_description?: string;
   credential_hash?: string;
   credential_hash_algorithm?: "SHA" | "NTLM";
@@ -3959,7 +3982,12 @@ export interface CredentialInput {
   credential_name: string;
   credential_password?: string;
   credential_tags?: string[];
-  credential_type: "IDENTITY" | "CLOUD_AWS" | "CLOUD_AZURE" | "CLOUD_GCP";
+  credential_type:
+    | "IDENTITY"
+    | "CLOUD_AWS"
+    | "CLOUD_AZURE"
+    | "CLOUD_GCP"
+    | "API";
   credential_username?: string;
   /**
    * @minLength 0
@@ -3999,7 +4027,8 @@ export interface CredentialOutput {
     | "AZURE_SERVICE_PRINCIPAL"
     | "AZURE_MANAGED_IDENTITY"
     | "GCP_SERVICE_ACCOUNT"
-    | "GCP_OAUTH2";
+    | "GCP_OAUTH2"
+    | "API_TOKEN";
   /**
    * Credential creation timestamp
    * @format date-time
@@ -4033,7 +4062,12 @@ export interface CredentialOutput {
    */
   credential_tags_ids?: string[];
   /** Credential type */
-  credential_type?: "IDENTITY" | "CLOUD_AWS" | "CLOUD_AZURE" | "CLOUD_GCP";
+  credential_type?:
+    | "IDENTITY"
+    | "CLOUD_AWS"
+    | "CLOUD_AZURE"
+    | "CLOUD_GCP"
+    | "API";
 }
 
 export interface CustomDashboard {
@@ -4487,6 +4521,7 @@ export interface DomainBaseInput {
 
 export interface Endpoint {
   ai_target_configuration?: Record<string, any>;
+  ai_target_credential?: string;
   ai_target_endpoint?: string;
   ai_target_modality?: "TEXT" | "VISION" | "AUDIO" | "MULTIMODAL";
   ai_target_model?: string;
@@ -4503,7 +4538,6 @@ export interface Endpoint {
     | "AGENT_HTTP"
     | "XTM_ONE";
   ai_target_system_prompt?: string;
-  ai_target_token?: string;
   asset_agents?: Agent[];
   asset_category?:
     | "HOST"
@@ -11733,11 +11767,10 @@ export interface PlatformSettings {
     | "TENANT_FIELDS_FOR_SECURITY_COVERAGE"
     | "LEGACY_INGESTION_EXECUTION_TRACE"
     | "OPENAEV_TRIALS_XTMHUB"
-    | "CREDENTIAL_ASSET"
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
-    | "CATALOG"
+    | "XTM_COUNTERPARTS"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -12147,11 +12180,10 @@ export interface PublicPlatformSettings {
     | "TENANT_FIELDS_FOR_SECURITY_COVERAGE"
     | "LEGACY_INGESTION_EXECUTION_TRACE"
     | "OPENAEV_TRIALS_XTMHUB"
-    | "CREDENTIAL_ASSET"
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
-    | "CATALOG"
+    | "XTM_COUNTERPARTS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;
@@ -13372,8 +13404,10 @@ export interface SecretResolvedValue {
     | "AZURE_SERVICE_PRINCIPAL"
     | "AZURE_MANAGED_IDENTITY"
     | "GCP_SERVICE_ACCOUNT"
-    | "GCP_OAUTH2";
+    | "GCP_OAUTH2"
+    | "API_TOKEN";
   value?:
+    | ApiToken
     | AwsAccessKey
     | AwsAssumeRole
     | AzureManagedIdentity
@@ -13412,6 +13446,7 @@ export interface SecretsProviderOutput {
 
 export interface SecurityPlatform {
   ai_target_configuration?: Record<string, any>;
+  ai_target_credential?: string;
   ai_target_endpoint?: string;
   ai_target_modality?: "TEXT" | "VISION" | "AUDIO" | "MULTIMODAL";
   ai_target_model?: string;
@@ -13428,7 +13463,6 @@ export interface SecurityPlatform {
     | "AGENT_HTTP"
     | "XTM_ONE";
   ai_target_system_prompt?: string;
-  ai_target_token?: string;
   asset_category?:
     | "HOST"
     | "CONTAINER_WORKLOAD"
@@ -15875,6 +15909,14 @@ export interface Workflow {
    * @min 0
    */
   workflow_version?: number;
+}
+
+/** What an action of a workflow step runs, as the threat arsenal shows it: its summary and its full details (payload, arguments, prerequisites, cleanup). */
+export interface WorkflowActionDetailsOutput {
+  /** Action summary: labels, platforms, tags, domains, author */
+  action: ThreatArsenalAction;
+  /** Action full details, payload included */
+  action_details: ThreatArsenalActionFullOutput;
 }
 
 /** Input for creating or updating a workflow configuration. */

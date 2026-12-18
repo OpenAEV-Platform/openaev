@@ -1,5 +1,6 @@
 package io.openaev.rest.payload;
 
+import static io.openaev.rest.payload.PayloadSaveResponse.savedPayloadId;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -165,14 +166,15 @@ class PayloadHttpIsolationTest extends IntegrationTest {
   void updateUnderTenantAUpdatesOwnPayload() throws Exception {
     PayloadUpdateInput input =
         PayloadInputFixture.getDefaultCommandPayloadUpdateInput(Collections.emptyList());
-    mvc.perform(
-            put(PAYLOAD_BY_ID, tenantA, payloadA)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(asJsonString(input))
-                .with(csrf()))
-        .andExpect(status().isOk());
-    assertEquals(
-        "Updated Command line payload", rawName(payloadA), "A's own payload must be updated");
+    String saved =
+        savedPayloadId(
+            mvc.perform(
+                    put(PAYLOAD_BY_ID, tenantA, payloadA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(asJsonString(input))
+                        .with(csrf()))
+                .andExpect(status().isOk()));
+    assertEquals("Updated Command line payload", rawName(saved), "A's own payload must be updated");
   }
 
   @Test

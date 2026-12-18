@@ -5,7 +5,6 @@ import static io.openaev.api.catalog.CatalogRoutes.TENANT_CATALOG_URI;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.aop.AccessControl;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.catalog.dto.CatalogManifest;
 import io.openaev.api.catalog.dto.CatalogSyncOutput;
 import io.openaev.config.TenantWriteScopeResolver;
@@ -13,7 +12,6 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.rest.exception.BadRequestException;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.catalog.CatalogFileService;
 import io.openaev.service.catalog.CatalogSyncService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,7 +27,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 /** Receives the catalogue releases the collector pushes. */
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class CatalogSyncApi {
 

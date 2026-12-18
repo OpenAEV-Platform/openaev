@@ -149,7 +149,7 @@ public class TaniumExecutorServiceTest {
     when(openAEVConfig.getBaseUrlForAgent()).thenReturn("http://localhost:8080");
     // Run method to test
     taniumExecutorContextService.launchBatchExecutorSubprocess(
-        inject, injectStatus, new HashSet<>(agents), "token");
+        inject, injectStatus, new HashSet<>(agents), "token", "injectAuthorisation");
     // Executor scheduled so we have to wait before the execution
     Thread.sleep(1000);
     // Asserts
@@ -191,7 +191,7 @@ public class TaniumExecutorServiceTest {
 
     // Act
     taniumExecutorContextService.launchBatchExecutorSubprocess(
-        inject, injectStatus, new HashSet<>(agents), "token");
+        inject, injectStatus, new HashSet<>(agents), "token", "injectAuthorisation");
     Thread.sleep(1000);
 
     // Assert
