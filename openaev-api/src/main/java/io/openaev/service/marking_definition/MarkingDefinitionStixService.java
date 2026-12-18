@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -124,8 +125,16 @@ public class MarkingDefinitionStixService {
    */
   public List<ImportLine> importStix(
       @NotNull JsonNode stix, @NotBlank String tenantId, @NotBlank String userId) {
+    List<JsonNode> objects = markingObjects(stix);
+    // Every type up front, in one order, so a concurrent import cannot deadlock with this one.
+    markingDefinitionService.lockOrdersOf(
+        tenantId,
+        objects.stream()
+            .map(object -> upper(text(object, "definition_type")))
+            .filter(Objects::nonNull)
+            .toList());
     List<ImportLine> report = new ArrayList<>();
-    for (JsonNode object : markingObjects(stix)) {
+    for (JsonNode object : objects) {
       report.add(importOne(object, tenantId, userId));
     }
     return report;
@@ -146,8 +155,13 @@ public class MarkingDefinitionStixService {
     if (sameName.isPresent()) {
       return new ImportLine(stixId, type, definition, Outcome.CONFLICT);
     }
+    int order = orderOf(object);
+    // Reported rather than thrown by create, which would roll the whole bundle back.
+    if (markingDefinitionService.isOrderTakenWithinClearance(type, order, tenantId, userId)) {
+      return new ImportLine(stixId, type, definition, Outcome.CONFLICT);
+    }
     MarkingDefinitionInput input =
-        new MarkingDefinitionInput(type, definition, colorOf(object), orderOf(object));
+        new MarkingDefinitionInput(type, definition, colorOf(object), order);
     MarkingDefinition created = markingDefinitionService.create(input, tenantId, userId, stixId);
     return new ImportLine(created.getStixId(), type, definition, Outcome.CREATED);
   }

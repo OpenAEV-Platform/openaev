@@ -1,5 +1,6 @@
 package io.openaev.api.marking_definition;
 
+import static io.openaev.service.marking_definition.MarkingDefinitionService.DUPLICATE_ORDER_MESSAGE;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createDefaultMarkingDefinition;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
@@ -1088,10 +1089,10 @@ class MarkingDefinitionApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_orderEqualToOwnClearance_should_createDefinition")
-    void given_orderEqualToOwnClearance_should_createDefinition() throws Exception {
+    @DisplayName("given_freeOrderWithinOwnClearance_should_createDefinition")
+    void given_freeOrderWithinOwnClearance_should_createDefinition() throws Exception {
       // Arrange
-      Tenant tenant = tenantWithWriteCapabilities("marking-write-create-equal");
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-create-within");
       grantToCaller(
           createPersistedMarkingDefinition(
               tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
@@ -1100,10 +1101,10 @@ class MarkingDefinitionApiTest extends IntegrationTest {
       mvc.perform(
               post(URI, tenant.getId())
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(input("TLP", "TLP:AT-CLEARANCE", 62)))
+                  .content(asJsonString(input("TLP", "TLP:WITHIN-CLEARANCE", 61)))
                   .with(csrf()))
           .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.marking_definition_order").value(62));
+          .andExpect(jsonPath("$.marking_definition_order").value(61));
     }
 
     @Test
@@ -1281,6 +1282,113 @@ class MarkingDefinitionApiTest extends IntegrationTest {
 
       // Assert
       assertThat(repository.findById(covered.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_typeAndOrderAlreadyHeld_should_refuseCreation")
+    void given_typeAndOrderAlreadyHeld_should_refuseCreation() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-unique-order-create");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+
+      // Act
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "TLP:SAME-LEVEL", 62)))
+                  .with(csrf()))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value(DUPLICATE_ORDER_MESSAGE));
+
+      // Assert
+      assertThat(
+              repository.findByTypeAndDefinitionAndTenantId(
+                  "TLP", "TLP:SAME-LEVEL", tenant.getId()))
+          .isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_typeInAnotherCase_should_refuseCreationAtAHeldOrder")
+    void given_typeInAnotherCase_should_refuseCreationAtAHeldOrder() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-unique-order-case");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+
+      // Act & Assert
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("tlp", "tlp:same-level", 62)))
+                  .with(csrf()))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value(DUPLICATE_ORDER_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("given_orderHeldByAnotherType_should_createDefinition")
+    void given_orderHeldByAnotherType_should_createDefinition() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-unique-order-other-type");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()),
+          createPersistedMarkingDefinition(
+              tenant.getId(), "PAP", "PAP-CEILING", "#AAAA00", 70, Instant.now()));
+
+      // Act & Assert
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("PAP", "PAP:AT-TLP-LEVEL", 62)))
+                  .with(csrf()))
+          .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("given_typeAndOrderHeldInAnotherTenant_should_createDefinition")
+    void given_typeAndOrderHeldInAnotherTenant_should_createDefinition() throws Exception {
+      // Arrange
+      Tenant tenantA = tenantWithWriteCapabilities("marking-unique-order-tenant-a");
+      Tenant tenantB = tenantWithWriteCapabilities("marking-unique-order-tenant-b");
+      createPersistedMarkingDefinition(
+          tenantA.getId(), "ZZLEVEL", "ZZLEVEL:A", "#AAAA00", 62, Instant.now());
+
+      // Act & Assert
+      mvc.perform(
+              post(URI, tenantB.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("ZZLEVEL", "ZZLEVEL:B", 62)))
+                  .with(csrf()))
+          .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("given_orderHeldByAnotherDefinition_should_refuseUpdate")
+    void given_orderHeldByAnotherDefinition_should_refuseUpdate() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-unique-order-update");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+      MarkingDefinition lower =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "COVERED-LOW", "#00AA00", 60, Instant.now());
+
+      // Act
+      mvc.perform(
+              put(URI + "/{id}", tenant.getId(), lower.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "COVERED-LOW", 62)))
+                  .with(csrf()))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value(DUPLICATE_ORDER_MESSAGE));
+
+      // Assert
+      assertThat(repository.findById(lower.getId()).orElseThrow().getOrder()).isEqualTo(60);
     }
 
     private Tenant tenantWithWriteCapabilities(String name) throws Exception {

@@ -37,6 +37,16 @@ const markingDefinitionImportReasons = (t: Translate): Record<ImportRowReason, I
         color: params.color,
         order: params.order,
       };
+      // `known_definition` is there when another marking of the type already holds the order.
+      if (params.known_definition !== undefined) {
+        const withValues = {
+          ...values,
+          known: params.known_definition,
+        };
+        return params.earlier_row === undefined
+          ? t('The order {order} of this type is already held by {known}.', withValues)
+          : t('The order {order} of this type is already held by {known}, row {row} of the file.', withValues);
+      }
       const sentences: string[] = [];
       if (params.known_color !== undefined) {
         const withValues = {

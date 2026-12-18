@@ -68,6 +68,9 @@ public class MarkingDefinitionService {
 
   private static final long MAX_IMPORT_FILE_SIZE = 1024 * 1024;
   private static final List<String> IMPORT_FILE_EXTENSIONS = List.of("csv");
+  public static final String DUPLICATE_ORDER_MESSAGE =
+      "A marking definition with the same type and order already exists";
+  private static final long ORDER_LOCK_NAMESPACE = 0x4D4B_0001L;
 
   private final MarkingDefinitionRepository repository;
   private final ActionMetricCollector actionMetricCollector;
@@ -291,6 +294,7 @@ public class MarkingDefinitionService {
       assertWithinOwnClearance(tenantId, type, input.order(), userId);
     }
     validateUniqueOrThrow(type, definition, tenantId, null);
+    validateUniqueOrderOrThrow(type, input.order(), tenantId, null);
     String freeStixId =
         freeStixIdOrNull(
             stixId != null ? stixId : MarkingDefinitionStixIds.generate(type, definition),
@@ -355,6 +359,8 @@ public class MarkingDefinitionService {
    */
   public RowImportResult importAll(
       @NotBlank String tenantId, @NotBlank String userId, @NotNull List<MarkingRow> rows) {
+    // Before the batch reads the tenant's markings, so a concurrent write is seen or waits.
+    lockOrdersOf(tenantId, rows.stream().map(MarkingRow::type).filter(Objects::nonNull).toList());
     MarkingImportBatch.Outcome outcome = runBatch(tenantId, userId, rows);
     saveCreated(outcome.created());
     return outcome.result();
@@ -370,7 +376,8 @@ public class MarkingDefinitionService {
   private MarkingImportBatch.Outcome runBatch(
       String tenantId, String userId, List<MarkingRow> rows) {
     List<MarkingDefinition> existing = repository.findAllByTenantId(tenantId);
-    return new MarkingImportBatch(tenantId, existing, clearanceOf(tenantId, userId), validator)
+    return new MarkingImportBatch(
+            tenantId, existing, clearanceOf(tenantId, userId), validator, isUniqueOrderEnforced())
         .importRows(rows);
   }
 
@@ -448,6 +455,11 @@ public class MarkingDefinitionService {
       assertWithinOwnClearance(tenantId, type, input.order(), userId);
     }
     validateUniqueOrThrow(type, definition, tenantId, existing.getId());
+    // Only when the order changes: two definitions that shared an order before #10541 stay
+    // editable.
+    if (orderChanged) {
+      validateUniqueOrderOrThrow(type, input.order(), tenantId, existing.getId());
+    }
     // A derived STIX id follows a rename; one kept from an import is never rewritten.
     if (!Objects.equals(existing.getDefinition(), definition)
         && (existing.getStixId() == null
@@ -579,6 +591,67 @@ public class MarkingDefinitionService {
     if (duplicateExists) {
       throw new BadRequestException(
           "A marking definition with the same type and definition already exists");
+    }
+  }
+
+  /**
+   * Whether an import at this order of the type should be reported a conflict, as {@link #create}
+   * would refuse it. False above the caller's clearance, where create refuses it without telling
+   * whether a hidden definition holds the order, and while the MARKING preview feature is off.
+   */
+  public boolean isOrderTakenWithinClearance(
+      String type, int order, String tenantId, String userId) {
+    if (typeExists(tenantId, type) && !clearanceOf(tenantId, userId).allows(type, order)) {
+      return false;
+    }
+    return isOrderTaken(type, order, tenantId, null);
+  }
+
+  // Two definitions of one type at one order would be the same clearance level under two names.
+  // Locked first, so the write that follows in the caller's transaction cannot race another one.
+  private boolean isOrderTaken(String type, int order, String tenantId, String ignoredId) {
+    if (!isUniqueOrderEnforced()) {
+      return false;
+    }
+    lockOrdersOf(tenantId, List.of(type));
+    return repository.existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId);
+  }
+
+  /**
+   * Takes the {@link #orderLockKey order lock} of each type in the tenant, once and in ascending
+   * key order so two writers sharing types cannot deadlock. Held until the caller's transaction
+   * ends: the caller checks and writes the orders in that same transaction. Nothing while the
+   * MARKING preview feature is off.
+   */
+  public void lockOrdersOf(@NotBlank String tenantId, @NotNull Collection<String> types) {
+    if (!isUniqueOrderEnforced()) {
+      return;
+    }
+    types.stream()
+        .map(type -> orderLockKey(tenantId, type))
+        .distinct()
+        .sorted()
+        .forEach(repository::lockTypeOrders);
+  }
+
+  /**
+   * Key of the transaction-scoped advisory lock serialising the orders of a type in a tenant: the
+   * fixed {@link #ORDER_LOCK_NAMESPACE} in the high 32 bits and the hash of the tenant and the
+   * normalized type in the low 32 bits. A hash collision only serialises two unrelated writes.
+   */
+  public static long orderLockKey(String tenantId, String type) {
+    String scope = tenantId + ":" + normalize(type);
+    return (ORDER_LOCK_NAMESPACE << 32) | (scope.hashCode() & 0xFFFF_FFFFL);
+  }
+
+  private boolean isUniqueOrderEnforced() {
+    return previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING);
+  }
+
+  private void validateUniqueOrderOrThrow(
+      String type, int order, String tenantId, String ignoredId) {
+    if (isOrderTaken(type, order, tenantId, ignoredId)) {
+      throw new BadRequestException(DUPLICATE_ORDER_MESSAGE);
     }
   }
 

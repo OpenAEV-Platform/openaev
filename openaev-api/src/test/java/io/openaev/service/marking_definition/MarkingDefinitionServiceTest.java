@@ -278,6 +278,100 @@ class MarkingDefinitionServiceTest {
       assertEquals("NEWTYPE", created.getType());
       verify(markingClearanceCacheManager, never()).findClearance(any(), any());
     }
+
+    @Test
+    @DisplayName("given_theMarkingFlagOnAndATakenOrder_should_throwAndSaveNothing")
+    void given_theMarkingFlagOnAndATakenOrder_should_throwAndSaveNothing() {
+      // Arrange
+      MarkingDefinitionInput input = new MarkingDefinitionInput("PAP", "PAP:SAME", "#4CAF50", 3);
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+      when(repository.existsByTypeAndOrderAndTenantIdExcludingId("PAP", 3, TENANT_ID, null))
+          .thenReturn(true);
+
+      // Act
+      BadRequestException thrown =
+          assertThrows(
+              BadRequestException.class, () -> service().create(input, TENANT_ID, USER_ID));
+
+      // Assert
+      assertEquals(MarkingDefinitionService.DUPLICATE_ORDER_MESSAGE, thrown.getMessage());
+      verify(repository, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("given_anOrderAboveOwnClearance_should_notReportItTakenWithoutLookingItUp")
+    void given_anOrderAboveOwnClearance_should_notReportItTakenWithoutLookingItUp() {
+      // Arrange - the caller's clearance tops out at order 2 on TLP: create refuses order 3 on its
+      // own, so the import must not tell whether a hidden definition holds it.
+      MarkingDefinition held = existingIn(TENANT_ID);
+      held.setOrder(2);
+      when(repository.exists(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
+          .thenReturn(true);
+      when(markingClearanceCacheManager.findClearance(USER_ID, TENANT_ID))
+          .thenReturn(MarkingCtx.forMarkings(List.of(held.getId())));
+      when(repository.findAll(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
+          .thenReturn(List.of(held));
+
+      // Act
+      boolean taken = service().isOrderTakenWithinClearance("TLP", 3, TENANT_ID, USER_ID);
+
+      // Assert
+      assertFalse(taken);
+      verify(repository, never())
+          .existsByTypeAndOrderAndTenantIdExcludingId(any(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("given_aTakenOrderWithinOwnClearance_should_reportItTaken")
+    void given_aTakenOrderWithinOwnClearance_should_reportItTaken() {
+      // Arrange
+      MarkingDefinition held = existingIn(TENANT_ID);
+      held.setOrder(3);
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+      when(repository.exists(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
+          .thenReturn(true);
+      when(markingClearanceCacheManager.findClearance(USER_ID, TENANT_ID))
+          .thenReturn(MarkingCtx.forMarkings(List.of(held.getId())));
+      when(repository.findAll(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
+          .thenReturn(List.of(held));
+      when(repository.existsByTypeAndOrderAndTenantIdExcludingId("TLP", 3, TENANT_ID, null))
+          .thenReturn(true);
+
+      // Act & Assert
+      assertTrue(service().isOrderTakenWithinClearance("TLP", 3, TENANT_ID, USER_ID));
+    }
+
+    @Test
+    @DisplayName("given_aTypeNotInTenant_should_lookUpTheOrderWithoutResolvingClearance")
+    void given_aTypeNotInTenant_should_lookUpTheOrderWithoutResolvingClearance() {
+      // Arrange - repository.exists defaults to false: the tenant has no definition of this type.
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+
+      // Act
+      boolean taken = service().isOrderTakenWithinClearance("NEWTYPE", 3, TENANT_ID, USER_ID);
+
+      // Assert
+      assertFalse(taken);
+      verify(markingClearanceCacheManager, never()).findClearance(any(), any());
+      verify(repository)
+          .lockTypeOrders(MarkingDefinitionService.orderLockKey(TENANT_ID, "NEWTYPE"));
+      verify(repository).existsByTypeAndOrderAndTenantIdExcludingId("NEWTYPE", 3, TENANT_ID, null);
+    }
+
+    @Test
+    @DisplayName("given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder")
+    void given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder() {
+      // Arrange
+      MarkingDefinitionInput input = new MarkingDefinitionInput("PAP", "PAP:SAME", "#4CAF50", 3);
+
+      // Act
+      service().create(input, TENANT_ID, USER_ID);
+
+      // Assert
+      verify(repository, never())
+          .existsByTypeAndOrderAndTenantIdExcludingId(any(), anyInt(), any(), any());
+      verify(repository).saveAll(any());
+    }
   }
 
   @Nested
@@ -769,6 +863,32 @@ class MarkingDefinitionServiceTest {
       verify(markingClearanceCacheManager, times(1)).evictAll();
       verify(actionMetricCollector, times(1)).addMarkingDefinitionCreatedCount(2);
       verify(repository, never()).save(any(MarkingDefinition.class));
+    }
+
+    @Test
+    @DisplayName("given_theMarkingFlagOn_should_lockEachTypeOnceInKeyOrderBeforeReading")
+    void given_theMarkingFlagOn_should_lockEachTypeOnceInKeyOrderBeforeReading() {
+      // Arrange
+      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
+      List<Long> keys =
+          java.util.stream.Stream.of("PAP", "TLP")
+              .map(type -> MarkingDefinitionService.orderLockKey(TENANT_ID, type))
+              .sorted()
+              .toList();
+
+      // Act
+      importAs(
+          User.ADMIN_UUID,
+          row(1, "TLP", "TLP:CUSTOM", "#ffffff", "7"),
+          row(2, "pap", "PAP:CUSTOM", "#ffffff", "7"),
+          row(3, "TLP", "TLP:OTHER", "#ffffff", "8"));
+
+      // Assert
+      org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(repository);
+      inOrder.verify(repository).lockTypeOrders(keys.get(0));
+      inOrder.verify(repository).lockTypeOrders(keys.get(1));
+      inOrder.verify(repository).findAllByTenantId(TENANT_ID);
+      verify(repository, times(2)).lockTypeOrders(org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test
