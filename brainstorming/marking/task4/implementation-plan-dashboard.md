@@ -20,15 +20,15 @@
   (#10194), rebuilt as a scope; the engine-specific search code of #10194 is removed.
 - Grants are read per tenant (`PermissionService.rightsIn`), as the rest of `main` does.
 
-**Left** (🔴 open question, to Soumaya or the owners of another work; 🟡 to do)
+**Left** (🔴 open question, to PO or the owners of another work; 🟡 to do)
 
 | Step | What | Note |
 |---|---|---|
 | ✅ 10 | Reuse code between the es8, es9 and OpenSearch services | Reader filter written once (`EngineReadFilter`) |
 | ✅ 11 | Simplify `EngineReadScope` / its resolver, reuse more of the stream visibility | Rights view once per tenant, named registry factories, two guard tests |
 | 🔴 12 | Test matrix: what is left to test | |
-| 🔴 13 | Assets carry the ids of simulations the reader cannot see | Question to Soumaya: option (b)? |
-| 🔴 14 | Asset labels in breakdowns ("deleted") | Waiting for Soumaya |
+| 🔴 13 | Assets carry the ids of simulations the reader cannot see | Question to PO: option (b)? |
+| 🔴 14 | Asset labels in breakdowns ("deleted") | Waiting for PO |
 | 🔴 15 | Deleting a simulation opens its observations to a scenario-only reader | Review finding of PR #8430 (blocking) |
 | 🔴 16 | Expectation scores per reader | A group score still counts hidden assets |
 | 🔴 17 | Execution status per reader | Stored status leaks through filters and breakdowns |
@@ -124,7 +124,7 @@ Next to `tenantFilter(ctx)`:
 2. **grant**: per grant-managed index, `(base_entity = X AND grant-key ∈ allowed ids) OR …`;
 3. **marking**: `must_not terms(<asset field of X>, hidden ids)`, per index.
 
-#### 🔴 Step 5 — Buckets, labels and returned documents => TO REVIEW
+#### 🔴 Step 5 — Buckets, labels and returned documents
 
 A **bucket** is one group of an Elasticsearch aggregation, i.e. one bar or slice of a chart. In a
 "scenarios broken down by asset" widget there is one bucket per asset: its key is the asset id,
@@ -138,7 +138,7 @@ What `buildQuery` does not cover:
 - **returned documents**: hidden asset ids stripped from every `*_side` array of `entities` results.
 
 **Known gap**: for a user without `ACCESS_ASSETS`, the asset names of a breakdown do not resolve and
-the bars are labelled **"deleted"** (§4.5). Fixed in step 14, once Soumaya picks Option 1 or 2.
+the bars are labelled **"deleted"** (§4.5). Fixed in step 14, once PO picks Option 1 or 2.
 
 **DoD**: a scenario targeting `ASSET_GREEN` and `ASSET_RED` shows only `ASSET_GREEN` in its "by
 asset" breakdown and in its returned `base_assets_side`.
@@ -148,6 +148,7 @@ asset" breakdown and in its returned `base_assets_side`.
 `EngineService` read methods take an `EngineReadScope` instead of `RawUserAuth`. 
 
 #### ✅ Step 7 — Everything behind the `MARKING` feature flag
+
 #### ✅ Step 7a — Grants: a simulation is read through its own grant (2026-10-21)
 
 **Use case.** Group `Analysts` (no `ACCESS_ASSESSMENT`) is granted on scenario `S1`.
@@ -204,7 +205,7 @@ inject targets, the same field and rule as scenarios (`eq`, `not_eq`, `empty`, `
 `contains` on part of an id, ranges, a parameter, an unrestricted reader); 7 of them fail without
 the fix. Matrix rows M14–M16 (step 21).
 
-####  🔴 Step 7c — Findings on several endpoints: one visible endpoint is enough => TO REVIEW
+####  🔴 Step 7c — Findings on several endpoints: one visible endpoint is enough
 
 **Use case.** Asset `RED` is `TLP:RED`, asset `GREEN` is `TLP:GREEN`. A scan produced finding `F1` on
 `GREEN` and `RED`, finding `F2` on `RED` only, finding `F3` on no endpoint. A `TLP:GREEN` reader opens
@@ -238,7 +239,7 @@ granted, `F1` hidden once `GREEN` is re-marked `RED`. Matrix rows M6, M10 (step 
 (engine, dashboards, findings, 551 tests): green, apart from `FindingRefeedEndToEndTest`, brought by
 the `main` merge, which read the index with no scope; it now passes an unrestricted one.
 
-####  🔴 Step 7d — Security platforms on a visible asset: a hidden platform is not shown => TO REVIEW
+####  🔴 Step 7d — Security platforms on a visible asset: a hidden platform is not shown
 
 **Use case.** Asset `GREEN` is `TLP:GREEN`. Security platform `EDR-RED` is `TLP:RED` (a security
 platform is an asset, so it can be marked), `EDR-X` is unmarked. Both report a detection on an
@@ -397,7 +398,7 @@ not reusable. What is shared already: the clearance (`MarkingScopeSupplier`). Wh
 - `legacyGrantUser`, `resolveForSearch` and the `TenantRules` constructors serve the `MARKING`-off search
   of `main` (#10194) and documents with no tenant: they go with the flag.
 
-#### 🔴 Step 12 — TODO a test matrix: what is left to tests, ask Claude => CK
+#### 🔴 Step 12 — TODO a test matrix: what is left to tests
 #### 🔴 Step 13 — Assets carry the ids of simulations the reader cannot see
 
 **Problem.** An indexed asset (`EsAsset`) carries the ids of the simulations, scenarios and findings
@@ -416,7 +417,7 @@ of `S2` and `S3`, which he cannot open. He learns they exist and which assets th
 - **(b)** Only readers who see every simulation, scenario and finding may filter or group on these
   fields; the others get a refusal. Simple, but coarse.
 
-> ❓ **QUESTION** ❓ to Soumaya: is option (b) ok?
+> ❓ **QUESTION** ❓ to PO: is option (b) ok?
 
 #### 🔴 Step 14 — Asset labels in breakdowns
 
@@ -437,7 +438,7 @@ scenario.
 - **Option 2**: keep the capability check, and label those bars "restricted" instead of "deleted";
   "deleted" stays for assets really deleted.
 
-> ❓ **QUESTION** ❓ to Soumaya: is option 1 ok?
+> ❓ **QUESTION** ❓ to PO: is option 1 ok?
 
 #### 🔴 Step 15 — Deleting a simulation opens its observations to a scenario-only reader
 
@@ -493,7 +494,7 @@ no placeholder (ADR-016, ADR-025). Hence the rule:
 
 Otherwise the same person reads "Partial" on the inject page and "Failed" on the dashboard.
 
-> ❓ **QUESTION** ❓ to Soumaya: dashboards show what the viewer is cleared to see, so a KPI (e.g. the
+> ❓ **QUESTION** ❓ to PO: dashboards show what the viewer is cleared to see, so a KPI (e.g. the
 > prevention rate of the quarter) differs from one viewer to another. Do we only state it in the
 > documentation and the release note, and advise to produce official reports with a viewer cleared for
 > everything? An on-screen "some data hidden" indicator would contradict "absent, no placeholder" and
@@ -526,7 +527,7 @@ per-asset rows stay. Option 2 would give a third rule; option 3 leaves the leak.
 
 **DoD**: a `TLP:GREEN` reader never gets a score that counts a RED asset; a check added to §3.
 
-> ❓ **QUESTION** ❓ to Soumaya: which way to go? Option 1 ok?
+> ❓ **QUESTION** ❓ to PO: which way to go? Option 1 ok?
 
 #### 🔴 Step 17 — Execution status per reader
 
@@ -551,7 +552,7 @@ tenant. Excluding the injects (option 2) would hide more than the REST API does.
 
 **DoD**: no widget shows a status the REST API would not show the same reader; a check added to §3.
 
-> ❓ **QUESTION** ❓ to Soumaya: which way to go? Option 1 ok?
+> ❓ **QUESTION** ❓ to PO: which way to go? Option 1 ok?
 
 #### 🟡 Step 18 — Chained runs: hide by lineage
 
