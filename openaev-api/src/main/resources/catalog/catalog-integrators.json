@@ -2654,11 +2654,6 @@
                         "description": "Allow the collector to search raw events (Event Search on SaaS, Deep Visibility on self-hosted). Used to validate static-engine detections, and required by SENTINELONE_LOGGING_ENABLED. Needs the Deep Visibility permission and licence.",
                         "type": "boolean"
                     },
-                    "SENTINELONE_DISABLE_STRICT_END_DATE": {
-                        "default": false,
-                        "description": "Disable strict end date enforcement (do not ignore expectations missing an end date).",
-                        "type": "boolean"
-                    },
                     "SENTINELONE_LOGGING_ENABLED": {
                         "default": false,
                         "description": "Search raw events to answer LOGGING expectations. Requires LOGGING_EXPECTATION preview feature and SENTINELONE_ENABLE_DEEP_VISIBILITY_SEARCH.",
