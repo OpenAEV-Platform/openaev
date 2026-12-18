@@ -46,6 +46,7 @@ class ActionQueue<A> {
   private static final String NOT_RUN = " ended the action without running the payload";
   private static final String WAITING =
       "Waiting: the device is busy, the payload is sent once it is free";
+  private static final String SATURATED = " (the device is saturated, %d payloads waiting for it)";
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
@@ -125,6 +126,7 @@ class ActionQueue<A> {
     Deque<Task<A>> waitList = waitLists.get(deviceId);
     if (waitList != null) {
       waitList.addLast(task);
+      busySince.putIfAbsent(task, Instant.now());
       log.info("Device {} busy with a previous action, {} waiting", deviceId, waitList.size());
       return Optional.empty();
     }
@@ -145,7 +147,7 @@ class ActionQueue<A> {
       String message = busy == null ? TOO_LATE : TOO_LATE + withReason(busy);
       writeErrorTrace(task, message);
       if (busy != null && busy.isSessionOpen()) {
-        endWaitingInjects(task, message);
+        endLateQueued(edr.deviceId(action), message);
       }
       sendNext(task);
       return Optional.empty();
@@ -175,26 +177,39 @@ class ActionQueue<A> {
 
   // -- BUSY DEVICE --
 
-  // Queued tasks never reach trySend, so they get their waiting trace here.
   private void traceWaitingOnce(Task<A> task, ExecutorBusyException busy) {
-    Instant now = Instant.now();
-    Instant since = busySince.computeIfAbsent(task, t -> now);
-    if (Duration.between(since, now).compareTo(edr.busyWarning()) < 0) {
-      return;
-    }
-    String message = WAITING + withReason(busy);
-    if (warnedBusy.add(task)) {
-      writeWaitingTrace(task, message);
-    }
-    Deque<Task<A>> waitList = waitLists.get(edr.deviceId(task.action()));
+    busySince.putIfAbsent(task, Instant.now());
+    traceWaiting(task, withReason(busy));
+    traceQueuedWaiting(edr.deviceId(task.action()), withReason(busy));
+  }
+
+  private void traceQueuedWaiting(String deviceId, String reason) {
+    waitLists
+        .getOrDefault(deviceId, new ArrayDeque<>())
+        .forEach(queued -> traceWaiting(queued, reason));
+  }
+
+  // A task queued behind a running action never reaches trySend: it is checked on each poll.
+  private void checkQueued(String deviceId) {
+    traceQueuedWaiting(deviceId, "");
+    Deque<Task<A>> waitList = waitLists.get(deviceId);
     if (waitList != null) {
-      waitList.stream().filter(warnedBusy::add).forEach(next -> writeWaitingTrace(next, message));
+      endLateQueued(deviceId, TOO_LATE + SATURATED.formatted(waitList.size()));
+    }
+  }
+
+  private void traceWaiting(Task<A> task, String reason) {
+    Instant since = busySince.get(task);
+    boolean waitedLongEnough =
+        since != null && Duration.between(since, Instant.now()).compareTo(edr.busyWarning()) >= 0;
+    if (waitedLongEnough && warnedBusy.add(task)) {
+      writeWaitingTrace(task, WAITING + reason);
     }
   }
 
   // Only past their own threshold, so the threshold message stays true.
-  private void endWaitingInjects(Task<A> task, String message) {
-    Deque<Task<A>> waitList = waitLists.get(edr.deviceId(task.action()));
+  private void endLateQueued(String deviceId, String message) {
+    Deque<Task<A>> waitList = waitLists.get(deviceId);
     if (waitList == null) {
       return;
     }
@@ -221,6 +236,7 @@ class ActionQueue<A> {
   private void waitUntilDone(Task<A> task, String actionId) {
     schedule(
         () -> {
+          checkQueued(edr.deviceId(task.action()));
           if (isDone(task, actionId)) {
             sendNext(task);
           } else {
