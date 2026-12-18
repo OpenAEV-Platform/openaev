@@ -7,7 +7,7 @@ import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.MitigationControlType;
 import io.openaev.database.model.guidance.GuidanceAuthor;
-import io.openaev.database.model.guidance.MitigationContent;
+import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.MitigationDetails;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -29,7 +29,7 @@ public record MitigationOutput(
     @JsonProperty("mitigation_architecture") Endpoint.PLATFORM_ARCH architecture,
     @JsonProperty("mitigation_privilege") Agent.PRIVILEGE privilege,
     @JsonProperty("mitigation_os_version") String osVersion,
-    @NotNull @JsonProperty("mitigation_content") MitigationContent content,
+    @NotNull @JsonProperty("mitigation_content") GuidanceContent content,
     @JsonProperty("mitigation_details") MitigationDetails details,
     @Schema(description = "Who wrote it: a person, the AI or a collector")
         @JsonProperty("mitigation_author")

@@ -2,10 +2,10 @@ package io.openaev.utils.fixtures;
 
 import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.database.model.MitigationControlType;
+import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceRule;
 import io.openaev.database.model.guidance.GuidanceStep;
-import io.openaev.database.model.guidance.MitigationContent;
-import io.openaev.database.model.guidance.MitigationRule;
 import java.util.List;
 import java.util.UUID;
 
@@ -45,7 +45,7 @@ public class MitigationInputFixture {
         null,
         null,
         null,
-        new MitigationContent(
+        new GuidanceContent(
             null,
             List.of(
                 new GuidanceStep(
@@ -54,7 +54,7 @@ public class MitigationInputFixture {
                     "auditpol /set /subcategory:\"Process Creation\" /success:enable",
                     GuidanceStep.ChangeRisk.LOW,
                     null)),
-            List.of(new MitigationRule("spl", "index=main EventCode=4688")),
+            List.of(new GuidanceRule("spl", "index=main EventCode=4688")),
             null,
             null,
             null,

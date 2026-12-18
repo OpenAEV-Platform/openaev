@@ -9,7 +9,7 @@ import io.hypersistence.utils.hibernate.type.json.JsonType;
 import io.openaev.annotation.Queryable;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.guidance.GuidanceAuthor;
-import io.openaev.database.model.guidance.MitigationContent;
+import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.MitigationDetails;
 import io.openaev.helper.MonoIdSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -94,7 +94,7 @@ public abstract class Mitigation implements TenantBase {
   @Type(JsonType.class)
   @Column(name = "mitigation_content", nullable = false)
   @JsonProperty("mitigation_content")
-  private MitigationContent content = MitigationContent.empty();
+  private GuidanceContent content = GuidanceContent.empty();
 
   // Where the mitigation comes from (STIX id, rule author and license...); empty when written here.
   @Type(JsonType.class)
@@ -117,7 +117,7 @@ public abstract class Mitigation implements TenantBase {
   // Set by the server only: who wrote the text (a person, the AI or a collector).
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-  @Column(name = "mitigation_author")
+  @Column(name = "mitigation_author", nullable = false)
   @JsonIgnore
   private GuidanceAuthor author;
 

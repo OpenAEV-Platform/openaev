@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.Agent;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.MitigationControlType;
-import io.openaev.database.model.guidance.MitigationContent;
+import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.MitigationDetails;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -27,7 +27,7 @@ public record MitigationInput(
     @JsonProperty("mitigation_architecture") Endpoint.PLATFORM_ARCH architecture,
     @JsonProperty("mitigation_privilege") Agent.PRIVILEGE privilege,
     @JsonProperty("mitigation_os_version") String osVersion,
-    @JsonProperty("mitigation_content") MitigationContent content,
+    @JsonProperty("mitigation_content") GuidanceContent content,
     @JsonProperty("mitigation_details") MitigationDetails details,
     @Schema(description = "Id of the asset the mitigation is about; inject mitigations only")
         @JsonProperty("mitigation_asset_id")
@@ -44,7 +44,7 @@ public record MitigationInput(
         List<String> attackPatternsIds) {
 
   public MitigationInput {
-    content = requireNonNullElse(content, MitigationContent.empty());
+    content = requireNonNullElse(content, GuidanceContent.empty());
     attackPatternsIds = requireNonNullElse(attackPatternsIds, List.of());
   }
 }
