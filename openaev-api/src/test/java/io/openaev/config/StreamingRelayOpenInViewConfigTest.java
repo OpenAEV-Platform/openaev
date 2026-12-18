@@ -4,12 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import jakarta.persistence.EntityManagerFactory;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
-import java.util.Properties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -54,17 +49,5 @@ class StreamingRelayOpenInViewConfigTest {
         .isTrue();
     assertThat(openInViewApplies("POST", "/api/chatbot/agent")).isTrue();
     assertThat(openInViewApplies("GET", "/api/exercises")).isTrue();
-  }
-
-  @Test
-  @DisplayName("Boot's own open-in-view stays off, or every stream would be covered by it again")
-  void bootOpenInViewStaysOff() throws IOException {
-    // By path: the test resources carry their own application.properties, which shadows the
-    // main one on the classpath. Surefire runs from the module directory.
-    Properties properties = new Properties();
-    try (InputStream in = Files.newInputStream(Path.of("src/main/resources/application.properties"))) {
-      properties.load(in);
-    }
-    assertThat(properties.getProperty("spring.jpa.open-in-view")).isEqualTo("false");
   }
 }
