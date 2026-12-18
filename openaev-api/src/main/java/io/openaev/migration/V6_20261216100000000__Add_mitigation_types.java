@@ -17,7 +17,8 @@ public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigratio
   @Override
   public void migrate(Context context) throws Exception {
     try (Statement statement = context.getConnection().createStatement()) {
-
+      // The type is the Java class of the row. Existing rows come from collectors, so both the type
+      // and the author default to COLLECTOR.
       statement.execute(
           """
           ALTER TABLE mitigations
@@ -33,7 +34,7 @@ public class V6_20261216100000000__Add_mitigation_types extends BaseJavaMigratio
             ADD COLUMN IF NOT EXISTS mitigation_base_criticality VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_criticality VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_source VARCHAR(255),
-            ADD COLUMN IF NOT EXISTS mitigation_author guidance_author_enum NOT NULL DEFAULT 'HUMAN',
+            ADD COLUMN IF NOT EXISTS mitigation_author guidance_author_enum NOT NULL DEFAULT 'COLLECTOR',
             ADD COLUMN IF NOT EXISTS mitigation_outdated BOOLEAN NOT NULL DEFAULT false,
             ADD COLUMN IF NOT EXISTS mitigation_injector_contract_id VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_inject_id VARCHAR(255),
