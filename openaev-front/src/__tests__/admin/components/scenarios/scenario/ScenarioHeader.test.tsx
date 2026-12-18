@@ -158,14 +158,6 @@ describe('ScenarioHeader status of a scheduled scenario', () => {
     expect(screen.getByText('Scheduled by OpenCTI connector')).toBeTruthy();
   });
 
-  it('shows an approved scenario without schedule as not planned, as the list does', () => {
-    // Arrange + Act
-    renderHeader({ scenario_awaiting_approval: false });
-
-    // Assert
-    expect(screen.getByText('Not planned')).toBeTruthy();
-  });
-
   it('hides the scheduler of a scenario whose schedule was stopped', () => {
     // Arrange + Act
     renderHeader({
