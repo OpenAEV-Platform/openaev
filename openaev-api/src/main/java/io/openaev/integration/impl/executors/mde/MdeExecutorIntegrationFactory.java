@@ -102,7 +102,7 @@ public class MdeExecutorIntegrationFactory extends IntegrationFactory {
   @Override
   protected void insertCatalogEntry() throws Exception {
     String logoFilename = getLogoFilename();
-    ensureCatalogLogo(logoFilename);
+    ensureCatalogLogoBestEffort();
     CatalogConnector connector = new CatalogConnector();
     connector.setTitle("Microsoft Defender for Endpoint Executor");
     connector.setSlug(MDE_EXECUTOR_TYPE);

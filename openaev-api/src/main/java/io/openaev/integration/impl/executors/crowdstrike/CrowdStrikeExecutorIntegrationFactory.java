@@ -105,7 +105,7 @@ public class CrowdStrikeExecutorIntegrationFactory extends IntegrationFactory {
   @Override
   protected void insertCatalogEntry() throws Exception {
     String logoFilename = getLogoFilename();
-    ensureCatalogLogo(logoFilename);
+    ensureCatalogLogoBestEffort();
     CatalogConnector connector = new CatalogConnector();
     connector.setTitle("CrowdStrike Executor");
     connector.setSlug(CROWDSTRIKE_EXECUTOR_TYPE);

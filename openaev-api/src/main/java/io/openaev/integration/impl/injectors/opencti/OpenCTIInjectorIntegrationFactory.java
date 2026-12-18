@@ -98,7 +98,7 @@ public class OpenCTIInjectorIntegrationFactory extends IntegrationFactory {
   @Override
   protected void insertCatalogEntry() throws Exception {
     String logoFilename = getLogoFilename();
-    ensureCatalogLogo(logoFilename);
+    ensureCatalogLogoBestEffort();
     CatalogConnector connector = new CatalogConnector();
     connector.setTitle(OPENCTI_INJECTOR_NAME);
     connector.setSlug(openCTIContract.TYPE);
