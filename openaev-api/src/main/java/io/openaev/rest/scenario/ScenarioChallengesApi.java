@@ -10,12 +10,11 @@ import io.openaev.database.model.*;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.challenge.response.ChallengeInformation;
 import io.openaev.rest.challenge.response.ScenarioChallengesReader;
-import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChallengeService;
-import io.openaev.service.PlayerAccessService;
+import io.openaev.service.PlayerDocumentService;
 import io.openaev.service.scenario.ScenarioService;
 import java.util.List;
 import java.util.Optional;
@@ -33,15 +32,8 @@ public class ScenarioChallengesApi extends RestBehavior {
   private final ScenarioService scenarioService;
   private final UserRepository userRepository;
 
-  private final DocumentService documentService;
   private final ChallengeService challengeService;
-  private final PlayerAccessService playerAccessService;
-
-  public List<Document> getScenarioPlayerDocuments(Scenario scenario) {
-    List<Article> articles = scenario.getArticles();
-    List<Inject> injects = scenario.getInjects();
-    return documentService.getPlayerDocuments(articles, injects);
-  }
+  private final PlayerDocumentService playerDocumentService;
 
   @GetMapping({
     "/api/player/scenarios/{scenarioId}/documents",
@@ -56,8 +48,7 @@ public class ScenarioChallengesApi extends RestBehavior {
     Optional<Scenario> scenarioOpt = scenarioService.findInScope(ctx, scenarioId);
     final User user = impersonateUser(userRepository, userId);
     if (scenarioOpt.isPresent()) {
-      playerAccessService.requireAccess(ctx, scenarioOpt.get(), user);
-      return getScenarioPlayerDocuments(scenarioOpt.get());
+      return playerDocumentService.getScenarioDocuments(ctx, scenarioOpt.get(), user);
     } else {
       throw new IllegalArgumentException("Scenario ID not found");
     }

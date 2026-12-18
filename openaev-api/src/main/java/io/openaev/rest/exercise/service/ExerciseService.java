@@ -41,7 +41,6 @@ import io.openaev.healthcheck.dto.HealthCheck;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
 import io.openaev.injectors.email.service.PlatformMailSender;
 import io.openaev.rest.atomic_testing.form.TargetSimple;
-import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.ElementNotFoundException;
@@ -120,7 +119,6 @@ public class ExerciseService {
   private final TeamService teamService;
   private final VariableService variableService;
   private final TagRuleService tagRuleService;
-  private final DocumentService documentService;
   private final InjectService injectService;
   private final UserService userService;
   private final GrantService grantService;
@@ -448,12 +446,6 @@ public class ExerciseService {
     exerciseDuplicate.setLessonsAnonymized(exerciseOrigin.isLessonsAnonymized());
     exerciseDuplicate.setCustomDashboard(exerciseOrigin.getCustomDashboard());
     return exerciseDuplicate;
-  }
-
-  public List<Document> getExercisePlayerDocuments(Exercise exercise) {
-    List<Article> articles = exercise.getArticles();
-    List<Inject> injects = exercise.getInjects();
-    return documentService.getPlayerDocuments(articles, injects);
   }
 
   public Optional<Exercise> getFollowingSimulation(Exercise exercise) {
