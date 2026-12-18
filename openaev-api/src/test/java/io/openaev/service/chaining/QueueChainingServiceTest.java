@@ -9,6 +9,7 @@ import io.openaev.database.model.Step;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.database.repository.WorkflowRepository;
+import io.openaev.service.RabbitmqService;
 import io.openaev.service.queue.BatchQueueService;
 import io.openaev.service.queue.QueueExecution;
 import java.io.IOException;
@@ -42,6 +43,8 @@ class QueueChainingServiceTest {
   @Mock private StepRepository stepRepository;
 
   @Mock private WorkflowRepository workflowRepository;
+
+  @Mock private RabbitmqService rabbitmqService;
 
   @InjectMocks private QueueChainingService queueChainingService;
 
@@ -97,6 +100,30 @@ class QueueChainingServiceTest {
 
       // Act & Assert
       assertThrows(RuntimeException.class, () -> queueChainingService.init());
+    }
+
+    @Test
+    @DisplayName("given the update queue cannot be created, should stop the ready queue")
+    void given_updateQueueFails_should_stopReadyQueue() throws Exception {
+      // Arrange
+      Map<String, QueueConfig> queueConfig = new HashMap<>();
+      queueConfig.put("workflows-ready", new QueueConfig());
+      queueConfig.put("workflows-update", new QueueConfig());
+      when(openAEVConfig.getQueueConfig()).thenReturn(queueConfig);
+      when(rabbitmqService.createBatchQueueService(
+              eq(StepEvent.class), any(), any(), any(), anyString()))
+          .thenReturn(readyQueueService);
+      IOException failure = new IOException("connection refused");
+      when(rabbitmqService.createBatchQueueService(
+              eq(ExternalUpdateEvent.class), any(), any(), any(), anyString()))
+          .thenThrow(failure);
+
+      // Act
+      IOException thrown = assertThrows(IOException.class, () -> queueChainingService.init());
+
+      // Assert
+      assertSame(failure, thrown);
+      verify(readyQueueService).stop();
     }
   }
 
