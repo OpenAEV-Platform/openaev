@@ -397,7 +397,12 @@ const CustomDashboardReactLayout: FunctionComponent<{
         visibility: isReady ? 'visible' : 'hidden',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+      <div style={{
+        display: 'flex',
+        justifyContent: 'flex-end',
+        marginBottom: 12,
+      }}
+      >
         <Menu>
           <MenuTrigger asChild>
             <Button priority="secondary" disabled={disabled}>{t('Export')}</Button>
