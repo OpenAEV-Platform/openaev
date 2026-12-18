@@ -16,6 +16,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.ee.EnterpriseEditionException;
 import io.openaev.exception.ActionRefusedException;
+import io.openaev.exception.ImportCapacityReachedException;
 import io.openaev.exception.UnknownEngineFieldException;
 import io.openaev.ratelimit.aop.RateLimitAspect;
 import io.openaev.ratelimit.exception.RateLimitedException;
@@ -412,6 +413,13 @@ public class RestBehavior {
         .header(
             HttpHeaders.RETRY_AFTER, String.valueOf(TooManyStreamsException.RETRY_AFTER_SECONDS))
         .build();
+  }
+
+  @ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
+  @ExceptionHandler(ImportCapacityReachedException.class)
+  public ResponseEntity<ErrorMessage> handleImportCapacityReachedException(
+      ImportCapacityReachedException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.TOO_MANY_REQUESTS);
   }
 
   @ResponseStatus(HttpStatus.BAD_REQUEST)

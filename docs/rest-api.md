@@ -111,7 +111,7 @@ Findings can be grouped by asset group with `base_asset_groups_side`: the asset 
 | `403` | Forbidden -- authenticated but insufficient permissions |
 | `404` | Not found -- resource does not exist or is not accessible |
 | `409` | Conflict -- database constraint violation or resource lock |
-| `429` | Too many requests -- rate limit reached, when [rate limiting](#rate-limiting) is enabled |
+| `429` | Too many requests -- the request rate limit is reached, when [rate limiting](#rate-limiting) is enabled: the answer carries the `RateLimit-*` headers and `Retry-After`. An archive import answers `429` with a `message` and none of these headers, whether rate limiting is enabled or not, when every archive import slot is taken |
 | `500` | Internal server error |
 
 Validation errors (`400`) return per-field error messages. Other errors return a JSON body with a `message` field.
