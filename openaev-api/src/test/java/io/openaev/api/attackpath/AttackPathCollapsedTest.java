@@ -3,6 +3,8 @@ package io.openaev.api.attackpath;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.AssetCriticality;
+import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.model.attackpath.AttackPathExecutionFinding;
@@ -12,6 +14,8 @@ import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.service.attackpath.AttackPathGraphService;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
 import io.openaev.service.attackpath.dto.AttackPathNodeDTO;
+import io.openaev.utils.fixtures.EndpointFixture;
+import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
 import java.util.List;
@@ -38,6 +42,7 @@ class AttackPathCollapsedTest extends IntegrationTest {
   @Autowired private AttackPathGraphService graphService;
   @Autowired private AttackPathExecutionRepository executionRepository;
   @Autowired private AttackPathFindingRepository findingRepository;
+  @Autowired private EndpointComposer endpointComposer;
 
   @BeforeEach
   void seedSmallGraph() {
@@ -86,6 +91,37 @@ class AttackPathCollapsedTest extends IntegrationTest {
     assertThat(dto.counters().endpoints()).isEqualTo(2);
     assertThat(dto.counters().credentials()).as("distinct credential value, shared").isEqualTo(1);
     assertThat(dto.counters().cves()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "given endpoints with findings, should score each by its findings times its criticality"
+          + " weight")
+  void given_findingsOnEndpoints_should_scoreEachByItsCriticalityWeight() {
+    // Arrange
+    endpointComposer.reset();
+    Endpoint critical = EndpointFixture.createEndpoint();
+    critical.setCriticality(AssetCriticality.HIGH);
+    String criticalId = endpointComposer.forEndpoint(critical).persist().get().getId();
+    Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
+    String run = execution(tenant, "nmap", criticalId, "Prevented", "Not Detected");
+    finding(tenant, criticalId, "cve", "CVE-2026-2", run);
+    entityManager.flush();
+
+    // Act
+    List<AttackPathNodeDTO> endpoints = nodesOfType(graphService.buildCollapsedGraph(SIM), "ASSET");
+
+    // Assert
+    AttackPathNodeDTO dc01 = endpointByLabel(endpoints, "dc-01");
+    assertThat(dc01.getChokepointWeight())
+        .as("an endpoint with no criticality weighs as LOW")
+        .isEqualTo(AssetCriticality.LOW.getChokepointWeight());
+    assertThat(dc01.getChokepointScore()).as("two findings x 1").isEqualTo(2L);
+    AttackPathNodeDTO high =
+        endpoints.stream().filter(n -> criticalId.equals(n.getRef())).findFirst().orElseThrow();
+    assertThat(high.getChokepointWeight()).isEqualTo(AssetCriticality.HIGH.getChokepointWeight());
+    assertThat(high.getChokepointScore())
+        .isEqualTo((long) AssetCriticality.HIGH.getChokepointWeight());
   }
 
   @Test
