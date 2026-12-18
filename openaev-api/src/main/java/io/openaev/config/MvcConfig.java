@@ -75,12 +75,12 @@ public class MvcConfig implements WebMvcConfigurer {
 
   /**
    * Runs every async handler, the {@code StreamingResponseBody} relays of XTM One among them. A
-   * relay parks its thread in a blocking read for as long as its stream is open, up to {@link
-   * #ASYNC_REQUEST_TIMEOUT_MS}, and a browser that reloads or closes its panel leaves the stream
-   * open until the next write finds the socket gone. On a fixed pool of 20 platform threads, 20
-   * such streams left no thread to start a chat message, and every turn hung. A virtual thread
-   * costs nothing while parked, so the number of open streams no longer limits the handlers that
-   * can run.
+   * relay parks its thread in a blocking read for as long as its stream is open, and a conversation
+   * events stream stays open for as long as a panel shows the conversation. On a fixed pool of 20
+   * platform threads, 20 open streams left no thread to start a chat message, and every turn hung.
+   * A virtual thread costs nothing while parked, so the number of open streams no longer limits the
+   * handlers that can run. A stream whose browser is gone is ended by {@code
+   * XtmOneClient#relayAbortingUpstreamOnFailure}, at the next keep-alive.
    */
   @Bean
   protected ConcurrentTaskExecutor getTaskExecutor() {

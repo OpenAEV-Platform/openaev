@@ -29,6 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.classic.methods.HttpDelete;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
@@ -1288,7 +1289,7 @@ public class XtmOneClient {
           response -> {
             if (response.getCode() == 200) {
               try (InputStream stream = response.getEntity().getContent()) {
-                streamConsumer.accept(stream);
+                relayAbortingUpstreamOnFailure(httpGet, stream, streamConsumer);
               }
               return null;
             }
@@ -1303,6 +1304,23 @@ public class XtmOneClient {
       log.debug("[XTM One] Conversation events stream ended: {}", e.getClass().getSimpleName());
       throw new ResponseStatusException(
           HttpStatus.SERVICE_UNAVAILABLE, "[XTM One] Conversation events stream failed", e);
+    }
+  }
+
+  /**
+   * Hands the upstream stream to the consumer and, when the consumer fails, aborts the upstream
+   * request before the stream is closed. The consumer fails when the browser is gone: XTM One's
+   * keep-alive every 15 seconds makes the next write fail. Closing a chunked body reads what is
+   * left of it, and this one never ends, so without the abort the close blocks for as long as XTM
+   * One keeps the stream open, and the keep-alives that exposed the dead browser keep it fed.
+   */
+  static void relayAbortingUpstreamOnFailure(
+      HttpUriRequestBase request, InputStream stream, StreamConsumer consumer) throws IOException {
+    try {
+      consumer.accept(stream);
+    } catch (IOException | RuntimeException e) {
+      request.abort();
+      throw e;
     }
   }
 
