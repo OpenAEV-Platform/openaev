@@ -400,7 +400,7 @@ const CustomDashboardReactLayout: FunctionComponent<{
       <div style={{
         display: 'flex',
         justifyContent: 'flex-end',
-        marginBottom: 12,
+        marginBottom: theme.spacing(1.5),
       }}
       >
         <Menu>
