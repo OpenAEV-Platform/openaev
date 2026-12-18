@@ -16,7 +16,6 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.List;
 
-/** One mitigation of a list that mixes the three kinds: the type says which fields are set. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record MitigationOutput(
     @NotBlank @JsonProperty("mitigation_id") String id,

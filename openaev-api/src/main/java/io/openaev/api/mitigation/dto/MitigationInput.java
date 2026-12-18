@@ -14,14 +14,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 
-/**
- * One input for every kind of mitigation. Each route takes the fields of its kind and refuses the
- * others. It has no author or criticality field: the server sets them.
- */
 public record MitigationInput(
     @NotBlank(message = MANDATORY_MESSAGE) @JsonProperty("mitigation_name") String name,
     @JsonProperty("mitigation_description") String description,
-    @Schema(description = "Required on action and inject mitigations")
+    @Schema(description = "Control Types like: Prevention, Detection or Hardening")
         @JsonProperty("mitigation_control_type")
         MitigationControlType controlType,
     @Schema(description = "Id of the vendor's security platform; empty when generic")

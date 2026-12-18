@@ -28,9 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * The mitigations of a threat arsenal action: the templates written on it, and the collector ones
- * of its attack patterns. Enterprise Edition, behind the MITIGATION_REMEDIATION preview feature;
- * the rights are the ones of the action.
+ * The mitigations of a threat arsenal action.
  */
 @RestController
 @RequiredArgsConstructor

@@ -24,7 +24,7 @@ import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
 /**
- * Guidance that reduces the risk of an action that was not prevented. One table for every kind:
+ * Guidance that reduces the risk of an action that was not prevented. 3 types:
  * {@link CollectorMitigation} (imported by a collector), {@link ActionMitigation} (a template on an
  * action) and {@link InjectMitigation} (written for one inject). The type column picks the class.
  */
