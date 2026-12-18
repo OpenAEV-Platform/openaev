@@ -148,7 +148,8 @@ public class AttackPathResultsExportService {
         agentEndDatesByInjectId(injectIds),
         injectStatusService.findErrorTracesByInjectIds(injectIds).stream()
             .collect(Collectors.groupingBy(InjectTraceMessage::getInjectId)),
-        graphService.injectorCommandLines(networkInjectIds),
+        graphService.injectorCommandLines(
+            graphService.injectIdsShowingGlobalTraces(networkInjectIds)),
         graphService.remediationNotesByStepIds(stepIds),
         graphService.assetLabels(collect(executions, AttackPathExecutionRow::targetAssetId)),
         graphService.resolveContractNames(

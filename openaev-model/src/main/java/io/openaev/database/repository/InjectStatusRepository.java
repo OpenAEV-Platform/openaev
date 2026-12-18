@@ -118,6 +118,15 @@ public interface InjectStatusRepository
       @Param("injectIds") Collection<String> injectIds);
 
   /**
+   * The injects, among these, dispatched to agents ({@code injector_contract_needs_executor}). An
+   * inject with no contract is not.
+   */
+  @Query(
+      "SELECT s.inject.id FROM InjectStatus s WHERE s.inject.id IN :injectIds"
+          + " AND s.inject.injectorContract.needsExecutor = true")
+  List<String> findThroughAgentInjectIds(@Param("injectIds") Collection<String> injectIds);
+
+  /**
    * The injects an injector instance received (status PENDING: its process acknowledged them)
    * before the given instant and has not completed. Used when that instance reports a process start
    * later than this instant: the process that held them is gone, and nothing would ever complete

@@ -3,6 +3,7 @@ package io.openaev.service.attackpath;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.model.attackpath.AttackPathExecution;
@@ -385,7 +386,7 @@ public class AttackPathGraphService {
                 && visible.showsGlobalTraces()
                 && e.getPayloadId() == null
                 && (e.getCommand() == null || e.getCommand().isBlank()))
-            ? maskSecrets(injectorCommandLine(injectId, injectStatus), secrets)
+            ? maskSecrets(injectorCommandLine(injectId), secrets)
             : null);
   }
 
@@ -1554,6 +1555,29 @@ public class AttackPathGraphService {
    * reader's only over the agents it can see. An inject with no status row yet is absent.
    */
   Map<String, ExecutionStatus> visibleStatusesByInjectIds(Collection<String> injectIds) {
+    return injectVisibleStatusService.visibleStatuses(storedStatusesByInjectIds(injectIds));
+  }
+
+  /**
+   * The injects, among those given, whose global traces the reader sees: a command line rebuilt
+   * from them names every target, so a reader missing one must not get it.
+   */
+  Set<String> injectIdsShowingGlobalTraces(Collection<String> injectIds) {
+    if (injectIds.isEmpty()) {
+      return Set.of();
+    }
+    Set<String> throughAgents =
+        new HashSet<>(injectStatusRepository.findThroughAgentInjectIds(new HashSet<>(injectIds)));
+    return injectVisibleStatusService
+        .visibleStatusesWithGlobalTraces(storedStatusesByInjectIds(injectIds), throughAgents)
+        .entrySet()
+        .stream()
+        .filter(entry -> entry.getValue().showsGlobalTraces())
+        .map(Map.Entry::getKey)
+        .collect(Collectors.toSet());
+  }
+
+  private Map<String, StoredStatus> storedStatusesByInjectIds(Collection<String> injectIds) {
     Map<String, StoredStatus> storedByInjectId = new HashMap<>();
     if (!injectIds.isEmpty()) {
       for (Object[] row :
@@ -1564,7 +1588,7 @@ public class AttackPathGraphService {
         }
       }
     }
-    return injectVisibleStatusService.visibleStatuses(storedByInjectId);
+    return storedByInjectId;
   }
 
   /**

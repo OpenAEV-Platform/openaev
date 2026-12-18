@@ -5,6 +5,7 @@ import static io.openaev.service.attackpath.AttackPathResultsExportService.TERMI
 import static io.openaev.service.attackpath.AttackPathResultsExportService.TRUNCATION_MARKER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,6 +29,7 @@ import io.openaev.database.model.attackpath.AttackPathFinding;
 import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
 import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.ee.EnterpriseEditionService;
+import io.openaev.service.stream.StreamClearanceService;
 import io.openaev.utils.SensitiveValueMaskingUtils;
 import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
@@ -57,6 +59,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -91,6 +94,8 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
   @Autowired private AgentComposer agentComposer;
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
+
+  @MockitoSpyBean private StreamClearanceService streamClearanceService;
 
   private final Tenant tenant = new Tenant(Tenant.DEFAULT_TENANT_UUID);
   private Exercise simulation;
@@ -479,6 +484,45 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
       assertThat(lines.get(2)[6]).isEqualTo(NETWORK_COMMAND);
       assertThat(lines.get(1)[10]).contains(AGENT_ERROR, ERROR_MESSAGE);
       assertThat(lines.get(2)[10]).isEqualTo(ERROR_MESSAGE);
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName(
+        "Given markings hide one of the expected targets of a network run, should not rebuild its"
+            + " command")
+    void given_missing_target_should_not_rebuild_network_command() throws Exception {
+      // Arrange
+      doReturn(true).when(streamClearanceService).isFiltering();
+      InjectStatus status = simulation.getInjects().getFirst().getStatus().orElseThrow();
+      status.setExpectedAgentCount(3);
+      Agent failing = agent();
+      trace(
+          ExecutionTraceStatus.INFO,
+          ExecutionTraceAction.START,
+          PUBLISHED_TRACE,
+          null,
+          FIRST_RUN.minusSeconds(2));
+      trace(
+          ExecutionTraceStatus.INFO,
+          ExecutionTraceAction.EXECUTION,
+          NETWORK_COMMAND,
+          null,
+          FIRST_RUN.minusSeconds(1));
+      trace(
+          ExecutionTraceStatus.ERROR,
+          ExecutionTraceAction.COMPLETE,
+          AGENT_ERROR,
+          failing,
+          FIRST_RUN.plusSeconds(1));
+      networkRun(failing, FIRST_RUN);
+      entityManager.flush();
+
+      // Act
+      List<String[]> lines = lines(export());
+
+      // Assert
+      assertThat(lines.get(1)[6]).isEmpty();
     }
 
     @Test
