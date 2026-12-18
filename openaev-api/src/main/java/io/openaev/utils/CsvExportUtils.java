@@ -1,6 +1,11 @@
 package io.openaev.utils;
 
+import static com.opencsv.ICSVWriter.DEFAULT_QUOTE_CHARACTER;
+import static com.opencsv.ICSVWriter.DEFAULT_SEPARATOR;
+
 import com.opencsv.CSVWriter;
+import com.opencsv.CSVWriterBuilder;
+import com.opencsv.ICSVWriter;
 import com.opencsv.bean.StatefulBeanToCsvBuilder;
 import com.opencsv.exceptions.CsvException;
 import io.openaev.service.utils.CustomColumnPositionStrategy;
@@ -12,6 +17,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 public final class CsvExportUtils {
 
@@ -37,12 +43,7 @@ public final class CsvExportUtils {
       Class<T> rowClass,
       List<String> ignoredFields) {
     String date = DateTimeFormatter.ofPattern("yyyyMMddHHmm").format(LocalDateTime.now());
-    response.setContentType("text/csv");
-    // Before getWriter(): the default ISO-8859-1 garbles accents and turns other scripts into '?'
-    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-    response.setHeader(
-        "Content-Disposition", "attachment; filename=" + filenamePrefix + date + ".csv");
-    response.setStatus(HttpServletResponse.SC_OK);
+    startAttachment(response, filenamePrefix + date + ".csv");
 
     CustomColumnPositionStrategy<T> columns = new CustomColumnPositionStrategy<>();
     columns.setType(rowClass);
@@ -79,5 +80,34 @@ public final class CsvExportUtils {
           applyQuotesToAll,
           appendable);
     }
+  }
+
+  /**
+   * Writes a header line and the rows, as they come, as a UTF-8 CSV attachment with exactly this
+   * file name. Every cell is quoted, so line breaks inside a cell keep the row whole.
+   */
+  public static void writeLines(
+      HttpServletResponse response, String fileName, String[] header, Stream<String[]> rows) {
+    startAttachment(response, fileName);
+    try {
+      ICSVWriter writer =
+          new CSVWriterBuilder(response.getWriter())
+              .withQuoteChar(DEFAULT_QUOTE_CHARACTER)
+              .withSeparator(DEFAULT_SEPARATOR)
+              .build();
+      writer.writeNext(header);
+      rows.forEach(writer::writeNext);
+      writer.flush();
+    } catch (IOException e) {
+      throw new RuntimeException("Error during export CSV", e);
+    }
+  }
+
+  private static void startAttachment(HttpServletResponse response, String fileName) {
+    response.setContentType("text/csv");
+    // Before getWriter(): the default ISO-8859-1 garbles accents and turns other scripts into '?'
+    response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+    response.setHeader("Content-Disposition", "attachment; filename=" + fileName);
+    response.setStatus(HttpServletResponse.SC_OK);
   }
 }
