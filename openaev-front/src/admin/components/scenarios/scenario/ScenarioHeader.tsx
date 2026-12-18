@@ -98,7 +98,7 @@ import {
 import ScenarioConfiguration from './ScenarioConfiguration';
 import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 import ScenarioPopover from './ScenarioPopover';
-import { SCENARIO_AWAITING_APPROVAL_STATUS, SCENARIO_NOT_SCHEDULED_STATUS, SCENARIO_SCHEDULED_STATUS } from './ScenarioStatus';
+import ScenarioStatus, { SCENARIO_NOT_SCHEDULED_STATUS } from './ScenarioStatus';
 import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
 
 interface ScenarioHeaderProps {
@@ -752,9 +752,10 @@ const ScenarioHeader = ({
               )}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  {scenario.scenario_awaiting_approval
-                    ? <Chip label={t(SCENARIO_AWAITING_APPROVAL_STATUS)} severity="medium" />
-                    : <Chip label={isScheduled ? t(SCENARIO_SCHEDULED_STATUS) : t(SCENARIO_NOT_SCHEDULED_STATUS)} severity="low" />}
+                  {/* ScenarioStatus forwards no ref, which the trigger needs. */}
+                  <span>
+                    <ScenarioStatus scenario={scenario} />
+                  </span>
                 </TooltipTrigger>
                 {(scheduleLabel ?? '') && <TooltipContent>{scheduleLabel ?? ''}</TooltipContent>}
               </Tooltip>
