@@ -1,5 +1,6 @@
 import { Button, Paper } from '@filigran/design-system';
-import { useState } from 'react';
+import { FORM_ERROR } from 'final-form';
+import { useCallback, useEffect, useState } from 'react';
 import { Form } from 'react-final-form';
 import { useDispatch } from 'react-redux';
 import { makeStyles } from 'tss-react/mui';
@@ -29,31 +30,61 @@ const validateFields = (t, values, requiredFields) => {
 const STEP_ASK_RESET = 'ask';
 const STEP_VALIDATE_TOKEN = 'validate';
 const STEP_RESET_PASSWORD = 'reset';
-const Reset = ({ onCancel }) => {
+const Reset = ({ code: codeFromLink, onCancel }) => {
   const { classes } = useStyles();
   const { t, locale } = useFormatter();
   const dispatch = useDispatch();
   const [step, setStep] = useState(STEP_ASK_RESET);
   const [token, setToken] = useState();
+  const [invalidCode, setInvalidCode] = useState(false);
+  // Opens the password form for a code the platform still holds; otherwise back to the first step,
+  // whether the code came from the emailed link or was typed in.
+  const applyCode = useCallback((code) => {
+    const onUnusableCode = () => {
+      setInvalidCode(true);
+      setStep(STEP_ASK_RESET);
+    };
+    return dispatch(validateResetToken(code))
+      .then((response) => {
+        if (response?.data === true) {
+          setToken(code);
+          setStep(STEP_RESET_PASSWORD);
+        } else {
+          onUnusableCode();
+        }
+      })
+      .catch(onUnusableCode);
+  }, [dispatch]);
+  // The account activation and password reset emails link to the app root with the code,
+  // so their recipient lands on the password form instead of retyping a 64-character code.
+  useEffect(() => {
+    if (codeFromLink) {
+      applyCode(codeFromLink);
+    }
+  }, [codeFromLink, applyCode]);
   const onSubmitAskToken = (data) => {
     dispatch(askReset(data.username, locale)).then(() => {
       setStep(STEP_VALIDATE_TOKEN);
     });
   };
-  const onSubmitValidateToken = (data) => {
-    dispatch(validateResetToken(data.code)).then((response) => {
-      if (response) {
-        setToken(data.code);
-        setStep(STEP_RESET_PASSWORD);
-      }
-    });
-  };
-  const onSubmitValidatePassword = data => dispatch(resetPassword(token, data));
+  const onSubmitValidateToken = data => applyCode(data.code);
+  const onSubmitValidatePassword = data => dispatch(resetPassword(token, data)).then((result) => {
+    if (result?.[FORM_ERROR]) {
+      // The code may have expired while the form was open: re-check it, back to the first step if so
+      applyCode(token);
+    }
+    return result;
+  });
   const onGoToValidateToken = () => setStep(STEP_VALIDATE_TOKEN);
   return (
     <div className={classes.container}>
       <Paper padding={0}>
         <div style={{ padding: 15 }}>
+          {invalidCode && (
+            <div style={{ marginBottom: 15 }}>
+              {t('This code is not valid or has expired. Enter your email address to receive a new one.')}
+            </div>
+          )}
           {step === STEP_ASK_RESET && (
             <Form
               onSubmit={onSubmitAskToken}

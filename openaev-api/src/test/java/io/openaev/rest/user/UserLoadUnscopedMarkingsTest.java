@@ -333,11 +333,8 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
       assertThat(recipients.getValue())
           .extracting(User::getEmail)
           .containsExactly(member.getEmail());
-      assertThat(text.getValue()).startsWith("Hi " + member.getName() + ",");
+      assertThat(text.getValue()).contains("Hi " + member.getName() + ",");
       // The email carries the recovery code, and it is the one the reset accepts afterwards
-      String code = subject.getValue().substring(subject.getValue().lastIndexOf(' ') + 1);
-      assertThat(code).hasSize(64);
-      assertThat(text.getValue()).endsWith(code);
       Object service = AopTestUtils.getUltimateTargetObject(userService);
       @SuppressWarnings("unchecked")
       Map<String, String> resetTokens =
@@ -349,9 +346,17 @@ class UserLoadUnscopedMarkingsTest extends IntegrationTest {
           .untilAsserted(
               () -> {
                 synchronized (resetTokens) {
-                  assertThat(resetTokens).containsEntry(member.getId(), code);
+                  assertThat(resetTokens).containsKey(member.getId());
                 }
               });
+      String code;
+      synchronized (resetTokens) {
+        code = resetTokens.get(member.getId());
+      }
+      assertThat(code).hasSize(64);
+      assertThat(text.getValue()).contains(code);
+      // The code stays out of the subject, which mail logs and notification previews keep in clear
+      assertThat(subject.getValue()).doesNotContain(code);
       // The load did not touch the links of the groups of the user
       assertThat(storedMarkingLinks()).isEqualTo(1);
     }

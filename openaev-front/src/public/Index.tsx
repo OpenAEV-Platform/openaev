@@ -5,7 +5,6 @@ import { makeStyles } from 'tss-react/mui';
 
 import { errorWrapper } from '../components/Error';
 import Loader from '../components/Loader';
-import Reset from './components/login/Reset';
 
 const Login = lazy(() => import('./components/login/Login'));
 const Comcheck = lazy(() => import('./components/comcheck/Comcheck'));
@@ -43,7 +42,6 @@ const Index = () => {
         <Suspense fallback={<Loader />}>
           <Routes>
             <Route path="comcheck/:statusId" element={errorWrapper(Comcheck)()} />
-            <Route path="reset" element={errorWrapper(Reset)()} />
             <Route path="channels/:exerciseId/:channelId" element={errorWrapper(Channel)()} />
             <Route path="challenges/:exerciseId" element={errorWrapper(Challenges)()} />
             <Route path="lessons/simulation/:exerciseId" element={errorWrapper(ExerciseViewLessons)()} />

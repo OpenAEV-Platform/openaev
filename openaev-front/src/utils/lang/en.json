@@ -4693,6 +4693,7 @@
   "This atomic testing and its previous results will be deleted": "This atomic testing and its previous results will be deleted",
   "This autonomous run has no scenario to convert": "This autonomous run has no scenario to convert",
   "This change cannot be made. Contact your administrator if you need it.": "This change cannot be made. Contact your administrator if you need it.",
+  "This code is not valid or has expired. Enter your email address to receive a new one.": "This code is not valid or has expired. Enter your email address to receive a new one.",
   "This communication check has already been answered or is closed.": "This communication check has already been answered or is closed.",
   "This connector has {count} deployed instance(s). Manage them from the Deployed tab.": "This connector has {count} deployed instance(s). Manage them from the Deployed tab.",
   "This connector has been successfully migrated. You can now stop your manually deployed connector before starting this instance.": "This connector has been successfully migrated. You can now stop your manually deployed connector before starting this instance.",
