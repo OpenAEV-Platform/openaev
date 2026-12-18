@@ -13,7 +13,8 @@ class LoginPage {
   }
 
   getPasswordInput() {
-    return this.page.getByLabel('Password');
+    // Exact: the library password field also holds a "Display the password" button
+    return this.page.getByLabel('Password', { exact: true });
   }
 
   getSignInButton() {

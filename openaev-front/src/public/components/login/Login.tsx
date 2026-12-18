@@ -10,7 +10,7 @@ import { useHelper } from '../../../store';
 import { useAppDispatch } from '../../../utils/hooks';
 import { isNotEmptyField } from '../../../utils/utils';
 import LoginError from './LoginError';
-import LoginForm from './LoginForm';
+import LoginForm, { type LoginFormValues } from './LoginForm';
 import LoginLayout from './LoginLayout';
 import LoginSSOButton from './LoginSSOButton';
 import Reset from './Reset';
@@ -41,10 +41,7 @@ const Login = () => {
   useEffect(() => {
     dispatch(checkKerberos());
   }, []);
-  const onSubmit = (data: {
-    username: string;
-    password: string;
-  }) => dispatch(askToken(data.username, data.password));
+  const onSubmit = (data: LoginFormValues) => dispatch(askToken(data.login, data.password));
 
   // POLICIES
   const loginMessage = settings.platform_policies?.platform_login_message;
