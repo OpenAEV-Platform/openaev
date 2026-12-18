@@ -15907,6 +15907,14 @@ export interface Workflow {
   workflow_version?: number;
 }
 
+/** What an action of a workflow step runs, as the threat arsenal shows it: its summary and its full details (payload, arguments, prerequisites, cleanup). */
+export interface WorkflowActionDetailsOutput {
+  /** Action summary: labels, platforms, tags, domains, author */
+  action: ThreatArsenalAction;
+  /** Action full details, payload included */
+  action_details: ThreatArsenalActionFullOutput;
+}
+
 /** Input for creating or updating a workflow configuration. */
 export interface WorkflowConfigurationInput {
   /**

@@ -5,7 +5,9 @@ import io.openaev.api.threat_arsenal.dto.ThreatArsenalAction;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionFullOutput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalExpectationDetail;
 import io.openaev.database.model.*;
+import io.openaev.rest.payload.service.PayloadService.PayloadWithRelatedEntities;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
+import jakarta.annotation.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.NotNull;
 import java.util.Comparator;
@@ -106,6 +108,25 @@ public class ThreatArsenalMapper {
         .authorType(authorType)
         .grantResourceId(injectorContract.getGrantResourceId())
         .build();
+  }
+
+  /**
+   * Maps a contract from its payload when it has one, from the contract itself otherwise.
+   *
+   * @param payload the contract's payload with its related ids, {@code null} when it has none
+   */
+  public ThreatArsenalActionFullOutput toThreatArsenalActionFullOutput(
+      InjectorContract injectorContract, @Nullable PayloadWithRelatedEntities payload) {
+    if (payload == null) {
+      return toThreatArsenalActionFullOutput(injectorContract);
+    }
+    return toThreatArsenalActionFullOutput(
+        payload.payload(),
+        injectorContract.getId(),
+        injectorContract.getLabels(),
+        payload.attackPatternIds(),
+        payload.domainIds(),
+        payload.tagIds());
   }
 
   public ThreatArsenalActionFullOutput toThreatArsenalActionFullOutput(
