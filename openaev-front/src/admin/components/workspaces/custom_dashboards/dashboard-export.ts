@@ -65,9 +65,21 @@ const waitForWidgets = async (grid: HTMLElement, count: number, signal: AbortSig
   }
 };
 
+// AttackFlow rects enter by animating width, height, and y up to the attributes already on the
+// rect (fill="freeze"). The export clone restarts that timeline at the first frame, so those
+// animates are left out of the clone and the rect's final geometry is what gets captured.
+const isAttackFlowRectEntranceAnimate = (node: Element) => {
+  const attributeName = node.getAttribute('attributeName');
+  return node.localName === 'animate'
+    && (attributeName === 'width' || attributeName === 'height' || attributeName === 'y')
+    && node.parentElement?.localName === 'rect'
+    && node.getAttribute('fill') === 'freeze';
+};
+
 const includeInExport = (node: HTMLElement) => {
   if (!(node instanceof Element)) return true;
   if (node.classList.contains('react-resizable-handle')) return false;
+  if (isAttackFlowRectEntranceAnimate(node)) return false;
   // Only remove controls beside the widget heading. Metric buttons are content.
   return !(node.matches('.noDrag, button, svg, [role="button"]')
     && node.parentElement?.firstElementChild?.matches('.MuiTypography-h4'));

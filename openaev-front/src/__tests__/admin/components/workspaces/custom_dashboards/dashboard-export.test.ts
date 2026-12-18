@@ -214,6 +214,155 @@ describe('dashboard export', () => {
     expect(Math.floor(4000 * options.pixelRatio!) * Math.floor(5000 * options.pixelRatio!)).toBeLessThanOrEqual(MAX_EXPORT_PIXELS);
   });
 
+  it('omits AttackFlow rect entrance animations from the export clone so final geometry remains', async () => {
+    // Arrange: rect attributes are the settled geometry; SMIL grows width, height, and y into them.
+    const svgNs = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('class', 'noDrag');
+    const track = document.createElementNS(svgNs, 'rect');
+    track.setAttribute('x', '98.5');
+    track.setAttribute('y', '52');
+    track.setAttribute('width', '3');
+    track.setAttribute('height', '104');
+    const halo = document.createElementNS(svgNs, 'rect');
+    halo.setAttribute('x', '96.5');
+    halo.setAttribute('y', '76');
+    halo.setAttribute('width', '7');
+    halo.setAttribute('height', '80');
+    const entranceHeight = document.createElementNS(svgNs, 'animate');
+    entranceHeight.setAttribute('attributeName', 'height');
+    entranceHeight.setAttribute('values', '0;80');
+    entranceHeight.setAttribute('fill', 'freeze');
+    const entranceY = document.createElementNS(svgNs, 'animate');
+    entranceY.setAttribute('attributeName', 'y');
+    entranceY.setAttribute('values', '156;76');
+    entranceY.setAttribute('fill', 'freeze');
+    halo.append(entranceHeight, entranceY);
+    const gauge = document.createElementNS(svgNs, 'rect');
+    gauge.setAttribute('x', '80');
+    gauge.setAttribute('y', '188');
+    gauge.setAttribute('width', '40');
+    gauge.setAttribute('height', '5');
+    const entranceWidth = document.createElementNS(svgNs, 'animate');
+    entranceWidth.setAttribute('attributeName', 'width');
+    entranceWidth.setAttribute('values', '0;40');
+    entranceWidth.setAttribute('fill', 'freeze');
+    gauge.append(entranceWidth);
+    const beam = document.createElementNS(svgNs, 'path');
+    const dash = document.createElementNS(svgNs, 'animate');
+    dash.setAttribute('attributeName', 'stroke-dashoffset');
+    dash.setAttribute('repeatCount', 'indefinite');
+    beam.append(dash);
+    const dot = document.createElementNS(svgNs, 'circle');
+    const pulse = document.createElementNS(svgNs, 'animate');
+    pulse.setAttribute('attributeName', 'r');
+    pulse.setAttribute('repeatCount', 'indefinite');
+    const fade = document.createElementNS(svgNs, 'animate');
+    fade.setAttribute('attributeName', 'opacity');
+    fade.setAttribute('repeatCount', 'indefinite');
+    const motion = document.createElementNS(svgNs, 'animateMotion');
+    dot.append(pulse, fade, motion);
+    const shift = document.createElementNS(svgNs, 'rect');
+    shift.setAttribute('x', '12');
+    shift.setAttribute('width', '4');
+    const entranceX = document.createElementNS(svgNs, 'animate');
+    entranceX.setAttribute('attributeName', 'x');
+    entranceX.setAttribute('values', '0;12');
+    entranceX.setAttribute('fill', 'freeze');
+    shift.append(entranceX);
+    const looping = document.createElementNS(svgNs, 'rect');
+    looping.setAttribute('width', '12');
+    const loopingWidth = document.createElementNS(svgNs, 'animate');
+    loopingWidth.setAttribute('attributeName', 'width');
+    loopingWidth.setAttribute('values', '12;18;12');
+    loopingWidth.setAttribute('repeatCount', 'indefinite');
+    looping.append(loopingWidth);
+    const group = document.createElementNS(svgNs, 'g');
+    const groupWidth = document.createElementNS(svgNs, 'animate');
+    groupWidth.setAttribute('attributeName', 'width');
+    groupWidth.setAttribute('fill', 'freeze');
+    group.append(groupWidth);
+    svg.append(track, halo, gauge, beam, dot, shift, looping, group);
+    const widget = document.createElement('div');
+    widget.setAttribute('data-widget-mounted', '');
+    const header = document.createElement('div');
+    const title = document.createElement('h4');
+    title.className = 'MuiTypography-h4';
+    title.textContent = 'Title';
+    const edit = document.createElement('button');
+    edit.textContent = 'Edit';
+    header.append(title, edit);
+    const metric = document.createElement('button');
+    metric.textContent = '42';
+    const handle = document.createElement('span');
+    handle.className = 'react-resizable-handle';
+    widget.append(header, metric, handle, svg);
+    grid.replaceChildren(widget);
+
+    const cloneExport = (source: Node, keep: (node: HTMLElement) => boolean, isRoot = false): Node | null => {
+      if (!isRoot && source instanceof Element && !keep(source as unknown as HTMLElement)) return null;
+      const clone = source.cloneNode(false);
+      Array.from(source.childNodes).forEach((child) => {
+        const clonedChild = cloneExport(child, keep);
+        if (clonedChild) clone.appendChild(clonedChild);
+      });
+      return clone;
+    };
+
+    // Act
+    await capture(grid, 'png');
+
+    // Assert: live animations stay put, and the clone keeps final rect geometry without the entrance.
+    const filter = vi.mocked(toBlob).mock.calls[0][1]!.filter!;
+    expect(filter(entranceHeight as unknown as HTMLElement)).toBe(false);
+    expect(filter(entranceY as unknown as HTMLElement)).toBe(false);
+    expect(filter(entranceWidth as unknown as HTMLElement)).toBe(false);
+    expect(entranceHeight.parentElement).toBe(halo);
+    expect(entranceY.parentElement).toBe(halo);
+    expect(entranceWidth.parentElement).toBe(gauge);
+    expect(halo.getAttribute('y')).toBe('76');
+    expect(halo.getAttribute('height')).toBe('80');
+    expect(gauge.getAttribute('width')).toBe('40');
+    expect(filter(track as unknown as HTMLElement)).toBe(true);
+    expect(filter(halo as unknown as HTMLElement)).toBe(true);
+    expect(filter(gauge as unknown as HTMLElement)).toBe(true);
+    expect(filter(dash as unknown as HTMLElement)).toBe(true);
+    expect(filter(pulse as unknown as HTMLElement)).toBe(true);
+    expect(filter(fade as unknown as HTMLElement)).toBe(true);
+    expect(filter(motion as unknown as HTMLElement)).toBe(true);
+    expect(filter(entranceX as unknown as HTMLElement)).toBe(true);
+    expect(filter(loopingWidth as unknown as HTMLElement)).toBe(true);
+    expect(filter(groupWidth as unknown as HTMLElement)).toBe(true);
+    expect(filter(svg as unknown as HTMLElement)).toBe(true);
+    expect(filter(title)).toBe(true);
+    expect(filter(edit)).toBe(false);
+    expect(filter(metric)).toBe(true);
+    expect(filter(handle)).toBe(false);
+
+    const exported = cloneExport(grid, filter, true) as HTMLElement;
+    const [exportedTrack, exportedHalo, exportedGauge, exportedShift, exportedLoop] = Array.from(exported.querySelectorAll('rect'));
+    expect(exportedTrack.getAttribute('width')).toBe('3');
+    expect(exportedTrack.getAttribute('height')).toBe('104');
+    expect(exportedTrack.getAttribute('y')).toBe('52');
+    expect(exportedHalo.getAttribute('x')).toBe('96.5');
+    expect(exportedHalo.getAttribute('y')).toBe('76');
+    expect(exportedHalo.getAttribute('width')).toBe('7');
+    expect(exportedHalo.getAttribute('height')).toBe('80');
+    expect(exportedHalo.querySelector('animate')).toBeNull();
+    expect(exportedGauge.getAttribute('width')).toBe('40');
+    expect(exportedGauge.getAttribute('height')).toBe('5');
+    expect(exportedGauge.getAttribute('y')).toBe('188');
+    expect(exportedGauge.querySelector('animate')).toBeNull();
+    expect(exportedShift.querySelector('animate')?.getAttribute('attributeName')).toBe('x');
+    expect(exportedLoop.querySelector('animate')?.getAttribute('repeatCount')).toBe('indefinite');
+    expect(exported.querySelector('animate[attributeName="stroke-dashoffset"]')).not.toBeNull();
+    expect(exported.querySelector('animate[attributeName="r"]')).not.toBeNull();
+    expect(exported.querySelector('animate[attributeName="opacity"]')).not.toBeNull();
+    expect(exported.querySelector('animateMotion')).not.toBeNull();
+    expect(exported.querySelector('g > animate[attributeName="width"]')).not.toBeNull();
+    expect(download).toHaveBeenCalledWith(png, 'Ops_East_West.png', 'image/png');
+  });
+
   it.each([
     {
       label: 'extreme width',
