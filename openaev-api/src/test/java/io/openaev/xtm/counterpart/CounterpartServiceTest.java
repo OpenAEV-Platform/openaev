@@ -6,6 +6,7 @@ import io.openaev.xtm.counterpart.CounterpartService.Resolution;
 import io.openaev.xtm.counterpart.CounterpartService.Status;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,13 +44,65 @@ class CounterpartServiceTest {
       if (broken) {
         throw new CounterpartUnavailableException("down");
       }
-      return keys.contains("T1059")
-          ? Map.of(
-              "T1059",
+      Map<String, Counterpart> found = new HashMap<>();
+      if (keys.contains("T1059")) {
+        found.put(
+            "T1059",
+            new Counterpart(
+                "T1059", "opencti", "id-1", "Attack-Pattern", "Command", "https://octi/x"));
+      }
+      for (String host : List.of("lab-web-01", "lab-db-01", "lab-db-01.lab.local")) {
+        if (keys.contains(host)) {
+          found.put(
+              host,
               new Counterpart(
-                  "T1059", "opencti", "id-1", "Attack-Pattern", "Command", "https://octi/x"))
-          : Map.of();
+                  host, "opencti", "id-" + host, "System", host, "https://octi/" + host));
+        }
+      }
+      return found;
     }
+  }
+
+  @Test
+  @DisplayName("an fqdn asset key is found by its short name and answered under the key asked")
+  void assetFoundByShortName() {
+    FakeProvider provider = new FakeProvider();
+    CounterpartService service = new CounterpartService(List.of(provider));
+
+    List<Resolution> out =
+        service.resolve("t", "user", CounterpartKind.ASSET, List.of("Lab-Web-01.lab.local"));
+
+    assertThat(out).hasSize(1);
+    assertThat(out.get(0).key()).isEqualTo("lab-web-01.lab.local");
+    assertThat(out.get(0).status()).isEqualTo(Status.MATCH);
+    assertThat(out.get(0).counterpart().key()).isEqualTo("lab-web-01.lab.local");
+    assertThat(out.get(0).counterpart().url()).isEqualTo("https://octi/lab-web-01");
+    assertThat(provider.calls).containsExactly(List.of("lab-web-01.lab.local", "lab-web-01"));
+  }
+
+  @Test
+  @DisplayName("an exact asset match wins over the short name")
+  void assetExactMatchWins() {
+    FakeProvider provider = new FakeProvider();
+    CounterpartService service = new CounterpartService(List.of(provider));
+
+    List<Resolution> out =
+        service.resolve("t", "user", CounterpartKind.ASSET, List.of("lab-db-01.lab.local"));
+
+    assertThat(out.get(0).status()).isEqualTo(Status.MATCH);
+    assertThat(out.get(0).counterpart().url()).isEqualTo("https://octi/lab-db-01.lab.local");
+  }
+
+  @Test
+  @DisplayName("only a dotted asset hostname has a short-name fallback")
+  void fallback() {
+    assertThat(CounterpartKind.ASSET.fallback("lab-web-01.lab.local")).isEqualTo("lab-web-01");
+    assertThat(CounterpartKind.ASSET.fallback("lab-web-01")).isNull();
+    assertThat(CounterpartKind.ASSET.fallback("10.0.0.12")).isNull();
+    assertThat(CounterpartKind.ASSET.fallback("fe80::1")).isNull();
+    assertThat(CounterpartKind.ASSET.fallback(".local")).isNull();
+    assertThat(CounterpartKind.ASSET.fallback("host.")).isNull();
+    assertThat(CounterpartKind.VULNERABILITY.fallback("CVE-2024.1")).isNull();
   }
 
   @Test
