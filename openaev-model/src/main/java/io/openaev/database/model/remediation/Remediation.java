@@ -11,14 +11,11 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
 import io.openaev.database.model.guidance.GuidanceAuthor;
-import io.openaev.database.model.guidance.GuidanceReference;
-import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.guidance.GuidanceContent;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -72,15 +69,6 @@ public class Remediation implements TenantBase, Auditable {
   @NotBlank
   private String title;
 
-  @Column(name = "remediation_summary")
-  private String summary;
-
-  @Column(name = "remediation_impact")
-  private String impact;
-
-  @Column(name = "remediation_rollback")
-  private String rollback;
-
   @NotNull
   @Enumerated(EnumType.STRING)
   @Column(name = "remediation_patch_status", nullable = false)
@@ -91,16 +79,8 @@ public class Remediation implements TenantBase, Auditable {
   private String noPatchReason;
 
   @Type(JsonType.class)
-  @Column(name = "remediation_prerequisites", nullable = false)
-  private List<String> prerequisites = new ArrayList<>();
-
-  @Type(JsonType.class)
-  @Column(name = "remediation_steps", nullable = false)
-  private List<GuidanceStep> steps = new ArrayList<>();
-
-  @Type(JsonType.class)
-  @Column(name = "remediation_references", nullable = false)
-  private List<GuidanceReference> references = new ArrayList<>();
+  @Column(name = "remediation_content", nullable = false)
+  private GuidanceContent content = GuidanceContent.empty();
 
   @Enumerated(EnumType.STRING)
   @Column(name = "remediation_base_criticality", nullable = false)

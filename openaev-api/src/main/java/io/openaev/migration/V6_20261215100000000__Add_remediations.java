@@ -19,7 +19,7 @@ public class V6_20261215100000000__Add_remediations extends BaseJavaMigration {
           """
           DO $$
           BEGIN
-            CREATE TYPE guidance_author_enum AS ENUM ('HUMAN', 'AI');
+            CREATE TYPE guidance_author_enum AS ENUM ('HUMAN', 'AI', 'COLLECTOR');
           EXCEPTION
             WHEN duplicate_object THEN NULL;
           END
@@ -35,14 +35,9 @@ public class V6_20261215100000000__Add_remediations extends BaseJavaMigration {
               REFERENCES tenants (tenant_id) ON DELETE CASCADE,
             remediation_injector_contract_id VARCHAR(255) NOT NULL,
             remediation_title TEXT NOT NULL,
-            remediation_summary TEXT,
-            remediation_impact TEXT,
-            remediation_rollback TEXT,
             remediation_patch_status VARCHAR(255) NOT NULL DEFAULT 'PATCH',
             remediation_no_patch_reason TEXT,
-            remediation_prerequisites JSONB NOT NULL DEFAULT '[]',
-            remediation_steps JSONB NOT NULL DEFAULT '[]',
-            remediation_references JSONB NOT NULL DEFAULT '[]',
+            remediation_content JSONB NOT NULL DEFAULT '{}',
             remediation_base_criticality VARCHAR(255) NOT NULL DEFAULT 'UNKNOWN',
             remediation_author guidance_author_enum NOT NULL DEFAULT 'HUMAN',
             remediation_outdated BOOLEAN NOT NULL DEFAULT false,

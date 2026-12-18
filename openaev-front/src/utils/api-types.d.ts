@@ -7291,6 +7291,15 @@ export interface GroupUpdateUsersInput {
   group_users?: string[];
 }
 
+export interface GuidanceContent {
+  guidance_impact?: string;
+  guidance_prerequisites?: string[];
+  guidance_references?: GuidanceReference[];
+  guidance_rollback?: string;
+  guidance_steps?: GuidanceStep[];
+  guidance_summary?: string;
+}
+
 export interface GuidanceReference {
   reference_label?: string;
   reference_url?: string;
@@ -15099,42 +15108,31 @@ export interface ThreatArsenalRemediationInput {
     | "MEDIUM"
     | "LOW"
     | "UNKNOWN";
-  threat_arsenal_remediation_impact?: string;
+  threat_arsenal_remediation_content?: GuidanceContent;
   /** Why there is no patch: required with NO_PATCH, refused otherwise */
   threat_arsenal_remediation_no_patch_reason?: string;
   /** PATCH by default */
   threat_arsenal_remediation_patch_status?: "PATCH" | "NO_PATCH";
-  threat_arsenal_remediation_prerequisites?: string[];
-  threat_arsenal_remediation_references?: GuidanceReference[];
-  threat_arsenal_remediation_rollback?: string;
-  /** Steps to apply, in order */
-  threat_arsenal_remediation_steps?: GuidanceStep[];
-  threat_arsenal_remediation_summary?: string;
   /** @minLength 1 */
   threat_arsenal_remediation_title: string;
 }
 
 export interface ThreatArsenalRemediationOutput {
   /** Who wrote it: a person or XTM One */
-  threat_arsenal_remediation_author: "HUMAN" | "AI";
+  threat_arsenal_remediation_author: "HUMAN" | "AI" | "COLLECTOR";
   threat_arsenal_remediation_base_criticality:
     | "VERY_HIGH"
     | "HIGH"
     | "MEDIUM"
     | "LOW"
     | "UNKNOWN";
+  threat_arsenal_remediation_content: GuidanceContent;
   /** @minLength 1 */
   threat_arsenal_remediation_id: string;
-  threat_arsenal_remediation_impact?: string;
   threat_arsenal_remediation_no_patch_reason?: string;
   /** Written for an earlier version of the action: it needs a check */
   threat_arsenal_remediation_outdated?: boolean;
   threat_arsenal_remediation_patch_status: "PATCH" | "NO_PATCH";
-  threat_arsenal_remediation_prerequisites: string[];
-  threat_arsenal_remediation_references: GuidanceReference[];
-  threat_arsenal_remediation_rollback?: string;
-  threat_arsenal_remediation_steps: GuidanceStep[];
-  threat_arsenal_remediation_summary?: string;
   /** @minLength 1 */
   threat_arsenal_remediation_title: string;
   /** @format date-time */

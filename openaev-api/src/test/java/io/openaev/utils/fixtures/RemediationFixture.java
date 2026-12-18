@@ -4,6 +4,7 @@ import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.guidance.GuidanceAuthor;
+import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
 import io.openaev.database.model.remediation.Remediation;
@@ -17,20 +18,21 @@ public class RemediationFixture {
   public static ThreatArsenalRemediationInput createDefaultRemediationInput() {
     return new ThreatArsenalRemediationInput(
         REMEDIATION_TITLE,
-        "Install the security update that fixes the weakness",
-        "One reboot",
-        "Uninstall the update",
         RemediationPatchStatus.PATCH,
         null,
-        List.of("Admin rights"),
-        List.of(
-            new GuidanceStep(
-                "Install the update",
-                "Run the vendor installer",
-                "apt-get install --only-upgrade openssl",
-                GuidanceStep.ChangeRisk.LOW,
-                "Patch release only")),
-        List.of(new GuidanceReference("Vendor advisory", "https://example.com/advisory")),
+        new GuidanceContent(
+            "Install the security update that fixes the weakness",
+            List.of(
+                new GuidanceStep(
+                    "Install the update",
+                    "Run the vendor installer",
+                    "apt-get install --only-upgrade openssl",
+                    GuidanceStep.ChangeRisk.LOW,
+                    "Patch release only")),
+            List.of("Admin rights"),
+            "One reboot",
+            "Uninstall the update",
+            List.of(new GuidanceReference("Vendor advisory", "https://example.com/advisory"))),
         AssetCriticality.HIGH);
   }
 
@@ -45,16 +47,7 @@ public class RemediationFixture {
       RemediationPatchStatus patchStatus, String noPatchReason) {
     ThreatArsenalRemediationInput input = createDefaultRemediationInput();
     return new ThreatArsenalRemediationInput(
-        input.title(),
-        input.summary(),
-        input.impact(),
-        input.rollback(),
-        patchStatus,
-        noPatchReason,
-        input.prerequisites(),
-        input.steps(),
-        input.references(),
-        input.baseCriticality());
+        input.title(), patchStatus, noPatchReason, input.content(), input.baseCriticality());
   }
 
   /** An AI-written remediation, which only the server can create. */

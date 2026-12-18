@@ -74,6 +74,7 @@ import io.openaev.database.model.autonomous.AutonomousEventType;
 import io.openaev.database.model.autonomous.AutonomousRun;
 import io.openaev.database.model.autonomous.AutonomousRunStatus;
 import io.openaev.database.model.autonomous.AutonomousScopeTarget;
+import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.GuidanceReference;
 import io.openaev.database.model.guidance.GuidanceStep;
 import io.openaev.database.model.remediation.Remediation;
@@ -188,9 +189,7 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
           "WorkflowScopeRule.snapshotEnd",
           "Scenario.autonomousConfig",
           "ScenarioRevision.content",
-          "Remediation.prerequisites",
-          "Remediation.steps",
-          "Remediation.references");
+          "Remediation.content");
 
   /**
    * Fields measured although their table is not tenant-active yet, because a dirty-on-load defect
@@ -523,7 +522,7 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
   // -- remediations --
 
   @Test
-  @DisplayName("given an action remediation with steps and references, when loaded, then no update")
+  @DisplayName("given an action remediation with content, when loaded, then no update")
   void given_a_remediation_with_json_fields_should_not_update_on_load() {
     injectorContractComposer.reset();
     InjectorContract action =
@@ -536,18 +535,19 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
     remediation.setTenant(defaultTenant());
     remediation.setInjectorContract(action);
     remediation.setTitle("probe");
-    remediation.setPrerequisites(new ArrayList<>(List.of("Admin rights")));
-    remediation.setSteps(
-        new ArrayList<>(
+    remediation.setContent(
+        new GuidanceContent(
+            "Install the security update",
             List.of(
                 new GuidanceStep(
                     "Install the update",
                     "Run the vendor installer",
                     "apt-get install --only-upgrade openssl",
                     GuidanceStep.ChangeRisk.LOW,
-                    "Patch release only"))));
-    remediation.setReferences(
-        new ArrayList<>(
+                    "Patch release only")),
+            List.of("Admin rights"),
+            "One reboot",
+            "Uninstall the update",
             List.of(new GuidanceReference("Vendor advisory", "https://example.com/advisory"))));
 
     assertNoUpdateOnLoad("remediations", remediation, Remediation.class);
