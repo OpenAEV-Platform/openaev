@@ -2,6 +2,7 @@ package io.openaev.utils;
 
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.ExecutionTrace;
+import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import jakarta.annotation.Nullable;
 import java.util.List;
@@ -51,58 +52,66 @@ public class InjectStatusUtils {
     return ExecutionStatus.PARTIAL;
   }
 
-  /** A COMPLETE trace as the status rule needs it: its status and its agent, null for none. */
-  public record CompleteTrace(ExecutionTraceStatus status, @Nullable String agentId) {}
+  /**
+   * A START or COMPLETE trace the reader can see, reduced to what the status rule needs.
+   *
+   * @param targetId the agent or asset it reports on ({@link ExecutionTraceUtils#targetId}), null
+   *     for a global trace
+   */
+  public record TargetTrace(
+      ExecutionTraceAction action, ExecutionTraceStatus status, @Nullable String targetId) {}
 
   /**
-   * The status shown to a reader who may not see the trace of every agent: the marking filter hides
-   * the traces of an agent whose asset is above the reader's clearance, without saying it did.
+   * The status shown to a reader who may not see every target, agent or asset sent to an injector:
+   * the stored one when they see them all, NOT_VISIBLE when they see no counted result of a target,
+   * else the status of the targets they see. A global COMPLETE may cover the hidden targets, so a
+   * reader missing one never gets it.
    *
-   * <p>The stored status is compared with what the reader sees through the agents the inject was
-   * dispatched to, a count the marking filter does not hide: each of them ends with exactly one
-   * COMPLETE trace of its own (its result, a timeout, a clearance refusal or a dispatch error).
-   *
-   * <ul>
-   *   <li>In flight, or dispatched to no agent: the stored status, nothing can be hidden.
-   *   <li>Exactly the dispatched agents visible: the stored status, as the admin sees it, including
-   *       a status set without traces.
-   *   <li>No counted trace visible: {@link ExecutionStatus#NOT_VISIBLE}, which tells nothing about
-   *       the hidden agents.
-   *   <li>Otherwise: recomputed from the visible COMPLETE traces, those with no agent included (the
-   *       platform's own, which the marking filter never hides).
-   * </ul>
-   *
-   * <p>No other shortcut returns the stored status: a COMPLETE trace of the platform can close an
-   * inject whose stored verdict also counts hidden agents, and more visible agents than dispatched
-   * ones means an agent reported without being dispatched, so the count no longer proves that none
-   * is hidden.
-   *
-   * @param expectedAgentCount the agents the inject was dispatched to; null when it was dispatched
-   *     to none, or launched before the count existed and still in flight (the closed ones are
-   *     backfilled by {@code V6_20261120120000000})
-   * @param visibleCompleteTraces the COMPLETE traces the reader can see
+   * @param expectedTargetCount the targets the inject was dispatched to; null when none
    */
   public static ExecutionStatus visibleStatus(
       ExecutionStatus stored,
-      @Nullable Integer expectedAgentCount,
-      List<CompleteTrace> visibleCompleteTraces) {
-    if (!stored.isClosed() || expectedAgentCount == null || expectedAgentCount == 0) {
+      @Nullable Integer expectedTargetCount,
+      List<TargetTrace> visibleTraces) {
+    if (!stored.isClosed() || expectedTargetCount == null || expectedTargetCount == 0) {
       return stored;
     }
-    long visibleAgents =
-        visibleCompleteTraces.stream()
-            .map(CompleteTrace::agentId)
-            .filter(Objects::nonNull)
-            .distinct()
-            .count();
-    if (visibleAgents == expectedAgentCount) {
+    if (visibleTargets(visibleTraces) == expectedTargetCount) {
       return stored;
     }
     List<ExecutionTraceStatus> visibleStatuses =
-        visibleCompleteTraces.stream().map(CompleteTrace::status).toList();
+        visibleTraces.stream()
+            .filter(
+                trace ->
+                    trace.action() == ExecutionTraceAction.COMPLETE && trace.targetId() != null)
+            .map(TargetTrace::status)
+            .toList();
     if (visibleStatuses.stream().allMatch(ExecutionTraceStatus::isNotCounted)) {
       return ExecutionStatus.NOT_VISIBLE;
     }
     return computeStatusFromTraceStatuses(visibleStatuses);
+  }
+
+  /**
+   * Whether the reader gets the inject's global traces. An injector's ones hold its output for
+   * every target from the start of the run, so they need every target, in flight too.
+   */
+  public static boolean showsGlobalTraces(
+      ExecutionStatus visibleStatus,
+      @Nullable Integer expectedTargetCount,
+      boolean throughAgents,
+      List<TargetTrace> visibleTraces) {
+    return visibleStatus != ExecutionStatus.NOT_VISIBLE
+        && (throughAgents
+            || expectedTargetCount == null
+            || visibleTargets(visibleTraces) >= expectedTargetCount);
+  }
+
+  private static long visibleTargets(List<TargetTrace> visibleTraces) {
+    return visibleTraces.stream()
+        .map(TargetTrace::targetId)
+        .filter(Objects::nonNull)
+        .distinct()
+        .count();
   }
 }

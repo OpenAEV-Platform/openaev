@@ -30,6 +30,7 @@ const FindingList = ({ searchFindings, filterLocalStorageKey, contextId, hiddenF
     'finding_last_seen',
     'finding_asset_groups',
     'finding_asset',
+    'finding_sources',
   ];
 
   const [findings, setFindings] = useState<FindingSimple[]>([]);

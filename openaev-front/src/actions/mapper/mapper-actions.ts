@@ -7,8 +7,11 @@ import {
   type RawPaginationImportMapper,
   type SearchPaginationInput,
 } from '../../utils/api-types';
+import { fileNameFromContentDisposition } from '../../utils/content-disposition-helper';
 
 const XLS_MAPPER_URI = '/api/mappers';
+const DEFAULT_JSON_FILE_NAME = 'mapper.json';
+const DEFAULT_CSV_FILE_NAME = 'export.csv';
 
 export const searchMappers = (searchPaginationInput: Partial<SearchPaginationInput>) => {
   const data = searchPaginationInput;
@@ -56,7 +59,7 @@ export const exportMapper = (input: ExportMapperInput) => {
   return simplePostCall(uri, input).then((response) => {
     return {
       data: response.data,
-      filename: response.headers['content-disposition'].split('filename=')[1],
+      filename: fileNameFromContentDisposition(response.headers['content-disposition']?.toString(), DEFAULT_JSON_FILE_NAME),
     };
   });
 };
@@ -66,7 +69,7 @@ export const exportCsvMapper = (csvType: string, searchPaginationInput: SearchPa
   return simplePostCall(uri, searchPaginationInput).then((response) => {
     return {
       data: response.data,
-      filename: response.headers['content-disposition'].split('filename=')[1],
+      filename: fileNameFromContentDisposition(response.headers['content-disposition']?.toString(), DEFAULT_CSV_FILE_NAME),
     };
   });
 };

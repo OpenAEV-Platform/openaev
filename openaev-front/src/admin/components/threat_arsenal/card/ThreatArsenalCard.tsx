@@ -11,7 +11,6 @@ import { useHelper } from '../../../../store';
 import { type AttackPattern, type Domain, type ThreatArsenalAction } from '../../../../utils/api-types';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
-import { useIsFeatureEnabled } from '../../../../utils/utils';
 import InjectIcon from '../../common/injects/InjectIcon';
 import { type OpenedTab } from '../hook/useOpenedAction';
 import ThreatArsenalActionPopover from '../ThreatArsenalActionPopover';
@@ -51,9 +50,8 @@ const ThreatArsenalCard: FunctionComponent<Props> = ({
     .filter((id): id is string => !!id)
     .sort();
   const name = tPick(action.action_labels);
-  const catalog = useIsFeatureEnabled('CATALOG');
-  const revoked = isShownRevoked(action, catalog);
-  const status = getActionStatus(action, catalog);
+  const revoked = isShownRevoked(action);
+  const status = getActionStatus(action);
   const statusLabel = getStatusLabel(status);
   const platforms = action.action_platforms ?? [];
   const banner = useThreatArsenalCardBanner(action, olderUsages, onShowVersions);
@@ -79,15 +77,14 @@ const ThreatArsenalCard: FunctionComponent<Props> = ({
       banner={banner}
       tags={techniques}
       info={[
-        ...(catalog
-          ? [{
-              label: t('Version'),
-              value: action.action_payload_version ? `v${action.action_payload_version}` : '–',
-            }, {
-              label: t('Source'),
-              value: action.action_payload ? t(getPayloadSourceLabel(action)) : '–',
-            }]
-          : []),
+        {
+          label: t('Version'),
+          value: action.action_payload_version ? `v${action.action_payload_version}` : '–',
+        },
+        {
+          label: t('Source'),
+          value: action.action_payload ? t(getPayloadSourceLabel(action)) : '–',
+        },
         {
           label: t('Updated'),
           value: nsd(action.injector_contract_updated_at),

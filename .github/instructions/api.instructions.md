@@ -46,7 +46,7 @@ description: "API layer conventions: controller structure, DTOs, pagination, err
 - `description` only when the summary is not enough: one sentence, 120 characters at most
 - `@ApiResponse` for each status the endpoint returns; complex fields documented with `@Schema`
 - Swagger (the OpenAPI annotations) is the API reference: never document a new endpoint by hand in
-  `docs/docs/reference/apis/rest-api.md`; describe it with `@Operation`, `@ApiResponse` and `@Schema`
+  `docs/rest-api.md`; describe it with `@Operation`, `@ApiResponse` and `@Schema`
 
 ## Anti-Patterns
 

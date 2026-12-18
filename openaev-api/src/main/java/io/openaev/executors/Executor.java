@@ -27,6 +27,7 @@ import jakarta.annotation.Resource;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -95,12 +96,14 @@ public class Executor {
    * the publish. Runs inside the caller's current transaction; opens none itself.
    */
   private ExternalPublish prepareExternalPublish(
-      ExecutableInject executableInject, Injector injector) throws Exception {
+      ExecutableInject executableInject, Injector injector, String authorisationCode)
+      throws Exception {
     Inject inject = executableInject.getInjection().getInject();
-    String authorisationCode = injectService.getAuthorisationCodeIfNeeded(executableInject);
+    Set<String> documentIds = injectService.injectDocumentIds(inject);
     String jsonInject =
         mapper.writeValueAsString(
-            executableInjectDTOMapper.toExecutableInjectDTO(executableInject, authorisationCode));
+            executableInjectDTOMapper.toExecutableInjectDTO(
+                executableInject, authorisationCode, documentIds));
     InjectStatus injectStatus =
         this.injectStatusRepository.findByInjectId(inject.getId()).orElseThrow();
 
@@ -231,17 +234,20 @@ public class Executor {
         this.injectStatusService.initializeInjectStatus(inject.getId(), EXECUTING);
     inject.setStatus(updatedStatus);
     ResolvedAssetsToExecute resolvedAssets = resolvedAssetsToExecute(executableInject, inject);
-    if (Boolean.TRUE.equals(injectorContract.getNeedsExecutor())) {
-      this.executionExecutorService.launchExecutorContext(inject, resolvedAssets);
+    boolean needsExecutor = Boolean.TRUE.equals(injectorContract.getNeedsExecutor());
+    String authorisationCode =
+        needsExecutor || injector.isExternal()
+            ? injectService.getAuthorisationCodeIfNeeded(executableInject)
+            : null;
+    if (needsExecutor) {
+      this.executionExecutorService.launchExecutorContext(
+          inject, resolvedAssets, authorisationCode);
     } else {
-      // Without agent routing, the restricted targets are only dropped by the target resolution:
-      // trace them here, once per dispatch
-      this.executionExecutorService.saveAssetsWithoutClearanceTraces(
-          resolvedAssets.withoutClearance(), updatedStatus);
+      this.executionExecutorService.saveInjectorTargetsTraces(resolvedAssets, updatedStatus);
     }
     if (injector.isExternal()) {
       return ExecutionPhase1Result.pendingPublish(
-          prepareExternalPublish(executableInject, injector));
+          prepareExternalPublish(executableInject, injector, authorisationCode));
     } else {
       return ExecutionPhase1Result.completed(executeInternal(executableInject, injector));
     }

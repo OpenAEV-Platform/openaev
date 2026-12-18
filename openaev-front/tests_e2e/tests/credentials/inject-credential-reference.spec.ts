@@ -9,7 +9,6 @@ import CredentialApiMock from '../../model/credentials/CredentialApiMock';
 import InjectCredentialReferenceComponent from '../../model/injects/InjectCredentialReferenceComponent';
 import { disableAnimations } from '../../utils/animations';
 
-// Requires the CREDENTIAL_ASSET preview feature (enabled by the `ci` and `dev` backend profiles).
 // The cloud injectors (e.g. "AWS - Detonate a custom Stratus technique") are external and not
 // deployed on E2E environments: each test seeds a custom contract on the manual injector that
 // declares the same `credential-reference` field.

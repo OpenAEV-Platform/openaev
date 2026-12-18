@@ -155,6 +155,10 @@ final class HandledErrorRollbackRules {
               "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
                   + " while the transaction is not rollback-only"),
           entry(
+              "InjectExecutionStep#run -> TenantUserService.findMembers",
+              "rethrows as ChainingException; the UnexecutableInjectException catch returns empty only"
+                  + " while the transaction is not rollback-only"),
+          entry(
               "InjectExecutionStep#run -> AgentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant",
               "rethrows as ChainingException; a missing token is returned as empty, so only a"
                   + " technical failure reaches the catch, and the UnexecutableInjectException catch"

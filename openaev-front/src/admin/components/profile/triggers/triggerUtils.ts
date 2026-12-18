@@ -13,8 +13,6 @@ export interface TriggerResourceTypeOption {
   entityPrefix?: string;
   label: string;
   eventTypes: TriggerEventType[];
-  // Offered only with the catalogue preview on.
-  catalogEventTypes?: TriggerEventType[];
 }
 
 export const TRIGGER_RESOURCE_TYPES: TriggerResourceTypeOption[] = [
@@ -22,8 +20,7 @@ export const TRIGGER_RESOURCE_TYPES: TriggerResourceTypeOption[] = [
     value: 'SCENARIO',
     entityPrefix: 'scenario',
     label: 'Scenario',
-    eventTypes: [...LIFECYCLE_EVENT_TYPES, 'SCORE_DEGRADATION'],
-    catalogEventTypes: ['REVOKED', 'PAYLOAD_REVOKED', 'NEW_PAYLOAD_VERSION'],
+    eventTypes: [...LIFECYCLE_EVENT_TYPES, 'SCORE_DEGRADATION', 'REVOKED', 'PAYLOAD_REVOKED', 'NEW_PAYLOAD_VERSION'],
   },
   {
     value: 'SIMULATION',
@@ -71,8 +68,7 @@ export const TRIGGER_RESOURCE_TYPES: TriggerResourceTypeOption[] = [
     value: 'PAYLOAD',
     entityPrefix: 'payload',
     label: 'Payload',
-    eventTypes: LIFECYCLE_EVENT_TYPES,
-    catalogEventTypes: ['REVOKED', 'REVOCATION_LIFTED', 'BASE_UPDATE_AVAILABLE'],
+    eventTypes: [...LIFECYCLE_EVENT_TYPES, 'REVOKED', 'REVOCATION_LIFTED', 'BASE_UPDATE_AVAILABLE'],
   },
   {
     value: 'VULNERABILITY',
@@ -101,8 +97,7 @@ export const TRIGGER_RESOURCE_TYPES: TriggerResourceTypeOption[] = [
   {
     value: 'CATALOG_SYNC',
     label: 'Filigran catalog',
-    eventTypes: [],
-    catalogEventTypes: ['RELEASE_RECEIVED', 'INSTALLED_AUTOMATICALLY', 'SYNC_BLOCKED'],
+    eventTypes: ['RELEASE_RECEIVED', 'INSTALLED_AUTOMATICALLY', 'SYNC_BLOCKED'],
   },
 ];
 
@@ -112,14 +107,7 @@ export const resourceTypeLabel = (value?: string) => optionOf(value)?.label ?? v
 
 export const resourceTypeEntityPrefix = (value?: string) => optionOf(value)?.entityPrefix;
 
-export const eventTypesOf = (resourceType: string | undefined, catalogEnabled: boolean): TriggerEventType[] => {
-  const option = optionOf(resourceType);
-  if (!option) return LIFECYCLE_EVENT_TYPES;
-  return catalogEnabled ? [...option.eventTypes, ...(option.catalogEventTypes ?? [])] : option.eventTypes;
-};
-
-export const triggerResourceTypes = (catalogEnabled: boolean) =>
-  TRIGGER_RESOURCE_TYPES.filter(option => eventTypesOf(option.value, catalogEnabled).length > 0);
+export const eventTypesOf = (resourceType: string | undefined): TriggerEventType[] => optionOf(resourceType)?.eventTypes ?? LIFECYCLE_EVENT_TYPES;
 
 export const eventTypeLabel = (eventType: string) => (LIFECYCLE_EVENT_TYPES.includes(eventType as TriggerEventType)
   ? eventType.charAt(0) + eventType.slice(1).toLowerCase()

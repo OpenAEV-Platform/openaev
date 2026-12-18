@@ -21,6 +21,7 @@ import io.openaev.rest.reporting.ReportingService;
 import io.openaev.scheduler.TenantScopedJobRunner;
 import io.openaev.service.FileService;
 import io.openaev.service.UserService;
+import io.openaev.service.tenants.TenantUserService;
 import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,6 +33,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -67,6 +71,7 @@ public class ReportingScheduleService {
   private final FileService fileService;
   private final OpenAEVConfig openAEVConfig;
   private final TenantScopedJobRunner tenantScopedJobRunner;
+  private final TenantUserService tenantUserService;
 
   /**
    * Fires every enabled schedule due at the current minute. Each schedule is guarded against
@@ -275,8 +280,18 @@ public class ReportingScheduleService {
    */
   private List<ExecutionContext> buildRecipients(ReportingSchedule schedule) {
     Map<String, ExecutionContext> byEmail = new LinkedHashMap<>();
+    // Only members of the schedule's tenant are mailed: one membership query per send.
+    String tenantId = schedule.getTenant().getId();
+    List<String> recipientIds =
+        schedule.getRecipientUsers().stream().filter(Objects::nonNull).map(User::getId).toList();
+    Set<String> memberIds =
+        tenantScopedJobRunner
+            .supplyInTenant(tenantId, () -> tenantUserService.findMembers(tenantId, recipientIds))
+            .stream()
+            .map(User::getId)
+            .collect(Collectors.toSet());
     for (User user : schedule.getRecipientUsers()) {
-      if (user != null && hasText(user.getEmail())) {
+      if (user != null && memberIds.contains(user.getId()) && hasText(user.getEmail())) {
         byEmail.putIfAbsent(
             user.getEmail().toLowerCase(Locale.ROOT), new ExecutionContext(user, List.of()));
       }

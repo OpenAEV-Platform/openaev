@@ -67,7 +67,10 @@ class PaloAltoCortexExecutorContextServiceTest {
     Agent agent = AgentFixture.createAgent(endpoint, "ref");
 
     // Act & Assert
-    assertDoesNotThrow(() -> service.launchExecutorSubprocess(inject, endpoint, agent, "token"));
+    assertDoesNotThrow(
+        () ->
+            service.launchExecutorSubprocess(
+                inject, endpoint, agent, "token", "injectAuthorisation"));
     verifyNoInteractions(client);
   }
 
@@ -104,7 +107,7 @@ class PaloAltoCortexExecutorContextServiceTest {
     // Act
     List<Agent> returned =
         service.launchBatchExecutorSubprocess(
-            inject, injectStatus, new HashSet<>(managedAgents), "token");
+            inject, injectStatus, new HashSet<>(managedAgents), "token", "injectAuthorisation");
 
     // Assert
     assertEquals(3, returned.size());
@@ -170,7 +173,11 @@ class PaloAltoCortexExecutorContextServiceTest {
     // Act
     List<Agent> returned =
         service.launchBatchExecutorSubprocess(
-            inject, injectStatus, new HashSet<>(List.of(windowsAgent)), "token");
+            inject,
+            injectStatus,
+            new HashSet<>(List.of(windowsAgent)),
+            "token",
+            "injectAuthorisation");
 
     // Assert
     assertEquals(1, returned.size());
@@ -200,7 +207,11 @@ class PaloAltoCortexExecutorContextServiceTest {
             UnsupportedOperationException.class,
             () ->
                 service.launchBatchExecutorSubprocess(
-                    inject, injectStatus, new HashSet<>(List.of(windowsAgent)), "token"));
+                    inject,
+                    injectStatus,
+                    new HashSet<>(List.of(windowsAgent)),
+                    "token",
+                    "injectAuthorisation"));
     assertEquals("Inject does not have a contract", exception.getMessage());
   }
 

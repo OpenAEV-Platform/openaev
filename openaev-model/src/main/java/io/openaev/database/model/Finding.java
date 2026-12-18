@@ -232,6 +232,17 @@ public class Finding implements TenantBase {
     return occurrences.stream().map(FindingOccurrence::getInject).filter(Objects::nonNull).toList();
   }
 
+  @JsonProperty("finding_sources")
+  @JsonIgnore
+  @Queryable(filterable = true, dynamicValues = true, path = "occurrences.inject.injector.id")
+  public List<Injector> getInjectors() {
+    return getInjects().stream()
+        .map(Inject::getInjector)
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
+  }
+
   @JsonProperty("finding_field")
   @Queryable(searchable = true, filterable = true, path = "occurrences.field")
   public List<String> getFields() {

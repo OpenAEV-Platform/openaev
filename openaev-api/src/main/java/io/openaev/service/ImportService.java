@@ -1,5 +1,6 @@
 package io.openaev.service;
 
+import static io.openaev.utils.ExportFileNameUtils.OBJECT_ENTRIES;
 import static java.io.File.createTempFile;
 import static java.time.Instant.now;
 
@@ -40,6 +41,10 @@ public class ImportService {
   public static final String EXPORT_ENTRY_EXERCISE = "Exercise";
   public static final String EXPORT_ENTRY_SCENARIO = "Scenario";
   public static final String EXPORT_ENTRY_ATTACHMENT = "Attachment";
+
+  // Field prefixes of the exports the importer reads (simulation, scenario, inject, payload).
+  private static final List<String> EXPORT_FIELD_PREFIXES =
+      List.of("exercise_", "scenario_", "inject_", "payload_");
 
   private final Map<Integer, Importer> dataImporters = new HashMap<>();
 
@@ -125,8 +130,33 @@ public class ImportService {
 
   // Names of the entries the exported objects reference as documents (document_target). Such an
   // entry is an attachment even when its content is itself an OpenAEV export or a payload archive.
+  // Only the document fields the importer reads count: a document_target elsewhere, in an inject
+  // content for example, names no entry. Only the lists of the exported objects count: an export
+  // under a name the exporter gives its JSON, or one no export lists. An export listed as a
+  // document under another name is an attachment, and its own list names no entry. When every
+  // export is listed, the lists of all exports count.
   static Set<String> documentTargets(ZipFile zip, ObjectMapper objectMapper) throws IOException {
+    Map<String, List<String>> targetsByExport = readTargetsByExport(zip, objectMapper);
+    Set<String> listed = new HashSet<>();
+    targetsByExport.values().forEach(listed::addAll);
+    List<List<String>> exportedObjectTargets =
+        targetsByExport.entrySet().stream()
+            .filter(
+                export ->
+                    OBJECT_ENTRIES.contains(export.getKey()) || !listed.contains(export.getKey()))
+            .map(Map.Entry::getValue)
+            .toList();
+    if (exportedObjectTargets.isEmpty()) {
+      return listed;
+    }
     Set<String> targets = new HashSet<>();
+    exportedObjectTargets.forEach(targets::addAll);
+    return targets;
+  }
+
+  private static Map<String, List<String>> readTargetsByExport(
+      ZipFile zip, ObjectMapper objectMapper) throws IOException {
+    Map<String, List<String>> targetsByExport = new HashMap<>();
     Enumeration<? extends ZipEntry> entries = zip.entries();
     while (entries.hasMoreElements()) {
       ZipEntry entry = entries.nextElement();
@@ -139,10 +169,26 @@ public class ImportService {
         content = IOUtils.toByteArray(entryStream);
       }
       if (inferEntryKind(entryName, content, objectMapper) == EntryKind.EXPORT) {
-        targets.addAll(objectMapper.readTree(content).findValuesAsText("document_target"));
+        targetsByExport.put(entryName, listedDocumentTargets(objectMapper.readTree(content)));
       }
     }
-    return targets;
+    return targetsByExport;
+  }
+
+  // Targets of the documents listed in <prefix>documents, <prefix>arguments_documents and
+  // <prefix>document of an export.
+  private static List<String> listedDocumentTargets(JsonNode export) {
+    List<JsonNode> documents = new ArrayList<>();
+    for (String prefix : EXPORT_FIELD_PREFIXES) {
+      export.path(prefix + "documents").forEach(documents::add);
+      export.path(prefix + "arguments_documents").forEach(documents::add);
+      documents.add(export.path(prefix + "document"));
+    }
+    return documents.stream()
+        .map(document -> document.path("document_target"))
+        .filter(JsonNode::isTextual)
+        .map(JsonNode::textValue)
+        .toList();
   }
 
   @Transactional(rollbackFor = Exception.class)

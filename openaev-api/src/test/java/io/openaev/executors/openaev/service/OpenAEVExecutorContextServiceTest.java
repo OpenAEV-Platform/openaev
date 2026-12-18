@@ -39,7 +39,7 @@ class OpenAEVExecutorContextServiceTest {
         createEndpoint(Endpoint.PLATFORM_TYPE.Windows, Endpoint.PLATFORM_ARCH.x86_64);
 
     // Act
-    service.launchExecutorSubprocess(inject, endpoint, agent, "token-123");
+    service.launchExecutorSubprocess(inject, endpoint, agent, "token-123", "code-456");
 
     // Assert
     ArgumentCaptor<AssetAgentJob> assetAgentJobCaptor =
@@ -62,6 +62,8 @@ class OpenAEVExecutorContextServiceTest {
     assertTrue(saved.getCommand().contains("agent-1"));
     assertTrue(saved.getCommand().contains(TENANT_ID));
     assertTrue(saved.getCommand().contains("token-123"));
+    assertFalse(saved.getCommand().contains("#{injectAuthorisation}"));
+    assertTrue(saved.getCommand().contains("code-456"));
     assertTrue(saved.getCommand().contains("http://localhost:8080"));
   }
 
@@ -75,7 +77,7 @@ class OpenAEVExecutorContextServiceTest {
     Endpoint endpoint = createEndpoint(Endpoint.PLATFORM_TYPE.Linux, Endpoint.PLATFORM_ARCH.x86_64);
 
     // Act
-    service.launchExecutorSubprocess(inject, endpoint, agent, "linux-token");
+    service.launchExecutorSubprocess(inject, endpoint, agent, "linux-token", "injectAuthorisation");
 
     // Assert
     ArgumentCaptor<AssetAgentJob> assetAgentJobCaptor =
@@ -95,7 +97,7 @@ class OpenAEVExecutorContextServiceTest {
     Endpoint endpoint = createEndpoint(Endpoint.PLATFORM_TYPE.MacOS, Endpoint.PLATFORM_ARCH.arm64);
 
     // Act
-    service.launchExecutorSubprocess(inject, endpoint, agent, "mac-token");
+    service.launchExecutorSubprocess(inject, endpoint, agent, "mac-token", "injectAuthorisation");
 
     // Assert
     ArgumentCaptor<AssetAgentJob> assetAgentJobCaptor =
@@ -123,7 +125,8 @@ class OpenAEVExecutorContextServiceTest {
         createEndpoint(Endpoint.PLATFORM_TYPE.Windows, Endpoint.PLATFORM_ARCH.x86_64);
 
     // Act
-    service.launchExecutorSubprocess(inject, endpoint, agent, "legacy-token");
+    service.launchExecutorSubprocess(
+        inject, endpoint, agent, "legacy-token", "injectAuthorisation");
 
     // Assert
     verify(assetAgentJobRepository).save(any(AssetAgentJob.class));
@@ -144,7 +147,9 @@ class OpenAEVExecutorContextServiceTest {
     UnsupportedOperationException exception =
         assertThrows(
             UnsupportedOperationException.class,
-            () -> service.launchExecutorSubprocess(inject, endpoint, agent, "token"));
+            () ->
+                service.launchExecutorSubprocess(
+                    inject, endpoint, agent, "token", "injectAuthorisation"));
     assertEquals("Inject does not have a contract", exception.getMessage());
     verifyNoInteractions(assetAgentJobRepository);
   }
@@ -162,7 +167,9 @@ class OpenAEVExecutorContextServiceTest {
     RuntimeException exception =
         assertThrows(
             RuntimeException.class,
-            () -> service.launchExecutorSubprocess(inject, endpoint, agent, "token"));
+            () ->
+                service.launchExecutorSubprocess(
+                    inject, endpoint, agent, "token", "injectAuthorisation"));
     assertEquals("Unsupported null platform", exception.getMessage());
     verifyNoInteractions(assetAgentJobRepository);
   }
@@ -180,7 +187,9 @@ class OpenAEVExecutorContextServiceTest {
     RuntimeException exception =
         assertThrows(
             RuntimeException.class,
-            () -> service.launchExecutorSubprocess(inject, endpoint, agent, "token"));
+            () ->
+                service.launchExecutorSubprocess(
+                    inject, endpoint, agent, "token", "injectAuthorisation"));
     assertEquals("Unsupported platform: Android", exception.getMessage());
     verifyNoInteractions(assetAgentJobRepository);
   }
@@ -196,7 +205,8 @@ class OpenAEVExecutorContextServiceTest {
 
     // Act
     List<Agent> result =
-        service.launchBatchExecutorSubprocess(inject, injectStatus, agents, "token");
+        service.launchBatchExecutorSubprocess(
+            inject, injectStatus, agents, "token", "injectAuthorisation");
 
     // Assert
     assertNotNull(result);
@@ -219,7 +229,7 @@ class OpenAEVExecutorContextServiceTest {
     Map<String, String> executorCommands = new HashMap<>();
     executorCommands.put(
         Endpoint.PLATFORM_TYPE.Windows.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name(),
-        "cmd-win-#{inject}-#{agent}-#{tenant}-#{token}-#{baseUrl}");
+        "cmd-win-#{inject}-#{agent}-#{tenant}-#{token}-#{injectAuthorisation}-#{baseUrl}");
     executorCommands.put(
         Endpoint.PLATFORM_TYPE.Linux.name() + "." + Endpoint.PLATFORM_ARCH.x86_64.name(),
         "cmd-linux-#{inject}-#{agent}-#{tenant}-#{token}-#{baseUrl}");

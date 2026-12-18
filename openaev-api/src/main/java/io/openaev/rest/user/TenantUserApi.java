@@ -58,7 +58,7 @@ public class TenantUserApi extends RestBehavior {
   @ResponseStatus(HttpStatus.CREATED)
   @Transactional
   public UserOutput create(TxCtx ctx, @Valid @RequestBody UserInput input) {
-    return tenantUserService.createOrAttach(ctx, input);
+    return tenantUserService.createOrAttach(ctx, userService.currentUser(), input);
   }
 
   // -- READ --

@@ -355,21 +355,6 @@ public class HealthCheckUtils {
   }
 
   /**
-   * Credential reference fields are only rendered while the {@code CREDENTIAL_ASSET} preview
-   * feature is enabled: checking them when it is disabled would report a mandatory field the user
-   * has no way to fill, and block the inject at execution time.
-   *
-   * @param jsonField the contract field to check
-   * @return {@code false} only for a credential reference field while the preview feature is
-   *     disabled; any other field is always checked
-   */
-  private boolean isContractCredentialFieldEnabled(JsonNode jsonField) {
-    return !CONTRACT_ELEMENT_CONTENT_CREDENTIAL_REFERENCE.equals(
-            jsonField.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText())
-        || previewFeatureService.isFeatureEnabled(PreviewFeature.CREDENTIAL_ASSET);
-  }
-
-  /**
    * Run content checks by inject
    *
    * @param inject to verify
@@ -452,7 +437,6 @@ public class HealthCheckUtils {
       return result;
     }
     Map<String, JsonNode> contractFields = injectorContractContentUtils.fields(injectorContract);
-    contractFields.values().removeIf(field -> !isContractCredentialFieldEnabled(field));
 
     for (Set<String> group :
         mandatoryFieldGroups(

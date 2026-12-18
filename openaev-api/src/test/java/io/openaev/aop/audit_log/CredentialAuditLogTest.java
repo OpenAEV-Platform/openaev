@@ -64,11 +64,7 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(
-    properties = {
-      "openaev.audit-logs.transports=console",
-      "openaev.enabled-dev-features=CREDENTIAL_ASSET"
-    })
+@TestPropertySource(properties = "openaev.audit-logs.transports=console")
 @DisplayName("Credential audit log redaction tests")
 class CredentialAuditLogTest extends IntegrationTest {
 
