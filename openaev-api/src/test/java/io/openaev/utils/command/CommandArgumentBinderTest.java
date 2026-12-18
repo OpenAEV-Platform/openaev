@@ -452,6 +452,37 @@ class CommandArgumentBinderTest {
     }
 
     @Test
+    @DisplayName("given an escaped quote right before a placeholder should keep it as data")
+    void given_escaped_quote_before_placeholder_should_keep_it_as_data() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "value");
+
+      // Act
+      String rendered = binder.render("printf '%s\\n' \\'#{a} '#{a}'");
+
+      // Assert
+      assertThat(rendered).endsWith("printf '%s\\n' \\'\"$OAEV_ARG_A\" \"$OAEV_ARG_A\"");
+    }
+
+    @Test
+    @DisplayName("given placeholders inside and after a command substitution should expand them")
+    void given_placeholders_in_and_after_command_substitution_should_expand_them() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "value");
+
+      // Act
+      String rendered = binder.render("echo \"$(printf '%s' '#{a}')\" `echo 'x #{a}'` 'y #{a}'");
+
+      // Assert
+      assertThat(rendered)
+          .endsWith(
+              "echo \"$(printf '%s' \"$OAEV_ARG_A\")\" `echo 'x '\"$OAEV_ARG_A\"''`"
+                  + " 'y '\"$OAEV_ARG_A\"''");
+    }
+
+    @Test
     @DisplayName("given apostrophes that open no string should leave the placeholder as is")
     void given_apostrophes_opening_no_string_should_leave_placeholder() {
       // Arrange

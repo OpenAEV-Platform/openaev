@@ -1,5 +1,7 @@
 package io.openaev.utils.command;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -254,29 +256,36 @@ public class CommandArgumentBinder {
    */
   private String shSubstitutionFor(Matcher matcher, ShQuoteTracker quotes) {
     ShQuoteTracker.State before = quotes.advanceTo(matcher.start());
+    // A backslash before the opening quote already consumed it: the quote is plain data.
+    boolean escapedQuote = quotes.position() > matcher.start();
     String openingQuote = matcher.group("quote");
     String reference = reference(variablesByKey.get(matcher.group("key")));
     boolean paired = openingQuote != null && matcher.group().endsWith(openingQuote);
-    if (paired && before == ShQuoteTracker.State.UNQUOTED) {
+    if (paired && !escapedQuote && before == ShQuoteTracker.State.UNQUOTED) {
       quotes.skipTo(matcher.end());
       return reference;
     }
     StringBuilder substitution = new StringBuilder();
     if (openingQuote != null) {
       substitution.append(openingQuote);
-      quotes.toggle(openingQuote.charAt(0));
+      quotes.advanceTo(matcher.start() + 1);
     }
     substitution.append(
         quotes.state() == ShQuoteTracker.State.SINGLE ? "'" + reference + "'" : reference);
     if (paired) {
       substitution.append(openingQuote);
-      quotes.toggle(openingQuote.charAt(0));
+      quotes.skipTo(matcher.end() - 1);
+      quotes.advanceTo(matcher.end());
+    } else {
+      quotes.skipTo(matcher.end());
     }
-    quotes.skipTo(matcher.end());
     return substitution.toString();
   }
 
-  /** Follows the POSIX quoting state of a template, from left to right. */
+  /**
+   * Follows the POSIX quoting state of a template, from left to right. A command substitution opens
+   * a fresh quoting context, restored when it closes.
+   */
   private static final class ShQuoteTracker {
 
     enum State {
@@ -286,7 +295,20 @@ public class CommandArgumentBinder {
       COMMENT
     }
 
+    /** An open command substitution: the state to restore and what closes it. */
+    private static final class Substitution {
+      private final State resume;
+      private final char closer;
+      private int parentheses;
+
+      private Substitution(State resume, char closer) {
+        this.resume = resume;
+        this.closer = closer;
+      }
+    }
+
     private final String template;
+    private final Deque<Substitution> substitutions = new ArrayDeque<>();
     private int position;
     private State state = State.UNQUOTED;
 
@@ -298,6 +320,10 @@ public class CommandArgumentBinder {
       return state;
     }
 
+    private int position() {
+      return position;
+    }
+
     private State advanceTo(int end) {
       while (position < end) {
         char c = template.charAt(position);
@@ -307,14 +333,14 @@ public class CommandArgumentBinder {
               position++;
             } else if (c == '#' && startsWord(position) && !template.startsWith("#{", position)) {
               state = State.COMMENT;
-            } else {
+            } else if (!openOrCloseSubstitution(c)) {
               toggle(c);
             }
           }
           case DOUBLE -> {
             if (c == '\\') {
               position++;
-            } else {
+            } else if (!openOrCloseSubstitution(c)) {
               toggle(c);
             }
           }
@@ -328,6 +354,33 @@ public class CommandArgumentBinder {
         position++;
       }
       return state;
+    }
+
+    private boolean openOrCloseSubstitution(char c) {
+      Substitution open = substitutions.peek();
+      if (state == State.UNQUOTED && open != null && c == open.closer && open.parentheses == 0) {
+        state = substitutions.pop().resume;
+        return true;
+      }
+      if (c == '$' && template.startsWith("(", position + 1)) {
+        substitutions.push(new Substitution(state, ')'));
+        state = State.UNQUOTED;
+        position++;
+        return true;
+      }
+      if (c == '`') {
+        substitutions.push(new Substitution(state, '`'));
+        state = State.UNQUOTED;
+        return true;
+      }
+      if (state == State.UNQUOTED && open != null && open.closer == ')') {
+        if (c == '(') {
+          open.parentheses++;
+        } else if (c == ')') {
+          open.parentheses--;
+        }
+      }
+      return false;
     }
 
     private void toggle(char c) {
