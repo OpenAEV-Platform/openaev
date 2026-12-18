@@ -31,6 +31,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.scenario.ScenarioIdentity;
@@ -101,6 +102,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
@@ -436,7 +438,8 @@ public class ScenarioService {
             // One author per scenario: the aggregate only lets the grouped query read it.
             cb.greatest(author.name(cb)).alias("scenario_author_name"),
             scenarioRoot.get("catalogVersion").alias("scenario_version"),
-            buildLastRunSubquery(cq, cb, scenarioRoot).alias("scenario_last_run_at"))
+            buildLastRunSubquery(cq, cb, scenarioRoot).alias("scenario_last_run_at"),
+            scenarioRoot.get("awaitingApproval").alias("scenario_awaiting_approval"))
         .distinct(true);
     // Group By
     cq.groupBy(scenarioRoot.get("id"));
@@ -479,7 +482,8 @@ public class ScenarioService {
                         tuple.get("scenario_workflow_id", String.class),
                         tuple.get("scenario_author_name", String.class),
                         tuple.get("scenario_version", String.class),
-                        tuple.get("scenario_last_run_at", Instant.class)))
+                        tuple.get("scenario_last_run_at", Instant.class),
+                        tuple.get("scenario_awaiting_approval", Boolean.class)))
             .toList();
 
     // -- Count Query --
@@ -571,6 +575,37 @@ public class ScenarioService {
       return;
     }
     scenario.getInjects().forEach(injectService::throwIfInjectNotLaunchable);
+  }
+
+  /**
+   * The Launch approves a scenario awaiting approval: it no longer waits, and a kept schedule
+   * starts from the Launch, its end shifted by the same amount, so waiting does not consume its
+   * duration. Adds the change of the flag to the audit event of the Launch request: {@code
+   * Scenario} is not diff-tracked, so the audit would miss it. A scenario that was not waiting is
+   * left as it is.
+   */
+  public void releaseFromApproval(
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId, @NotNull Instant launchedAt) {
+    Scenario scenario = scenario(ctx, scenarioId);
+    if (!scenario.isAwaitingApproval()) {
+      return;
+    }
+    scenario.setAwaitingApproval(false);
+    if (scenario.getRecurrenceStart() != null) {
+      Duration shift = Duration.between(scenario.getRecurrenceStart(), launchedAt);
+      scenario.setRecurrenceStart(launchedAt);
+      if (scenario.getRecurrenceEnd() != null) {
+        scenario.setRecurrenceEnd(scenario.getRecurrenceEnd().plus(shift));
+      }
+    }
+    scenarioRepository.save(scenario);
+    AuditLogContext.storeSnapshot(
+        scenarioId,
+        new AuditLogContext.EntitySnapshot(
+            Scenario.class.getSimpleName(),
+            "update",
+            Map.of(Scenario.AWAITING_APPROVAL, true),
+            Map.of(Scenario.AWAITING_APPROVAL, false)));
   }
 
   // -- RECURRENCE --

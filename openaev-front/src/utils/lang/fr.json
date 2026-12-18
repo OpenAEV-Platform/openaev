@@ -622,6 +622,7 @@
   "Available connectors": "Connecteurs disponibles",
   "Available modules": "Modules disponibles",
   "Available variables": "Variables disponibles",
+  "Awaiting approval": "En attente de validation",
   "Awaiting the next event": "En attente du prochain événement",
   "Aws": "AWS",
   "AWS default region, access key id and secret are required": "La région AWS par défaut, l’ID de clé d’accès et le secret sont obligatoires",

@@ -622,6 +622,7 @@
   "Available connectors": "可用连接器",
   "Available modules": "可用模块",
   "Available variables": "可用变量",
+  "Awaiting approval": "待审批",
   "Awaiting the next event": "等待下一次事件",
   "Aws": "AWS",
   "AWS default region, access key id and secret are required": "必须提供 AWS 默认区域、访问密钥 ID 和密钥密文",
