@@ -30,6 +30,11 @@ final class CreateHandlerTenantCatalog {
 
   static {
     put(
+        "ActionMitigationApi#createActionMitigation",
+        Category.PARENT_ROW,
+        "the mitigation takes the tenant of its action, loaded in the tenant of the path (MitigationService#createForAction)",
+        "ActionAndInjectMitigationApiTest");
+    put(
         "AtomicTestingApi#relaunchAtomicTesting",
         Category.PARENT_ROW,
         "the relaunched inject is a copy of an inject read in the request scope and takes its tenant",
@@ -179,6 +184,11 @@ final class CreateHandlerTenantCatalog {
         Category.SELECTOR_BY_DESIGN,
         "imports injects into an existing simulation and writes them in the tenant of that simulation; the selector scopes the lookup of the parent, which must lie inside the request scope",
         "InjectImportWriteScopeTest");
+    put(
+        "InjectMitigationApi#createInjectMitigation",
+        Category.PARENT_ROW,
+        "the mitigation takes the tenant of its inject, loaded in the request scope (MitigationService#createForInject)",
+        "ActionAndInjectMitigationApiTest");
     put(
         "MapperApi#testImportXLSFile",
         Category.SELECTOR_BY_DESIGN,

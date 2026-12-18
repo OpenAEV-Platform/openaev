@@ -399,6 +399,7 @@ class MarkingLinkedTablesTest {
               "findings",
               "finding_occurrences",
               "injects_expectations",
+              "mitigations",
               "agents",
               "execution_traces"),
           active.tableNames());
