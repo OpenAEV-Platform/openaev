@@ -85,6 +85,12 @@ public class SessionService {
     return springSessionRepository.findExpired(attributeName, before);
   }
 
+  /** The sessions created before the instant, with the stored attribute of the given name. */
+  @Transactional(readOnly = true)
+  public List<ExpiredSession> findOverAgeSessions(String attributeName, long createdBefore) {
+    return springSessionRepository.findOverAge(attributeName, createdBefore);
+  }
+
   // -- DELETE --
 
   /**
@@ -141,6 +147,11 @@ public class SessionService {
   /** Deletes the sessions expired before the instant, in the transaction of the caller. */
   public int deleteExpiredSessions(long before) {
     return springSessionRepository.deleteExpired(before);
+  }
+
+  /** Deletes the sessions created before the instant, in the transaction of the caller. */
+  public int deleteOverAgeSessions(long createdBefore) {
+    return springSessionRepository.deleteOverAge(createdBefore);
   }
 
   // -- SCOPE --
