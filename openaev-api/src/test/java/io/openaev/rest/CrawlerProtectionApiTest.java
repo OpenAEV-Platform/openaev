@@ -1,8 +1,8 @@
 package io.openaev.rest;
 
-import static io.openaev.rest.CrawlerProtectionApi.NO_INDEX_DIRECTIVES;
+import static io.openaev.config.CrawlerProtectionConfig.NO_INDEX_DIRECTIVES;
+import static io.openaev.config.CrawlerProtectionConfig.X_ROBOTS_TAG_HEADER;
 import static io.openaev.rest.CrawlerProtectionApi.ROBOTS_TXT_BODY;
-import static io.openaev.rest.CrawlerProtectionApi.X_ROBOTS_TAG_HEADER;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
