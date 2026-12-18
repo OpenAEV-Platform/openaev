@@ -516,11 +516,11 @@ class ScenarioExecutionJobTest extends IntegrationTest {
       ZonedDateTime now = ZonedDateTime.now(ZoneId.of("UTC"));
       int minuteToStart = (now.getMinute() + 1) % 60;
       int hourToStart = (now.getHour() + ((now.getMinute() + 1) / 60)) % 24;
-      Scenario scenario = ScenarioFixture.getScenario();
-      scenario.setRecurrence(
-          "0 " + minuteToStart + " " + hourToStart + " * * *"); // Every day now + 1 minute
-      scenario.setRecurrenceStart(Instant.now().minus(2, ChronoUnit.DAYS));
-      scenario.setRecurrenceEnd(recurrenceEnd);
+      Scenario scenario =
+          ScenarioFixture.getRecurringScenario(
+              "0 " + minuteToStart + " " + hourToStart + " * * *", // Every day now + 1 minute
+              Instant.now().minus(2, ChronoUnit.DAYS),
+              recurrenceEnd);
       scenario.setAwaitingApproval(awaitingApproval);
       return scenarioService.createScenario(scenario);
     }

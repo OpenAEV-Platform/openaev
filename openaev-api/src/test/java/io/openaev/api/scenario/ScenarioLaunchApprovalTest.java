@@ -88,14 +88,12 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
 
   private Scenario seedScenario(
       String tenantId, boolean awaitingApproval, Instant recurrenceStart, Instant recurrenceEnd) {
-    Scenario scenario = ScenarioFixture.getScenario();
+    Scenario scenario =
+        recurrenceStart == null
+            ? ScenarioFixture.getScenario()
+            : ScenarioFixture.getRecurringScenario(CRON, recurrenceStart, recurrenceEnd);
     scenario.setTenant(new Tenant(tenantId));
     scenario.setAwaitingApproval(awaitingApproval);
-    if (recurrenceStart != null) {
-      scenario.setRecurrence(CRON);
-      scenario.setRecurrenceStart(recurrenceStart);
-      scenario.setRecurrenceEnd(recurrenceEnd);
-    }
     Scenario saved = scenarioComposer.forScenario(scenario).persist().get();
     entityManager.flush();
     entityManager.clear();
