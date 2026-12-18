@@ -218,7 +218,8 @@ public class MitigationService {
     mitigationRepository.delete(collectorMitigation(mitigationId));
   }
 
-  // Not transactional: only called from this class, whose callers already run in a transaction.
+  // Loads mitigations for an action or a collector, filtering them based on the attacks patterns,
+  // in order to display them within the actions or the injects.
   private void addActionAndCollectorMitigations(
       List<Mitigation> mitigations, String tenantId, InjectorContract action) {
     mitigations.addAll(mitigationRepository.findActionMitigations(tenantId, action.getId()));

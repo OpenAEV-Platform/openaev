@@ -27,9 +27,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-/**
- * The mitigations of a threat arsenal action.
- */
+/** The mitigations of a threat arsenal action. */
 @RestController
 @RequiredArgsConstructor
 public class ActionMitigationApi {

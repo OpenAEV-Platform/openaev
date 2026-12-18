@@ -86,7 +86,8 @@ public class MitigationApi extends RestBehavior {
   @GetMapping("/{mitigationId}/attack_patterns")
   @Transactional
   @AccessControl(
-      skipRBAC = true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
+      skipRBAC =
+          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
   // yet
   // TxCtx scopes the parent lookup to the caller's tenants. The handler does not use it directly.
   public Iterable<AttackPattern> injectorContracts(TxCtx ctx, @PathVariable String mitigationId) {
