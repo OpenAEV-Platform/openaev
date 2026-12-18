@@ -9555,6 +9555,7 @@ export interface MitigationInput {
   mitigation_architecture?: "x86_64" | "arm64" | "Unknown";
   /** Id of the asset the mitigation is about; inject mitigations only */
   mitigation_asset_id?: string;
+  /** Required for collector mitigations, even when empty */
   mitigation_attack_patterns?: string[];
   mitigation_content?: GuidanceContent;
   /** Control Types like: Prevention, Detection or Hardening */
