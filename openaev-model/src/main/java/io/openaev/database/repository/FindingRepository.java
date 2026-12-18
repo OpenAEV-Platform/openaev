@@ -72,6 +72,27 @@ public interface FindingRepository
       @NotBlank @Param("injectId") String injectId, @NotBlank @Param("tenantId") String tenantId);
 
   /**
+   * The type and cleartext value of the inject's findings recorded without an asset or a user,
+   * scoped explicitly to a tenant, with the same occurrence predicate as {@link
+   * #findAllByInjectIdAndTenantId}. The location predicate is in the query, so a large run loads
+   * none of its located findings.
+   */
+  @Query(
+      "SELECT f.type AS findingType, f.value AS findingValue FROM Finding f"
+          + " LEFT JOIN f.location l"
+          + " WHERE f.tenant.id = :tenantId AND l.asset IS NULL AND l.user IS NULL"
+          + " AND EXISTS (SELECT 1 FROM FindingOccurrence o WHERE o.finding = f AND o.inject.id = :injectId)")
+  List<UnlocatedFindingValue> findUnlocatedValuesByInjectIdAndTenantId(
+      @NotBlank @Param("injectId") String injectId, @NotBlank @Param("tenantId") String tenantId);
+
+  /** Projection for {@link #findUnlocatedValuesByInjectIdAndTenantId}. */
+  interface UnlocatedFindingValue {
+    ContractOutputType getFindingType();
+
+    String getFindingValue();
+  }
+
+  /**
    * One of an inject's findings, scoped explicitly to a tenant, with its location fetch-joined.
    * Same shape as {@link #findAllByInjectIdAndTenantId} for the attack-path copy of a single
    * finding (a phishing credentials submission): the inject and tenant predicates keep the scope
