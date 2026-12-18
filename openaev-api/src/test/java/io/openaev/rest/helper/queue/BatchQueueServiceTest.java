@@ -54,7 +54,7 @@ class BatchQueueServiceTest {
 
   /** Helper to create a BatchQueueService with the mocked RabbitmqDriver. */
   private BatchQueueService<TestQueueable> createService() throws IOException, TimeoutException {
-    when(rabbitmqDriver.createBatchConnectionFactory(anyInt())).thenReturn(connectionFactory);
+    when(rabbitmqDriver.createBatchConnectionFactory()).thenReturn(connectionFactory);
     when(connectionFactory.newConnection()).thenReturn(connection);
     when(connection.createChannel()).thenReturn(publisherChannel, consumerChannel);
     return new BatchQueueService<>(
@@ -105,7 +105,7 @@ class BatchQueueServiceTest {
     @Test
     @DisplayName("should throw IOException when connection fails")
     void shouldThrowIOExceptionWhenConnectionFails() throws IOException, TimeoutException {
-      when(rabbitmqDriver.createBatchConnectionFactory(anyInt())).thenReturn(connectionFactory);
+      when(rabbitmqDriver.createBatchConnectionFactory()).thenReturn(connectionFactory);
       when(connectionFactory.newConnection()).thenThrow(new IOException("Connection failed"));
 
       assertThrows(
@@ -123,7 +123,7 @@ class BatchQueueServiceTest {
     @Test
     @DisplayName("should throw TimeoutException when connection times out")
     void shouldThrowTimeoutExceptionWhenConnectionTimesOut() throws IOException, TimeoutException {
-      when(rabbitmqDriver.createBatchConnectionFactory(anyInt())).thenReturn(connectionFactory);
+      when(rabbitmqDriver.createBatchConnectionFactory()).thenReturn(connectionFactory);
       when(connectionFactory.newConnection())
           .thenThrow(new TimeoutException("Connection timed out"));
 
