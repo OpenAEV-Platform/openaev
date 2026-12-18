@@ -6,6 +6,7 @@ import static io.openaev.database.repository.MitigationRepository.isCollectorMit
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 
 import io.openaev.api.mitigation.dto.MitigationInput;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.ActionMitigation;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AttackPattern;
@@ -31,6 +32,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
@@ -71,8 +73,8 @@ public class MitigationService {
    * the collector mitigations of the attack patterns its action uses.
    */
   @Transactional(readOnly = true)
-  public List<Mitigation> forInject(String tenantId, String injectId) {
-    Inject inject = injectService.injectInTenant(injectId, tenantId);
+  public List<Mitigation> forInject(TxCtx ctx, String tenantId, String injectId) {
+    Inject inject = injectService.inject(ctx, injectId);
     List<Mitigation> mitigations =
         new ArrayList<>(mitigationRepository.findInjectMitigations(tenantId, injectId));
     inject
@@ -98,14 +100,12 @@ public class MitigationService {
 
   @Transactional(readOnly = true)
   public CollectorMitigation collectorMitigation(String mitigationId) {
-    return mitigationRepository
-        .findCollectorMitigation(mitigationId)
-        .orElseThrow(() -> new ElementNotFoundException("Mitigation not found"));
+    return findCollectorMitigation(mitigationId);
   }
 
   @Transactional(readOnly = true)
   public List<AttackPattern> collectorMitigationAttackPatterns(String mitigationId) {
-    return new ArrayList<>(collectorMitigation(mitigationId).getAttackPatterns());
+    return new ArrayList<>(findCollectorMitigation(mitigationId).getAttackPatterns());
   }
 
   // -- SEARCH --
@@ -132,9 +132,10 @@ public class MitigationService {
     return mitigationRepository.save(mitigation);
   }
 
-  public InjectMitigation createForInject(String tenantId, String injectId, MitigationInput input) {
+  public InjectMitigation createForInject(
+      TxCtx ctx, String tenantId, String injectId, MitigationInput input) {
     checkInject(input);
-    Inject inject = injectService.injectInTenant(injectId, tenantId);
+    Inject inject = injectService.inject(ctx, injectId);
     InjectMitigation mitigation = new InjectMitigation();
     mitigation.setTenant(inject.getTenant());
     mitigation.setInject(inject);
@@ -187,8 +188,9 @@ public class MitigationService {
   }
 
   public InjectMitigation updateForInject(
-      String tenantId, String injectId, String mitigationId, MitigationInput input) {
+      TxCtx ctx, String tenantId, String injectId, String mitigationId, MitigationInput input) {
     checkInject(input);
+    injectService.existsInScope(ctx, injectId);
     InjectMitigation mitigation = injectMitigation(tenantId, injectId, mitigationId);
     mitigation.setAsset(asset(input.assetId(), tenantId));
     writeContent(mitigation, input, tenantId);
@@ -197,7 +199,7 @@ public class MitigationService {
 
   public CollectorMitigation updateForCollector(String mitigationId, MitigationInput input) {
     checkCollector(input);
-    CollectorMitigation mitigation = collectorMitigation(mitigationId);
+    CollectorMitigation mitigation = findCollectorMitigation(mitigationId);
     writeCollectorContent(mitigation, input, mitigation.getTenant().getId());
     mitigation.setUpdatedAt(Instant.now());
     return mitigationRepository.save(mitigation);
@@ -209,13 +211,14 @@ public class MitigationService {
     mitigationRepository.delete(actionMitigation(tenantId, actionId, mitigationId));
   }
 
-  public void deleteForInject(String tenantId, String injectId, String mitigationId) {
+  public void deleteForInject(TxCtx ctx, String tenantId, String injectId, String mitigationId) {
+    injectService.existsInScope(ctx, injectId);
     mitigationRepository.delete(injectMitigation(tenantId, injectId, mitigationId));
   }
 
   // Loads the row first, so an id of an action or inject mitigation is not found here.
   public void deleteForCollector(String mitigationId) {
-    mitigationRepository.delete(collectorMitigation(mitigationId));
+    mitigationRepository.delete(findCollectorMitigation(mitigationId));
   }
 
   // Loads mitigations for an action or a collector, filtering them based on the attacks patterns,
@@ -242,13 +245,27 @@ public class MitigationService {
   }
 
   // Attack patterns are resolved in the tenant of the mitigation: an id of another tenant is an
-  // unknown id.
+  // unknown id. An unknown id is refused rather than dropped: the mitigation would be saved without
+  // that technique and never shown on the actions that use it.
   private void writeCollectorContent(
       CollectorMitigation mitigation, MitigationInput input, String tenantId) {
+    Set<String> ids = new HashSet<>(input.attackPatternsIds());
+    List<AttackPattern> attackPatterns =
+        attackPatternService.getAttackPatternsByInternalIds(ids, tenantId);
+    if (attackPatterns.size() != ids.size()) {
+      attackPatterns.forEach(attackPattern -> ids.remove(attackPattern.getId()));
+      throw new ElementNotFoundException("Attack patterns not found: " + ids);
+    }
     copyContent(input, mitigation);
-    mitigation.setAttackPatterns(
-        attackPatternService.getAttackPatternsByInternalIds(
-            new HashSet<>(input.attackPatternsIds()), tenantId));
+    mitigation.setAttackPatterns(attackPatterns);
+  }
+
+  // Not transactional, so the methods of this class can call it: a call to a @Transactional
+  // method of the same class would skip the Spring proxy.
+  private CollectorMitigation findCollectorMitigation(String mitigationId) {
+    return mitigationRepository
+        .findCollectorMitigation(mitigationId)
+        .orElseThrow(() -> new ElementNotFoundException("Mitigation not found"));
   }
 
   // The path may name the action by its external id: the contract lookup accepts both.

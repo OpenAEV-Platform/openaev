@@ -59,7 +59,7 @@ public class InjectMitigationApi {
       @PathVariable @NotBlank String tenantId,
       @PathVariable @NotBlank String injectId) {
     requireFeature();
-    return mitigationService.forInject(tenantId, injectId).stream()
+    return mitigationService.forInject(ctx, tenantId, injectId).stream()
         .map(MitigationMapper::toOutput)
         .toList();
   }
@@ -86,7 +86,8 @@ public class InjectMitigationApi {
       @PathVariable @NotBlank String injectId,
       @Valid @RequestBody MitigationInput input) {
     requireFeature();
-    return MitigationMapper.toOutput(mitigationService.createForInject(tenantId, injectId, input));
+    return MitigationMapper.toOutput(
+        mitigationService.createForInject(ctx, tenantId, injectId, input));
   }
 
   // -- UPDATE --
@@ -112,7 +113,7 @@ public class InjectMitigationApi {
       @Valid @RequestBody MitigationInput input) {
     requireFeature();
     return MitigationMapper.toOutput(
-        mitigationService.updateForInject(tenantId, injectId, mitigationId, input));
+        mitigationService.updateForInject(ctx, tenantId, injectId, mitigationId, input));
   }
 
   // -- DELETE --
@@ -136,7 +137,7 @@ public class InjectMitigationApi {
       @PathVariable @NotBlank String injectId,
       @PathVariable @NotBlank String mitigationId) {
     requireFeature();
-    mitigationService.deleteForInject(tenantId, injectId, mitigationId);
+    mitigationService.deleteForInject(ctx, tenantId, injectId, mitigationId);
   }
 
   private void requireFeature() {

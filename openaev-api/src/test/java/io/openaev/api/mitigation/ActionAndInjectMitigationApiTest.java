@@ -182,6 +182,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
       ActionMitigation stored =
           (ActionMitigation) readBack(JsonPath.read(response, "$.mitigation_id"));
       assertThat(stored.getInjectorContract().getId()).isEqualTo(action.getId());
+      assertThat(stored.getTenant().getId()).isEqualTo(TENANT);
       assertThat(stored.getControlType()).isEqualTo(MitigationControlType.DETECTION);
       assertThat(stored.getContent().steps()).hasSize(1);
       assertThat(stored.getContent().references()).hasSize(1);
@@ -312,6 +313,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
       InjectMitigation stored =
           (InjectMitigation) readBack(JsonPath.read(response, "$.mitigation_id"));
       assertThat(stored.getInject().getId()).isEqualTo(inject.getId());
+      assertThat(stored.getTenant().getId()).isEqualTo(TENANT);
       assertThat(stored.getAsset().getId()).isEqualTo(endpoint.getId());
       assertThat(stored.getAuthor()).isEqualTo(GuidanceAuthor.HUMAN);
     }

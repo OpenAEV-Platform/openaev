@@ -177,8 +177,8 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given an attack pattern of each tenant when updating through the header then only the owner's is linked")
-    void given_attackPatternsOfTwoTenants_should_linkOnlyOwnerPatternThroughHeader()
+        "given an attack pattern of each tenant when updating through the header then it is refused and nothing is linked")
+    void given_attackPatternsOfTwoTenants_should_refuseAndLinkNothingThroughHeader()
         throws Exception {
       // Arrange
       String mitigationId = seedMitigation(tenantB);
@@ -190,9 +190,9 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
       ResultActions result =
           updateMitigation(mitigationId, List.of(ownPattern, foreignPattern), false);
 
-      // Assert
-      result.andExpect(status().isOk());
-      assertThat(patternsOf(mitigationId)).containsExactly(ownPattern);
+      // Assert: an id of another tenant is an unknown id, refused rather than dropped
+      result.andExpect(status().isNotFound());
+      assertThat(patternsOf(mitigationId)).isEmpty();
     }
 
     @Test
