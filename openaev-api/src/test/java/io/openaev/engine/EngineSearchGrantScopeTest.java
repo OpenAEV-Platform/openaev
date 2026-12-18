@@ -1,6 +1,6 @@
 package io.openaev.engine;
 
-import static io.openaev.engine.EngineSearchTestHelper.OTHER_GRANT;
+import static io.openaev.engine.EngineSearchTestHelper.ATOMIC_TESTING_GRANT;
 import static io.openaev.engine.EngineSearchTestHelper.OUTER;
 import static io.openaev.engine.EngineSearchTestHelper.SCENARIO_GRANT;
 import static io.openaev.engine.EngineSearchTestHelper.SIMULATION_GRANT;
@@ -30,9 +30,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 /**
  * Rule: the global search of every engine family matches a scenario or a simulation when the user
  * holds a grant of that type on its id, matches the documents tied to them through their simulation
- * (or, when they have none, their scenario), and leaves the other entities and the users who read
- * everything unscoped. The three families build the same query. {@link EngineSearchInScopesTest}
- * covers a search in several scopes.
+ * (or, when they have none, their scenario, or when they have neither, the atomic testing granted
+ * on their inject), and leaves the other entities and the users who read everything unscoped. The
+ * three families build the same query. {@link EngineSearchInScopesTest} covers a search in several
+ * scopes.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DisplayName("engine search scopes scenarios and simulations by the grants of the user")
@@ -160,13 +161,16 @@ class EngineSearchGrantScopeTest {
     assertThat(grantScope).hasSize(1);
     assertScopeShape(grantScope.get(0));
     assertThat(termsOn(query, "base_id.keyword"))
-        .containsExactly(List.of(SCENARIO_GRANT), List.of(SIMULATION_GRANT));
-    assertThat(query).doesNotContain(OTHER_GRANT);
+        .containsExactly(
+            List.of(SCENARIO_GRANT), List.of(SIMULATION_GRANT), List.of(ATOMIC_TESTING_GRANT));
+    assertThat(termsOn(query, "base_inject_side.keyword"))
+        .containsExactly(List.of(ATOMIC_TESTING_GRANT));
   }
 
   private static void assertNotScoped(String query) throws Exception {
     assertThat(termsOn(query, "base_entity.keyword")).isEmpty();
     assertThat(termsOn(query, "base_id.keyword")).isEmpty();
-    assertThat(query).doesNotContain("base_simulation_side", "base_scenario_side");
+    assertThat(query)
+        .doesNotContain("base_simulation_side", "base_scenario_side", "base_inject_side");
   }
 }

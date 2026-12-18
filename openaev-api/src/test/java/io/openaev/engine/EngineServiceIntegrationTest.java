@@ -54,7 +54,11 @@ class EngineServiceIntegrationTest extends IntegrationTest {
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private TenantIsolationTestHelper tenantHelper;
 
-  /** An admin RawUserAuth used to call engineService.entities() directly. */
+  /** Every document, to call engineService.entities() directly. */
+  private static final List<EngineService.SearchScope> EVERY_DOCUMENT =
+      List.of(EngineService.SearchScope.everything(TxCtx.allTenants()));
+
+  /** An admin RawUserAuth, for the direct calls of engineService.search(). */
   private static final RawUserAuth ADMIN_USER =
       new RawUserAuth() {
         @Override
@@ -86,11 +90,15 @@ class EngineServiceIntegrationTest extends IntegrationTest {
   // -----------------------------------------------------------------------
 
   private EsEntities queryEndpoints(TxCtx ctx) {
+    return queryEndpoints(ctx, EVERY_DOCUMENT);
+  }
+
+  private EsEntities queryEndpoints(TxCtx ctx, List<EngineService.SearchScope> scopes) {
     ListConfiguration config = engineService.createListConfiguration("asset", Map.of());
     // ALL_TIME avoids the DEFAULT branch that requires a dashboard timeRange parameter
     config.setTimeRange(CustomDashboardTimeRange.ALL_TIME);
     ListRuntime runtime = new ListRuntime(config, Map.of(), Map.of(), new Pagination(0, 100));
-    return engineService.entities(ctx, ADMIN_USER, runtime);
+    return engineService.entities(ctx, scopes, runtime);
   }
 
   private String persistEndpointForTenant(String tenantId, String name) {
@@ -261,6 +269,26 @@ class EngineServiceIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given an empty list of scopes, should see no asset")
+    void given_anEmptyListOfScopes_should_seeNoAsset() throws Exception {
+      // Arrange
+      String tenantA = tenantHelper.createTenantWithCurrentUser("engine-scope-empty-a").getId();
+      persistEndpointForTenant(tenantA, "ep-empty-scopes");
+
+      indexAndWait();
+
+      assertThat(queryEndpoints(TxCtx.forTenant(tenantA)).getTotal())
+          .as("sanity: the asset is indexed and visible under its own tenant scope")
+          .isEqualTo(1);
+
+      // Act
+      EsEntities emptyRead = queryEndpoints(TxCtx.forTenant(tenantA), List.of());
+
+      // Assert
+      assertThat(emptyRead.getTotal()).as("an empty list of scopes reads no document").isZero();
+    }
+
+    @Test
     @DisplayName("given an allTenants scope should see every tenant's asset")
     void given_allTenantsScope_should_seeEveryTenantAsset() throws Exception {
       // Arrange
@@ -412,7 +440,10 @@ class EngineServiceIntegrationTest extends IntegrationTest {
       filter.setValues(List.of(value));
       config.getPerspective().getFilter().getFilters().add(filter);
       ListRuntime runtime = new ListRuntime(config, Map.of(), Map.of(), new Pagination(0, 100));
-      return engineService.entities(TxCtx.allTenants(), ADMIN_USER, runtime).getEsDatas().stream()
+      return engineService
+          .entities(TxCtx.allTenants(), EVERY_DOCUMENT, runtime)
+          .getEsDatas()
+          .stream()
           .map(EsBase::getBase_id)
           .toList();
     }

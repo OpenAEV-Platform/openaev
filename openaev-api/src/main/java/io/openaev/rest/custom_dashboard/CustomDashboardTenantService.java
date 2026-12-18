@@ -83,42 +83,47 @@ public class CustomDashboardTenantService {
   @Transactional(readOnly = true)
   public EsCountInterval homeDashboardCount(
       TxCtx ctx,
+      User caller,
       @NotBlank String tenantId,
       @NotBlank final String widgetId,
       final Map<String, String> parameters) {
     isWidgetInHomeDashboard(tenantId, widgetId);
-    return dashboardService.count(ctx, widgetId, parameters);
+    return dashboardService.count(ctx, caller, widgetId, parameters);
   }
 
   @Transactional(readOnly = true)
   public EsAvgs homeDashboardAverage(
       TxCtx ctx,
+      User caller,
       @NotBlank String tenantId,
       @NotBlank final String widgetId,
       final Map<String, String> parameters) {
     isWidgetInHomeDashboard(tenantId, widgetId);
-    return dashboardService.average(ctx, widgetId, parameters);
+    return dashboardService.average(ctx, caller, widgetId, parameters);
   }
 
   @Transactional(readOnly = true)
   public List<EsSeries> homeDashboardSeries(
       TxCtx ctx,
+      User caller,
       @NotBlank String tenantId,
       @NotBlank final String widgetId,
       final Map<String, String> parameters) {
     isWidgetInHomeDashboard(tenantId, widgetId);
-    return dashboardService.series(ctx, widgetId, parameters);
+    return dashboardService.series(ctx, caller, widgetId, parameters);
   }
 
   @Transactional(readOnly = true)
   public EsEntities homeDashboardEntities(
       TxCtx ctx,
+      User caller,
       @NotBlank String tenantId,
       @NotBlank final String widgetId,
       @Nullable final EntitiesPaginationInput input) {
     isWidgetInHomeDashboard(tenantId, widgetId);
     return dashboardService.entities(
         ctx,
+        caller,
         widgetId,
         input == null ? new HashMap<>() : input.getParameters(),
         input == null ? null : input.getPagination());
@@ -127,22 +132,24 @@ public class CustomDashboardTenantService {
   @Transactional(readOnly = true)
   public WidgetToEntitiesOutput homeDashboardEntitiesRuntime(
       TxCtx ctx,
+      User caller,
       @NotBlank String tenantId,
       @NotBlank final String widgetId,
       @NotBlank WidgetToEntitiesInput input) {
     isWidgetInHomeDashboard(tenantId, widgetId);
-    return dashboardService.widgetToEntitiesRuntime(ctx, widgetId, input);
+    return dashboardService.widgetToEntitiesRuntime(ctx, caller, widgetId, input);
   }
 
   @Transactional(readOnly = true)
   public List<EsAttackPath> homeDashboardAttackPaths(
       TxCtx ctx,
+      User caller,
       @NotBlank String tenantId,
       @NotBlank final String widgetId,
       final Map<String, String> parameters)
       throws ExecutionException, InterruptedException {
     isWidgetInHomeDashboard(tenantId, widgetId);
-    return dashboardService.attackPaths(ctx, widgetId, parameters);
+    return dashboardService.attackPaths(ctx, caller, widgetId, parameters);
   }
 
   // -- PRIVATE HELPERS --

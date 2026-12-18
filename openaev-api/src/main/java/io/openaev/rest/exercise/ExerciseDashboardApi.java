@@ -1,5 +1,11 @@
 package io.openaev.rest.exercise;
 
+import static io.openaev.rest.dashboard.DashboardApi.ATTACK_PATHS_URI;
+import static io.openaev.rest.dashboard.DashboardApi.AVERAGE_URI;
+import static io.openaev.rest.dashboard.DashboardApi.COUNT_URI;
+import static io.openaev.rest.dashboard.DashboardApi.ENTITIES_RUNTIME_URI;
+import static io.openaev.rest.dashboard.DashboardApi.ENTITIES_URI;
+import static io.openaev.rest.dashboard.DashboardApi.SERIES_URI;
 import static io.openaev.rest.exercise.ExerciseApi.EXERCISE_URI;
 import static io.openaev.rest.exercise.ExerciseApi.TENANT_EXERCISE_URI;
 
@@ -10,6 +16,7 @@ import io.openaev.database.model.CustomDashboard;
 import io.openaev.database.model.ResourceType;
 import io.openaev.engine.query.*;
 import io.openaev.rest.custom_dashboard.CustomDashboardService;
+import io.openaev.service.UserService;
 import io.openaev.utils.es.EntitiesPaginationInput;
 import io.openaev.utils.es.WidgetToEntitiesInput;
 import io.openaev.utils.es.WidgetToEntitiesOutput;
@@ -29,11 +36,14 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class ExerciseDashboardApi {
 
+  public static final String SIMULATION_DASHBOARD_URI = "/{simulationId}/dashboard";
+
   private final CustomDashboardService customDashboardService;
+  private final UserService userService;
 
   @GetMapping({
-    EXERCISE_URI + "/{simulationId}/dashboard",
-    TENANT_EXERCISE_URI + "/{simulationId}/dashboard"
+    EXERCISE_URI + SIMULATION_DASHBOARD_URI,
+    TENANT_EXERCISE_URI + SIMULATION_DASHBOARD_URI
   })
   @AccessControl(
       resourceId = "#simulationId",
@@ -53,8 +63,8 @@ public class ExerciseDashboardApi {
   }
 
   @PostMapping({
-    EXERCISE_URI + "/{simulationId}/dashboard/count/{widgetId}",
-    TENANT_EXERCISE_URI + "/{simulationId}/dashboard/count/{widgetId}"
+    EXERCISE_URI + SIMULATION_DASHBOARD_URI + COUNT_URI + "/{widgetId}",
+    TENANT_EXERCISE_URI + SIMULATION_DASHBOARD_URI + COUNT_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -67,12 +77,12 @@ public class ExerciseDashboardApi {
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
     return this.customDashboardService.dashboardCountOnResourceId(
-        ctx, simulationId, widgetId, parameters);
+        ctx, userService.currentUser(), simulationId, widgetId, parameters);
   }
 
   @PostMapping({
-    EXERCISE_URI + "/{simulationId}/dashboard/average/{widgetId}",
-    TENANT_EXERCISE_URI + "/{simulationId}/dashboard/average/{widgetId}"
+    EXERCISE_URI + SIMULATION_DASHBOARD_URI + AVERAGE_URI + "/{widgetId}",
+    TENANT_EXERCISE_URI + SIMULATION_DASHBOARD_URI + AVERAGE_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -85,12 +95,12 @@ public class ExerciseDashboardApi {
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
     return this.customDashboardService.dashboardAverageOnResourceId(
-        ctx, simulationId, widgetId, parameters);
+        ctx, userService.currentUser(), simulationId, widgetId, parameters);
   }
 
   @PostMapping({
-    EXERCISE_URI + "/{simulationId}/dashboard/series/{widgetId}",
-    TENANT_EXERCISE_URI + "/{simulationId}/dashboard/series/{widgetId}"
+    EXERCISE_URI + SIMULATION_DASHBOARD_URI + SERIES_URI + "/{widgetId}",
+    TENANT_EXERCISE_URI + SIMULATION_DASHBOARD_URI + SERIES_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -103,12 +113,12 @@ public class ExerciseDashboardApi {
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
     return this.customDashboardService.dashboardSeriesOnResourceId(
-        ctx, simulationId, widgetId, parameters);
+        ctx, userService.currentUser(), simulationId, widgetId, parameters);
   }
 
   @PostMapping({
-    EXERCISE_URI + "/{simulationId}/dashboard/entities/{widgetId}",
-    TENANT_EXERCISE_URI + "/{simulationId}/dashboard/entities/{widgetId}"
+    EXERCISE_URI + SIMULATION_DASHBOARD_URI + ENTITIES_URI + "/{widgetId}",
+    TENANT_EXERCISE_URI + SIMULATION_DASHBOARD_URI + ENTITIES_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -121,12 +131,12 @@ public class ExerciseDashboardApi {
       @PathVariable final String widgetId,
       @RequestBody EntitiesPaginationInput input) {
     return this.customDashboardService.dashboardEntitiesOnResourceId(
-        ctx, simulationId, widgetId, input);
+        ctx, userService.currentUser(), simulationId, widgetId, input);
   }
 
   @PostMapping({
-    EXERCISE_URI + "/{simulationId}/dashboard/entities-runtime/{widgetId}",
-    TENANT_EXERCISE_URI + "/{simulationId}/dashboard/entities-runtime/{widgetId}"
+    EXERCISE_URI + SIMULATION_DASHBOARD_URI + ENTITIES_RUNTIME_URI + "/{widgetId}",
+    TENANT_EXERCISE_URI + SIMULATION_DASHBOARD_URI + ENTITIES_RUNTIME_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -139,12 +149,12 @@ public class ExerciseDashboardApi {
       @PathVariable final String widgetId,
       @Valid @RequestBody(required = false) WidgetToEntitiesInput input) {
     return this.customDashboardService.widgetToEntitiesRuntimeOnResourceId(
-        ctx, simulationId, widgetId, input);
+        ctx, userService.currentUser(), simulationId, widgetId, input);
   }
 
   @PostMapping({
-    EXERCISE_URI + "/{simulationId}/dashboard/attack-paths/{widgetId}",
-    TENANT_EXERCISE_URI + "/{simulationId}/dashboard/attack-paths/{widgetId}"
+    EXERCISE_URI + SIMULATION_DASHBOARD_URI + ATTACK_PATHS_URI + "/{widgetId}",
+    TENANT_EXERCISE_URI + SIMULATION_DASHBOARD_URI + ATTACK_PATHS_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -158,6 +168,6 @@ public class ExerciseDashboardApi {
       @RequestBody(required = false) Map<String, String> parameters)
       throws ExecutionException, InterruptedException {
     return this.customDashboardService.dashboardAttackPathsOnResourceId(
-        ctx, simulationId, widgetId, parameters);
+        ctx, userService.currentUser(), simulationId, widgetId, parameters);
   }
 }

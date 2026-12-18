@@ -1,6 +1,12 @@
 package io.openaev.rest.settings;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
+import static io.openaev.rest.dashboard.DashboardApi.ATTACK_PATHS_URI;
+import static io.openaev.rest.dashboard.DashboardApi.AVERAGE_URI;
+import static io.openaev.rest.dashboard.DashboardApi.COUNT_URI;
+import static io.openaev.rest.dashboard.DashboardApi.ENTITIES_RUNTIME_URI;
+import static io.openaev.rest.dashboard.DashboardApi.ENTITIES_URI;
+import static io.openaev.rest.dashboard.DashboardApi.SERIES_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
@@ -17,6 +23,7 @@ import io.openaev.rest.settings.form.AssetFreshnessSettingsInput;
 import io.openaev.rest.settings.form.TenantSettingsUpdateInput;
 import io.openaev.rest.settings.form.ThemeInput;
 import io.openaev.rest.settings.response.TenantSettingsOutput;
+import io.openaev.service.UserService;
 import io.openaev.service.settings.TenantSettingsService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.es.EntitiesPaginationInput;
@@ -36,14 +43,18 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping(TENANT_PREFIX + "/tenant-settings")
 @RequiredArgsConstructor
 @UserRoleDescription
 @Tag(name = "Tenant Settings", description = "Endpoints to manage tenant-scoped settings")
+@RequestMapping(TenantSettingsApi.TENANT_SETTINGS_URI)
 public class TenantSettingsApi extends RestBehavior {
+
+  public static final String TENANT_SETTINGS_URI = TENANT_PREFIX + "/tenant-settings";
+  public static final String HOME_DASHBOARD_URI = "/home-dashboard";
 
   private final TenantSettingsService tenantSettingsService;
   private final CustomDashboardTenantService customDashboardTenantService;
+  private final UserService userService;
 
   // -- READ --
 
@@ -134,7 +145,7 @@ public class TenantSettingsApi extends RestBehavior {
 
   // -- HOME DASHBOARD --
 
-  @GetMapping("/home-dashboard")
+  @GetMapping(HOME_DASHBOARD_URI)
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.TENANT_SETTING)
   @Operation(
       summary = "Get tenant home dashboard",
@@ -145,7 +156,7 @@ public class TenantSettingsApi extends RestBehavior {
         customDashboardTenantService.findTenantHomeDashboard(tenantId).orElse(null));
   }
 
-  @PostMapping("/home-dashboard/count/{widgetId}")
+  @PostMapping(HOME_DASHBOARD_URI + COUNT_URI + "/{widgetId}")
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.TENANT_SETTING)
   @LogExecutionTime
@@ -155,10 +166,11 @@ public class TenantSettingsApi extends RestBehavior {
       @PathVariable String tenantId,
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
-    return customDashboardTenantService.homeDashboardCount(ctx, tenantId, widgetId, parameters);
+    return customDashboardTenantService.homeDashboardCount(
+        ctx, userService.currentUser(), tenantId, widgetId, parameters);
   }
 
-  @PostMapping("/home-dashboard/average/{widgetId}")
+  @PostMapping(HOME_DASHBOARD_URI + AVERAGE_URI + "/{widgetId}")
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.TENANT_SETTING)
   @LogExecutionTime
@@ -168,10 +180,11 @@ public class TenantSettingsApi extends RestBehavior {
       @PathVariable String tenantId,
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
-    return customDashboardTenantService.homeDashboardAverage(ctx, tenantId, widgetId, parameters);
+    return customDashboardTenantService.homeDashboardAverage(
+        ctx, userService.currentUser(), tenantId, widgetId, parameters);
   }
 
-  @PostMapping("/home-dashboard/series/{widgetId}")
+  @PostMapping(HOME_DASHBOARD_URI + SERIES_URI + "/{widgetId}")
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.TENANT_SETTING)
   @LogExecutionTime
@@ -181,10 +194,11 @@ public class TenantSettingsApi extends RestBehavior {
       @PathVariable String tenantId,
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
-    return customDashboardTenantService.homeDashboardSeries(ctx, tenantId, widgetId, parameters);
+    return customDashboardTenantService.homeDashboardSeries(
+        ctx, userService.currentUser(), tenantId, widgetId, parameters);
   }
 
-  @PostMapping("/home-dashboard/entities/{widgetId}")
+  @PostMapping(HOME_DASHBOARD_URI + ENTITIES_URI + "/{widgetId}")
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.TENANT_SETTING)
   @LogExecutionTime
@@ -194,10 +208,11 @@ public class TenantSettingsApi extends RestBehavior {
       @PathVariable String tenantId,
       @PathVariable final String widgetId,
       @RequestBody(required = false) EntitiesPaginationInput input) {
-    return customDashboardTenantService.homeDashboardEntities(ctx, tenantId, widgetId, input);
+    return customDashboardTenantService.homeDashboardEntities(
+        ctx, userService.currentUser(), tenantId, widgetId, input);
   }
 
-  @PostMapping("/home-dashboard/entities-runtime/{widgetId}")
+  @PostMapping(HOME_DASHBOARD_URI + ENTITIES_RUNTIME_URI + "/{widgetId}")
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.TENANT_SETTING)
   @LogExecutionTime
@@ -208,10 +223,10 @@ public class TenantSettingsApi extends RestBehavior {
       @PathVariable final String widgetId,
       @Valid @RequestBody WidgetToEntitiesInput input) {
     return customDashboardTenantService.homeDashboardEntitiesRuntime(
-        ctx, tenantId, widgetId, input);
+        ctx, userService.currentUser(), tenantId, widgetId, input);
   }
 
-  @PostMapping("/home-dashboard/attack-paths/{widgetId}")
+  @PostMapping(HOME_DASHBOARD_URI + ATTACK_PATHS_URI + "/{widgetId}")
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.TENANT_SETTING)
   @LogExecutionTime
@@ -223,6 +238,6 @@ public class TenantSettingsApi extends RestBehavior {
       @RequestBody(required = false) Map<String, String> parameters)
       throws ExecutionException, InterruptedException {
     return customDashboardTenantService.homeDashboardAttackPaths(
-        ctx, tenantId, widgetId, parameters);
+        ctx, userService.currentUser(), tenantId, widgetId, parameters);
   }
 }

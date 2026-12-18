@@ -6,8 +6,6 @@ import static org.awaitility.Awaitility.await;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.IndexingStatus;
-import io.openaev.database.raw.RawGrant;
-import io.openaev.database.raw.RawUserAuth;
 import io.openaev.database.repository.IndexingStatusRepository;
 import io.openaev.engine.api.ListConfiguration;
 import io.openaev.engine.api.ListRuntime;
@@ -30,9 +28,8 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestExecutionListeners;
@@ -82,27 +79,9 @@ class IndexingRegressionIntegrationTest extends IntegrationTest {
   /** A point in time safely before {@code FROM} - used to push timestamps into the past. */
   private static final Instant PAST = FROM.minus(1, ChronoUnit.DAYS);
 
-  /** Admin user for {@link EngineService#entities} queries. */
-  private static final String ADMIN_USER_ID = "test-admin-" + UUID.randomUUID();
-
-  /** Admin user for {@link EngineService#entities} queries. */
-  private static final RawUserAuth ADMIN_USER =
-      new RawUserAuth() {
-        @Override
-        public String getUser_id() {
-          return ADMIN_USER_ID;
-        }
-
-        @Override
-        public boolean getUser_admin() {
-          return true;
-        }
-
-        @Override
-        public Set<RawGrant> getUser_grants() {
-          return Set.of();
-        }
-      };
+  /** Every document, for {@link EngineService#entities} queries. */
+  private static final List<EngineService.SearchScope> EVERY_DOCUMENT =
+      List.of(EngineService.SearchScope.everything(TxCtx.allTenants()));
 
   @BeforeEach
   void resetIndexAndComposers() throws IOException {
@@ -136,7 +115,7 @@ class IndexingRegressionIntegrationTest extends IntegrationTest {
     ListRuntime runtime = new ListRuntime(config, Map.of(), Map.of(), new Pagination(0, 5000));
     // Not a tenant-scope test: it only checks indexing/deletion counts across fixtures that may
     // span tenants, so it reads the platform-wide view rather than any one tenant's.
-    return engineService.entities(TxCtx.allTenants(), ADMIN_USER, runtime);
+    return engineService.entities(TxCtx.allTenants(), EVERY_DOCUMENT, runtime);
   }
 
   /**

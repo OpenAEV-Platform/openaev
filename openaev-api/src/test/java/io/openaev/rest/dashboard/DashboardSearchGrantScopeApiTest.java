@@ -22,13 +22,13 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Rule: the dashboard search returns the scenarios and simulations the scenario and simulation
- * listings show to the same caller, and the injects, expectations and findings tied to them. A
- * caller without the assessment access right in a tenant reads, in that tenant, only the scenarios
- * and simulations it holds a grant on through a group of that tenant, and the documents tied to
- * them. A simulation is read through a grant on that simulation, not through a grant on the
- * scenario it is made from. {@link DashboardSearchListingParityApiTest} covers what such a caller
- * reads.
+ * Rule: the dashboard search returns the scenarios, simulations and atomic testings their listings
+ * show to the same caller, and the injects, expectations and findings tied to them. A caller
+ * without the assessment access right in a tenant reads, in that tenant, only the scenarios,
+ * simulations and atomic testings it holds a grant on through a group of that tenant, and the
+ * documents tied to them. A simulation is read through a grant on that simulation, not through a
+ * grant on the scenario it is made from. {@link DashboardSearchListingParityApiTest} covers what
+ * such a caller reads.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -173,8 +173,9 @@ class DashboardSearchGrantScopeApiTest extends IntegrationTest {
       assertThatJson(body)
           .inPath(IDS)
           .isArray()
-          .contains(seed.endpoint(), seed.injectWithoutParent())
+          .contains(seed.endpoint())
           .doesNotContain(
+              seed.injectWithoutParent(),
               seed.grantedScenario(),
               seed.ungrantedScenario(),
               seed.grantedSimulation(),

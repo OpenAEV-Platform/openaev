@@ -1,5 +1,6 @@
 package io.openaev.engine;
 
+import static io.openaev.engine.EngineSearchTestHelper.ATOMIC_TESTING_GRANT;
 import static io.openaev.engine.EngineSearchTestHelper.OUTER;
 import static io.openaev.engine.EngineSearchTestHelper.SCENARIO_GRANT;
 import static io.openaev.engine.EngineSearchTestHelper.SIMULATION_GRANT;
@@ -144,7 +145,10 @@ class EngineSearchInScopesTest {
         String part = parts.get(i).toString();
         assertThat(termsOn(part, "base_tenant_side.keyword")).containsExactly(List.of("t-" + i));
         assertThat(termsOn(part, "base_id.keyword"))
-            .containsExactly(List.of("scenario-" + i), List.of("simulation-" + i));
+            .containsExactly(
+                List.of("scenario-" + i),
+                List.of("simulation-" + i),
+                List.of(ATOMIC_TESTING_GRANT));
       }
       // Proportional to the number of distinct grant sets: each part adds its own clauses.
       assertThat(clauseCount(many) - clauseCount(one))
@@ -172,11 +176,36 @@ class EngineSearchInScopesTest {
       assertThat(termsOn(granted, "base_tenant_side.keyword"))
           .containsExactly(List.of("x-1", "x-2"));
       assertThat(termsOn(granted, "base_id.keyword"))
-          .containsExactly(List.of(SCENARIO_GRANT), List.of(SIMULATION_GRANT));
+          .containsExactly(
+              List.of(SCENARIO_GRANT), List.of(SIMULATION_GRANT), List.of(ATOMIC_TESTING_GRANT));
       String withoutGrants = parts.get(1).toString();
       assertThat(termsOn(withoutGrants, "base_tenant_side.keyword"))
           .containsExactly(List.of("x-3"));
       assertThat(termsOn(withoutGrants, "base_id.keyword")).flatMap(ids -> ids).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Engine.class)
+    @DisplayName("tenants whose grants differ on an atomic testing only are not merged")
+    void given_tenantsWithDistinctAtomicTestingGrants_should_keepOnePartEach(Engine engine)
+        throws Exception {
+      // Arrange
+      List<SearchScope> scopes =
+          List.of(
+              SearchScope.granted(
+                  TxCtx.forTenant("y-1"), user(false, SCENARIO_GRANT, SIMULATION_GRANT, "at-1")),
+              SearchScope.granted(
+                  TxCtx.forTenant("y-2"), user(false, SCENARIO_GRANT, SIMULATION_GRANT, "at-2")));
+
+      // Act
+      List<JsonNode> parts = partsOf(queryOfSearch(engine, scopes));
+
+      // Assert
+      assertThat(parts).hasSize(2);
+      assertThat(termsOn(parts.get(0).toString(), "base_inject_side.keyword"))
+          .containsExactly(List.of("at-1"));
+      assertThat(termsOn(parts.get(1).toString(), "base_inject_side.keyword"))
+          .containsExactly(List.of("at-2"));
     }
   }
 

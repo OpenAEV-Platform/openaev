@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -326,28 +328,28 @@ public interface ExerciseRepository
   List<RawFinishedExerciseWithInjects> rawLatestFinishedExercisesWithInjectsByScenarioId(
       @Param("scenarioId") String scenarioId);
 
+  /** Projection of a simulation on its id, for a lookup that needs nothing else. */
+  interface SimulationId {
+    String getId();
+  }
+
   /**
-   * Get the latest tenant-scoped exercise ids for a given status, ordered by end date descending
-   * (latest first) and capped at {@code limit} rows. Used to compute the tenant-wide MITRE ATT&CK
-   * coverage matrix when it is scoped to the latest N simulations. Only exercises with an end date
-   * are returned so the ordering is meaningful, and the LIMIT is applied at the database so callers
-   * never load the full result set into memory.
-   *
-   * @param status the exercise status name (e.g. {@code FINISHED})
-   * @param limit the maximum number of exercise ids to return
-   * @return the ordered list of exercise ids (latest end date first), at most {@code limit} entries
+   * The ids of the {@code limit} simulations matching {@code specification} with the latest end
+   * date, latest first. Returns the ids only, and the limit applies in the database.
    */
-  @Query(
-      value =
-          "SELECT ex.exercise_id "
-              + "FROM exercises ex "
-              + "WHERE ex.exercise_status = :status "
-              + "AND ex.exercise_end_date IS NOT NULL "
-              + "ORDER BY ex.exercise_end_date DESC "
-              + "LIMIT :limit;",
-      nativeQuery = true)
-  List<String> findLatestExerciseIdsByStatus(
-      @Param("status") String status, @Param("limit") int limit);
+  default List<String> findIdsWithLatestEnd(Specification<Exercise> specification, int limit) {
+    return findBy(
+            specification,
+            query ->
+                query
+                    .as(SimulationId.class)
+                    .sortBy(Sort.by(Sort.Direction.DESC, "end"))
+                    .limit(limit)
+                    .all())
+        .stream()
+        .map(SimulationId::getId)
+        .toList();
+  }
 
   @Query(
       value =

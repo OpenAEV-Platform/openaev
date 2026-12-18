@@ -40,6 +40,10 @@ public class ExerciseSpecification {
     return (root, query, cb) -> cb.equal(root.get("status"), FINISHED);
   }
 
+  public static Specification<Exercise> hasEndDate() {
+    return (root, query, cb) -> cb.isNotNull(root.get("end"));
+  }
+
   public static Specification<Exercise> closestBefore(@NotNull final Instant instant) {
     return (root, query, cb) -> {
       assert query != null;

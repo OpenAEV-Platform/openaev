@@ -1,5 +1,11 @@
 package io.openaev.rest.scenario;
 
+import static io.openaev.rest.dashboard.DashboardApi.ATTACK_PATHS_URI;
+import static io.openaev.rest.dashboard.DashboardApi.AVERAGE_URI;
+import static io.openaev.rest.dashboard.DashboardApi.COUNT_URI;
+import static io.openaev.rest.dashboard.DashboardApi.ENTITIES_RUNTIME_URI;
+import static io.openaev.rest.dashboard.DashboardApi.ENTITIES_URI;
+import static io.openaev.rest.dashboard.DashboardApi.SERIES_URI;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 
@@ -10,6 +16,7 @@ import io.openaev.database.model.CustomDashboard;
 import io.openaev.database.model.ResourceType;
 import io.openaev.engine.query.*;
 import io.openaev.rest.custom_dashboard.CustomDashboardService;
+import io.openaev.service.UserService;
 import io.openaev.utils.es.EntitiesPaginationInput;
 import io.openaev.utils.es.WidgetToEntitiesInput;
 import io.openaev.utils.es.WidgetToEntitiesOutput;
@@ -29,7 +36,10 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class ScenarioDashboardApi {
 
+  public static final String SCENARIO_DASHBOARD_URI = "/{scenarioId}/dashboard";
+
   private final CustomDashboardService customDashboardService;
+  private final UserService userService;
 
   @Operation(summary = "Find the dashboard linked to a Scenario")
   @Transactional
@@ -38,10 +48,7 @@ public class ScenarioDashboardApi {
         @ApiResponse(responseCode = "200", description = "The dashboard"),
         @ApiResponse(responseCode = "404", description = "The Scenario doesn't exist")
       })
-  @GetMapping({
-    SCENARIO_URI + "/{scenarioId}/dashboard",
-    TENANT_SCENARIO_URI + "/{scenarioId}/dashboard"
-  })
+  @GetMapping({SCENARIO_URI + SCENARIO_DASHBOARD_URI, TENANT_SCENARIO_URI + SCENARIO_DASHBOARD_URI})
   @AccessControl(
       resourceId = "#scenarioId",
       actionPerformed = Action.READ,
@@ -53,8 +60,8 @@ public class ScenarioDashboardApi {
   }
 
   @PostMapping({
-    SCENARIO_URI + "/{scenarioId}/dashboard/count/{widgetId}",
-    TENANT_SCENARIO_URI + "/{scenarioId}/dashboard/count/{widgetId}"
+    SCENARIO_URI + SCENARIO_DASHBOARD_URI + COUNT_URI + "/{widgetId}",
+    TENANT_SCENARIO_URI + SCENARIO_DASHBOARD_URI + COUNT_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -67,12 +74,12 @@ public class ScenarioDashboardApi {
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
     return this.customDashboardService.dashboardCountOnResourceId(
-        ctx, scenarioId, widgetId, parameters);
+        ctx, userService.currentUser(), scenarioId, widgetId, parameters);
   }
 
   @PostMapping({
-    SCENARIO_URI + "/{scenarioId}/dashboard/average/{widgetId}",
-    TENANT_SCENARIO_URI + "/{scenarioId}/dashboard/average/{widgetId}"
+    SCENARIO_URI + SCENARIO_DASHBOARD_URI + AVERAGE_URI + "/{widgetId}",
+    TENANT_SCENARIO_URI + SCENARIO_DASHBOARD_URI + AVERAGE_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -85,12 +92,12 @@ public class ScenarioDashboardApi {
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
     return this.customDashboardService.dashboardAverageOnResourceId(
-        ctx, scenarioId, widgetId, parameters);
+        ctx, userService.currentUser(), scenarioId, widgetId, parameters);
   }
 
   @PostMapping({
-    SCENARIO_URI + "/{scenarioId}/dashboard/series/{widgetId}",
-    TENANT_SCENARIO_URI + "/{scenarioId}/dashboard/series/{widgetId}"
+    SCENARIO_URI + SCENARIO_DASHBOARD_URI + SERIES_URI + "/{widgetId}",
+    TENANT_SCENARIO_URI + SCENARIO_DASHBOARD_URI + SERIES_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -103,12 +110,12 @@ public class ScenarioDashboardApi {
       @PathVariable final String widgetId,
       @RequestBody(required = false) Map<String, String> parameters) {
     return this.customDashboardService.dashboardSeriesOnResourceId(
-        ctx, scenarioId, widgetId, parameters);
+        ctx, userService.currentUser(), scenarioId, widgetId, parameters);
   }
 
   @PostMapping({
-    SCENARIO_URI + "/{scenarioId}/dashboard/entities/{widgetId}",
-    TENANT_SCENARIO_URI + "/{scenarioId}/dashboard/entities/{widgetId}"
+    SCENARIO_URI + SCENARIO_DASHBOARD_URI + ENTITIES_URI + "/{widgetId}",
+    TENANT_SCENARIO_URI + SCENARIO_DASHBOARD_URI + ENTITIES_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -121,12 +128,12 @@ public class ScenarioDashboardApi {
       @PathVariable final String widgetId,
       @RequestBody EntitiesPaginationInput input) {
     return this.customDashboardService.dashboardEntitiesOnResourceId(
-        ctx, scenarioId, widgetId, input);
+        ctx, userService.currentUser(), scenarioId, widgetId, input);
   }
 
   @PostMapping({
-    SCENARIO_URI + "/{scenarioId}/dashboard/entities-runtime/{widgetId}",
-    TENANT_SCENARIO_URI + "/{scenarioId}/dashboard/entities-runtime/{widgetId}"
+    SCENARIO_URI + SCENARIO_DASHBOARD_URI + ENTITIES_RUNTIME_URI + "/{widgetId}",
+    TENANT_SCENARIO_URI + SCENARIO_DASHBOARD_URI + ENTITIES_RUNTIME_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -139,12 +146,12 @@ public class ScenarioDashboardApi {
       @PathVariable final String widgetId,
       @Valid @RequestBody(required = false) WidgetToEntitiesInput input) {
     return this.customDashboardService.widgetToEntitiesRuntimeOnResourceId(
-        ctx, scenarioId, widgetId, input);
+        ctx, userService.currentUser(), scenarioId, widgetId, input);
   }
 
   @PostMapping({
-    SCENARIO_URI + "/{scenarioId}/dashboard/attack-paths/{widgetId}",
-    TENANT_SCENARIO_URI + "/{scenarioId}/dashboard/attack-paths/{widgetId}"
+    SCENARIO_URI + SCENARIO_DASHBOARD_URI + ATTACK_PATHS_URI + "/{widgetId}",
+    TENANT_SCENARIO_URI + SCENARIO_DASHBOARD_URI + ATTACK_PATHS_URI + "/{widgetId}"
   })
   @Transactional
   @AccessControl(
@@ -159,6 +166,6 @@ public class ScenarioDashboardApi {
       @RequestBody(required = false) Map<String, String> parameters)
       throws ExecutionException, InterruptedException {
     return this.customDashboardService.dashboardAttackPathsOnResourceId(
-        ctx, scenarioId, widgetId, parameters);
+        ctx, userService.currentUser(), scenarioId, widgetId, parameters);
   }
 }

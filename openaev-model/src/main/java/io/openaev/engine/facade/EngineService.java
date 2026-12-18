@@ -99,28 +99,28 @@ public interface EngineService {
    * Count using parameters
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scopes the scopes a document matches one of, see {@link SearchScope}
    * @param runtime the count runtime to use
    * @return a count object, including the current and previous interval count and the difference
    *     between the two
    */
-  EsCountInterval count(TxCtx ctx, RawUserAuth user, CountRuntime runtime);
+  EsCountInterval count(TxCtx ctx, List<SearchScope> scopes, CountRuntime runtime);
 
   /**
    * Calculates average using parameters
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scopes the scopes a document matches one of, see {@link SearchScope}
    * @param averageRuntime the average runtime to use
    * @return an object label-average
    */
-  EsAvgs average(TxCtx ctx, RawUserAuth user, AverageRuntime averageRuntime);
+  EsAvgs average(TxCtx ctx, List<SearchScope> scopes, AverageRuntime averageRuntime);
 
   /**
    * Get the series in a Histogram model
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scopes the scopes a document matches one of, see {@link SearchScope}
    * @param widgetConfig the config of the widget
    * @param config the config of the histogram series
    * @param parameters the parameters
@@ -129,7 +129,7 @@ public interface EngineService {
    */
   EsSeries termHistogram(
       TxCtx ctx,
-      RawUserAuth user,
+      List<SearchScope> scopes,
       StructuralHistogramWidget widgetConfig,
       WidgetConfigurationWithSeries.Series config,
       Map<String, String> parameters,
@@ -139,18 +139,18 @@ public interface EngineService {
    * Get a list of series in a Histogram model
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scopes the scopes a document matches one of, see {@link SearchScope}
    * @param runtime the structural histogram runtime to use
    * @return a list of series
    */
   List<EsSeries> multiTermHistogram(
-      TxCtx ctx, RawUserAuth user, StructuralHistogramRuntime runtime);
+      TxCtx ctx, List<SearchScope> scopes, StructuralHistogramRuntime runtime);
 
   /**
    * Get the series in a date histogram model
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scopes the scopes a document matches one of, see {@link SearchScope}
    * @param widgetConfig the config of the widget
    * @param config the config of the histogram series
    * @param parameters the parameters
@@ -159,7 +159,7 @@ public interface EngineService {
    */
   EsSeries dateHistogram(
       TxCtx ctx,
-      RawUserAuth user,
+      List<SearchScope> scopes,
       DateHistogramWidget widgetConfig,
       WidgetConfigurationWithSeries.Series config,
       Map<String, String> parameters,
@@ -169,21 +169,22 @@ public interface EngineService {
    * Get a list of series in a date histogram model
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scopes the scopes a document matches one of, see {@link SearchScope}
    * @param runtime the structural histogram runtime to use
    * @return a list of series
    */
-  List<EsSeries> multiDateHistogram(TxCtx ctx, RawUserAuth user, DateHistogramRuntime runtime);
+  List<EsSeries> multiDateHistogram(
+      TxCtx ctx, List<SearchScope> scopes, DateHistogramRuntime runtime);
 
   /**
    * Get a list of entities
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scopes the scopes a document matches one of, see {@link SearchScope}
    * @param runtime the list runtime to use
    * @return entities result containing data and total count
    */
-  EsEntities entities(TxCtx ctx, RawUserAuth user, ListRuntime runtime);
+  EsEntities entities(TxCtx ctx, List<SearchScope> scopes, ListRuntime runtime);
 
   /**
    * Reads one page of a single model index in {@code (base_updated_at, base_id)} order, resuming
@@ -247,8 +248,10 @@ public interface EngineService {
   List<EsSearch> searchUnscoped(TxCtx ctx, String search, Filters.FilterGroup filter);
 
   /**
-   * One part of a global search: the documents of the tenants of {@code ctx} that are read either
-   * all together ({@link #everything}) or through the grants of a user ({@link #granted}).
+   * One part of a global search or of a widget query: the documents of the tenants of {@code ctx}
+   * that are read either all together ({@link #everything}) or through the grants of a user ({@link
+   * #granted}). A widget query reads the documents of one of its scopes: none when the list is
+   * empty, and a null list is refused.
    */
   final class SearchScope {
     private final TxCtx ctx;
@@ -310,7 +313,7 @@ public interface EngineService {
     /**
      * What the grant scope of this part depends on: two parts with an equal set scope alike. The
      * key follows the {@code searchGrantScope} of the three engines (ES8, ES9, OpenSearch 3), which
-     * reads the SCENARIO and SIMULATION grants only.
+     * reads the SCENARIO, SIMULATION and ATOMIC_TESTING grants only.
      */
     private List<Object> grantSet() {
       if (user == null) {
@@ -323,7 +326,8 @@ public interface EngineService {
           "granted",
           false,
           grantedIds(Grant.GRANT_RESOURCE_TYPE.SCENARIO),
-          grantedIds(Grant.GRANT_RESOURCE_TYPE.SIMULATION));
+          grantedIds(Grant.GRANT_RESOURCE_TYPE.SIMULATION),
+          grantedIds(Grant.GRANT_RESOURCE_TYPE.ATOMIC_TESTING));
     }
 
     /** The ids granted on one resource type: the source of the key is {@code searchGrantScope}. */
