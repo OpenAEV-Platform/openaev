@@ -35,6 +35,10 @@ import io.openaev.utils.CsvType;
 import io.openaev.utils.constants.Constants;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -48,6 +52,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springdoc.api.ErrorMessage;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -65,6 +70,7 @@ public class MapperApi extends RestBehavior {
   public static final String MAPPER_URI = "/api/mappers";
   public static final String TENANT_MAPPER_URI = TENANT_PREFIX + "/mappers";
   public static final String EXPORT_URI = "/export";
+  public static final String EXPORT_CSV_URI = EXPORT_URI + "/csv";
 
   private final ImportMapperRepository importMapperRepository;
   private final MapperService mapperService;
@@ -145,8 +151,33 @@ public class MapperApi extends RestBehavior {
   }
 
   @Operation(description = "Export all datas from a specific target (endpoint,...)")
-  @PostMapping(value = "/export/csv")
-  @Transactional
+  @ApiResponses(
+      value = {
+        @ApiResponse(
+            responseCode = "200",
+            description = "The CSV file",
+            content =
+                @Content(
+                    mediaType = "text/csv",
+                    schema = @Schema(type = "string", format = "binary"))),
+        @ApiResponse(responseCode = "400", description = "The CSV type is not exported"),
+        @ApiResponse(
+            responseCode = "403",
+            description =
+                "The caller is not a member of a tenant of the request scope, or, for the"
+                    + " endpoints CSV type only, the asset search right is missing in a tenant of"
+                    + " that scope. The body is JSON for a client that accepts JSON and plain text"
+                    + " otherwise; it is empty when the asset search right is missing in every"
+                    + " tenant of the scope and the client accepts no JSON",
+            content = {
+              @Content(
+                  mediaType = "application/json",
+                  schema = @Schema(implementation = ErrorMessage.class)),
+              @Content(mediaType = "text/plain", schema = @Schema(type = "string"))
+            })
+      })
+  @PostMapping(value = EXPORT_CSV_URI)
+  @Transactional(readOnly = true)
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.MAPPER)
   @LogExecutionTime
   public void exportMappersCsv(
@@ -154,7 +185,7 @@ public class MapperApi extends RestBehavior {
       @RequestParam CsvType csvType,
       @RequestBody @Valid final SearchPaginationInput input,
       HttpServletResponse response) {
-    mapperService.exportMappersCsv(csvType, input, ctx, response);
+    mapperService.exportMappersCsv(ctx, csvType, input, userService.currentUser(), response);
   }
 
   @PostMapping("/import")
