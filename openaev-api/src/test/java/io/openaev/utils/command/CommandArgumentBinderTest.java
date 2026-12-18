@@ -419,6 +419,82 @@ class CommandArgumentBinderTest {
 
       assertThat(binder.render("echo \"#{a}\"")).endsWith("echo \"$OAEV_ARG_A\"");
     }
+
+    @Test
+    @DisplayName("given placeholders inside a wider single-quoted string should let them expand")
+    void given_placeholders_inside_single_quotes_should_let_them_expand() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "python3");
+      binder.bind("b", "script.py");
+      binder.bind("c", "out.py");
+
+      // Act
+      String rendered = binder.render("echo 'cmd = \"#{a} #{b}\"' >> #{c}");
+
+      // Assert
+      assertThat(rendered)
+          .endsWith("echo 'cmd = \"'\"$OAEV_ARG_A\"' '\"$OAEV_ARG_B\"'\"' >> \"$OAEV_ARG_C\"");
+    }
+
+    @Test
+    @DisplayName("given a single quote opening right before a placeholder should close it around")
+    void given_single_quote_opening_before_placeholder_should_close_it_around() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "value");
+
+      // Act
+      String rendered = binder.render("echo '#{a} suffix'");
+
+      // Assert
+      assertThat(rendered).endsWith("echo ''\"$OAEV_ARG_A\"' suffix'");
+    }
+
+    @Test
+    @DisplayName("given an escaped quote right before a placeholder should keep it as data")
+    void given_escaped_quote_before_placeholder_should_keep_it_as_data() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "value");
+
+      // Act
+      String rendered = binder.render("printf '%s\\n' \\'#{a} '#{a}'");
+
+      // Assert
+      assertThat(rendered).endsWith("printf '%s\\n' \\'\"$OAEV_ARG_A\" \"$OAEV_ARG_A\"");
+    }
+
+    @Test
+    @DisplayName("given placeholders inside and after a command substitution should expand them")
+    void given_placeholders_in_and_after_command_substitution_should_expand_them() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "value");
+
+      // Act
+      String rendered = binder.render("echo \"$(printf '%s' '#{a}')\" `echo 'x #{a}'` 'y #{a}'");
+
+      // Assert
+      assertThat(rendered)
+          .endsWith(
+              "echo \"$(printf '%s' \"$OAEV_ARG_A\")\" `echo 'x '\"$OAEV_ARG_A\"''`"
+                  + " 'y '\"$OAEV_ARG_A\"''");
+    }
+
+    @Test
+    @DisplayName("given apostrophes that open no string should leave the placeholder as is")
+    void given_apostrophes_opening_no_string_should_leave_placeholder() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "value");
+
+      // Act
+      String rendered = binder.render("# don't\necho \"it's\" it\\'s #{a}");
+
+      // Assert
+      assertThat(rendered).endsWith("# don't\necho \"it's\" it\\'s \"$OAEV_ARG_A\"");
+    }
   }
 
   @Nested
@@ -822,17 +898,14 @@ class CommandArgumentBinderTest {
     }
 
     @Test
-    @DisplayName("a placeholder inside a wider quoted string is substituted, not left alone")
+    @DisplayName("a placeholder inside a wider single-quoted string is taken out of the quotes")
     void a_placeholder_inside_a_wider_quoted_string_is_substituted() {
-      // The authoring rule tells template authors not to do this. Pinned because the outcome is
-      // easy to misread: the command is structurally safe, but under sh the reference sits inside
-      // the template's own single quotes and never expands, so the command sees the variable name.
       CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("bash");
 
       binder.bind("x", "value");
 
       assertThat(binder.render("echo 'prefix #{x} suffix'"))
-          .endsWith("echo 'prefix \"$OAEV_ARG_X\" suffix'");
+          .endsWith("echo 'prefix '\"$OAEV_ARG_X\"' suffix'");
     }
 
     @Test
