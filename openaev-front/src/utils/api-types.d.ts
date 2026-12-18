@@ -7291,6 +7291,28 @@ export interface GroupUpdateUsersInput {
   group_users?: string[];
 }
 
+export interface GuidanceContent {
+  guidance_impact?: string;
+  guidance_prerequisites?: string[];
+  guidance_references?: GuidanceReference[];
+  guidance_rollback?: string;
+  guidance_steps?: GuidanceStep[];
+  guidance_summary?: string;
+}
+
+export interface GuidanceReference {
+  reference_label?: string;
+  reference_url?: string;
+}
+
+export interface GuidanceStep {
+  step_change_risk?: "LOW" | "MEDIUM" | "HIGH";
+  step_change_risk_reason?: string;
+  step_command?: string;
+  step_description?: string;
+  step_title?: string;
+}
+
 export type Hash = Value & {
   hash?: string;
   hash_algorithm?: "SHA" | "NTLM";
@@ -8172,6 +8194,8 @@ export interface InjectResultOverviewOutput {
    * @format date-time
    */
   inject_recurrence_start?: string;
+  /** Remediation of the inject's action; empty without an Enterprise Edition license or while the MITIGATION_REMEDIATION preview feature is off */
+  inject_remediation?: ThreatArsenalRemediationOutput;
   /** User who last configured this inject's recurrence */
   inject_scheduled_by_user?: UserSimple;
   /** status */
@@ -11771,6 +11795,7 @@ export interface PlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
+    | "MITIGATION_REMEDIATION"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -12184,6 +12209,7 @@ export interface PublicPlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
+    | "MITIGATION_REMEDIATION"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;
@@ -14768,6 +14794,8 @@ export interface ThreatArsenalActionCreateInput {
     | "Unknown"
   )[];
   action_prerequisites?: PayloadPrerequisite[];
+  /** Remediation of the action (Enterprise Edition) */
+  action_remediation?: ThreatArsenalRemediationInput;
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   action_tags?: string[];
@@ -14889,6 +14917,8 @@ export interface ThreatArsenalActionFullOutput {
     | "kerberoastable_account"
     | "expectation_signature"
   )[];
+  /** Remediation of the action, null when it has none */
+  action_remediation?: ThreatArsenalRemediationOutput;
   /** Action source origin */
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   /** Current action lifecycle status */
@@ -14979,6 +15009,8 @@ export interface ThreatArsenalActionUpdateInput {
     | "Unknown"
   )[];
   action_prerequisites?: PayloadPrerequisite[];
+  /** Remediation of the action (Enterprise Edition); absent leaves it unchanged */
+  action_remediation?: ThreatArsenalRemediationInput;
   action_tags?: string[];
   command_content?: string | null;
   command_executor?: string | null;
@@ -15067,6 +15099,44 @@ export interface ThreatArsenalFacetCountsOutput {
   platforms?: Record<string, number>;
   /** Number of contracts per payload status under the current filters */
   statuses?: Record<string, number>;
+}
+
+export interface ThreatArsenalRemediationInput {
+  threat_arsenal_remediation_base_criticality?:
+    | "VERY_HIGH"
+    | "HIGH"
+    | "MEDIUM"
+    | "LOW"
+    | "UNKNOWN";
+  threat_arsenal_remediation_content?: GuidanceContent;
+  /** Why there is no patch: required with NO_PATCH, refused otherwise */
+  threat_arsenal_remediation_no_patch_reason?: string;
+  /** PATCH by default */
+  threat_arsenal_remediation_patch_status?: "PATCH" | "NO_PATCH";
+  /** @minLength 1 */
+  threat_arsenal_remediation_title: string;
+}
+
+export interface ThreatArsenalRemediationOutput {
+  /** Who wrote it: a person or XTM One */
+  threat_arsenal_remediation_author: "HUMAN" | "AI" | "COLLECTOR";
+  threat_arsenal_remediation_base_criticality:
+    | "VERY_HIGH"
+    | "HIGH"
+    | "MEDIUM"
+    | "LOW"
+    | "UNKNOWN";
+  threat_arsenal_remediation_content: GuidanceContent;
+  /** @minLength 1 */
+  threat_arsenal_remediation_id: string;
+  threat_arsenal_remediation_no_patch_reason?: string;
+  /** Written for an earlier version of the action: it needs a check */
+  threat_arsenal_remediation_outdated?: boolean;
+  threat_arsenal_remediation_patch_status: "PATCH" | "NO_PATCH";
+  /** @minLength 1 */
+  threat_arsenal_remediation_title: string;
+  /** @format date-time */
+  threat_arsenal_remediation_updated_at: string;
 }
 
 export type TimeBasedScenarioInstallInput = CatalogScenarioInstallInput & {

@@ -18,9 +18,10 @@ public class WorkflowActionDetailsMapper {
   private final ThreatArsenalMapper threatArsenalMapper;
 
   public WorkflowActionDetailsOutput toOutput(WorkflowActionDetails details) {
+    // The action drawer of a workflow does not show the remediation.
     ThreatArsenalActionFullOutput fullOutput =
         threatArsenalMapper.toThreatArsenalActionFullOutput(
-            details.injectorContract(), details.payload());
+            details.injectorContract(), details.payload(), null);
     ThreatArsenalAction action =
         threatArsenalMapper.toThreatArsenalAction(details.injectorContract());
     // The summary mapper leaves the attack patterns to the search projection: take them from the
