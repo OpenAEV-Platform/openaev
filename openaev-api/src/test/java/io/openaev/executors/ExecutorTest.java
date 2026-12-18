@@ -272,7 +272,6 @@ class ExecutorTest {
       injector.setType("openaev_test_injector");
       injector.setExternal(true);
       when(inject.getInjector()).thenReturn(injector);
-      when(executableInject.getSecretReferenceIds()).thenReturn(List.of("secret-ref-1"));
       ExecutableInjectDTO dto =
           ExecutableInjectDTO.builder()
               .injection(null)
