@@ -1811,8 +1811,17 @@ public class ConditionService {
    * @param inputString resolved JSON input used to create a READY step
    * @param usedMappers mapper conditions used to build this input
    * @param hash deduplication hash for this input combination (nullable for non-mapper batches)
+   * @param aliasHashes hashes of the same execution under another name of its target (the raw
+   *     values an endpoint stands for): the batch is skipped when one of them is committed, and
+   *     they are committed with it
    */
-  public record ExecutionBatch(String inputString, List<Condition> usedMappers, String hash) {}
+  public record ExecutionBatch(
+      String inputString, List<Condition> usedMappers, String hash, Set<String> aliasHashes) {
+
+    public ExecutionBatch(String inputString, List<Condition> usedMappers, String hash) {
+      this(inputString, usedMappers, hash, Set.of());
+    }
+  }
 
   private record MapperInputPreparation(
       List<List<WorkflowStateEntries.Pair>> dynamicPairs,

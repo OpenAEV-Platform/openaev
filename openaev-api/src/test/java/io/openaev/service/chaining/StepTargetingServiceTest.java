@@ -10,8 +10,10 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.openaev.database.model.Condition;
 import io.openaev.database.model.ConditionType;
@@ -551,5 +553,82 @@ class StepTargetingServiceTest {
         .thenReturn(Map.of("template-1", List.of(mapperTo("recipients"))));
 
     assertThat(stepTargetingService.hasTargetFeedingMapperConditions(readyStep, false)).isTrue();
+  }
+
+  // ---------------------------------------------------------------------------
+  // readsTargetFromOwnField
+  // ---------------------------------------------------------------------------
+
+  /** Step data of a contract with these field keys, holding this inject content. */
+  private static String seedStepData(List<String> contractFieldKeys, String content) {
+    JsonObject contract = new JsonObject();
+    contract.addProperty("injector_contract_id", "contract-discovery");
+    if (contractFieldKeys != null) {
+      JsonArray fields = new JsonArray();
+      contractFieldKeys.forEach(
+          key -> {
+            JsonObject field = new JsonObject();
+            field.addProperty("key", key);
+            field.addProperty("type", "text");
+            fields.add(field);
+          });
+      JsonObject contractContent = new JsonObject();
+      contractContent.add("fields", fields);
+      contract.addProperty("injector_contract_content", contractContent.toString());
+    }
+    JsonObject data = new JsonObject();
+    data.add("inject_injector_contract", contract);
+    if (content != null) {
+      data.add("inject_content", JsonParser.parseString(content));
+    }
+    return data.toString();
+  }
+
+  private static final List<String> DISCOVERY_FIELDS = List.of("target_selector", "hostname");
+  private static final List<String> SCAN_FIELDS = List.of("target_selector", "targets");
+
+  static Stream<Arguments> seedSteps() {
+    return Stream.of(
+        Arguments.of(
+            "manual on a contract with no targets field",
+            seedStepData(DISCOVERY_FIELDS, "{\"target_selector\":\"manual\"}"),
+            true),
+        Arguments.of(
+            "manual as a one-element array",
+            seedStepData(DISCOVERY_FIELDS, "{\"target_selector\":[\"manual\"]}"),
+            true),
+        Arguments.of(
+            "assets mode",
+            seedStepData(DISCOVERY_FIELDS, "{\"target_selector\":\"asset-groups\"}"),
+            false),
+        Arguments.of(
+            "manual on a contract with a targets field",
+            seedStepData(SCAN_FIELDS, "{\"target_selector\":\"manual\"}"),
+            false),
+        Arguments.of(
+            "manual with no contract snapshot",
+            seedStepData(null, "{\"target_selector\":\"manual\"}"),
+            false),
+        Arguments.of("no inject content", seedStepData(DISCOVERY_FIELDS, null), false),
+        Arguments.of(
+            "inject content not an object", seedStepData(DISCOVERY_FIELDS, "\"x\""), false),
+        Arguments.of("no target selector", seedStepData(DISCOVERY_FIELDS, "{}"), false),
+        Arguments.of(
+            "several target selectors",
+            seedStepData(DISCOVERY_FIELDS, "{\"target_selector\":[\"manual\",\"assets\"]}"),
+            false),
+        Arguments.of(
+            "target selector not a value",
+            seedStepData(DISCOVERY_FIELDS, "{\"target_selector\":{\"mode\":\"manual\"}}"),
+            false));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("seedSteps")
+  @DisplayName("readsTargetFromOwnField - only a manual step on a contract without targets field")
+  void given_stepData_should_tellWhetherItReadsItsTargetFromItsOwnField(
+      String description, String data, boolean expected) {
+    assertThat(stepTargetingService.readsTargetFromOwnField(stepWithData(data)))
+        .isEqualTo(expected);
   }
 }

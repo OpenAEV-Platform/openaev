@@ -2,7 +2,9 @@ package io.openaev.database.repository;
 
 import io.openaev.database.model.Condition;
 import io.openaev.database.model.ConditionType;
+import io.openaev.database.model.Step;
 import jakarta.validation.constraints.NotNull;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -106,4 +108,23 @@ public interface ConditionRepository extends JpaRepository<Condition, String> {
   List<Condition> findFilterConditionsByWorkflowId(
       @Param("workflowId") String workflowId,
       @Param("excludedTypes") Set<ConditionType> excludedTypes);
+
+  /**
+   * The step templates of a workflow template linked to a condition of {@code type} holding one of
+   * {@code values}, e.g. the steps that wait for some step templates to end ({@code DEPEND_ON},
+   * their ids as values).
+   */
+  @Query(
+      """
+          SELECT DISTINCT cs.step
+          FROM Condition c
+          JOIN c.conditionSteps cs
+          WHERE c.workflowId = :workflowId
+            AND c.type = :type
+            AND c.value IN :values
+          """)
+  List<Step> findStepsByConditionTypeAndValueIn(
+      @Param("workflowId") String workflowId,
+      @Param("type") ConditionType type,
+      @Param("values") Collection<String> values);
 }
