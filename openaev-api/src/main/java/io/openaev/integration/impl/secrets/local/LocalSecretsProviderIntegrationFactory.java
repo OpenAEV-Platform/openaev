@@ -89,11 +89,21 @@ public class LocalSecretsProviderIntegrationFactory extends BuiltinIntegrationFa
             "Local secrets provider icon not found in classpath: /img/icon-local-secret-provider.png");
         return;
       }
-      fileService.uploadStream(
-          tenantId,
-          FileService.SECRETS_PROVIDERS_IMAGES_ICONS_BASE_PATH,
-          SecretsProviderType.LOCAL.type + FileService.EXT_PNG,
-          iconStream);
+      // Best-effort, like the catalog logos: the icon is cosmetic, and this registration runs when
+      // the tenant's Manager is created, which may happen at startup (e.g. from a data migration
+      // resolving the local provider). An unreachable storage must not prevent the startup.
+      try {
+        fileService.uploadStream(
+            tenantId,
+            FileService.SECRETS_PROVIDERS_IMAGES_ICONS_BASE_PATH,
+            SecretsProviderType.LOCAL.type + FileService.EXT_PNG,
+            iconStream);
+      } catch (Exception e) {
+        log.warn(
+            "Failed to upload the local secrets provider icon for tenant {}: {}",
+            tenantId,
+            e.getMessage());
+      }
     }
 
     // No-op: LocalSecretsProvider is an in-memory autostart integration with no DB entity

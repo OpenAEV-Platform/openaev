@@ -378,24 +378,6 @@ public class DocumentApi extends RestBehavior {
     return downloadResponse(document, tenantIdOf(document));
   }
 
-  @GetMapping(TENANT_DOCUMENT_API + "/{documentId}/agent-file")
-  @Transactional
-  // TEMPORARY (#294): dedicated download route for the service-account (implant) token,
-  // scoped via AGENT_DOCUMENT_ACCESS/AGENT_DOCUMENT_READ instead of ACCESS_DOCUMENTS/READ,
-  // so the service-account never needs SEARCH. Remove once #294's durable per-document
-  // scoping solution replaces this workaround. Coordinated with implant repo route change.
-  @AccessControl(
-      resourceId = "#documentId",
-      actionPerformed = Action.AGENT_DOCUMENT_READ,
-      resourceType = ResourceType.DOCUMENT)
-  public ResponseEntity<InputStreamResource> downloadDocumentForAgent(
-      TxCtx ctx, @PathVariable String documentId) {
-    Document document = documentService.document(documentId);
-    // Same as above: the scope of the lookup is the boundary, the owning tenant only locates the
-    // object.
-    return downloadResponse(document, tenantIdOf(document));
-  }
-
   private static String tenantIdOf(TenantBase entity) {
     return entity.getTenant().getId();
   }
