@@ -98,7 +98,7 @@ import {
 import ScenarioConfiguration from './ScenarioConfiguration';
 import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 import ScenarioPopover from './ScenarioPopover';
-import { SCENARIO_AWAITING_APPROVAL_STATUS } from './ScenarioStatus';
+import { SCENARIO_AWAITING_APPROVAL_STATUS, SCENARIO_NOT_SCHEDULED_STATUS, SCENARIO_SCHEDULED_STATUS } from './ScenarioStatus';
 import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
 
 interface ScenarioHeaderProps {
@@ -732,7 +732,7 @@ const ScenarioHeader = ({
     return sentence;
   };
 
-  const scheduleLabel = cronObject?.isValid() ? humanReadableScheduling() : t('Not scheduled');
+  const scheduleLabel = cronObject?.isValid() ? humanReadableScheduling() : t(SCENARIO_NOT_SCHEDULED_STATUS);
 
   return (
     <>
@@ -754,11 +754,11 @@ const ScenarioHeader = ({
                 <TooltipTrigger asChild>
                   {scenario.scenario_awaiting_approval
                     ? <Chip label={t(SCENARIO_AWAITING_APPROVAL_STATUS)} severity="medium" />
-                    : <Chip label={isScheduled ? t('Scheduled') : t('Not scheduled')} severity="low" />}
+                    : <Chip label={isScheduled ? t(SCENARIO_SCHEDULED_STATUS) : t(SCENARIO_NOT_SCHEDULED_STATUS)} severity="low" />}
                 </TooltipTrigger>
                 {(scheduleLabel ?? '') && <TooltipContent>{scheduleLabel ?? ''}</TooltipContent>}
               </Tooltip>
-              {scheduledByName && !scenario.scenario_awaiting_approval && (
+              {isScheduled && scheduledByName && !scenario.scenario_awaiting_approval && (
                 <Chip
                   startIcon={<PersonOutlined sx={{ fontSize: 14 }} />}
                   label={`${t('Scheduled by')} ${scheduledByName}`}
