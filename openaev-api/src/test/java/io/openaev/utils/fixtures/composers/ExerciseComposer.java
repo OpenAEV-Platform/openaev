@@ -121,6 +121,7 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
 
     public Composer withArticle(ArticleComposer.Composer articleComposer) {
       this.articleComposers.add(articleComposer);
+      articleComposer.get().setExercise(exercise);
       List<Article> tempArticles = this.exercise.getArticles();
       tempArticles.add(articleComposer.get());
       this.exercise.setArticles(tempArticles);

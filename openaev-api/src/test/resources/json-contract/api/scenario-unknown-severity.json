@@ -1,0 +1,7 @@
+{
+  "status": 400,
+  "body": {
+    "id": "<uuid>",
+    "message": "Invalid value 'extreme' for field 'scenario_severity'"
+  }
+}
