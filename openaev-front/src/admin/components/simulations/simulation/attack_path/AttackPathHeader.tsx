@@ -6,13 +6,12 @@ import {
   FullscreenExitOutlined,
   FullscreenOutlined,
   HelpOutlineOutlined,
-  ImageOutlined,
   LocalFireDepartment,
   MoreHorizOutlined,
   SearchOutlined,
   TableRowsOutlined,
 } from '@mui/icons-material';
-import { Box, ButtonBase, CircularProgress, ListItemButton, Paper, Popover, Typography } from '@mui/material';
+import { Box, ButtonBase, ListItemButton, Paper, Popover, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { type FunctionComponent, type MouseEvent, type ReactNode, useState } from 'react';
 
@@ -215,9 +214,8 @@ interface Props {
   // Fullscreen toggle.
   fullscreen: boolean;
   onToggleFullscreen: () => void;
-  // PNG export of the whole graph (graph view only; omitted when there is nothing to export).
-  onExportPng?: () => void;
-  exportingPng?: boolean;
+  // The Export menu, in a fixed place next to the view toggle.
+  exportMenu: ReactNode;
   // The run shown: its attack-path steps open in the exploration graph (#9447).
   graphSimulationId?: string;
   // Search (endpoint / injector / finding type).
@@ -254,8 +252,7 @@ const AttackPathHeader: FunctionComponent<Props> = ({
   onViewChange,
   fullscreen,
   onToggleFullscreen,
-  onExportPng,
-  exportingPng,
+  exportMenu,
   graphSimulationId,
   searchOptions,
   searchInput,
@@ -662,26 +659,7 @@ const AttackPathHeader: FunctionComponent<Props> = ({
       {/* The run's attack-path steps (ATTACK_STEP edges) in the exploration graph, where they
           pivot to the identities, groups and findings of each asset on the chain (#9447). */}
       {graphSimulationId && <ExploreInGraphButton type="SIMULATION" entityId={graphSimulationId} />}
-      {/* Action, not a state — the library's secondary outline is the band's own,
-          so it no longer has to be hand-rolled. Only the graph can be rasterized:
-          the table has its own CSV export. */}
-      {view === 'graph' && onExportPng && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span>
-              <IconButton
-                priority="secondary"
-                size="md"
-                aria-label={t('Export as PNG')}
-                icon={exportingPng ? <CircularProgress size={16} /> : <ImageOutlined fontSize="small" />}
-                onClick={onExportPng}
-                disabled={exportingPng}
-              />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent>{t('Export as PNG')}</TooltipContent>
-        </Tooltip>
-      )}
+      {exportMenu}
       {/* An on/off control, not a segment of a group: the pressed state travels
           as `active`, and the name follows it the way the tooltip does. */}
       <Tooltip>

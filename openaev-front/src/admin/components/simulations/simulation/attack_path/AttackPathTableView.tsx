@@ -1,12 +1,11 @@
-import { Button } from '@filigran/design-system';
-import { FileDownloadOutlined, LocalFireDepartment } from '@mui/icons-material';
+import { LocalFireDepartment } from '@mui/icons-material';
 import { Box, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { useMemo, useState } from 'react';
 
 import { SECTION_LABEL_SX } from '../../../../../components/common/detail/detailStyles';
 import { useFormatter } from '../../../../../components/i18n';
-import { neutraliseCsvFormula } from '../../../../../utils/Environment';
+import { CRITICALITY_DISPLAY } from './attack-path-chokepoints-csv';
 import { attackPathChokepointColor } from './attack-path-colors';
 
 export interface AttackPathEndpointRow {
@@ -19,15 +18,6 @@ export interface AttackPathEndpointRow {
   chokepointScore: number; // findings × criticality weight — the ranking metric
   findingCounts: Record<string, number>;
 }
-
-// Short display label for a criticality value (raw enum otherwise reads poorly in a table).
-const CRITICALITY_DISPLAY: Record<string, string> = {
-  VERY_HIGH: 'Very high',
-  HIGH: 'High',
-  MEDIUM: 'Medium',
-  LOW: 'Low',
-  UNKNOWN: 'Unknown',
-};
 
 interface Props {
   rows: AttackPathEndpointRow[];
@@ -72,12 +62,8 @@ const cellValue = (row: AttackPathEndpointRow, key: SortKey): string | number =>
   return row.findingCounts[key.slice('type:'.length)] ?? 0;
 };
 
-// Escape a CSV field: wrap in quotes and double any embedded quotes so commas/newlines are safe.
-// A text a spreadsheet reads as a formula gets a quote in front; a number is written as it is.
-const csvField = (v: string | number): string => `"${(typeof v === 'number' ? String(v) : neutraliseCsvFormula(v)).replace(/"/g, '""')}"`;
-
 // A table alternative to the node-link graph: the most-exposed endpoints (chokepoints) and their
-// per-type finding breakdown, sortable and exportable to CSV. Reuses the already-loaded endpoint data
+// per-type finding breakdown, sortable (the header's Export menu downloads it as CSV). Reuses the already-loaded endpoint data
 // (no extra fetch); clicking a row focuses the graph on that endpoint's own causal path.
 const AttackPathTableView = ({ rows, typeColumns, chokepointTopN, onRowFocus }: Props) => {
   const theme = useTheme();
@@ -119,27 +105,6 @@ const AttackPathTableView = ({ rows, typeColumns, chokepointTopN, onRowFocus }: 
     }
   };
 
-  const exportCsv = () => {
-    const header = [t('Rank'), t('Endpoint'), t('IP'), t('Criticality'), t('Total findings'), t('Chokepoint score'), ...typeColumns];
-    const body = sortedRows.map(r => [
-      rankByNodeId.get(r.nodeId) ?? 0,
-      r.label,
-      r.ip ?? '',
-      t(CRITICALITY_DISPLAY[r.criticality ?? 'UNKNOWN'] ?? CRITICALITY_DISPLAY.UNKNOWN),
-      r.score,
-      r.chokepointScore,
-      ...typeColumns.map(tc => r.findingCounts[tc] ?? 0),
-    ]);
-    const csv = [header, ...body].map(line => line.map(csvField).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'attack-path-chokepoints.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const headSort = (key: SortKey) => ({
     active: sortKey === key,
     direction: sortKey === key ? sortDir : 'asc' as SortDir,
@@ -168,10 +133,6 @@ const AttackPathTableView = ({ rows, typeColumns, chokepointTopN, onRowFocus }: 
         >
           {`${t('Most exposed assets')} (${rows.length})`}
         </Typography>
-        {/* Export is a side action next to the table content — outlined (not filled), primary color. */}
-        <Button type="button" priority="secondary" size="sm" startIcon={<FileDownloadOutlined fontSize="small" />} onClick={exportCsv} disabled={rows.length === 0}>
-          {t('Export CSV')}
-        </Button>
       </Box>
       {rows.length === 0
         ? (

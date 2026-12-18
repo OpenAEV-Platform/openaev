@@ -75,3 +75,10 @@ export const fetchExecutionDetail = (
   executionId: string,
 ): Promise<{ data: AttackPathExecutionDetailDTO }> =>
   simpleCall(`${simulationUri(simulationId)}/execution?ref=${encodeURIComponent(executionId)}`, undefined, false);
+
+// The results of a simulation as a CSV file, one row per execution (Enterprise Edition).
+export const exportAttackPathResults = (simulationId: string) =>
+  simpleCall(`${simulationUri(simulationId)}/results/export`, {
+    headers: { Accept: 'text/csv' },
+    responseType: 'blob',
+  });
