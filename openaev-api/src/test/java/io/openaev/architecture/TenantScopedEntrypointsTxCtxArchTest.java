@@ -168,6 +168,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#documentsFromSecurityPlatform",
           "io.openaev.rest.payload.PayloadApi#documentsFromPayload",
           "io.openaev.rest.inject.InjectApi#getPayloadDocumentsByInjectIdAndPayloadId",
+          "io.openaev.api.chaining.WorkflowApi#getWorkflowActionPayloadDocuments",
           "io.openaev.rest.inject.InjectApi#resolveInjectAttachmentDocument",
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#createSecurityPlatform",
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#upsertSecurityPlatform",
@@ -205,6 +206,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.attackpath.AttackPathApi#relations",
           "io.openaev.api.attackpath.AttackPathApi#findings",
           "io.openaev.api.attackpath.AttackPathApi#executionDetail",
+          "io.openaev.api.attackpath.AttackPathApi#exportResults",
           // collectors: all read/write endpoints wired with TxCtx
           "io.openaev.rest.collector.CollectorApi#collectors",
           "io.openaev.rest.collector.CollectorApi#getCollector",
@@ -360,6 +362,8 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // re-ran the caller-search on the shared InjectorContractService search/association
           // methods themselves (regression fixed here).
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#threatArsenal",
+          // same threat arsenal detail read, reached through the workflow of a chaining step
+          "io.openaev.api.chaining.WorkflowApi#getWorkflowActionDetails",
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#threatArsenals",
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#threatArsenalsNonTabletop",
           // threat arsenal delete/bulk-delete: isEligibleForDeletion resolves

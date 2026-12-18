@@ -1355,6 +1355,10 @@ export interface AttackPathNodeDTO {
   arguments?: any[];
   assetNodeId?: string;
   attackPatterns?: AttackPathAttackPatternDTO[];
+  /** @format int64 */
+  chokepointScore?: number;
+  /** @format int32 */
+  chokepointWeight?: number;
   command?: string;
   consumedFindingKeys?: ConsumedFindingKeyDTO[];
   contractName?: string;
@@ -15905,6 +15909,14 @@ export interface Workflow {
    * @min 0
    */
   workflow_version?: number;
+}
+
+/** What an action of a workflow step runs, as the threat arsenal shows it: its summary and its full details (payload, arguments, prerequisites, cleanup). */
+export interface WorkflowActionDetailsOutput {
+  /** Action summary: labels, platforms, tags, domains, author */
+  action: ThreatArsenalAction;
+  /** Action full details, payload included */
+  action_details: ThreatArsenalActionFullOutput;
 }
 
 /** Input for creating or updating a workflow configuration. */

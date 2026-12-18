@@ -3,6 +3,7 @@ package io.openaev.api.attackpath;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.aop.LogExecutionTime;
 import io.openaev.config.SessionHelper;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.attackpath.projection.AttackPathSimSummaryRow;
@@ -11,6 +12,7 @@ import io.openaev.service.attackpath.AttackPathAccessControl;
 import io.openaev.service.attackpath.AttackPathCausalSeedService;
 import io.openaev.service.attackpath.AttackPathDeltaService;
 import io.openaev.service.attackpath.AttackPathGraphService;
+import io.openaev.service.attackpath.AttackPathResultsExportService;
 import io.openaev.service.attackpath.AttackPathSeedService;
 import io.openaev.service.attackpath.dto.AttackPathCausalSeedResultDTO;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
@@ -20,12 +22,20 @@ import io.openaev.service.attackpath.dto.AttackPathExecutionDetailDTO;
 import io.openaev.service.attackpath.dto.AttackPathExpandDTO;
 import io.openaev.service.attackpath.dto.AttackPathFindingPageDTO;
 import io.openaev.service.attackpath.dto.AttackPathReplayStepDTO;
+import io.openaev.service.attackpath.dto.AttackPathResultRow;
+import io.openaev.service.attackpath.dto.AttackPathResultsExport;
 import io.openaev.service.attackpath.dto.AttackPathSeedInput;
 import io.openaev.service.attackpath.dto.AttackPathSeedResultDTO;
 import io.openaev.service.attackpath.ingestion.AttackPathVersionService;
+import io.openaev.utils.CsvExportUtils;
 import io.openaev.utils.TxCtxScopeUtils;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.constraints.Min;
 import java.util.List;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
@@ -64,6 +74,7 @@ public class AttackPathApi extends RestBehavior {
   private final AttackPathSeedService seedService;
   private final AttackPathCausalSeedService causalSeedService;
   private final AttackPathAccessControl attackPathAccessControl;
+  private final AttackPathResultsExportService resultsExportService;
 
   /**
    * Full graph of a simulation, built from two flat reads plus one in-memory pass.
@@ -207,6 +218,29 @@ public class AttackPathApi extends RestBehavior {
       throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
     return detail;
+  }
+
+  /** One row per execution, in the order they ran. */
+  @LogExecutionTime
+  @GetMapping("/simulations/{simulationId}/results/export")
+  @Transactional(readOnly = true)
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
+  @Operation(summary = "Export the results of a simulation as CSV")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The CSV file"),
+    @ApiResponse(responseCode = "403", description = "The simulation cannot be read")
+  })
+  public void exportResults(
+      TxCtx ctx, @PathVariable String simulationId, HttpServletResponse response) {
+    attackPathAccessControl.assertCanReadSimulation(ctx, simulationId);
+    AttackPathResultsExport export = resultsExportService.export(ctx, simulationId);
+    try (Stream<AttackPathResultRow> rows = export.rows()) {
+      CsvExportUtils.writeLines(
+          response,
+          export.fileName(),
+          AttackPathResultsMapper.HEADER,
+          rows.map(AttackPathResultsMapper::toCsvLine));
+    }
   }
 
   /**
