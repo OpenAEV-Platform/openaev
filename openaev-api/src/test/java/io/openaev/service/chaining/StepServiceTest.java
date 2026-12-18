@@ -723,9 +723,13 @@ class StepServiceTest {
       private boolean lowered;
 
       private MarkingDefinition markingDefinition(String id, int order) {
+        return markingDefinition(id, "TLP", order);
+      }
+
+      private MarkingDefinition markingDefinition(String id, String type, int order) {
         MarkingDefinition definition = new MarkingDefinition();
         definition.setId(id);
-        definition.setType("TLP");
+        definition.setType(type);
         definition.setOrder(order);
         return definition;
       }
@@ -792,12 +796,16 @@ class StepServiceTest {
             .thenReturn(Optional.of(lockedRead != null ? lockedRead : executed));
         when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
         when(markingDefinitionService.findAllByIds(any(), eq(Tenant.DEFAULT_TENANT_UUID)))
-            .thenReturn(List.of(markingDefinition("green", 1), markingDefinition("red", 4)));
+            .thenReturn(
+                List.of(
+                    markingDefinition("green", 1),
+                    markingDefinition("red", 4),
+                    markingDefinition("pap", "PAP", 1)));
 
         StepService.ReadySteps result =
             stepService.readySteps(nextStepTemplateToExecute, workflowRun, "{}");
         assertTrue(result.steps().isEmpty());
-        lowered = result.markingLowered();
+        lowered = result.markingChanged();
         return executed;
       }
 
@@ -808,7 +816,7 @@ class StepServiceTest {
         Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
 
         // Assert
-        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        verify(injectExecutionStep).replaceMarking(executed, MarkingPaths.single(List.of("green")));
         assertTrue(lowered);
       }
 
@@ -830,7 +838,7 @@ class StepServiceTest {
             executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"), null);
 
         // Assert
-        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        verify(injectExecutionStep).replaceMarking(executed, MarkingPaths.single(List.of("green")));
         assertTrue(lowered);
       }
 
@@ -846,7 +854,7 @@ class StepServiceTest {
         Step executed = executedUnderThenFoundAgain(List.of("green", "red"), List.of("green"));
 
         // Assert
-        verify(injectExecutionStep).replaceMarking(executed, List.of("green"));
+        verify(injectExecutionStep).replaceMarking(executed, MarkingPaths.single(List.of("green")));
         verify(stepRepository, never()).save(executed);
         assertFalse(lowered);
       }
@@ -863,6 +871,18 @@ class StepServiceTest {
         // Assert
         verify(injectExecutionStep, never()).replaceMarking(any(), any());
         assertFalse(lowered);
+      }
+
+      @Test
+      void given_combinationFoundAgainUnderAMarkingOfAnotherType_should_addItAsAPath()
+          throws Exception {
+        // Arrange / Act
+        Step executed = executedUnderThenFoundAgain(List.of("red"), List.of("pap"));
+
+        // Assert: TLP:RED and PAP:GREEN cover each other in neither direction, both are kept
+        verify(injectExecutionStep)
+            .replaceMarking(executed, MarkingPaths.of(List.of(List.of("red"), List.of("pap"))));
+        assertTrue(lowered);
       }
 
       @Test

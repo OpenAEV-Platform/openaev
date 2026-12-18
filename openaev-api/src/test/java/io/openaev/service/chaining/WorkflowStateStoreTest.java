@@ -264,20 +264,49 @@ class WorkflowStateStoreTest extends IntegrationTest {
     void given_valueInAnUnmarkedInputAndARedTuple_should_keepBothMarkingsApart() {
       // Arrange
       String stateId = workflowStateStore.getOrCreateGlobalStateId(workflowRun);
-      workflowStateStore.append(stateId, delta(Map.of("Port", Set.of("445"))), List.of());
+      workflowStateStore.append(
+          stateId, delta(Map.of("Port", Set.of("445"))), MarkingPaths.UNMARKED);
       workflowStateStore.append(
           stateId,
           delta(
               Map.of(), tuple("PortsScan", new Pair("Host", "10.0.0.9"), new Pair("Port", "445"))),
-          List.of("red"));
+          MarkingPaths.single(List.of("red")));
 
       // Act
       WorkflowStateEntries view = workflowStateStore.load(stateId, Set.of("Port"), true, false);
 
       // Assert
-      assertThat(view.markingOf("Port", "445")).as("the input entry").isEmpty();
+      assertThat(view.markingOf("Port", "445").isUnmarked()).as("the input entry").isTrue();
       assertThat(view.getCorrelated()).singleElement();
-      assertThat(view.getCorrelated().getFirst().getMarkingIds()).containsExactly("red");
+      assertThat(view.getCorrelated().getFirst().getMarking().paths())
+          .containsExactly(List.of("red"));
+    }
+
+    @Test
+    @DisplayName("a tuple whose fields hold different markings requires all of them")
+    void given_tupleFieldsWithDifferentMarkings_should_requireThemAll() {
+      // Arrange
+      String stateId = workflowStateStore.getOrCreateGlobalStateId(workflowRun);
+      workflowStateStore.append(
+          stateId,
+          delta(
+              Map.of(), tuple("PortsScan", new Pair("Host", "10.0.0.9"), new Pair("Port", "445"))),
+          MarkingPaths.single(List.of("red")));
+      entityManager
+          .createNativeQuery(
+              "UPDATE workflow_state_entries SET chaining_marking_ids = CAST(:paths AS jsonb)"
+                  + " WHERE workflow_state_id = :stateId AND entry_type = 'CORRELATED'"
+                  + " AND entry_key = 'Port'")
+          .setParameter("paths", "[[\"green\"]]")
+          .setParameter("stateId", stateId)
+          .executeUpdate();
+
+      // Act
+      WorkflowStateEntries view = workflowStateStore.load(stateId, Set.of("Port"), true, false);
+
+      // Assert
+      assertThat(view.getCorrelated().getFirst().getMarking().paths())
+          .containsExactly(List.of("green", "red"));
     }
 
     @Test
