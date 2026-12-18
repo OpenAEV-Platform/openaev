@@ -11,6 +11,8 @@ import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.fasterxml.jackson.databind.introspect.BeanPropertyDefinition;
 import io.openaev.aop.audit_log.AuditLogFailureException;
 import io.openaev.aop.lock.LockAcquisitionException;
+import io.openaev.api.threat_arsenal.ThreatArsenalApi;
+import io.openaev.api.threat_arsenal.ThreatArsenalApiExporter;
 import io.openaev.config.TenantFilteringException;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
@@ -20,6 +22,7 @@ import io.openaev.exception.UnknownEngineFieldException;
 import io.openaev.ratelimit.aop.RateLimitAspect;
 import io.openaev.ratelimit.exception.RateLimitedException;
 import io.openaev.rest.exception.*;
+import io.openaev.rest.mapper.MapperApi;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.stix.parsing.ParsingException;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -45,6 +48,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -59,10 +63,13 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.reactive.function.UnsupportedMediaTypeException;
+import org.springframework.web.servlet.HandlerMapping;
 
 /**
  * Base class for all REST controllers in the app. Note controllers inheriting are globally rate
@@ -107,7 +114,7 @@ public class RestBehavior {
 
   // -- 400 BAD_REQUEST --
 
-  private static final String TENANT_ACCESS_DENIED = "TENANT_ACCESS_DENIED";
+  static final String TENANT_ACCESS_DENIED = "TENANT_ACCESS_DENIED";
 
   private static final int MAX_REJECTED_VALUE_LENGTH = 100;
   private static final int MAX_UNREADABLE_DETAIL_LENGTH = 300;
@@ -666,9 +673,12 @@ public class RestBehavior {
             description = "User is not a member of the requested tenant",
             content = @Content(schema = @Schema(implementation = ResponseEntity.class))),
       })
-  public ResponseEntity<ErrorMessage> handleTenantAccessDeniedException(
-      TenantAccessDeniedException ex) {
+  public ResponseEntity<?> handleTenantAccessDeniedException(
+      TenantAccessDeniedException ex, WebRequest request) {
     logTenantAccessDenied(ex);
+    if (isCsvExportRoute(request) && !acceptsJson(request)) {
+      return tenantAccessDeniedAsPlainText();
+    }
     return new ResponseEntity<>(new ErrorMessage(TENANT_ACCESS_DENIED), HttpStatus.FORBIDDEN);
   }
 
@@ -679,6 +689,10 @@ public class RestBehavior {
   public ResponseEntity<String> handleTenantAccessDeniedAsPlainText(
       TenantAccessDeniedException ex) {
     logTenantAccessDenied(ex);
+    return tenantAccessDeniedAsPlainText();
+  }
+
+  private static ResponseEntity<String> tenantAccessDeniedAsPlainText() {
     return ResponseEntity.status(HttpStatus.FORBIDDEN)
         .contentType(MediaType.TEXT_PLAIN)
         .body(TENANT_ACCESS_DENIED);
@@ -695,8 +709,11 @@ public class RestBehavior {
 
   @ResponseStatus(HttpStatus.FORBIDDEN)
   @ExceptionHandler(TenantScopeForbiddenException.class)
-  public ResponseEntity<ErrorMessage> handleTenantScopeForbiddenException(
-      TenantScopeForbiddenException ex) {
+  public ResponseEntity<?> handleTenantScopeForbiddenException(
+      TenantScopeForbiddenException ex, WebRequest request) {
+    if (isPlainCsvExportRoute(request)) {
+      return answerCsvExportScopeRefusal(ex, request);
+    }
     return new ResponseEntity<>(new ErrorMessage(ex.getReason()), HttpStatus.FORBIDDEN);
   }
 
@@ -704,11 +721,23 @@ public class RestBehavior {
   @ExceptionHandler(
       value = TenantScopeForbiddenException.class,
       produces = MediaType.TEXT_PLAIN_VALUE)
-  public ResponseEntity<String> handleTenantScopeForbiddenAsPlainText(
-      TenantScopeForbiddenException ex) {
-    return ResponseEntity.status(HttpStatus.FORBIDDEN)
-        .contentType(MediaType.TEXT_PLAIN)
-        .body(ex.getReason());
+  public ResponseEntity<?> handleTenantScopeForbiddenAsPlainText(
+      TenantScopeForbiddenException ex, WebRequest request) {
+    return isPlainCsvExportRoute(request)
+        ? answerCsvExportScopeRefusal(ex, request)
+        : scopeRuleAsPlainText(ex);
+  }
+
+  // A refusal a service decides in its own code, answered without its reason, as the refusals of
+  // the access control aspect, and without a body for a client that accepts no JSON.
+  @ExceptionHandler(AccessForbiddenException.class)
+  public ResponseEntity<?> handleAccessForbiddenException(WebRequest request) {
+    if (acceptsJson(request)) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN)
+          .contentType(MediaType.APPLICATION_JSON)
+          .body(new ErrorMessage(HttpStatus.FORBIDDEN.getReasonPhrase()));
+    }
+    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
   }
 
   // The code the client translates: the default 403 body drops the message of a ForbiddenException.
@@ -947,6 +976,169 @@ public class RestBehavior {
   }
 
   // -- UTILS --
+
+  private static final String CHARSET_PARAMETER = "charset";
+
+  // The RFC 7230 token characters that are not an ASCII letter or digit.
+  private static final String TOKEN_SYMBOLS = "!#$%&'*+.^_`|~-";
+
+  // A tenant route names one tenant, so only this route has a scope that some tenants refuse.
+  private static final String PLAIN_CSV_EXPORT_ROUTE =
+      MapperApi.MAPPER_URI + MapperApi.EXPORT_CSV_URI;
+
+  // Every route that writes a CSV file, with or without the tenant in its path.
+  private static final Set<String> CSV_EXPORT_ROUTES =
+      Set.of(
+          PLAIN_CSV_EXPORT_ROUTE,
+          MapperApi.TENANT_MAPPER_URI + MapperApi.EXPORT_CSV_URI,
+          ThreatArsenalApi.TENANT_THREAT_ARSENAL_URL + ThreatArsenalApiExporter.EXPORT_CSV_URI);
+
+  private static boolean isPlainCsvExportRoute(WebRequest request) {
+    return PLAIN_CSV_EXPORT_ROUTE.equals(matchedRoute(request));
+  }
+
+  private static boolean isCsvExportRoute(WebRequest request) {
+    return CSV_EXPORT_ROUTES.contains(matchedRoute(request));
+  }
+
+  private static Object matchedRoute(WebRequest request) {
+    return request.getAttribute(
+        HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+  }
+
+  // The scope rule in JSON for a client that accepts it, and as plain text for the others.
+  private static ResponseEntity<?> answerCsvExportScopeRefusal(
+      TenantScopeForbiddenException ex, WebRequest request) {
+    if (acceptsJson(request)) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN)
+          .contentType(MediaType.APPLICATION_JSON)
+          .body(new ErrorMessage(ex.getReason()));
+    }
+    return scopeRuleAsPlainText(ex);
+  }
+
+  private static ResponseEntity<String> scopeRuleAsPlainText(TenantScopeForbiddenException ex) {
+    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+        .contentType(MediaType.TEXT_PLAIN)
+        .body(ex.getReason());
+  }
+
+  /**
+   * Whether the {@code Accept} fields of the request allow a JSON body. All fields are read
+   * together. Among the ranges that include the plain {@code application/json} answer, the most
+   * specific ones decide, with the highest quality among them: no header, a wildcard and a
+   * malformed header do, {@code application/json;q=0} does not. A {@code charset} parameter whose
+   * value is a token, or a quoted token, is ignored; any other {@code charset} parameter makes the
+   * header malformed. A range with another parameter, such as {@code profile}, or a suffix range,
+   * such as {@code application/*+json}, does not include that answer.
+   */
+  private static boolean acceptsJson(WebRequest request) {
+    String[] fields = request.getHeaderValues(HttpHeaders.ACCEPT);
+    List<Optional<String>> parsed =
+        fields == null
+            ? List.of()
+            : Arrays.stream(fields).map(RestBehavior::withoutCharset).toList();
+    if (parsed.stream().anyMatch(Optional::isEmpty)) {
+      return true;
+    }
+    try {
+      List<MediaType> accepted =
+          MediaType.parseMediaTypes(parsed.stream().map(Optional::get).toList());
+      if (accepted.isEmpty()) {
+        return true;
+      }
+      return accepted.stream()
+          .filter(RestBehavior::matchesPlainJson)
+          .min(
+              Comparator.comparingInt(RestBehavior::wildcardCount)
+                  .thenComparing(MediaType::getQualityValue, Comparator.reverseOrder()))
+          .map(type -> type.getQualityValue() > 0)
+          .orElse(false);
+    } catch (InvalidMediaTypeException e) {
+      return true;
+    }
+  }
+
+  // One pass over the field, with no recursion: the ranges and parameters are split outside quoted
+  // strings. A token charset is dropped (JSON has none, RFC 8259); any other charset parameter
+  // makes the field malformed: empty.
+  private static Optional<String> withoutCharset(String field) {
+    StringBuilder kept = new StringBuilder(field.length());
+    char delimiter = 0;
+    int start = 0;
+    boolean quoted = false;
+    boolean escaped = false;
+    for (int i = 0; i < field.length(); i++) {
+      char c = field.charAt(i);
+      if (escaped) {
+        escaped = false;
+      } else if (quoted) {
+        escaped = c == '\\';
+        quoted = c != '"';
+      } else if (c == '"') {
+        quoted = true;
+      } else if (c == ';' || c == ',') {
+        if (!appendSegment(kept, delimiter, field.substring(start, i))) {
+          return Optional.empty();
+        }
+        delimiter = c;
+        start = i + 1;
+      }
+    }
+    return appendSegment(kept, delimiter, field.substring(start))
+        ? Optional.of(kept.toString())
+        : Optional.empty();
+  }
+
+  // False for a charset parameter that is not a token; a token one is left out of the result.
+  private static boolean appendSegment(StringBuilder kept, char delimiter, String segment) {
+    int equals = segment.indexOf('=');
+    String name = (equals < 0 ? segment : segment.substring(0, equals)).trim();
+    if (delimiter == ';' && CHARSET_PARAMETER.equalsIgnoreCase(name)) {
+      return equals >= 0 && isTokenValue(segment.substring(equals + 1).trim());
+    }
+    if (delimiter != 0) {
+      kept.append(delimiter);
+    }
+    kept.append(segment);
+    return true;
+  }
+
+  // A non-empty token, bare, or quoted with a backslash allowed before a token character.
+  private static boolean isTokenValue(String value) {
+    boolean quoted = value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"");
+    String content = quoted ? value.substring(1, value.length() - 1) : value;
+    int length = 0;
+    boolean escaped = false;
+    for (char c : content.toCharArray()) {
+      if (quoted && c == '\\' && !escaped) {
+        escaped = true;
+      } else if (isTokenChar(c)) {
+        escaped = false;
+        length++;
+      } else {
+        return false;
+      }
+    }
+    return length > 0 && !escaped;
+  }
+
+  private static boolean isTokenChar(char c) {
+    return (c >= '0' && c <= '9')
+        || (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || TOKEN_SYMBOLS.indexOf(c) >= 0;
+  }
+
+  private static boolean matchesPlainJson(MediaType range) {
+    return range.includes(MediaType.APPLICATION_JSON)
+        && range.getParameters().keySet().stream().allMatch("q"::equalsIgnoreCase);
+  }
+
+  // The more wildcards a range has, the less specific it is: application/json, application/*, */*.
+  private static int wildcardCount(MediaType range) {
+    return (range.isWildcardType() ? 1 : 0) + (range.isWildcardSubtype() ? 1 : 0);
+  }
 
   /** Current request method, or {@code ?} when called outside a servlet request. */
   private static String requestMethod() {

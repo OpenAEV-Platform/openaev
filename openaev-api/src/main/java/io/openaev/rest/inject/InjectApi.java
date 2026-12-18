@@ -467,9 +467,7 @@ public class InjectApi extends RestBehavior {
     if (!permissionService.holdsInTenant(
         inject.getTenant().getId(),
         userService.currentUser(),
-        caller ->
-            permissionService.hasPermission(
-                caller, Optional.empty(), null, ResourceType.ASSET, Action.SEARCH))) {
+        permissionService::canSearchAssets)) {
       throw new ForbiddenException("The caller may not search the assets of this tenant");
     }
     return injectService.matchHostnamesForLauncher(inject, input.getHostnames()).stream()

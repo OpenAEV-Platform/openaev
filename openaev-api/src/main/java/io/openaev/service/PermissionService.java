@@ -610,6 +610,15 @@ public class PermissionService {
   }
 
   /**
+   * Whether the user may search the assets, as the asset search routes decide it. For a handler
+   * whose answer carries assets on the route of another resource: give it to {@link #holdsInTenant}
+   * or {@link #decideInEachTenant}, which take it in the tenant of those assets.
+   */
+  public boolean canSearchAssets(@NotNull final User user) {
+    return hasCapabilityPermission(user, ResourceType.ASSET, Action.SEARCH);
+  }
+
+  /**
    * Whether the user is a platform administrator: the admin flag or the bypass of a platform group,
    * not the bypass of a tenant group. The admin decision on a {@link #rightsIn} view also counts
    * the tenant bypass of that tenant; this decision reads the platform rights only.
