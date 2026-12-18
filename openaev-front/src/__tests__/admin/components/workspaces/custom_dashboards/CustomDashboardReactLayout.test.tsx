@@ -59,15 +59,73 @@ vi.mock('../../../../../admin/components/workspaces/custom_dashboards/widgets/Wi
   },
 }));
 
-const dashboard = (ids: string[], id = 'one') => {
+type DashboardFilter = {
+  key: string;
+  values: string[];
+};
+
+type DashboardSpec = {
+  parameters?: Record<string, {
+    value: string;
+    hidden?: boolean;
+  }>;
+  definitions?: {
+    id: string;
+    type: 'simulation' | 'scenario' | 'timeRange' | 'startDate' | 'endDate';
+  }[];
+  timeRanges?: Record<string, string>;
+  seriesFilters?: Record<string, DashboardFilter[]>;
+  perspectiveFilters?: Record<string, DashboardFilter[]>;
+  starts?: Record<string, string>;
+  ends?: Record<string, string>;
+};
+
+let filterSerial = 0;
+
+const filterGroup = (filters: DashboardFilter[]) => ({
+  mode: 'and' as const,
+  filters: filters.map(filter => ({
+    id: `filter-${filterSerial += 1}`,
+    key: filter.key,
+    mode: 'or' as const,
+    operator: 'eq' as const,
+    values: filter.values,
+  })),
+});
+
+const dashboard = (ids: string[], id = 'one', spec: DashboardSpec = {}) => {
   const context = {
     contextId: 'simulation',
     canChooseDashboard: false,
     setGridReady: vi.fn(),
+    customDashboardParameters: spec.parameters ?? {},
+    setCustomDashboardParameters: vi.fn(),
     customDashboard: {
       custom_dashboard_id: id,
       custom_dashboard_name: 'Simulation',
-      custom_dashboard_widgets: ids.map(widgetId => ({ widget_id: widgetId })),
+      custom_dashboard_parameters: (spec.definitions ?? []).map(definition => ({
+        custom_dashboards_parameter_id: definition.id,
+        custom_dashboards_parameter_name: definition.id,
+        custom_dashboards_parameter_type: definition.type,
+      })),
+      custom_dashboard_widgets: ids.map(widgetId => ({
+        widget_id: widgetId,
+        widget_config: {
+          time_range: spec.timeRanges?.[widgetId],
+          start: spec.starts?.[widgetId],
+          end: spec.ends?.[widgetId],
+          series: (spec.seriesFilters?.[widgetId] ?? []).map(filter => ({
+            name: filter.key,
+            filter: filterGroup([filter]),
+          })),
+          perspective: spec.perspectiveFilters?.[widgetId]
+            ? {
+                name: 'perspective',
+                filter: filterGroup(spec.perspectiveFilters[widgetId]),
+              }
+            : undefined,
+        },
+      })),
     },
   } as unknown as CustomDashboardContextType;
   return (
@@ -233,6 +291,149 @@ describe('read-only dashboard export', () => {
     // Assert: retry succeeds and UI resets
     expect(download).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Final chart')).toBeNull();
+    expect(disabled()).toBe(false);
+  });
+
+  const home = (timeRange: string) => dashboard(['first'], 'home', {
+    parameters: {
+      refresh: {
+        value: '0',
+        hidden: true,
+      },
+    },
+    timeRanges: { first: timeRange },
+  });
+
+  const reachCapture = async () => {
+    await advance(200);
+    startExport();
+    await advance(2000);
+  };
+
+  it('aborts before capture when the home time range changes and does not restart', async () => {
+    // Arrange
+    const { rerender } = render(home('LAST_QUARTER'));
+    await advance(200);
+
+    // Act: export starts against the current range, then the home range changes
+    startExport();
+    expect(disabled()).toBe(true);
+    rerender(home('LAST_DAY'));
+    await advance(CAPTURE_TIMEOUT_MS);
+
+    // Assert: the in-flight wait was aborted and no new capture started
+    expect(toBlob).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+    expect(MESSAGING$.notifyError).not.toHaveBeenCalled();
+    expect(disabled()).toBe(false);
+  });
+
+  it('aborts during toBlob when applied filters change and does not download or restart', async () => {
+    // Arrange: list filters are the applied query; parameters and time range stay put
+    const stalled = Promise.withResolvers<Blob | null>();
+    vi.mocked(toBlob).mockReturnValueOnce(stalled.promise);
+    const spec = (values: string[]): DashboardSpec => ({
+      parameters: { sim: { value: 'exercise-1' } },
+      timeRanges: { first: 'LAST_QUARTER' },
+      perspectiveFilters: {
+        first: [{
+          key: 'base_entity',
+          values,
+        }],
+      },
+    });
+    const { rerender } = render(dashboard(['first'], 'one', spec(['finding'])));
+    await reachCapture();
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(disabled()).toBe(true);
+
+    // Act: the list filter changes while html-to-image is still capturing
+    rerender(dashboard(['first'], 'one', spec(['simulation'])));
+    stalled.resolve(png);
+    await advance(CAPTURE_TIMEOUT_MS);
+
+    // Assert: abort clears pending and the late blob is not downloaded or retried
+    expect(download).not.toHaveBeenCalled();
+    expect(MESSAGING$.notifyError).not.toHaveBeenCalled();
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(disabled()).toBe(false);
+  });
+
+  it('aborts during toBlob when the effective dashboard time range changes and does not restart', async () => {
+    // Arrange: the widget follows the dashboard range, so only that parameter is applied
+    const stalled = Promise.withResolvers<Blob | null>();
+    vi.mocked(toBlob).mockReturnValueOnce(stalled.promise);
+    const spec = (range: string, start: string): DashboardSpec => ({
+      definitions: [
+        {
+          id: 'range',
+          type: 'timeRange',
+        },
+        {
+          id: 'start',
+          type: 'startDate',
+        },
+      ],
+      parameters: {
+        range: { value: range },
+        start: { value: start },
+      },
+      timeRanges: { first: 'DEFAULT' },
+    });
+    const { rerender } = render(dashboard(['first'], 'one', spec('CUSTOM', '2024-01-01T00:00:00.000Z')));
+    await reachCapture();
+    expect(toBlob).toHaveBeenCalledTimes(1);
+
+    // Act: the custom start that DEFAULT resolves to changes during capture
+    rerender(dashboard(['first'], 'one', spec('CUSTOM', '2024-02-01T00:00:00.000Z')));
+    stalled.resolve(png);
+    await advance(200);
+
+    // Assert
+    expect(download).not.toHaveBeenCalled();
+    expect(MESSAGING$.notifyError).not.toHaveBeenCalled();
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(disabled()).toBe(false);
+  });
+
+  it('does not cancel an export when applied filters rerender with the same values', async () => {
+    // Arrange: new objects and filter ids, same applied values and home time range
+    const stalled = Promise.withResolvers<Blob | null>();
+    vi.mocked(toBlob).mockReturnValueOnce(stalled.promise);
+    const spec = (hidden: boolean): DashboardSpec => ({
+      parameters: {
+        sim: {
+          value: 'exercise-1',
+          hidden,
+        },
+        refresh: {
+          value: '0',
+          hidden: true,
+        },
+      },
+      timeRanges: { first: 'LAST_QUARTER' },
+      seriesFilters: {
+        first: [{
+          key: 'base_simulation_side',
+          values: ['sim'],
+        }],
+      },
+    });
+    const { rerender } = render(dashboard(['first'], 'home', spec(false)));
+    await reachCapture();
+    expect(toBlob).toHaveBeenCalledTimes(1);
+
+    // Act: equivalent rerender while toBlob is in flight, then the same capture resolves
+    rerender(dashboard(['first'], 'home', spec(true)));
+    await advance(200);
+    expect(toBlob).toHaveBeenCalledTimes(1);
+    expect(disabled()).toBe(true);
+    stalled.resolve(png);
+    await advance(200);
+
+    // Assert: the original capture downloads once
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(MESSAGING$.notifyError).not.toHaveBeenCalled();
     expect(disabled()).toBe(false);
   });
 });

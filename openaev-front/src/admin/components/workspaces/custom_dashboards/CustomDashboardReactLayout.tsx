@@ -5,10 +5,11 @@ import ReactGridLayout, { type Layout, type LayoutItem } from 'react-grid-layout
 
 import { updateCustomDashboardWidgetLayout } from '../../../../actions/custom_dashboards/customdashboardwidget-action';
 import { useFormatter } from '../../../../components/i18n';
-import { type Widget, type WidgetLayout } from '../../../../utils/api-types';
+import { type CustomDashboard, type CustomDashboardParameters, type FilterGroup, type Widget, type WidgetLayout } from '../../../../utils/api-types';
 import { MESSAGING$ } from '../../../../utils/Environment';
-import { CustomDashboardContext } from './CustomDashboardContext';
+import { CustomDashboardContext, type ParameterOption } from './CustomDashboardContext';
 import { type DashboardFormat, exportDashboard } from './dashboard-export';
+import { LAST_QUARTER_TIME_RANGE } from './widgets/configuration/common/TimeRangeUtils';
 import WidgetWrapper from './widgets/WidgetWrapper';
 
 interface LazyWidgetProps {
@@ -46,16 +47,124 @@ const LazyWidget = memo(function LazyWidget({ children, exporting }: LazyWidgetP
   );
 });
 
+const APPLIED_TIME_RANGES = new Set([
+  'ALL_TIME',
+  'CUSTOM',
+  'LAST_DAY',
+  'LAST_WEEK',
+  'LAST_MONTH',
+  'LAST_QUARTER',
+  'LAST_SEMESTER',
+  'LAST_YEAR',
+]);
+
+type WidgetQueryConfig = {
+  time_range?: string;
+  start?: string | null;
+  end?: string | null;
+  series?: { filter?: FilterGroup }[];
+  perspective?: { filter?: FilterGroup };
+};
+
+const byText = (left: string, right: string) => {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+};
+
+const namedTimeRange = (value: string | undefined) => (
+  value && APPLIED_TIME_RANGES.has(value) ? value : LAST_QUARTER_TIME_RANGE
+);
+
+// Engine queries substitute a parameter id stored in a filter or a custom bound
+// (`parameters.getOrDefault(value, value)`). An unknown id stays a literal value.
+const resolveAppliedValue = (value: string, parameters: Record<string, ParameterOption>) => {
+  if (Object.hasOwn(parameters, value)) return parameters[value]?.value ?? '';
+  return value;
+};
+
+const appliedFilterGroup = (group: FilterGroup | undefined, parameters: Record<string, ParameterOption>) => [
+  group?.mode ?? '',
+  (group?.filters ?? []).map(filter => [
+    filter.key,
+    filter.operator ?? '',
+    filter.mode ?? '',
+    (filter.values ?? []).map(value => resolveAppliedValue(value, parameters)),
+  ]),
+];
+
+const widgetQueryConfig = (widget: Widget): WidgetQueryConfig => (
+  (widget.widget_config as WidgetQueryConfig | undefined) ?? {}
+);
+
+// Values the widgets are actually querying. Filter ids are left out: rebuilding
+// the same filters (the home dashboard does this on an equivalent render) must
+// not look like a new query. The home time range lives on each widget.
+const appliedDashboardFilters = (
+  dashboard: CustomDashboard | undefined,
+  parameters: Record<string, ParameterOption> | undefined,
+) => {
+  const applied = parameters ?? {};
+  const definitions = dashboard?.custom_dashboard_parameters ?? [];
+  const parameterId = (type: CustomDashboardParameters['custom_dashboards_parameter_type']) => (
+    definitions.find(parameter => parameter.custom_dashboards_parameter_type === type)?.custom_dashboards_parameter_id
+  );
+  const timeRangeId = parameterId('timeRange');
+  const startId = parameterId('startDate');
+  const endId = parameterId('endDate');
+  const dashboardRange = timeRangeId ? applied[timeRangeId]?.value : undefined;
+  const dashboardStart = startId ? (applied[startId]?.value ?? '') : '';
+  const dashboardEnd = endId ? (applied[endId]?.value ?? '') : '';
+  const parameterValues = Object.keys(applied)
+    .sort(byText)
+    .map(key => [key, applied[key]?.value ?? '']);
+  const widgets = [...(dashboard?.custom_dashboard_widgets ?? [])]
+    .sort((left, right) => byText(left.widget_id, right.widget_id))
+    .map((widget) => {
+      const config = widgetQueryConfig(widget);
+      const widgetRange = config.time_range;
+      let timeRange = '';
+      if (widgetRange && widgetRange !== 'DEFAULT') timeRange = namedTimeRange(widgetRange);
+      else if (widgetRange === 'DEFAULT') timeRange = namedTimeRange(dashboardRange);
+      const customWidget = widgetRange === 'CUSTOM';
+      const customDashboardRange = (!widgetRange || widgetRange === 'DEFAULT') && dashboardRange === 'CUSTOM';
+      let start = '';
+      let end = '';
+      if (customWidget) {
+        start = config.start ? resolveAppliedValue(config.start, applied) : '';
+        end = config.end ? resolveAppliedValue(config.end, applied) : '';
+      } else if (customDashboardRange) {
+        start = dashboardStart;
+        end = dashboardEnd;
+      }
+      return [
+        widget.widget_id,
+        timeRange,
+        start,
+        end,
+        (config.series ?? []).map(series => appliedFilterGroup(series.filter, applied)),
+        appliedFilterGroup(config.perspective?.filter, applied),
+      ];
+    });
+  return JSON.stringify([parameterValues, widgets]);
+};
+
+type PendingExport = {
+  dashboardId: string;
+  format: DashboardFormat;
+  filters: string;
+};
+
 const CustomDashboardReactLayout: FunctionComponent<{
   readOnly: boolean;
   style?: CSSProperties;
 }> = ({ readOnly, style = {} }) => {
-  const { customDashboard, setCustomDashboard, setGridReady } = useContext(CustomDashboardContext);
+  const { customDashboard, customDashboardParameters, setCustomDashboard, setGridReady } = useContext(CustomDashboardContext);
 
   const { t } = useFormatter();
   const theme = useTheme();
   const gridRef = useRef<HTMLDivElement>(null);
-  const [pending, setPending] = useState<{ dashboardId: string; format: DashboardFormat } | null>(null);
+  const [pending, setPending] = useState<PendingExport | null>(null);
   const dashboardId = customDashboard?.custom_dashboard_id;
   const exporting = pending !== null && pending.dashboardId === dashboardId;
 
@@ -109,10 +218,18 @@ const CustomDashboardReactLayout: FunctionComponent<{
   const retryMessage = t('Something went wrong. Please refresh the page or try again later.');
   const dashboardName = customDashboard?.custom_dashboard_name;
   const background = theme.palette.background.default;
+  // Taken when export starts. A later change of these values (including while
+  // toBlob is in flight) aborts that signal and clears pending. The effect must
+  // not start a second capture; an equivalent rerender keeps this string.
+  const appliedFilters = useMemo(
+    () => appliedDashboardFilters(customDashboard, customDashboardParameters),
+    [customDashboard, customDashboardParameters],
+  );
   useLayoutEffect(() => {
     if (!pending) return undefined;
     const grid = gridRef.current;
-    if (!grid || !exporting || !dashboardName || !widgetsArray.length) {
+    const filtersChanged = pending.filters !== appliedFilters;
+    if (!grid || !exporting || !dashboardName || !widgetsArray.length || filtersChanged) {
       setPending(null);
       return undefined;
     }
@@ -126,11 +243,17 @@ const CustomDashboardReactLayout: FunctionComponent<{
         if (!signal.aborted) setPending(null);
       });
     return () => controller.abort();
-  }, [pending, exporting, dashboardName, widgetsArray.length, background, retryMessage]);
+  }, [pending, exporting, dashboardName, widgetsArray.length, background, retryMessage, appliedFilters]);
 
   const disabled = !isReady || !containerWidth || !widgetsArray.length || !!pending || !dashboardId;
   const startExport = (format: DashboardFormat) => {
-    if (!disabled && dashboardId) setPending({ dashboardId, format });
+    if (!disabled && dashboardId) {
+      setPending({
+        dashboardId,
+        format,
+        filters: appliedFilters,
+      });
+    }
   };
 
   useEffect(() => {
