@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
-import java.util.concurrent.Executors;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.converter.ByteArrayHttpMessageConverter;
@@ -12,7 +11,7 @@ import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.ResourceHttpMessageConverter;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
-import org.springframework.scheduling.concurrent.ConcurrentTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.AsyncSupportConfigurer;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
@@ -73,9 +72,14 @@ public class MvcConfig implements WebMvcConfigurer {
     configurer.setDefaultTimeout(ASYNC_REQUEST_TIMEOUT_MS);
   }
 
+  /** A Spring-managed pool, shut down with the context: its threads are not daemon threads */
   @Bean
-  protected ConcurrentTaskExecutor getTaskExecutor() {
-    return new ConcurrentTaskExecutor(Executors.newFixedThreadPool(20));
+  protected ThreadPoolTaskExecutor getTaskExecutor() {
+    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+    executor.setCorePoolSize(20);
+    executor.setMaxPoolSize(20);
+    executor.setThreadNamePrefix("MvcAsync-");
+    return executor;
   }
 
   private void addPathStaticResolver(
