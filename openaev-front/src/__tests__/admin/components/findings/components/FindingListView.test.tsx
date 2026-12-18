@@ -102,7 +102,7 @@ describe('FindingListView', () => {
       // Assert
       expect(screen.queryByText('First seen')).toBeNull();
       expect(screen.queryByText('Last seen')).toBeNull();
-      expect(widthOf('Type') + widthOf('Value') + widthOf('Asset')).toBeCloseTo(100, 0);
+      expect(widthOf('Type') + widthOf('Value') + widthOf('Asset') + widthOf('Sources')).toBeCloseTo(100, 0);
     });
 
     it('should fill the row when no column is hidden', () => {
@@ -110,7 +110,7 @@ describe('FindingListView', () => {
       renderInApp(<FindingListView loading={false} findings={[]} queryableHelpers={aQueryableHelpers()} />);
 
       // Assert
-      const widths = ['Type', 'Value', 'Asset', 'First seen', 'Last seen'].map(widthOf);
+      const widths = ['Type', 'Value', 'Asset', 'Sources', 'First seen', 'Last seen'].map(widthOf);
       expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(100, 0);
     });
   });

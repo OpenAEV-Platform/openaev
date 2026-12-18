@@ -15,6 +15,7 @@ import io.openaev.service.tenants.TenantUserService;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @RequiredArgsConstructor
@@ -51,6 +52,11 @@ public abstract class AbstractPrivilegeService {
     }
     return tenantRoleService.updateRoleInternal(
         id, access.roleName(), access.roleDescription(), access.capabilities(), roleTenantId);
+  }
+
+  @Transactional
+  public void syncRole(String tenantId) {
+    ensureWellKnownRole(TxCtx.forTenant(tenantId), tenantId);
   }
 
   protected Group ensureWellKnownGroupWithRole(Role role, String tenantId) {

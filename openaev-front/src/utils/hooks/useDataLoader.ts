@@ -7,6 +7,8 @@ import { buildUri } from '../Action';
 import { ingestBulkOperation } from '../bulkOperations';
 import { openSharedStream, type StreamConnection } from '../sse/SharedEventSource';
 import { type NormalizedSsePayload, SseActionBatcher } from '../sse/SseActionBatcher';
+import { isStreamRefused, notifyTooManyStreams, REFUSED_STREAM_DELAY } from '../sse/streamRefusal';
+import { shareStreamRefusal, streamRefusalWait } from '../sse/streamRefusalDeadline';
 import { evaluateWatchdogTick } from '../sse/watchdogPolicy';
 
 const EVENT_TRY_DELAY = 1500;
@@ -31,10 +33,18 @@ interface StreamEntityEvent {
 
 // pristine is used to avoid duplicate requests at the launch of the app
 let pristine = true;
+// Whether the mounted screens have loaded since they mounted (by an open stream or by a refusal):
+// the refusal load runs once per mount, whatever the stream showed before the screens left.
+let loadedSinceMount = false;
 let sseClient: StreamConnection | undefined;
 let lastPingDate = new Date().getTime();
 let lastWatchdogTickAt = new Date().getTime();
 let reconnectTimeoutId: ReturnType<typeof setTimeout> | undefined;
+// The account whose refusal notice the tab shows: one notice until a stream opens, or until every
+// screen leaves after the deadline.
+let refusalNotifiedScope: string | undefined;
+// The request that asks whether the platform refuses the stream, aborted when the tab leaves.
+let probeController: AbortController | undefined;
 const listeners = new Set<Loader>();
 // Feature-scoped subscribers to named stream event types, keyed by type. Kept at module level
 // alongside the single EventSource so they survive — and are re-attached to — every reconnection.
@@ -140,6 +150,36 @@ const resyncNow = () => {
 
 const isDocumentHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
+// No stream will open for a while (the platform refuses it): the first time, the mounted screens
+// load what they need, and the screens mounted later load on their own, as after an open stream.
+// This runs once for as long as screens stay mounted (the retries of the connection do not reload);
+// when every screen has left, the next mount starts again. A later open reloads everything again.
+const loadWithoutStream = () => {
+  if (loadedSinceMount) return;
+  loadedSinceMount = true;
+  pristine = false;
+  cancelPendingBatches();
+  if (isDocumentHidden()) {
+    needsResync = true;
+    return;
+  }
+  needsResync = false;
+  reloadAllListeners();
+};
+
+// The platform refuses the stream of the account: the screens load without one, and the tab shows
+// one notice.
+const handleRefusal = (scope: string) => {
+  loadWithoutStream();
+  if (refusalNotifiedScope === scope) return;
+  refusalNotifiedScope = scope;
+  try {
+    notifyTooManyStreams();
+  } catch {
+    // A notice that fails to show does not stop the load or the reconnect.
+  }
+};
+
 // Flush (or resync) as soon as the tab becomes visible again: the throttled
 // timers may not have drained the backlog for many minutes, and doing it right
 // on the visibility transition keeps the refocused page snappy. Also reset the
@@ -190,8 +230,10 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
     // before the first ping of the new connection arrives.
     lastPingDate = new Date().getTime();
     lastWatchdogTickAt = new Date().getTime();
-    const client = openSharedStream(buildUri('/api/stream'), currentUserScope());
+    const scope = currentUserScope();
+    const client = openSharedStream(buildUri('/api/stream'), scope);
     sseClient = client;
+    let opened = false;
     autoReConnectIntervalId = setInterval(() => {
       if (listeners.size === 0) {
         clearInterval(autoReConnectIntervalId);
@@ -218,7 +260,10 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
       }
     }, EVENT_TRY_DELAY);
     client.addEventListener('open', () => {
+      opened = true;
+      refusalNotifiedScope = undefined;
       pristine = false;
+      loadedSinceMount = true;
       // The full reload supersedes anything still buffered (or dropped) from the previous connection.
       cancelPendingBatches();
       if (isDocumentHidden()) {
@@ -301,6 +346,8 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
     streamEventSubscribers.forEach((handlers, type) => {
       client.addEventListener(type, dispatcherFor(type));
     });
+    // The platform refused the stream of the account: this tab opens none before the shared deadline.
+    client.addEventListener('refused', () => handleRefusal(scope));
     client.addEventListener('ping', () => {
       lastPingDate = new Date().getTime();
     });
@@ -310,17 +357,44 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
       lastPingDate = new Date().getTime();
     });
     client.onerror = () => {
+      // Only the leader asks, and only for a stream that never opened.
+      const mayBeRefused = !opened && client.isLeader?.() !== false;
       clearInterval(autoReConnectIntervalId);
       autoReConnectIntervalId = undefined;
       client.close();
+      const reconnectAfter = (delay: number) => {
+        reconnectTimeoutId = setTimeout(sseConnect, delay);
+      };
       const timeFromLastPingDate = new Date().getTime() - lastPingDate;
+      let delay = ERROR_30S_DELAY;
       if (timeFromLastPingDate < ERROR_30S_MAX_TIME) {
-        reconnectTimeoutId = setTimeout(sseConnect, ERROR_2S_DELAY);
+        delay = ERROR_2S_DELAY;
       } else if (timeFromLastPingDate < ERROR_5M_MAX_TIME) {
-        reconnectTimeoutId = setTimeout(sseConnect, ERROR_10S_DELAY);
-      } else {
-        reconnectTimeoutId = setTimeout(sseConnect, ERROR_30S_DELAY);
+        delay = ERROR_10S_DELAY;
       }
+      if (!mayBeRefused) {
+        reconnectAfter(delay);
+        return;
+      }
+      probeController?.abort();
+      const probe = new AbortController();
+      probeController = probe;
+      isStreamRefused(buildUri('/api/stream'), probe.signal)
+        .then((refused) => {
+          // The tab left or reconnected meanwhile: nothing to schedule.
+          if (sseClient !== client) return;
+          if (refused) {
+            delay = REFUSED_STREAM_DELAY;
+            // Every tab of the account waits for the same deadline, and loads without a stream.
+            shareStreamRefusal(scope, Date.now() + REFUSED_STREAM_DELAY);
+            handleRefusal(scope);
+          }
+        })
+        // A notice that fails to show does not stop the reconnect.
+        .catch(() => {})
+        .then(() => {
+          if (sseClient === client) reconnectAfter(delay);
+        });
     };
     return client;
   };
@@ -344,6 +418,16 @@ const useDataLoader = (loader: Loader = () => {}, refetchArg: DependencyList = [
         if (autoReConnectIntervalId !== undefined) {
           clearInterval(autoReConnectIntervalId);
           autoReConnectIntervalId = undefined;
+        }
+        probeController?.abort();
+        probeController = undefined;
+        loadedSinceMount = false;
+        // The next mount connects anew: during a cooldown it loads without a stream, once, and shows
+        // no second notice; after the deadline a new refusal shows its own.
+        if (streamRefusalWait(currentUserScope()) > 0) {
+          pristine = true;
+        } else {
+          refusalNotifiedScope = undefined;
         }
         cancelPendingBatches();
         needsResync = false;
@@ -383,10 +467,14 @@ export const subscribeStreamEvent = (type: string, handler: StreamHandler): (() 
  * Whether the shared stream is currently delivering: the server pings every second, so a ping older
  * than the watchdog threshold means the connection is effectively down. Callers that treat the
  * stream as a nudge use this to decide how hard they must poll as a safety net; an environment with
- * no EventSource at all is never healthy.
+ * no EventSource at all is never healthy. Neither is a tab whose account waits for a refusal deadline:
+ * it opens no stream before it, and the connection signals it sends serve the watchdog only.
  */
 export const isStreamHealthy = (): boolean => {
   if (typeof EventSource === 'undefined' || sseClient === undefined) {
+    return false;
+  }
+  if (streamRefusalWait(currentUserScope()) > 0) {
     return false;
   }
   return new Date().getTime() - lastPingDate < EVENT_PING_MAX_TIME;

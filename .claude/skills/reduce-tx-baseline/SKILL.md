@@ -63,7 +63,7 @@ deliberately. Extraction to a collaborator is the honest shape.
 
 Background conversions inherit the primitive's rules: never catch-and-continue inside one
 transaction (poisoning), recovery around `executeNew` or a `forEachTenant` iteration. See
-`docs/docs/development/tenant-isolation.md`.
+`docs/tenant-isolation.md`.
 
 ## Phase 3 - Prove it
 

@@ -28,6 +28,7 @@ const AVAILABLE_FILTER_NAMES = [
   'finding_last_seen',
   'finding_asset_groups',
   'finding_assets',
+  'finding_sources',
 ];
 
 // Sort options of the grid view's "Sort by" select: the sortable columns of the list view.

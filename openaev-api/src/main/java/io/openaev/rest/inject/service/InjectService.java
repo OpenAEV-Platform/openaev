@@ -98,7 +98,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.*;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -702,6 +701,19 @@ public class InjectService {
     return resolveAssetsToExecuteByClearance(inject).cleared();
   }
 
+  /** Drops the AI targets when the inject's injector does not declare an AI target field. */
+  public List<AssetToExecute> targetsSentToInjector(
+      @NotNull final Inject inject, @NotNull final List<AssetToExecute> targets) {
+    boolean handlesAiTargets =
+        !injectorContractContentUtils
+            .fieldKeysOfType(inject.getInjectorContract().orElse(null), ContractFieldType.AiTarget)
+            .isEmpty();
+    return targets.stream()
+        .filter(
+            target -> handlesAiTargets || target.asset().getCategory() != AssetCategory.AI_TARGET)
+        .toList();
+  }
+
   /**
    * Resolves the targets once and splits them by {@link #resolveLaunchedByClearance}'s
    * <b>current</b> result for this inject - partial/scoped execution. A null/zero clearance means
@@ -1262,27 +1274,6 @@ public class InjectService {
     List<Inject> injects = findInjectsAndCheckPermission(ctx, input, Grant.GRANT_TYPE.PLANNER);
     InjectLinksInitializer.initialize(injects);
     return injects;
-  }
-
-  /**
-   * Check if the user is allowed to operate on the injects based on security challenge
-   *
-   * @param injects the injects to check
-   * @param authoriseFunction the function to check if the user has the relevant privilege on
-   *     injects
-   * @return List of all authorised Injects
-   */
-  public InjectAuthorisationResult authorise(
-      List<Inject> injects, BiFunction<SecurityExpression, String, Boolean> authoriseFunction) {
-    InjectAuthorisationResult result = new InjectAuthorisationResult();
-    for (Inject inject : injects) {
-      if (authoriseFunction.apply(getAmbientSecurityExpression(), inject.getId())) {
-        result.addAuthorised(inject);
-      } else {
-        result.addUnauthorised(inject);
-      }
-    }
-    return result;
   }
 
   public Inject updateInject(
@@ -2294,17 +2285,35 @@ public class InjectService {
   }
 
   /**
-   * Creates and stores a fresh authorisation code when the inject carries secret references.
+   * Creates and stores a fresh authorisation code when the inject carries credentials or documents;
+   * only its hash is stored. The injector and the agents of one execution share it.
    *
-   * @param executableInject the executable inject to check for secret references
-   * @return the raw authorisation code, or {@code null} when the inject has no secret references
+   * @param executableInject Executable inject
+   * @return the raw authorisation code, or {@code null} when the inject has neither
    */
   public String getAuthorisationCodeIfNeeded(ExecutableInject executableInject) {
-    if (executableInject.getSecretReferenceIds() == null
-        || executableInject.getSecretReferenceIds().isEmpty()) {
-      return null;
+    if (executableInject.getAssetsToExecute() == null) {
+      executableInject.cacheAssetsToExecute(
+          resolveAssetsToExecuteByClearance(executableInject.getInjection().getInject()));
     }
     Inject inject = executableInject.getInjection().getInject();
+    if (executableInject
+            .credentialReferenceIds(
+                targetsSentToInjector(inject, executableInject.getAssetsToExecute()))
+            .isEmpty()
+        && injectDocumentIds(inject).isEmpty()) {
+      return null;
+    }
+    return createAuthorisationCode(inject);
+  }
+
+  /**
+   * Creates and stores a fresh authorisation code for the inject, replacing the previous one; only
+   * its hash is stored. For launches that need a code whatever the inject carries (Caldera).
+   *
+   * @return the raw authorisation code
+   */
+  public String createAuthorisationCode(Inject inject) {
     String rawCode = UUID.randomUUID().toString();
     String hashedCode = hashWithSHA256(rawCode);
 
@@ -2346,7 +2355,10 @@ public class InjectService {
   private SecretReference getResolvableInjectSecretReferenceOrThrow(
       Inject inject, String attachmentId) {
     SecretReference secretReference =
-        inject.getSecretReferences().stream()
+        Stream.concat(
+                inject.getSecretReferences().stream(),
+                AssetToExecute.aiTargetCredentials(
+                    targetsSentToInjector(inject, resolveAllAssetsToExecute(inject))))
             .filter(ref -> ref.getId().equals(attachmentId))
             .findFirst()
             .orElseThrow(() -> new CredentialResolutionException(CREDENTIAL_NOT_FOUND));
@@ -2402,5 +2414,62 @@ public class InjectService {
       credentialMetricCollector.addResolutionFailure(e.getErrorCode());
       throw e;
     }
+  }
+
+  /**
+   * Resolves a document of an inject in progress, for the holder of its authorisation code.
+   *
+   * @param ctx the request's tenant scope
+   * @param injectId the identifier of the owning inject
+   * @param input the document identifier and authorisation code received with the inject
+   * @return the document, in the inject's tenant
+   * @throws ElementNotFoundException when the inject cannot be found in this scope, or the document
+   *     is not one of the inject's documents
+   * @throws ForbiddenException when the inject is not in progress or the code is invalid
+   */
+  @Transactional(readOnly = true)
+  public Document getInjectDocumentOrThrow(
+      TxCtx ctx, String injectId, InjectAttachmentInput input) {
+    Inject inject = injectInScope(ctx, injectId);
+    if (!verifyInjectStatusIsInProgress(inject)
+        || !verifyAuthorisationCode(injectId, input.getAuthorisation())) {
+      throw new ForbiddenException("Access denied");
+    }
+    if (!injectDocumentIds(inject).contains(input.getAttachmentId())) {
+      throw new ElementNotFoundException("Document not found");
+    }
+    return documentService.documentInTenant(input.getAttachmentId(), inject.getTenant().getId());
+  }
+
+  /** Attached documents, the payload's file, and the document arguments of the inject content. */
+  public Set<String> injectDocumentIds(Inject inject) {
+    Set<String> ids = new HashSet<>();
+    inject.getDocuments().stream()
+        .filter(InjectDocument::isAttached)
+        .forEach(injectDocument -> ids.add(injectDocument.getDocument().getId()));
+    inject
+        .getPayload()
+        .ifPresent(
+            payload -> {
+              payload.getAttachedDocument().ifPresent(document -> ids.add(document.getId()));
+              documentArgumentIds(payload, inject.getContent()).forEach(ids::add);
+            });
+    return ids;
+  }
+
+  private Stream<String> documentArgumentIds(Payload payload, ObjectNode content) {
+    if (payload.getArguments() == null) {
+      return Stream.empty();
+    }
+    return payload.getArguments().stream()
+        .filter(argument -> PrimitiveType.Document == argument.getType())
+        .map(
+            argument -> {
+              JsonNode value = content == null ? null : content.get(argument.getKey());
+              return value != null && !value.asText().isEmpty()
+                  ? value.asText()
+                  : argument.getDefaultValue();
+            })
+        .filter(StringUtils::isNotBlank);
   }
 }

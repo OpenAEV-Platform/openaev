@@ -4,6 +4,7 @@ import static io.openaev.service.InjectExpectationUtils.*;
 import static io.openaev.utils.AgentUtils.getActiveAgents;
 import static io.openaev.utils.ExpectationSignatureUtils.convertToInjectExpectationSignatures;
 import static io.openaev.utils.ExpectationUtils.*;
+import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.expireEmptyResults;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.setUpFromCollectors;
 
 import io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig;
@@ -94,6 +95,9 @@ public abstract class AbstractTechnicalBehavior
     // take
     // this path (see requiresCollectorToInitialize).
     List<Collector> collectors = resolveCollectors(inject.getTenant().getId(), expectationTemplate);
+    if (collectors.isEmpty() && skipsCreationWithoutCollector()) {
+      return;
+    }
     boolean requiresCollectorToInitialize = computeCollectorMissingAtInit(collectors);
 
     List<TechnicalInjectExpectation> allExpectations = new ArrayList<>();
@@ -256,6 +260,14 @@ public abstract class AbstractTechnicalBehavior
   }
 
   /**
+   * Whether no expectation is created when no collector can answer this template. Detection and
+   * prevention fail instead (see {@link #requiresCollectorToInitialize()}).
+   */
+  protected boolean skipsCreationWithoutCollector() {
+    return false;
+  }
+
+  /**
    * Provides the default result entries for leaf expectations: pending rows restricted to the
    * collectors matching the expectation's expected security platform types (empty/null = every
    * connected security platform), with the expiration floor guaranteeing that the real collectors
@@ -284,6 +296,46 @@ public abstract class AbstractTechnicalBehavior
   }
 
   // ----- END INITIALIZE
+
+  // -- EXPIRATION --
+
+  /**
+   * Whether a leaf is closed as untested at its expiration instead of receiving the expiration
+   * verdict: nothing tested it, so the silence of its sources is no outcome. None by default;
+   * detection, prevention and vulnerability read it from {@link TargetExecutionProof}.
+   */
+  protected boolean isUntestedAtExpiration(BaseInjectExpectation leaf) {
+    return false;
+  }
+
+  /**
+   * {@inheritDoc} A leaf {@link #isUntestedAtExpiration} names is closed as untested: no score,
+   * status UNKNOWN, a result line naming why, left out of the parent rollup. The other leaves
+   * receive the expiration verdict; one closed as untested earlier gets its untested lines back to
+   * pending first, so the verdict replaces them. Untested is never final: called again once a proof
+   * arrives, the leaf is scored.
+   */
+  @Override
+  public List<? extends BaseInjectExpectation> expireLeaves(
+      List<? extends BaseInjectExpectation> expectations, Collector collector) {
+    List<BaseInjectExpectation> tested = new ArrayList<>();
+    List<BaseInjectExpectation> untested = new ArrayList<>();
+    expectations.stream()
+        .filter(this::isLeaf)
+        .forEach(leaf -> (isUntestedAtExpiration(leaf) ? untested : tested).add(leaf));
+    tested.forEach(TargetExecutionProof::reopenUntestedResults);
+    List<BaseInjectExpectation> expired = new ArrayList<>(super.expireLeaves(tested, collector));
+    for (BaseInjectExpectation leaf : untested) {
+      String reason = TargetExecutionProof.untestedReason(leaf);
+      expireEmptyResults(leaf.getResults(), null, reason);
+      addResultToLeaf(leaf, ExpectationVerdict.fromCollector(collector, null), reason);
+      leaf.setScore(computeLeafScore(leaf));
+      expired.add(leaf);
+    }
+    return expired;
+  }
+
+  // -- END EXPIRATION
 
   /** {@inheritDoc} Rejects update on asset-group expectations level. */
   @Override
@@ -415,8 +467,9 @@ public abstract class AbstractTechnicalBehavior
       return Optional.empty();
     }
     // An untested child (a vulnerability leaf closed without proof that a test completed on its
-    // target) has no outcome: the rollup reads the tested children only, and a parent whose
-    // children are all untested is untested too, never "Not vulnerable"
+    // target, or a detection or prevention leaf whose payload never ran) has no outcome:
+    // the rollup reads the tested children only, and a parent whose children are all untested is
+    // untested too, never "Not vulnerable" nor failed
     List<TechnicalInjectExpectation> testedChildren =
         children.stream().filter(child -> !child.isUntested()).toList();
     parent

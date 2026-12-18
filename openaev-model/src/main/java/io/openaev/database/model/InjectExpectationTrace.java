@@ -4,6 +4,7 @@ import static java.time.Instant.now;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import io.hypersistence.utils.hibernate.type.json.JsonType;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.helper.MonoIdSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -11,7 +12,9 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
+import java.util.Map;
 import lombok.Data;
+import org.hibernate.annotations.Type;
 import org.hibernate.annotations.UuidGenerator;
 
 @Data
@@ -70,6 +73,16 @@ public class InjectExpectationTrace implements Base {
     /** The event only carries the target IP within the execution window: weak evidence. */
     TARGET_IP
   }
+
+  /**
+   * Details the collector gives about the event or alert behind the trace, such as {@code event_id}
+   * or {@code host}. The platform reads them here instead of from the collector's link. Null when
+   * the collector sends none.
+   */
+  @Type(JsonType.class)
+  @Column(name = "inject_expectation_trace_metadata", columnDefinition = "jsonb")
+  @JsonProperty("inject_expectation_trace_metadata")
+  private Map<String, Object> metadata;
 
   @Column(name = "inject_expectation_trace_created_at")
   @JsonProperty("inject_expectation_trace_created_at")

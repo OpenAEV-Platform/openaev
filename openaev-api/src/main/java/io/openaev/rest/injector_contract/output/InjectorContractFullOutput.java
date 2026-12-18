@@ -1,5 +1,6 @@
 package io.openaev.rest.injector_contract.output;
 
+import static io.openaev.database.model.InjectorContract.INJECTOR_CONTRACT_CONTENT;
 import static java.util.Optional.ofNullable;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -20,7 +21,7 @@ public class InjectorContractFullOutput extends InjectorContractBaseOutput {
   private Map<String, String> labels;
 
   @Schema(description = "Content")
-  @JsonProperty("injector_contract_content")
+  @JsonProperty(INJECTOR_CONTRACT_CONTENT)
   @NotBlank
   private String content;
 

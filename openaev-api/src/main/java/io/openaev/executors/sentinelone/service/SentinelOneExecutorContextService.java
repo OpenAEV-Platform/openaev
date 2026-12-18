@@ -5,6 +5,7 @@ import static io.openaev.integration.impl.executors.sentinelone.SentinelOneExecu
 
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
+import io.openaev.executors.ActionState;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorHelper;
 import io.openaev.executors.ExecutorService;
@@ -39,18 +40,20 @@ public class SentinelOneExecutorContextService
 
   @Override
   protected SentinelOneAction newAction(
-      Injector injector, Inject inject, Agent agent, String token) {
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
     Endpoint endpoint = (Endpoint) agent.getAsset();
     String arch = endpoint.getArch().name();
     SentinelOneAction action = new SentinelOneAction();
     action.setAgentExternalReference(agent.getExternalReference());
     if (endpoint.getPlatform() == Endpoint.PLATFORM_TYPE.Windows) {
       action.setScriptId(this.config.getWindowsScriptId());
-      action.setCommandEncoded(getWindowsCommand(injector, inject, agent, arch, token));
+      action.setCommandEncoded(
+          getWindowsCommand(injector, inject, agent, arch, token, injectAuthorisation));
     } else {
       action.setScriptId(this.config.getUnixScriptId());
       action.setCommandEncoded(
-          getUnixCommand(endpoint.getPlatform(), injector, inject, agent, arch, token));
+          getUnixCommand(
+              endpoint.getPlatform(), injector, inject, agent, arch, token, injectAuthorisation));
     }
     return action;
   }
@@ -95,7 +98,12 @@ public class SentinelOneExecutorContextService
   // -- COMMAND --
 
   private String getWindowsCommand(
-      Injector injector, Inject inject, Agent agent, String arch, String token) {
+      Injector injector,
+      Inject inject,
+      Agent agent,
+      String arch,
+      String token,
+      String injectAuthorisation) {
     String implantLocation =
         "$location="
             + ExecutorHelper.IMPLANT_LOCATION_WINDOWS
@@ -113,6 +121,7 @@ public class SentinelOneExecutorContextService
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
@@ -130,7 +139,8 @@ public class SentinelOneExecutorContextService
       Inject inject,
       Agent agent,
       String arch,
-      String token) {
+      String token,
+      String injectAuthorisation) {
     String implantLocation =
         "location="
             + ExecutorHelper.IMPLANT_LOCATION_UNIX
@@ -147,6 +157,7 @@ public class SentinelOneExecutorContextService
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),

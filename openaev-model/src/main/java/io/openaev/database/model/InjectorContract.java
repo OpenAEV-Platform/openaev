@@ -103,12 +103,12 @@ public class InjectorContract implements TenantBase, CompositeIdResolvableI, Aut
     return Boolean.TRUE.equals(manual);
   }
 
-  @Column(name = "injector_contract_content")
-  @JsonProperty("injector_contract_content")
+  @Column(name = INJECTOR_CONTRACT_CONTENT)
+  @JsonProperty(INJECTOR_CONTRACT_CONTENT)
   @NotBlank
   private String content;
 
-  @Column(name = "injector_contract_content", insertable = false, updatable = false)
+  @Column(name = INJECTOR_CONTRACT_CONTENT, insertable = false, updatable = false)
   @Convert(converter = ContentConverter.class)
   private ObjectNode convertedContent;
 

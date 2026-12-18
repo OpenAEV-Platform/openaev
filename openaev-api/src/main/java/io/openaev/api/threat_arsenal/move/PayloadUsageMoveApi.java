@@ -3,14 +3,12 @@ package io.openaev.api.threat_arsenal.move;
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.TENANT_THREAT_ARSENAL_URL;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.threat_arsenal.move.dto.PayloadUsageMoveInput;
 import io.openaev.api.threat_arsenal.move.dto.PayloadUsageMoveOutput;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.payload.PayloadUsageMoveService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -22,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class PayloadUsageMoveApi {
 

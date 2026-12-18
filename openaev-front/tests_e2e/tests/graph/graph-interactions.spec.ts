@@ -299,9 +299,15 @@ test.describe('Exploration graph interactions', () => {
 
     // Zoom to this node changes the viewport.
     const before = await viewport();
-    await clickNode(page, node(2), { button: 'right' });
-    await page.getByRole('menuitem', { name: 'Zoom to this node' }).click();
-    await expect.poll(viewport, { message: 'Zoom to this node frames it' }).not.toBe(before);
+    // Retry the action because polling alone cannot reissue a dropped zoom.
+    await expect(async () => {
+      await clickNode(page, node(2), { button: 'right' });
+      await page.getByRole('menuitem', { name: 'Zoom to this node' }).click();
+      await expect.poll(viewport, {
+        message: 'Zoom to this node frames it',
+        timeout: 3_000,
+      }).not.toBe(before);
+    }).toPass({ timeout: 30_000 });
 
     expect(problems).toEqual([]);
   });

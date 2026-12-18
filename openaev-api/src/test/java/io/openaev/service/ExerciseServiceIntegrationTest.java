@@ -94,6 +94,7 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
 
   @Autowired private ExerciseMapper exerciseMapper;
   @Autowired private InjectMapper injectMapper;
+  @Autowired private InjectVisibleStatusService injectVisibleStatusService;
   @Autowired private ResultUtils resultUtils;
   @Mock private ActionMetricCollector actionMetricCollector;
   @Autowired private ArticleRepository articleRepository;
@@ -162,6 +163,7 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
         scopeService,
         exerciseMapper,
         injectMapper,
+        injectVisibleStatusService,
         resultUtils,
         actionMetricCollector,
         licenseCacheManager,

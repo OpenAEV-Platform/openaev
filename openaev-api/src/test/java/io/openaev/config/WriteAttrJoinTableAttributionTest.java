@@ -89,6 +89,7 @@ class WriteAttrJoinTableAttributionTest extends IntegrationTest {
 
       // Act
       userService.updateUser(
+          UserFixture.getUser(),
           userId,
           UserFixture.getUserInputWithTenants(
               userEmail, "Firstname", "Lastname", null, List.of(tenantC)));

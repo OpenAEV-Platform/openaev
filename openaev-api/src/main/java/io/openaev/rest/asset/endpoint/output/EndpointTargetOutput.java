@@ -19,6 +19,10 @@ public class EndpointTargetOutput {
   @NotBlank
   private String id;
 
+  @Schema(description = "Asset name")
+  @JsonProperty("asset_name")
+  private String name;
+
   @Schema(description = "Hostname")
   @JsonProperty("asset_hostname")
   private String hostname;

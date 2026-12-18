@@ -21,6 +21,8 @@ import io.openaev.ratelimit.aop.RateLimitAspect;
 import io.openaev.ratelimit.exception.RateLimitedException;
 import io.openaev.rest.exception.*;
 import io.openaev.security.error.AuthenticationError;
+import io.openaev.service.account.AccountNotAddableException;
+import io.openaev.service.exception.TooManyStreamsException;
 import io.openaev.stix.parsing.ParsingException;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -394,10 +396,21 @@ public class RestBehavior {
   @ResponseStatus(code = HttpStatus.TOO_MANY_REQUESTS)
   @ExceptionHandler(RateLimitedException.class)
   public ResponseEntity<Object> handleRateLimitingException(RateLimitedException ex) {
+    String reset = String.valueOf(ex.getReset());
     return ResponseEntity.of(ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS))
         .header("RateLimit-Limit", String.valueOf(ex.getQuota()))
         .header("RateLimit-Remaining", String.valueOf(ex.getRemaining()))
-        .header("RateLimit-Reset", String.valueOf(ex.getReset()))
+        .header("RateLimit-Reset", reset)
+        .header(HttpHeaders.RETRY_AFTER, reset)
+        .build();
+  }
+
+  // No body: the client asks for text/event-stream, which no body type of this answer matches.
+  @ExceptionHandler(TooManyStreamsException.class)
+  public ResponseEntity<Void> handleTooManyStreamsException(TooManyStreamsException ex) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .header(
+            HttpHeaders.RETRY_AFTER, String.valueOf(TooManyStreamsException.RETRY_AFTER_SECONDS))
         .build();
   }
 
@@ -450,12 +463,8 @@ public class RestBehavior {
     ViolationErrorBag bag = new ViolationErrorBag();
     bag.setType(ex.getClass().getSimpleName());
     bag.setMessage(ex.getMessage());
-
-    if (ex.getCause() instanceof Exception) {
-      bag.setError(ex.getCause().getMessage());
-    } else {
-      bag.setError("Resource still linked to other components.");
-    }
+    bag.setError("Resource still linked to other components.");
+    logDataLayerRefusal(bag, ex);
     return bag;
   }
 
@@ -721,6 +730,15 @@ public class RestBehavior {
     return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.FORBIDDEN);
   }
 
+  // The explanation the caller reads: the default 403 body drops the message of a
+  // ForbiddenException.
+  @ResponseStatus(HttpStatus.FORBIDDEN)
+  @ExceptionHandler(AccountNotAddableException.class)
+  public ResponseEntity<ErrorMessage> handleAccountNotAddableException(
+      AccountNotAddableException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.FORBIDDEN);
+  }
+
   // -- 500 INTERNAL_SERVER_ERROR --
 
   @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -804,21 +822,25 @@ public class RestBehavior {
   public ViolationErrorBag handleIntegrityException(Exception e) {
     ViolationErrorBag errorBag = new ViolationErrorBag();
     if (e instanceof DataIntegrityViolationException) {
-      errorBag.setType(DataIntegrityViolationException.class.getSimpleName());
-      if (e.getCause() instanceof ConstraintViolationException violationException) {
-        errorBag.setType(ConstraintViolationException.class.getSimpleName());
-        errorBag.setMessage("Error applying constraint " + violationException.getConstraintName());
-        errorBag.setError(violationException.getMessage());
-      } else {
-        errorBag.setMessage("Database integrity violation");
-        errorBag.setError(e.getMessage());
-      }
+      errorBag.setType(
+          e.getCause() instanceof ConstraintViolationException
+              ? ConstraintViolationException.class.getSimpleName()
+              : DataIntegrityViolationException.class.getSimpleName());
+      errorBag.setMessage("Database integrity violation");
+      errorBag.setError("The request conflicts with stored data.");
     } else if (e instanceof LockAcquisitionException) {
       errorBag.setType(LockAcquisitionException.class.getSimpleName());
       errorBag.setMessage("Resource is locked");
-      errorBag.setError(e.getMessage());
+      errorBag.setError("Another request holds this resource.");
     }
+    logDataLayerRefusal(errorBag, e);
     return errorBag;
+  }
+
+  // The statement, the values and the lock key of the exception go to the debug log only.
+  private static void logDataLayerRefusal(ViolationErrorBag bag, Exception ex) {
+    log.warn("{} on {} {}", bag.getType(), requestMethod(), requestUri());
+    log.debug("{} on {} {}", bag.getType(), requestMethod(), requestUri(), ex);
   }
 
   @ExceptionHandler(ConflictException.class)

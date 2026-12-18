@@ -18,6 +18,9 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class CalderaExecutorContextService extends ExecutorContextService {
 
+  /** Caldera runs the command only when every trait has a value. */
+  static final String NO_AUTHORISATION = "none";
+
   private final CalderaExecutorConfig calderaExecutorConfig;
   private final InjectorService injectorService;
   private final CalderaExecutorClient calderaExecutorClient;
@@ -66,7 +69,8 @@ public class CalderaExecutorContextService extends ExecutorContextService {
       @NotNull final Inject inject,
       @NotNull final Endpoint assetEndpoint,
       @NotNull final Agent agent,
-      @NotNull final String token)
+      @NotNull final String token,
+      final String injectAuthorisation)
       throws AgentException {
 
     if (!this.calderaExecutorConfig.isEnable()) {
@@ -79,7 +83,12 @@ public class CalderaExecutorContextService extends ExecutorContextService {
               Map.of("trait", "inject", "value", inject.getId()),
               Map.of("trait", "agent", "value", agent.getId()),
               Map.of("trait", "tenant", "value", inject.getTenant().getId()),
-              Map.of("trait", "token", "value", token));
+              Map.of("trait", "token", "value", token),
+              Map.of(
+                  "trait",
+                  "injectAuthorisation",
+                  "value",
+                  injectAuthorisation != null ? injectAuthorisation : NO_AUTHORISATION));
       calderaExecutorClient.exploit(
           "base64",
           agent.getExternalReference(),

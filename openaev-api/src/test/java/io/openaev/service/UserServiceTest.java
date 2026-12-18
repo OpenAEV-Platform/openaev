@@ -6,14 +6,22 @@ import static org.assertj.core.api.Assertions.*;
 
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
+import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Token;
 import io.openaev.database.model.User;
 import io.openaev.database.raw.RawUserIdentity;
+import io.openaev.database.repository.ExerciseRepository;
+import io.openaev.database.repository.ExerciseTeamUserRepository;
+import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.repository.TokenRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.group.form.GroupUpdateUsersInput;
+import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.ExerciseTeamUserFixture;
+import io.openaev.utils.fixtures.TeamFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.composers.TenantGroupComposer;
 import io.openaev.utils.fixtures.composers.UserComposer;
@@ -21,9 +29,11 @@ import io.openaev.utils.fixtures.tenants.TenantComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import io.openaev.utilstest.GroupFixtureWriter;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -53,8 +63,14 @@ class UserServiceTest extends IntegrationTest {
   @Autowired private TenantComposer tenantComposer;
   @Autowired private GroupFixtureWriter groupFixtureWriter;
   @Autowired private TokenRepository tokenRepository;
+  @Autowired private TeamRepository teamRepository;
+  @Autowired private ExerciseRepository exerciseRepository;
+  @Autowired private ExerciseTeamUserRepository exerciseTeamUserRepository;
   @Autowired private TestUserHolder testUserHolder;
   @PersistenceContext private EntityManager entityManager;
+
+  // Not a platform administrator, as none of the users these tests update.
+  private final User operator = getUser();
 
   // -- CREATE --
 
@@ -193,6 +209,7 @@ class UserServiceTest extends IntegrationTest {
 
     // -- ACT --
     userService.updateUser(
+        operator,
         persisted.getId(),
         getUserInputWithTenants(
             "auto-assign-update@test.invalid",
@@ -235,7 +252,7 @@ class UserServiceTest extends IntegrationTest {
 
     // -- ACT --
     // A later update from the platform screen keeps the very same tenants attached.
-    userService.updateUser(created.getId(), input);
+    userService.updateUser(operator, created.getId(), input);
 
     // -- ASSERT --
     entityManager.flush();
@@ -267,7 +284,7 @@ class UserServiceTest extends IntegrationTest {
 
     // -- ACT --
     // Updating the user without changing his tenants must not trigger any auto-assignment.
-    userService.updateUser(created.getId(), input);
+    userService.updateUser(operator, created.getId(), input);
 
     // -- ASSERT --
     entityManager.flush();
@@ -302,6 +319,7 @@ class UserServiceTest extends IntegrationTest {
     // -- ACT --
     // The platform screen drops one of the two tenants.
     userService.updateUser(
+        operator,
         created.getId(),
         getUserInputWithTenants(
             "detach-tenant@test.invalid",
@@ -353,6 +371,75 @@ class UserServiceTest extends IntegrationTest {
         .contains(platformGroup.getId());
   }
 
+  @Test
+  @DisplayName("given_platformUpdateDetachingTenant_should_removeUserFromThatTenantTeams")
+  void given_platformUpdateDetachingTenant_should_removeUserFromThatTenantTeams() {
+    // -- ARRANGE --
+    Tenant kept =
+        tenantComposer.forTenant(TenantFixture.getTenant("teams-detach-kept")).persist().get();
+    Tenant left =
+        tenantComposer.forTenant(TenantFixture.getTenant("teams-detach-left")).persist().get();
+    User created =
+        userService.createUser(
+            getUserInputWithTenants(
+                "teams-detach@test.invalid",
+                "Teams",
+                "Detach",
+                "secureP@ss1",
+                List.of(kept.getId(), left.getId())),
+            UserCreationScope.PLATFORM);
+    // The teams and the simulation are written in the two tenants of the user.
+    DefaultTenantScopeTestListener.setAmbientScope(
+        entityManager, kept.getId() + "," + left.getId());
+    Team keptTeam = teamOfTenant("Kept team", kept, created);
+    Team leftTeam = teamOfTenant("Left team", left, created);
+    Exercise leftSimulation = ExerciseFixture.createDefaultCrisisExercise();
+    leftSimulation.setTenant(left);
+    leftSimulation.setTeams(new ArrayList<>(List.of(leftTeam)));
+    leftSimulation = exerciseRepository.save(leftSimulation);
+    exerciseTeamUserRepository.save(
+        ExerciseTeamUserFixture.createExerciseTeamUser(leftSimulation, leftTeam, created));
+    entityManager.flush();
+    entityManager.clear();
+
+    // -- ACT --
+    // The platform screen drops one of the two tenants.
+    userService.updateUser(
+        operator,
+        created.getId(),
+        getUserInputWithTenants(
+            "teams-detach@test.invalid", "Teams", "Detach", "secureP@ss1", List.of(kept.getId())));
+
+    // -- ASSERT --
+    entityManager.flush();
+    entityManager.clear();
+    assertThat(playerIdsOf(leftTeam)).doesNotContain(created.getId());
+    assertThat(
+            exerciseTeamUserRepository.existsByExerciseIdAndTeamIdAndUserId(
+                leftSimulation.getId(), leftTeam.getId(), created.getId()))
+        .isFalse();
+    assertThat(playerIdsOf(keptTeam)).contains(created.getId());
+  }
+
+  /**
+   * Read in the link table, which has no tenant: the teams of these tenants lie outside the scope
+   * of the test transaction.
+   */
+  private List<String> playerIdsOf(Team team) {
+    return ((List<?>)
+            entityManager
+                .createNativeQuery("SELECT user_id FROM users_teams WHERE team_id = :teamId")
+                .setParameter("teamId", team.getId())
+                .getResultList())
+        .stream().map(Object::toString).toList();
+  }
+
+  private Team teamOfTenant(String name, Tenant tenant, User player) {
+    Team team = TeamFixture.getTeam(player, name, false);
+    team.setTenant(tenant);
+    return teamRepository.save(team);
+  }
+
   private Group autoAssignGroup(String name, Tenant tenant) {
     Group group = new Group();
     group.setName(name);
@@ -389,7 +476,7 @@ class UserServiceTest extends IntegrationTest {
     // -- ACT --
     UserInput input =
         getUserInputWithPgpKey("updated@test.invalid", "Updated", "Lastname", "pgp-key-123");
-    User updated = userService.updateUser(persisted.getId(), input);
+    User updated = userService.updateUser(operator, persisted.getId(), input);
 
     // -- ASSERT --
     assertThat(updated.getEmail()).isEqualTo("update@test.invalid");

@@ -1,5 +1,6 @@
 package io.openaev.service;
 
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,12 +10,17 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayName("ImportService kind of an archive entry, told from the entry itself")
 class ImportServiceEntryTypeTest {
@@ -129,6 +135,78 @@ class ImportServiceEntryTypeTest {
           .contains("a1b2.json", "c3d4.zip")
           .doesNotContain("ignored.pdf");
     }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("documentFields")
+  @DisplayName("Only the document fields of an export name the entries of its documents")
+  void given_documentField_should_listTheTargetsOfThatFieldOnly(
+      String field, String documents, @TempDir Path dir) throws IOException {
+    // Arrange
+    String export =
+        "{\"export_version\": 1, \"%s\": %s, \"exercise_injects\": [{\"inject_content\":"
+                .formatted(field, documents)
+            + " {\"document_target\": \"content.json\"}}]}";
+    Path archive = dir.resolve("export.zip");
+    try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+      putEntry(zip, "Plan.json", export);
+    }
+
+    // Act
+    Set<String> targets;
+    try (ZipFile zip = new ZipFile(archive.toFile())) {
+      targets = ImportService.documentTargets(zip, mapper);
+    }
+
+    // Assert
+    assertThat(targets).containsExactly("listed.json");
+  }
+
+  static Stream<Arguments> documentFields() {
+    String list = "[{\"document_target\": \"listed.json\"}]";
+    return Stream.of(
+        Arguments.of("exercise_documents", list),
+        Arguments.of("scenario_documents", list),
+        Arguments.of("inject_documents", list),
+        Arguments.of("payload_arguments_documents", list),
+        Arguments.of("payload_document", "{\"document_target\": \"listed.json\"}"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("exportsListingEachOther")
+  @DisplayName("An export listed as a document names the entries of its own documents only")
+  void given_attachedExportListingTheExport_should_listTheDocumentsOfTheExportOnly(
+      String exportEntry, Set<String> expectedTargets, @TempDir Path dir) throws IOException {
+    // Arrange
+    Path archive = dir.resolve("export.zip");
+    try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+      putEntry(
+          zip,
+          exportEntry,
+          "{\"export_version\": 1, \"scenario_documents\": [{\"document_target\": \"nested.json\"}]}");
+      putEntry(
+          zip,
+          "nested.json",
+          "{\"export_version\": 1, \"scenario_documents\": [{\"document_target\": \"%s\"}]}"
+              .formatted(exportEntry));
+    }
+
+    // Act
+    Set<String> targets;
+    try (ZipFile zip = new ZipFile(archive.toFile())) {
+      targets = ImportService.documentTargets(zip, mapper);
+    }
+
+    // Assert
+    assertThat(targets).containsExactlyInAnyOrderElementsOf(expectedTargets);
+  }
+
+  static Stream<Arguments> exportsListingEachOther() {
+    return Stream.of(
+        // The name the exporter gives its JSON: the other export is its attachment.
+        Arguments.of(SCENARIO_ENTRY, Set.of("nested.json")),
+        // Two exports under other names, each listed by the other: both are attachments.
+        Arguments.of("Plan.json", Set.of("nested.json", "Plan.json")));
   }
 
   private static void putEntry(ZipOutputStream zip, String name, String content)

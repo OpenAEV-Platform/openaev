@@ -1,8 +1,12 @@
 package io.openaev.utils;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import io.openaev.database.model.*;
 import io.openaev.rest.inject.form.InjectExecutionAction;
+import jakarta.annotation.Nullable;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -61,6 +65,19 @@ public class ExecutionTraceUtils {
 
   // -- QUERY --
 
+  /** Removes, from serialized traces, the ones {@link ExecutionTrace#isGlobal} accepts. */
+  public static void removeGlobalTraces(ArrayNode traces) {
+    for (int i = traces.size() - 1; i >= 0; i--) {
+      if (isGlobal(traces.get(i))) {
+        traces.remove(i);
+      }
+    }
+  }
+
+  private static boolean isGlobal(JsonNode trace) {
+    return !trace.hasNonNull("agent") && trace.path("execution_context_identifiers").isEmpty();
+  }
+
   /** Returns the COMPLETE traces, which close the execution of an agent or of the inject. */
   public static Stream<ExecutionTrace> completeTraces(List<ExecutionTrace> traces) {
     return traces.stream().filter(t -> ExecutionTraceAction.COMPLETE.equals(t.getAction()));
@@ -92,6 +109,44 @@ public class ExecutionTraceUtils {
         .filter(t -> t.getAgent() != null)
         .map(t -> t.getAgent().getId())
         .collect(Collectors.toSet());
+  }
+
+  /** Returns the assets sent to an injector, named by their START trace. */
+  public static Set<String> getSentAssetIds(List<ExecutionTrace> traces) {
+    return traces.stream()
+        .filter(t -> ExecutionTraceAction.START.equals(t.getAction()) && t.getAgent() == null)
+        .map(ExecutionTraceUtils::targetId)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
+  }
+
+  /** Returns the targets, agents or assets named by an injector, that have a COMPLETE trace. */
+  public static Set<String> getCompletedTargetIds(List<ExecutionTrace> traces) {
+    return completeTraces(traces)
+        .map(ExecutionTraceUtils::targetId)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
+  }
+
+  /**
+   * The target a trace reports on: its agent, or the one asset an injector trace names. Null for a
+   * global trace, and for an asset never dispatched to (no agent, or not cleared for the launcher).
+   */
+  @Nullable
+  public static String targetId(ExecutionTrace trace) {
+    return targetId(
+        trace.getAgent() == null ? null : trace.getAgent().getId(),
+        trace.getStatus(),
+        trace.getIdentifiers());
+  }
+
+  @Nullable
+  public static String targetId(
+      @Nullable String agentId, ExecutionTraceStatus status, List<String> identifiers) {
+    if (agentId != null) {
+      return agentId;
+    }
+    return identifiers.size() == 1 && status.reachesNamedAsset() ? identifiers.getFirst() : null;
   }
 
   // -- TRACE BUILDERS --
@@ -168,6 +223,20 @@ public class ExecutionTraceUtils {
         agentlessTimeoutMessage(thresholdMinutes),
         ExecutionTraceAction.COMPLETE,
         null);
+  }
+
+  /** Adds a COMPLETE/TIMEOUT trace for an asset the injector never reported on. */
+  public static void addAssetTimeoutTrace(
+      InjectStatus status, String assetId, int thresholdMinutes) {
+    status.addTrace(
+        new ExecutionTrace(
+            status,
+            ExecutionTraceStatus.TIMEOUT,
+            List.of(assetId),
+            agentlessTimeoutMessage(thresholdMinutes),
+            ExecutionTraceAction.COMPLETE,
+            null,
+            null));
   }
 
   /** The message of the TIMEOUT trace the reaper writes for an agent-less inject. */

@@ -25,8 +25,10 @@ import io.openaev.rest.injector.form.InjectorCreateInput;
 import io.openaev.rest.injector.form.InjectorOutput;
 import io.openaev.rest.injector.form.InjectorUpdateInput;
 import io.openaev.rest.injector.response.InjectorRegistration;
+import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.service.FileService;
 import io.openaev.service.InjectorService;
+import io.openaev.service.UserService;
 import io.openaev.service.exception.ConnectorStatusException;
 import io.openaev.utils.AgentUtils;
 import io.openaev.utils.FilterUtilsJpa;
@@ -60,11 +62,12 @@ import org.springframework.web.multipart.MultipartFile;
 public class InjectorApi extends RestBehavior {
 
   public static final String INJECT0R_URI = "/api/injectors";
-  private static final String TENANT_INJECTOR_URI = TENANT_PREFIX + "/injectors";
+  public static final String TENANT_INJECTOR_URI = TENANT_PREFIX + "/injectors";
 
   private final InjectorRepository injectorRepository;
-  private final InjectorContractRepository injectorContractRepository;
+  private final InjectorContractService injectorContractService;
   private final InjectorService injectorService;
+  private final UserService userService;
   private final FileService fileService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
@@ -114,9 +117,9 @@ public class InjectorApi extends RestBehavior {
   // force a single-tenant scope so findByInjectorId stays deterministic.
   public Collection<JsonNode> injectorInjectTypes(
       @RequireTenantSelector TxCtx ctx, @PathVariable String injectorId) {
-    Injector injector =
-        injectorRepository.findByInjectorId(injectorId).orElseThrow(ElementNotFoundException::new);
-    return fromIterable(injectorContractRepository.findByInjectorsContaining(injector)).stream()
+    return injectorContractService
+        .findAllOfInjectorVisibleTo(userService.currentUser(), injectorId)
+        .stream()
         .map(
             contract -> {
               try {

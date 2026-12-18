@@ -47,6 +47,7 @@ class JsonTypeDirtyOnLoadCoverageTest {
   private static final Set<String> LATENT_UNTIL_THEIR_TABLE_ACTIVATES =
       Set.of(
           "InjectExpectationResult.metadata",
+          "InjectExpectationTrace.metadata",
           "TechnicalInjectExpectation.expectedSecurityPlatforms",
           "CatalogConnectorConfiguration.connectorConfigurationDefault",
           "ConnectorInstanceConfiguration.value",

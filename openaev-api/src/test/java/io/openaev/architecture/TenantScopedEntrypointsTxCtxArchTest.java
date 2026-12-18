@@ -139,7 +139,6 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.document.DocumentApi#documentTags",
           "io.openaev.rest.document.DocumentApi#updateDocumentInformation",
           "io.openaev.rest.document.DocumentApi#downloadDocument",
-          "io.openaev.rest.document.DocumentApi#downloadDocumentForAgent",
           "io.openaev.rest.document.DocumentApi#deleteDocument",
           // documents (v2): the player lists walk the article and challenge documents through
           // DocumentService#getPlayerDocuments and the player download serves one of them; a lost
@@ -169,6 +168,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#documentsFromSecurityPlatform",
           "io.openaev.rest.payload.PayloadApi#documentsFromPayload",
           "io.openaev.rest.inject.InjectApi#getPayloadDocumentsByInjectIdAndPayloadId",
+          "io.openaev.rest.inject.InjectApi#resolveInjectAttachmentDocument",
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#createSecurityPlatform",
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#upsertSecurityPlatform",
           "io.openaev.injectors.phishing.api.PhishingLandingPageApi#updateLandingPageLogos",

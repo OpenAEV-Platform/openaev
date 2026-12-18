@@ -33,6 +33,7 @@ import io.openaev.database.repository.OrganizationRepository;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.rest.user.form.player.PlayerInput;
 import io.openaev.service.PermissionService;
+import io.openaev.service.StreamPermits;
 import io.openaev.service.StreamService;
 import io.openaev.service.UserService;
 import io.openaev.service.attackpath.AttackPathAccessControl;
@@ -173,7 +174,9 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
             attackPathAccessControl,
             mock(StreamClearanceService.class),
             unfilteredMarkings(),
-            mapper);
+            mapper,
+            mock(StreamPermits.class),
+            StreamService.DEFAULT_BUFFER_SIZE);
     FluxSink<Object> sinkOfDefault = consumerOf(stream, "default", Tenant.DEFAULT_TENANT_UUID);
     FluxSink<Object> sinkOfB = consumerOf(stream, "b", tenantB);
 
@@ -348,7 +351,9 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
               attackPathAccessControl,
               mock(StreamClearanceService.class),
               unfilteredMarkings(),
-              mapper);
+              mapper,
+              mock(StreamPermits.class),
+              StreamService.DEFAULT_BUFFER_SIZE);
       FluxSink<Object> sinkOfDefault = consumerOf(stream, "default", Tenant.DEFAULT_TENANT_UUID);
       FluxSink<Object> sinkOfB = consumerOf(stream, "b", tenantB);
 
@@ -557,7 +562,9 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
               attackPathAccessControl,
               mock(StreamClearanceService.class),
               unfilteredMarkings(),
-              mapper);
+              mapper,
+              mock(StreamPermits.class),
+              StreamService.DEFAULT_BUFFER_SIZE);
       FluxSink<Object> sinkOfDefault = consumerOf(stream, "default", Tenant.DEFAULT_TENANT_UUID);
       FluxSink<Object> sinkOfB = consumerOf(stream, "b", tenantB);
 
