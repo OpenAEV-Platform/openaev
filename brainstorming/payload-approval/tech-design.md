@@ -770,6 +770,7 @@ the option-agnostic ones above do):
 | A1 | Can a draft be created from a `NOT_APPROVED` payload? |
 | A2 | How is the version managed when drafting from an older version, or from a rejected one? |
 | A3 | When duplicating an `APPROVED` payload, does the copy start as a `DRAFT`, or go straight to `PENDING_APPROVAL`? |
+| A4 | Does an approver need an explicit **"Copy as draft"** choice on duplicate, separate from the one-click duplicate that publishes straight to `APPROVED` (§5, §8)? Every other write path gives an approver a **Save draft** option alongside publishing directly; duplicate today does not |
 
 ---
 
