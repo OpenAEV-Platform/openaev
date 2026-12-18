@@ -25,6 +25,7 @@ import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.dto.AttackPathAlertDTO;
 import io.openaev.service.chaining.ChainingMarkings;
 import io.openaev.utils.InjectContentUtils;
+import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
@@ -64,19 +65,7 @@ public class AttackPathExecutionIngestionService {
   private final AttackPathVersionService versionService;
   private final AttackPathMarkingLevels markingLevels;
   private final ObjectMapper objectMapper;
-
-  /**
-   * Argument types that can name an endpoint, so a Command payload carrying exactly one of them
-   * targets that value rather than the endpoint it runs on.
-   */
-  private static final Set<PrimitiveType> TARGET_ARGUMENT_TYPES =
-      Set.of(
-          PrimitiveType.IPv4,
-          PrimitiveType.IPv6,
-          PrimitiveType.TargetedAsset,
-          PrimitiveType.Host,
-          PrimitiveType.Domain,
-          PrimitiveType.IpSubnet);
+  private final InjectorContractContentUtils contractContent;
 
   /**
    * Values that name the executing machine itself. A command targeting one of these did not reach a
@@ -125,9 +114,7 @@ public class AttackPathExecutionIngestionService {
   @Nullable
   private String resolveCommandTargetValue(Inject inject, Command payloadCommand) {
     List<PayloadArgument> endpointArguments =
-        payloadCommand.getArguments().stream()
-            .filter(arg -> TARGET_ARGUMENT_TYPES.contains(arg.getType()))
-            .toList();
+        payloadCommand.getArguments().stream().filter(arg -> namesATarget(arg.getType())).toList();
     if (endpointArguments.size() != 1) {
       return null;
     }
@@ -561,11 +548,9 @@ public class AttackPathExecutionIngestionService {
         attackPathExecutions.addAll(getTeamTargetExecutions(inject, step));
       }
 
-      // Empty unless the selector is manual and the content has targets: a team-only inject, a
-      // domain discovery taking a seed domain or a manual contract with a hostname field get none.
-      List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
-      if (!manualTargets.isEmpty()) { // DISCOVERY
-        for (String injectorTargets : manualTargets) {
+      List<String> discoveryTargets = discoveryTargets(inject);
+      if (!discoveryTargets.isEmpty()) { // DISCOVERY
+        for (String injectorTargets : discoveryTargets) {
           AttackPathExecution attackPathExecution = new AttackPathExecution();
           attackPathExecution.setId(
               AttackPathIds.executionNode(
@@ -592,6 +577,40 @@ public class AttackPathExecutionIngestionService {
       }
     }
     return attackPathExecutions;
+  }
+
+  /**
+   * Whether an argument of this type can name an endpoint, so a Command payload carrying exactly
+   * one of them targets that value rather than the endpoint it runs on.
+   */
+  private static boolean namesATarget(PrimitiveType type) {
+    return type == PrimitiveType.TargetedAsset || (type != null && type.isHost());
+  }
+
+  /**
+   * The targets an injector inject is given as text: the values of the contract's text fields typed
+   * as a host (a seed domain, a hostname, an IP), which the injector reads first when one is set,
+   * or else its manual targets. A field with no host type (a message, a request, a CVE id) is never
+   * a target.
+   */
+  private List<String> discoveryTargets(Inject inject) {
+    InjectorContract contract = inject.getInjectorContract().orElse(null);
+    List<String> hostFieldValues =
+        contractContent.hostTextFieldKeys(contract).stream()
+            .map(field -> contentText(inject, field))
+            .flatMap(value -> InjectContentUtils.splitTargets(value).stream())
+            .distinct()
+            .toList();
+    return hostFieldValues.isEmpty()
+        ? InjectContentUtils.contentManualTargets(inject.getContent())
+        : hostFieldValues;
+  }
+
+  /** The text of an inject content field, or null when the content or the field is absent. */
+  private static String contentText(Inject inject, String field) {
+    JsonNode content = inject.getContent();
+    JsonNode node = content == null ? null : content.get(field);
+    return node == null || node.isNull() ? null : node.asText();
   }
 
   /**
@@ -729,10 +748,10 @@ public class AttackPathExecutionIngestionService {
     } else { // INJECTOR -> 1 Execution by target
       // Mirrors the write side: an inject it wrote no row for has no index, and its traces are
       // skipped instead of failing the whole step update.
-      List<String> manualTargets = InjectContentUtils.contentManualTargets(inject.getContent());
-      if (!manualTargets.isEmpty()) { // DISCOVERY
+      List<String> discoveryTargets = discoveryTargets(inject);
+      if (!discoveryTargets.isEmpty()) { // DISCOVERY
         return AttackPathIds.executionNode(
-            inject.getId(), manualTargets.getFirst(), inject.getInjector().getId());
+            inject.getId(), discoveryTargets.getFirst(), inject.getInjector().getId());
 
       } else if (InjectContentUtils.contentSelectsAssets(inject.getContent())) { // ASSET
         if (inject.getAssets().isEmpty()) return null;
