@@ -28,10 +28,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.aop.audit_log.AuditEvent;
-import io.openaev.aop.audit_log.AuditEventOrigin;
-import io.openaev.aop.audit_log.AuditEventScope;
-import io.openaev.aop.audit_log.AuditLogger;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
@@ -94,7 +90,6 @@ import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.author.AuthorJoins;
 import io.openaev.utils.mapper.ExerciseMapper;
 import io.openaev.utils.mapper.ScenarioMapper;
-import io.openaev.utils.object.ObjectDiffUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
@@ -193,9 +188,6 @@ public class ScenarioService {
   // Lazy for the same cycle: PermissionService reaches AutonomousRunService.
   private final org.springframework.beans.factory.ObjectProvider<PermissionService>
       permissionServiceProvider;
-
-  // Absent when no audit transport is configured.
-  private final org.springframework.beans.factory.ObjectProvider<AuditLogger> auditLoggerProvider;
 
   // -- CREATE --
 
@@ -588,14 +580,12 @@ public class ScenarioService {
   /**
    * The Launch approves a scenario awaiting approval: it no longer waits, and a kept schedule
    * starts from the Launch, its end shifted by the same amount, so waiting does not consume its
-   * duration. Records an approval event naming the simulation of the Launch; a scenario that was
-   * not waiting is left as it is, with no event.
+   * duration. Adds the change of the flag to the audit event of the Launch request: {@code
+   * Scenario} is not diff-tracked, so the audit would miss it. A scenario that was not waiting is
+   * left as it is.
    */
   public void releaseFromApproval(
-      @NotNull final TxCtx ctx,
-      @NotBlank final String scenarioId,
-      @NotBlank final String simulationId,
-      @NotNull Instant launchedAt) {
+      @NotNull final TxCtx ctx, @NotBlank final String scenarioId, @NotNull Instant launchedAt) {
     Scenario scenario = scenario(ctx, scenarioId);
     if (!scenario.isAwaitingApproval()) {
       return;
@@ -609,35 +599,13 @@ public class ScenarioService {
       }
     }
     scenarioRepository.save(scenario);
-    logApproval(scenarioId, simulationId);
-  }
-
-  private void logApproval(String scenarioId, String simulationId) {
-    AuditLogger auditLogger = auditLoggerProvider.getIfAvailable();
-    if (auditLogger == null) {
-      return;
-    }
-    auditLogger.logEvent(
-        AuditEvent.builder()
-            .eventType(EventType.MUTATION)
-            .eventScope(AuditEventScope.STATUS_CHANGE)
-            .eventStatus(EventStatus.SUCCESS)
-            .resourceType(ResourceType.SCENARIO)
-            .resourceId(scenarioId)
-            .contextData(Map.of("simulation_id", simulationId))
-            .entityDiffs(
-                ObjectDiffUtils.computeEntityDiffsNode(
-                    Map.of(
-                        scenarioId,
-                        new AuditLogContext.EntitySnapshot(
-                            Scenario.class.getSimpleName(),
-                            "update",
-                            Map.of(Scenario.AWAITING_APPROVAL, true),
-                            Map.of(Scenario.AWAITING_APPROVAL, false))),
-                    objectMapper))
-            .message("Scenario approved by its launch")
-            .origin(AuditEventOrigin.REQUEST)
-            .build());
+    AuditLogContext.storeSnapshot(
+        scenarioId,
+        new AuditLogContext.EntitySnapshot(
+            Scenario.class.getSimpleName(),
+            "update",
+            Map.of(Scenario.AWAITING_APPROVAL, true),
+            Map.of(Scenario.AWAITING_APPROVAL, false)));
   }
 
   // -- RECURRENCE --

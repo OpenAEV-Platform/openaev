@@ -4,6 +4,8 @@ import static io.openaev.database.model.Scenario.AWAITING_APPROVAL;
 import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.reset;
@@ -15,11 +17,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditEventScope;
 import io.openaev.aop.audit_log.AuditLogger;
+import io.openaev.database.audit.AuditLogContext.EntitySnapshot;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.Scenario;
@@ -33,8 +36,11 @@ import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -108,17 +114,35 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
     return scenarioRepository.findById(scenarioId).orElseThrow();
   }
 
-  /** The approval events logged for this scenario, apart from the launch event of the aspect. */
-  private List<AuditEvent> approvalEventsOf(String scenarioId) {
-    ArgumentCaptor<AuditEvent> events = ArgumentCaptor.forClass(AuditEvent.class);
-    verify(auditLogger, atLeast(0)).logEvent(events.capture());
-    return events.getAllValues().stream()
-        .filter(event -> event.getEventScope() == AuditEventScope.STATUS_CHANGE)
-        .filter(event -> event.getResourceType() == ResourceType.SCENARIO)
-        .filter(event -> scenarioId.equals(event.getResourceId()))
-        .filter(event -> event.getEntityDiffs() != null)
-        .filter(event -> event.getEntityDiffs().toString().contains(AWAITING_APPROVAL))
-        .toList();
+  private record Approval(JsonNode launchOutput, EntitySnapshot change) {}
+
+  /** The Launch events of this scenario that carry the change of its waiting flag. */
+  @SuppressWarnings("unchecked")
+  private List<Approval> approvalsOf(String scenarioId) {
+    ArgumentCaptor<String> resourceIds = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<JsonNode> outputs = ArgumentCaptor.forClass(JsonNode.class);
+    ArgumentCaptor<Map<String, EntitySnapshot>> snapshots = ArgumentCaptor.forClass(Map.class);
+    verify(auditLogger, atLeast(0))
+        .logAccessControlEvent(
+            eq(AuditEventScope.STATUS_CHANGE),
+            any(),
+            eq(ResourceType.SCENARIO),
+            resourceIds.capture(),
+            any(),
+            outputs.capture(),
+            snapshots.capture());
+    List<Approval> approvals = new ArrayList<>();
+    IntStream.range(0, resourceIds.getAllValues().size())
+        .filter(i -> scenarioId.equals(resourceIds.getAllValues().get(i)))
+        .filter(i -> snapshots.getAllValues().get(i) != null)
+        .filter(i -> snapshots.getAllValues().get(i).containsKey(scenarioId))
+        .forEach(
+            i ->
+                approvals.add(
+                    new Approval(
+                        outputs.getAllValues().get(i),
+                        snapshots.getAllValues().get(i).get(scenarioId))));
+    return approvals;
   }
 
   @Nested
@@ -154,10 +178,12 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
       assertThat(approved.getRecurrenceStart()).isBetween(beforeLaunch, Instant.now());
       assertThat(Duration.between(approved.getRecurrenceStart(), approved.getRecurrenceEnd()))
           .isEqualTo(Duration.between(start, end));
-      List<AuditEvent> approvals = approvalEventsOf(waiting.getId());
+      List<Approval> approvals = approvalsOf(waiting.getId());
       assertThat(approvals).hasSize(1);
-      assertThat(approvals.getFirst().getContextData())
-          .containsEntry("simulation_id", simulationId);
+      assertThat(approvals.getFirst().launchOutput().path("simulation_id").asText())
+          .isEqualTo(simulationId);
+      assertThat(approvals.getFirst().change().before()).containsEntry(AWAITING_APPROVAL, true);
+      assertThat(approvals.getFirst().change().after()).containsEntry(AWAITING_APPROVAL, false);
     }
 
     @Test
@@ -174,7 +200,7 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
       Scenario approved = reload(waiting.getId());
       assertThat(approved.isAwaitingApproval()).isFalse();
       assertThat(approved.getRecurrence()).isNull();
-      assertThat(approvalEventsOf(waiting.getId())).hasSize(1);
+      assertThat(approvalsOf(waiting.getId())).hasSize(1);
     }
 
     @Test
@@ -190,7 +216,7 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
 
       // Assert
       assertThat(reload(notWaiting.getId()).getRecurrenceStart()).isEqualTo(start);
-      assertThat(approvalEventsOf(notWaiting.getId())).isEmpty();
+      assertThat(approvalsOf(notWaiting.getId())).isEmpty();
     }
   }
 
@@ -210,7 +236,7 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
 
       // Assert
       assertThat(reload(waiting.getId()).isAwaitingApproval()).isTrue();
-      assertThat(approvalEventsOf(waiting.getId())).isEmpty();
+      assertThat(approvalsOf(waiting.getId())).isEmpty();
     }
 
     @Test
@@ -237,7 +263,7 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
                   Boolean.class,
                   waiting.getId());
       assertThat(stillWaiting).isTrue();
-      assertThat(approvalEventsOf(waiting.getId())).isEmpty();
+      assertThat(approvalsOf(waiting.getId())).isEmpty();
     }
 
     @Test
