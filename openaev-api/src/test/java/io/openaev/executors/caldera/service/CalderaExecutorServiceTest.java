@@ -6,6 +6,7 @@ import static io.openaev.utils.time.TimeUtils.toInstant;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.*;
 import io.openaev.executors.ExecutorService;
@@ -320,10 +321,77 @@ public class CalderaExecutorServiceTest {
       calderaExecutorContextService.injectorExecutorAbilities.put(injector.getId(), ability);
 
       // Act
-      calderaExecutorContextService.launchExecutorSubprocess(inject, endpoint, agent, "token");
+      calderaExecutorContextService.launchExecutorSubprocess(
+          inject, endpoint, agent, "token", "injectAuthorisation");
 
       // Assert
       verify(client).exploit(eq("base64"), eq("agentExtRef"), eq("abilityId"), any());
+    }
+  }
+
+  @Nested
+  @DisplayName("launchExecutorSubprocess inject authorisation trait")
+  class LaunchExecutorSubprocessAuthorisationTrait {
+
+    private Inject inject;
+    private io.openaev.database.model.Agent agent;
+    private Endpoint endpoint;
+
+    @BeforeEach
+    void givenCalderaReadyToExploit() throws JsonProcessingException {
+      when(config.isEnable()).thenReturn(true);
+      Injector injector = InjectorFixture.createDefaultPayloadInjector();
+      injector.setId("injectorId");
+      inject =
+          InjectFixture.createTechnicalInject(
+              InjectorContractFixture.createPayloadInjectorContract(
+                  injector, PayloadFixture.createCommand("cmd", "whoami", List.of(), "whoami")),
+              "Inject",
+              EndpointFixture.createEndpoint());
+      inject.setId("injectId");
+      inject.setInjector(injector);
+      endpoint = EndpointFixture.createEndpoint();
+      agent = new io.openaev.database.model.Agent();
+      agent.setId("agentId");
+      agent.setExternalReference("agentExtRef");
+      agent.setAsset(endpoint);
+      Ability ability = new Ability();
+      ability.setAbility_id("abilityId");
+      calderaExecutorContextService.injectorExecutorAbilities.put(injector.getId(), ability);
+    }
+
+    private String sentAuthorisationTrait() {
+      @SuppressWarnings("unchecked")
+      ArgumentCaptor<List<Map<String, String>>> traits = ArgumentCaptor.forClass(List.class);
+      verify(client).exploit(eq("base64"), eq("agentExtRef"), eq("abilityId"), traits.capture());
+      return traits.getValue().stream()
+          .filter(trait -> "injectAuthorisation".equals(trait.get("trait")))
+          .findFirst()
+          .orElseThrow()
+          .get("value");
+    }
+
+    @Test
+    @DisplayName("Given an authorisation code, should send it as the trait")
+    void given_authorisationCode_should_sendItAsTrait() throws AgentException {
+      // Act
+      calderaExecutorContextService.launchExecutorSubprocess(
+          inject, endpoint, agent, "token", "authorisation-code");
+
+      // Assert
+      assertEquals("authorisation-code", sentAuthorisationTrait());
+    }
+
+    @Test
+    @DisplayName(
+        "Given no authorisation code, should still send a trait so Caldera runs the command")
+    void given_noAuthorisationCode_should_sendPlaceholderTrait() throws AgentException {
+      // Act
+      calderaExecutorContextService.launchExecutorSubprocess(
+          inject, endpoint, agent, "token", null);
+
+      // Assert
+      assertEquals(CalderaExecutorContextService.NO_AUTHORISATION, sentAuthorisationTrait());
     }
   }
 }

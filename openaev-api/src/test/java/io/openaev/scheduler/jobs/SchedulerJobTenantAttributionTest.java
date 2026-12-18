@@ -36,6 +36,7 @@ import io.openaev.injectors.email.EmailContract;
 import io.openaev.integration.ManagerFactory;
 import io.openaev.service.PermissionService;
 import io.openaev.service.ScenarioToExerciseService;
+import io.openaev.service.StreamPermits;
 import io.openaev.service.StreamService;
 import io.openaev.service.UserService;
 import io.openaev.service.attackpath.AttackPathAccessControl;
@@ -591,7 +592,9 @@ class SchedulerJobTenantAttributionTest extends IntegrationTest {
               attackPathAccessControl,
               mock(StreamClearanceService.class),
               markings,
-              mapper);
+              mapper,
+              mock(StreamPermits.class),
+              StreamService.DEFAULT_BUFFER_SIZE);
       List<BaseEvent> receivedInA = new CopyOnWriteArrayList<>();
       List<BaseEvent> receivedInB = new CopyOnWriteArrayList<>();
       Disposable consumerOfA = subscribe(stream, tenantA, receivedInA);

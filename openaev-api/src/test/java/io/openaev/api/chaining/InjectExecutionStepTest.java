@@ -49,6 +49,7 @@ import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionServi
 import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.ScopeService;
 import io.openaev.service.chaining.StepService;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.ConditionUtils;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
@@ -88,6 +89,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
   @MockitoBean private ExerciseTeamUserService exerciseTeamUserService;
   @MockitoBean private ExecutionContextService executionContextService;
   @MockitoBean private InjectExpectationService injectExpectationService;
+  @MockitoBean private TenantUserService tenantUserService;
   @Autowired private InjectorContractRepository injectorContractRepository;
   @Autowired private InjectorRepository injectorRepository;
   @Autowired private InjectRepository injectRepository;
@@ -122,6 +124,10 @@ public class InjectExecutionStepTest extends IntegrationTest {
     doReturn(new User()).when(userService).currentUser();
     doReturn(false).when(injectService).canApplyTargetType(any(), any());
     doReturn(new InjectStatus()).when(executor).directExecute(any());
+    // Every user is a member of the inject's tenant unless a test says otherwise
+    doAnswer(invocation -> usersOfIds(invocation.getArgument(1)))
+        .when(tenantUserService)
+        .findMembers(any(), anyList());
 
     doAnswer(
             invocation -> {
@@ -1314,6 +1320,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
     Exercise exercise = ExerciseFixture.createDefaultExercise();
     Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     inject.setExercise(exercise);
     inject.setTeams(new ArrayList<>(List.of(team)));
 
@@ -1345,12 +1352,69 @@ public class InjectExecutionStepTest extends IntegrationTest {
 
   @Test
   void
+      given_audienceStepWithTeamMemberOutsideTenant_whenResolvingRecipients_thenOutsiderIsExcluded() {
+    // Arrange
+    User member = new User();
+    member.setId("user-member");
+    User outsider = new User();
+    outsider.setId("user-outsider");
+    Team team = new Team();
+    team.setId("team-1");
+    team.setName("Blue team");
+    team.setUsers(List.of(member, outsider));
+
+    Exercise exercise = ExerciseFixture.createDefaultExercise();
+    Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
+    inject.setExercise(exercise);
+    inject.setTeams(new ArrayList<>(List.of(team)));
+
+    Step readyStep = audienceReadyStep(AUDIENCE_STEP_WITH_EXPLICIT_TEAMS_DATA);
+
+    doReturn(Set.of()).when(scopeService).getDeniedPlayerIds("workflow-1");
+    doReturn(List.of(member))
+        .when(tenantUserService)
+        .findMembers(eq(Tenant.DEFAULT_TENANT_UUID), anyList());
+    doAnswer(invocation -> mock(ExecutionContext.class))
+        .when(executionContextService)
+        .executionContext(any(User.class), any(Inject.class), anyString());
+
+    // Act
+    List<ExecutionContext> recipients =
+        ReflectionTestUtils.invokeMethod(
+            injectExecutionStep, "resolveAudienceRecipients", inject, readyStep);
+
+    // Assert
+    assertNotNull(recipients);
+    assertEquals(1, recipients.size());
+    verify(executionContextService).executionContext(member, inject, "Blue team");
+    verify(executionContextService, never())
+        .executionContext(eq(outsider), any(Inject.class), anyString());
+    // The denylist stays the scope's own: enabling filters the tenant members by itself
+    verify(exerciseTeamUserService)
+        .enableTargetedTeamMembers(exercise.getId(), List.of("team-1"), Set.of());
+  }
+
+  private static List<User> usersOfIds(List<String> ids) {
+    return ids.stream()
+        .map(
+            id -> {
+              User user = new User();
+              user.setId(id);
+              return user;
+            })
+        .toList();
+  }
+
+  @Test
+  void
       given_audienceStepWithoutAudience_whenResolvingRecipients_thenScopePlayersAreDirectRecipients() {
     // Arrange
     User scopePlayer = new User();
     scopePlayer.setId("player-1");
 
     Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     inject.setExercise(ExerciseFixture.createDefaultExercise());
 
     Step readyStep = audienceReadyStep(AUDIENCE_STEP_WITHOUT_AUDIENCE_DATA);
@@ -1414,6 +1478,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
     team.setUsers(List.of(player));
 
     Inject inject = new Inject();
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     inject.setExercise(ExerciseFixture.createDefaultExercise());
     // Teams set by the scope audience fallback; the drawer itself holds no audience.
     inject.setTeams(new ArrayList<>(List.of(team)));
@@ -1613,6 +1678,7 @@ public class InjectExecutionStepTest extends IntegrationTest {
             injectExecutionStep, "getInjectFromDataStep", inTestTenant(readyStep));
     assertNotNull(inject);
     inject.setExercise(exercise);
+    inject.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
     List<ExecutionContext> recipients =
         ReflectionTestUtils.invokeMethod(
             injectExecutionStep, "resolveAudienceRecipients", inject, readyStep);

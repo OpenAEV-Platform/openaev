@@ -39,6 +39,7 @@ description: >-
 
 - Protected endpoints require valid session (Spring Security)
 - Admin-only operations: `ResourceType.UNKNOWN` or explicit admin check
+- Tenant capability or grant decisions go through `PermissionService`: [security › Permission Decisions](../../../.github/instructions/security.instructions.md#permission-decisions)
 - Grant-managed resources: verify they're in `RESOURCES_MANAGED_BY_GRANTS`
 - `isUserHasAccess()` returns meaningful logic, not just `return true`
 

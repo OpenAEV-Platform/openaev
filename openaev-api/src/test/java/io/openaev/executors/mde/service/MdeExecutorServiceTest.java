@@ -161,7 +161,7 @@ public class MdeExecutorServiceTest {
 
     // Act
     mdeExecutorContextService.launchBatchExecutorSubprocess(
-        inject, injectStatus, new HashSet<>(agents), "token");
+        inject, injectStatus, new HashSet<>(agents), "token", "injectAuthorisation");
 
     // Assert — the Live Response dispatch is scheduled asynchronously
     verify(client, timeout(2000)).executeAction(any(), eq("openaev-subprocessor.ps1"), any());
@@ -201,7 +201,7 @@ public class MdeExecutorServiceTest {
 
     // Act
     mdeExecutorContextService.launchBatchExecutorSubprocess(
-        inject, injectStatus, new HashSet<>(agents), "token");
+        inject, injectStatus, new HashSet<>(agents), "token", "injectAuthorisation");
 
     // Assert — the Live Response dispatch is scheduled asynchronously
     verify(client, timeout(2000)).executeAction(any(), any(), any());
@@ -248,7 +248,7 @@ public class MdeExecutorServiceTest {
 
     // Act
     mdeExecutorContextService.launchBatchExecutorSubprocess(
-        inject, injectStatus, new HashSet<>(agents), "token");
+        inject, injectStatus, new HashSet<>(agents), "token", "injectAuthorisation");
 
     // Assert — dispatch must still happen (falling back to the default pagination)
     verify(client, timeout(2000)).executeAction(any(), eq("openaev-subprocessor.ps1"), any());
@@ -426,7 +426,7 @@ public class MdeExecutorServiceTest {
     mdeExecutorContextService.cancel("action-1");
 
     // Assert
-    verify(client).cancelAtThreshold("action-1");
+    verify(client).cancelAction("action-1", MdeExecutorClient.THRESHOLD_COMMENT);
   }
 
   @Test

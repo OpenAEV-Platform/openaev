@@ -17,14 +17,17 @@ import jakarta.servlet.http.HttpSession;
 import java.io.ByteArrayInputStream;
 import java.io.ObjectInputStream;
 import java.io.Serializable;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.ConfigurableObjectInputStream;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -66,9 +69,10 @@ public class SessionManager {
   public static final String AUTH_SESSION_CONTEXT = "AUTH_SESSION_CONTEXT";
 
   private static final String ANONYMOUS_ID = "anonymous";
-  private static final String EXPIRY_REASON_TIMEOUT = "inactivity_timeout";
+  static final String EXPIRY_REASON_TIMEOUT = "inactivity_timeout";
   private static final String EXPIRY_REASON_INVALIDATED = "invalidated";
   private static final String EXPIRY_REASON_CONCURRENT_LIMIT = "concurrent_session_limit";
+  static final String EXPIRY_REASON_ABSOLUTE_LIFETIME = "absolute_lifetime";
 
   private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
   private final LogService logService;
@@ -76,15 +80,29 @@ public class SessionManager {
   // A provider: SessionService depends on this bean.
   private final ObjectProvider<SessionService> sessionService;
 
+  /** Maximum age of a session, counted from its creation and never extended by activity. */
+  private final Duration maxLifetime;
+
+  /**
+   * @param maxLifetime the maximum age of a session ({@code openaev.session-max-lifetime}); zero
+   *     means no maximum
+   * @throws IllegalStateException when the maximum lifetime is negative, which stops the startup
+   */
   public SessionManager(
       FindByIndexNameSessionRepository<? extends Session> sessionRepository,
       @Lazy LogService logService,
       @Lazy SettingService settingService,
-      ObjectProvider<SessionService> sessionService) {
+      ObjectProvider<SessionService> sessionService,
+      @Value("${openaev.session-max-lifetime:0}") Duration maxLifetime) {
+    if (maxLifetime.isNegative()) {
+      throw new IllegalStateException(
+          "openaev.session-max-lifetime must not be negative: " + maxLifetime);
+    }
     this.sessionRepository = sessionRepository;
     this.logService = logService;
     this.settingService = settingService;
     this.sessionService = sessionService;
+    this.maxLifetime = maxLifetime;
   }
 
   /**
@@ -256,29 +274,76 @@ public class SessionManager {
     return toEvict;
   }
 
+  // -- ABSOLUTE LIFETIME --
+
+  /**
+   * Ends the session of the request when it is older than the maximum lifetime, whatever its recent
+   * activity: emits the expiry event, then invalidates the session so that the rest of the chain
+   * sees an anonymous request. Does nothing when no maximum lifetime is set.
+   */
+  public void expireIfOverAge(HttpServletRequest request) {
+    OptionalLong createdBefore = computeOverAgeCreationCutoff(Instant.now().toEpochMilli());
+    if (createdBefore.isEmpty()) {
+      return;
+    }
+    HttpSession session = request.getSession(false);
+    if (session == null || session.getCreationTime() >= createdBefore.getAsLong()) {
+      return;
+    }
+    Object userId =
+        session.getAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME);
+    emitSessionExpiredEvent(
+        userId instanceof String id ? id : null,
+        session.getId(),
+        Instant.ofEpochMilli(session.getCreationTime()),
+        Instant.ofEpochMilli(session.getLastAccessedTime()),
+        EXPIRY_REASON_ABSOLUTE_LIFETIME,
+        session.getAttribute(AUTH_SESSION_CONTEXT));
+    session.invalidate();
+  }
+
+  private OptionalLong computeOverAgeCreationCutoff(long now) {
+    return maxLifetime.isZero()
+        ? OptionalLong.empty()
+        : OptionalLong.of(now - maxLifetime.toMillis());
+  }
+
   // -- EXPIRED SESSIONS CLEANUP --
 
   /**
    * Audit-aware replacement of the built-in Spring Session cleanup job (disabled via {@code
    * spring.session.jdbc.cleanup-cron=-}): emits a {@code session_expired} audit event for every
-   * authenticated session that timed out, then deletes the expired rows.
+   * authenticated session that timed out or outlived the maximum lifetime, then deletes those rows.
    */
   @Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
   @Transactional
   public void cleanUpExpiredSessions() {
     long now = Instant.now().toEpochMilli();
     SessionService sessions = sessionService.getObject();
-    List<ExpiredSession> expired = sessions.findExpiredSessions(AUTH_SESSION_CONTEXT, now);
-    expired.forEach(
+    emitSessionsExpiredEvents(
+        sessions.findExpiredSessions(AUTH_SESSION_CONTEXT, now), EXPIRY_REASON_TIMEOUT);
+    sessions.deleteExpiredSessions(now);
+    // After the delete above, so that a session that timed out is reported once, as a timeout.
+    computeOverAgeCreationCutoff(now)
+        .ifPresent(
+            createdBefore -> {
+              emitSessionsExpiredEvents(
+                  sessions.findOverAgeSessions(AUTH_SESSION_CONTEXT, createdBefore),
+                  EXPIRY_REASON_ABSOLUTE_LIFETIME);
+              sessions.deleteOverAgeSessions(createdBefore);
+            });
+  }
+
+  private void emitSessionsExpiredEvents(List<ExpiredSession> rows, String reason) {
+    rows.forEach(
         row ->
             emitSessionExpiredEvent(
                 row.getPrincipalName(),
                 row.getSessionId(),
                 Instant.ofEpochMilli(row.getCreationTime()),
                 Instant.ofEpochMilli(row.getLastAccessTime()),
-                EXPIRY_REASON_TIMEOUT,
+                reason,
                 deserializeAuthContext(row.getAuthContextBytes())));
-    sessions.deleteExpiredSessions(now);
   }
 
   // -- AUDIT --

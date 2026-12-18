@@ -8,8 +8,6 @@ import { makeStyles } from 'tss-react/mui';
 import { useFormatter } from '../../../../components/i18n';
 import { type CapabilityOutput } from '../../../../utils/api-types';
 import useCapabilityGrants from '../../../../utils/hooks/useCapabilityGrants';
-import { CAPABILITY_SCOPES } from '../../../../utils/permissions/types';
-import { useRoleScope } from './RoleScopeContext';
 
 interface CapabilitiesTabProps<T extends FieldValues> {
   capabilities: CapabilityOutput[];
@@ -22,9 +20,6 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
   const { t } = useFormatter();
   const theme = useTheme();
   const { holdsCapability } = useCapabilityGrants(capabilities);
-  // On a tenant role the API checks the capabilities removed and granted. The platform scope has its own rule.
-  const { scope } = useRoleScope();
-  const isTenantScope = scope === CAPABILITY_SCOPES.TENANT;
 
   const { classes } = makeStyles()(() => ({
     capability_name: {
@@ -78,8 +73,9 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
     return parents;
   };
 
+  // The API checks the capabilities granted and removed, so an unheld one can be neither.
   const toggle = (checked: boolean, cap: CapabilityOutput, allCapabilities: CapabilityOutput[]) => {
-    if (!canGrantCapability(cap) && (isTenantScope || checked)) {
+    if (!canGrantCapability(cap)) {
       return selected;
     }
 
@@ -100,7 +96,7 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
       newSelected = newSelected.filter(v => v !== cap.capability_value);
 
       const children = getAllChildren(cap);
-      if (isTenantScope && children.some(v => newSelected.includes(v) && !holdsCapability(v))) {
+      if (children.some(v => newSelected.includes(v) && !holdsCapability(v))) {
         return selected;
       }
       newSelected = newSelected.filter(v => !children.includes(v));
@@ -117,7 +113,6 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
   const isCapabilityRestricted = capability.capability_checkable
     ? !canGrantCapability(capability)
     : (capability.capability_children?.length ?? 0) > 0 && !hasGrantableDescendant(capability);
-  const isCapabilityDisabled = isCapabilityRestricted && (isTenantScope || !isSelected);
 
   return (
     <>
@@ -155,9 +150,7 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
                 />
               </TooltipTrigger>
               <TooltipContent>
-                {isTenantScope
-                  ? t('The current user does not have this capability: it cannot be granted or removed')
-                  : t('The current user does not have this capability: it can only be removed, not granted')}
+                {t('The current user does not have this capability: it cannot be granted or removed')}
               </TooltipContent>
             </Tooltip>
           )}
@@ -173,7 +166,7 @@ function CapabilitiesTab<T extends FieldValues>({ capabilities, capability, fiel
                   // <label> bound to the box, so the name is carried directly.
                   aria-label={t(capability.capability_value)}
                   checked={isSelected}
-                  disabled={isCapabilityDisabled}
+                  disabled={isCapabilityRestricted}
                   onCheckedChange={checked => field.onChange(toggle(checked === true, capability, capabilities))}
                 />
               )}

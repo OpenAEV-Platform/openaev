@@ -11,7 +11,6 @@ import { useFormatter } from '../../../../components/i18n';
 import { type RoleOutput } from '../../../../utils/api-types';
 import useCapabilities from '../../../../utils/hooks/useCapabilities';
 import useCapabilityGrants from '../../../../utils/hooks/useCapabilityGrants';
-import { CAPABILITY_SCOPES } from '../../../../utils/permissions/types';
 import { ENTITY_ROLE_PREFIX, ROLE_FILTERS } from '../roles/roles.queryable';
 import { useRoleScope } from '../roles/RoleScopeContext';
 
@@ -62,16 +61,15 @@ const GroupManageRoles: FunctionComponent<Props> = ({
 
   const selectedIds = useMemo(() => selectedRoleValues.map(role => role.role_id), [selectedRoleValues]);
 
-  // On a tenant group the API checks the roles that join and the roles that leave, so a restricted
-  // role can be neither added nor removed. The platform scope has its own rule.
-  const isTenantScope = scope === CAPABILITY_SCOPES.TENANT;
+  // The API checks the roles that join and the roles that leave, so a restricted role can be
+  // neither added nor removed.
   const isRoleRestricted = useCallback(
     (role: RoleOutput) => missingCapabilities(role.role_capabilities ?? []).length > 0,
     [missingCapabilities],
   );
 
   const toggleRole = (roleId: string, role: RoleOutput) => {
-    if (isRoleRestricted(role) && (isTenantScope || !selectedIds.includes(roleId))) {
+    if (isRoleRestricted(role)) {
       return;
     }
     if (selectedIds.includes(roleId)) {
@@ -81,9 +79,7 @@ const GroupManageRoles: FunctionComponent<Props> = ({
     }
   };
 
-  const restrictedTooltip = isTenantScope
-    ? t('The current user does not have all the capabilities of this role: it cannot be added or removed')
-    : t('The current user does not have all the capabilities of this role: it can only be removed, not added');
+  const restrictedTooltip = t('The current user does not have all the capabilities of this role: it cannot be added or removed');
 
   const elements: SelectListPickerElements<RoleOutput> = useMemo(() => ({
     icon: { value: () => <SecurityOutlined /> },
@@ -136,17 +132,9 @@ const GroupManageRoles: FunctionComponent<Props> = ({
 
   const disabledIds = useMemo(
     () => roleValues
-      .filter(role => isRoleRestricted(role) && (isTenantScope || !selectedIds.includes(role.role_id)))
+      .filter(isRoleRestricted)
       .map(role => role.role_id),
-    [roleValues, isRoleRestricted, selectedIds, isTenantScope],
-  );
-
-  // On a tenant group the API checks only the roles that join or leave, and a restricted role is
-  // locked in the picker, so the ones already selected never block the save. The platform scope
-  // checks the resulting set.
-  const restrictedSelectedRoles = useMemo(
-    () => (isTenantScope ? [] : selectedRoleValues.filter(isRoleRestricted)),
-    [selectedRoleValues, isRoleRestricted, isTenantScope],
+    [roleValues, isRoleRestricted],
   );
 
   const handleClose = () => {
@@ -160,35 +148,12 @@ const GroupManageRoles: FunctionComponent<Props> = ({
     handleClose();
   };
 
-  let headerActions;
-  if (restrictedSelectedRoles.length > 0) {
-    headerActions = (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-            }}
-          >
-            <LockOutlined sx={{ color: 'text.disabled' }} />
-          </Box>
-        </TooltipTrigger>
-        <TooltipContent>
-          {t('The current user must remove the restricted roles before saving: {roles}',
-            { roles: restrictedSelectedRoles.map(role => role.role_name).join(', ') })}
-        </TooltipContent>
-      </Tooltip>
-    );
-  }
-
   return (
     <SelectListPicker<RoleOutput>
       open={open}
       onClose={handleClose}
       onSubmit={handleSubmit}
       title={title ?? t('Manage roles for group: {groupName}', { groupName })}
-      headerActions={headerActions}
       headerComponent={paginationComponent}
       values={roleValues}
       elements={elements}
@@ -198,7 +163,6 @@ const GroupManageRoles: FunctionComponent<Props> = ({
       onToggle={toggleRole}
       getId={element => element.role_id}
       isLoading={isLoading}
-      submitDisabled={restrictedSelectedRoles.length > 0}
     />
   );
 };

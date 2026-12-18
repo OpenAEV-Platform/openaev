@@ -43,7 +43,7 @@ class MinioDriverTest extends IntegrationTest {
     @DisplayName("Given valid config, should return a non-null MinioClient")
     void given_validConfig_should_returnNonNullClient() {
       // -- ARRANGE --
-      // Config is provided by test application.properties (openaev-test-minio on port 11000)
+      // Config is provided by test application.properties (openaev-test-rustfs on port 11000)
 
       // -- ACT --
       MinioClient result = minioDriver.getMinioClient();

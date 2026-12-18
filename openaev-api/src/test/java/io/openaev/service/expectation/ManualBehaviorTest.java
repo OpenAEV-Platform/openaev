@@ -1,5 +1,6 @@
 package io.openaev.service.expectation;
 
+import static io.openaev.utils.fixtures.ExecutionContextFixture.recipientsOf;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.PLAYER_MANUAL_VALIDATION_SOURCE_ID;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.PLAYER_MANUAL_VALIDATION_SOURCE_NAME;
 import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.PLAYER_MANUAL_VALIDATION_SOURCE_TYPE;
@@ -98,7 +99,14 @@ class ManualBehaviorTest extends IntegrationTest {
 
       ExecutableInject executableInject =
           new ExecutableInject(
-              false, false, inject, List.of(team), List.of(), List.of(), List.of(), List.of());
+              false,
+              false,
+              inject,
+              List.of(team),
+              List.of(),
+              List.of(),
+              List.of(),
+              recipientsOf(List.of(team)));
 
       ManualInjectExpectation template = new ManualInjectExpectation();
       template.setInject(inject);

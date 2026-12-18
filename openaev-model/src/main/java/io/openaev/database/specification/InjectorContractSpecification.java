@@ -20,6 +20,11 @@ public class InjectorContractSpecification {
     return (root, query, cb) -> cb.equal(root.get("attackPatterns").get("id"), attackPatternId);
   }
 
+  /** The contracts linked to the injector, compared on its key (id and tenant). */
+  public static Specification<InjectorContract> fromInjector(Injector injector) {
+    return (root, query, cb) -> cb.equal(root.join("injectorLinks").get("injector"), injector);
+  }
+
   public static Specification<InjectorContract> byPayloadId(final String payloadId) {
     if (payloadId == null || payloadId.isEmpty()) {
       throw new IllegalArgumentException("Payload ID must not be null or empty");

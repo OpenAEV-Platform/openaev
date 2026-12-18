@@ -2623,10 +2623,27 @@ public class InjectTargetSearchTest extends IntegrationTest {
                     BaseInjectExpectation.EXPECTATION_TYPE.VULNERABILITY,
                     BaseInjectExpectation.EXPECTATION_STATUS.PENDING)
                 .withAssetGroup(assetGroupWrapper);
+        // A group score is read from its assets: one asset per type with the same outcome
+        EndpointComposer.Composer memberEndpointWrapper =
+            endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+        InjectExpectationComposer.Composer expectationDetectionChildWrapper =
+            getExpectationWrapperWithResult(
+                    BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+                    BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS)
+                .withAssetGroup(assetGroupWrapper)
+                .withEndpoint(memberEndpointWrapper);
+        InjectExpectationComposer.Composer expectationPreventionChildWrapper =
+            getExpectationWrapperWithResult(
+                    BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+                    BaseInjectExpectation.EXPECTATION_STATUS.FAILED)
+                .withAssetGroup(assetGroupWrapper)
+                .withEndpoint(memberEndpointWrapper);
         injectWrapper.withAssetGroup(assetGroupWrapper);
         injectWrapper.withExpectation(expectationDetectionWrapper);
         injectWrapper.withExpectation(expectationPreventionWrapper);
         injectWrapper.withExpectation(expectationHumanResponseWrapper);
+        injectWrapper.withExpectation(expectationDetectionChildWrapper);
+        injectWrapper.withExpectation(expectationPreventionChildWrapper);
         Inject inject = injectWrapper.persist().get();
         entityManager.flush();
         entityManager.clear();

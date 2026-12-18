@@ -132,6 +132,8 @@ class AutonomousRunWriteTenantTest extends IntegrationTest {
         memberId,
         "autonomous-write-tenant-" + memberId + "@openaev.invalid");
     jdbc.update("INSERT INTO users_teams (team_id, user_id) VALUES (?, ?)", teamId, memberId);
+    // A player of a team is a member of the team's tenant; the link goes with the user.
+    jdbc.update("INSERT INTO users_tenants (user_id, tenant_id) VALUES (?, ?)", memberId, tenantId);
     tenantHelper.attachCurrentUserToTenant(tenantId);
     // The membership written above publishes events of its own, outside any request under test.
     applicationEvents.clear();

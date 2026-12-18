@@ -18,6 +18,8 @@ import io.openaev.rest.inject.form.InjectBulkProcessingInput;
 import io.openaev.rest.inject.output.InjectTestStatusOutput;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.InjectTestStatusService;
+import io.openaev.service.UserService;
+import io.openaev.utils.mapper.InjectStatusMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -36,6 +38,8 @@ public class ScenarioInjectTestApi extends RestBehavior {
 
   private final InjectTestStatusService injectTestStatusService;
   private final InjectService injectService;
+  private final UserService userService;
+  private final InjectStatusMapper injectStatusMapper;
 
   @PostMapping({
     SCENARIO_URI + "/{scenarioId}/injects/test/search",
@@ -59,10 +63,13 @@ public class ScenarioInjectTestApi extends RestBehavior {
     SCENARIO_URI + "/injects/test/{testId}",
     TENANT_SCENARIO_URI + "/injects/test/{testId}"
   })
-  @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SCENARIO)
+  // The route names no scenario: the service checks the read right on the scenario of the test.
+  @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.SCENARIO)
   public InjectTestStatusOutput findInjectTestStatus(
       TxCtx ctx, @PathVariable @NotBlank String testId) {
-    return injectTestStatusService.findInjectTestStatusById(testId);
+    return injectStatusMapper.toInjectTestStatusOutput(
+        injectTestStatusService.findInjectTestStatusOfScenario(
+            ctx, userService.currentUser(), testId));
   }
 
   @Transactional(rollbackFor = Exception.class)

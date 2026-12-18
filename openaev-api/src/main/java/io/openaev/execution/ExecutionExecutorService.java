@@ -36,6 +36,7 @@ import org.springframework.stereotype.Service;
 public class ExecutionExecutorService {
 
   private static final String ASSET_NOT_TARGETED_MESSAGE = "Asset not targeted";
+  static final String SENT_TO_INJECTOR_MESSAGE = "Sent to the injector";
 
   private final ManagerFactory managerFactory;
   private final ExecutionTraceRepository executionTraceRepository;
@@ -48,7 +49,8 @@ public class ExecutionExecutorService {
   private final ActionMetricCollector actionMetricCollector;
   private final Optional<AuditLogger> auditLogger;
 
-  public void launchExecutorContext(Inject inject, ResolvedAssetsToExecute resolvedAssets) {
+  public void launchExecutorContext(
+      Inject inject, ResolvedAssetsToExecute resolvedAssets, String authorisationCode) {
     InjectStatus injectStatus =
         inject.getStatus().orElseThrow(() -> new IllegalArgumentException("Status should exist"));
     // First, get the agents and the assets agentless of this inject restricted by the launch by
@@ -103,7 +105,7 @@ public class ExecutionExecutorService {
       Set<Agent> executorAgents = entry.getValue();
       logInjectExecutingEvent(inject, executor, executorAgents);
       launchBatchExecutorContextForAgent(
-          executorAgents, executor, inject, injectStatus, atLeastOneExecution);
+          executorAgents, executor, inject, injectStatus, authorisationCode, atLeastOneExecution);
     }
 
     if (!atLeastOneExecution.get()) {
@@ -116,6 +118,7 @@ public class ExecutionExecutorService {
       Executor executor,
       Inject inject,
       InjectStatus injectStatus,
+      String injectAuthorisation,
       AtomicBoolean atLeastOneExecution) {
     if (!agents.isEmpty()) {
       // A missing connector instance or token is final for this executor: its agents get an error
@@ -151,14 +154,15 @@ public class ExecutionExecutorService {
                 .orElseThrow(() -> new UnsupportedOperationException("Token not found"));
         List<Agent> agentsProcessed =
             executorContextService.launchBatchExecutorSubprocess(
-                inject, injectStatus, agents, token);
+                inject, injectStatus, agents, token, injectAuthorisation);
         List<Agent> remainingAgents = new ArrayList<>(agents);
         remainingAgents.removeAll(agentsProcessed);
         // Also handle individual execution for executor context services whose batch
         // implementation is a no-op (e.g. OpenAEV agent)
         for (Agent agent : remainingAgents) {
           Endpoint assetEndpoint = (Endpoint) Hibernate.unproxy(agent.getAsset());
-          executorContextService.launchExecutorSubprocess(inject, assetEndpoint, agent, token);
+          executorContextService.launchExecutorSubprocess(
+              inject, assetEndpoint, agent, token, injectAuthorisation);
         }
         atLeastOneExecution.set(true);
         actionMetricCollector.addExecutorUsedCount(executor.getType());
@@ -270,6 +274,7 @@ public class ExecutionExecutorService {
         assetsAgentless,
         injectStatus,
         ExecutionTraceStatus.ASSET_AGENTLESS,
+        ExecutionTraceAction.COMPLETE,
         asset -> "Asset " + asset.getName() + " has no agent, unable to launch the inject");
   }
 
@@ -287,6 +292,26 @@ public class ExecutionExecutorService {
         agent -> ASSET_NOT_TARGETED_MESSAGE);
   }
 
+  /** Each endpoint sent to the injector is a target, closed by its own COMPLETE trace. */
+  public void saveInjectorTargetsTraces(
+      ResolvedAssetsToExecute resolvedAssets, InjectStatus injectStatus) {
+    Set<Asset> clearedAssets =
+        new HashSet<>(
+            resolvedAssets.cleared().stream()
+                .flatMap(asset -> asset.endpoint().stream())
+                .collect(Collectors.toMap(Asset::getId, asset -> asset, (first, same) -> first))
+                .values());
+    injectStatus.setExpectedAgentCount(clearedAssets.size());
+    injectStatusRepository.save(injectStatus);
+    saveAssetTraces(
+        clearedAssets,
+        injectStatus,
+        ExecutionTraceStatus.INFO,
+        ExecutionTraceAction.START,
+        asset -> SENT_TO_INJECTOR_MESSAGE);
+    saveAssetsWithoutClearanceTraces(resolvedAssets.withoutClearance(), injectStatus);
+  }
+
   /**
    * Agentless counterpart of {@link #saveAgentsWithoutClearanceTraces}: writes one
    * ASSET_CLEARANCE_RESTRICTED trace per non-cleared asset, keyed by the asset id as trace context.
@@ -298,6 +323,7 @@ public class ExecutionExecutorService {
         assetsWithoutClearance,
         injectStatus,
         ExecutionTraceStatus.ASSET_CLEARANCE_RESTRICTED,
+        ExecutionTraceAction.COMPLETE,
         asset -> ASSET_NOT_TARGETED_MESSAGE);
   }
 
@@ -332,6 +358,7 @@ public class ExecutionExecutorService {
       Set<Asset> assets,
       InjectStatus injectStatus,
       ExecutionTraceStatus status,
+      ExecutionTraceAction action,
       Function<Asset, String> message) {
     if (assets.isEmpty()) {
       return;
@@ -346,7 +373,7 @@ public class ExecutionExecutorService {
                           status,
                           List.of(asset.getId()),
                           message.apply(asset),
-                          ExecutionTraceAction.COMPLETE,
+                          action,
                           null,
                           null);
                   injectStatus.addTrace(trace);

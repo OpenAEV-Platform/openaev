@@ -1,3 +1,4 @@
+import { neutraliseCsvFormula } from '../../../../../utils/Environment';
 import { download } from '../../../../../utils/utils';
 import { type AttackPathEndpointRow } from './AttackPathTableView';
 
@@ -11,7 +12,8 @@ export const CRITICALITY_DISPLAY: Record<string, string> = {
 };
 
 // Escape a CSV field: wrap in quotes and double any embedded quotes so commas/newlines are safe.
-const csvField = (v: string | number): string => `"${String(v).replace(/"/g, '""')}"`;
+// A text a spreadsheet reads as a formula gets a quote in front; a number is written as it is.
+const csvField = (v: string | number): string => `"${(typeof v === 'number' ? String(v) : neutraliseCsvFormula(v)).replace(/"/g, '""')}"`;
 
 // Downloads the exposed endpoints with their per-type finding breakdown, one row per endpoint, in
 // chokepoint rank order (the rank the graph badges and the table show).

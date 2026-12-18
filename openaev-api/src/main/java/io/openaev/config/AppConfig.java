@@ -3,6 +3,7 @@ package io.openaev.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.context.TxCtx;
 import io.openaev.helper.ObjectMapperHelper;
+import io.openaev.security.ssrf.HostResolver;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.ExternalDocumentation;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -12,6 +13,7 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import jakarta.annotation.Resource;
+import java.net.InetAddress;
 import java.util.Map;
 import org.springdoc.core.converters.models.SortObject;
 import org.springdoc.core.customizers.OpenApiCustomizer;
@@ -120,5 +122,13 @@ public class AppConfig {
   @Bean
   public RestTemplate restTemplate() {
     return new RestTemplate();
+  }
+
+  /**
+   * The DNS resolver of the platform host, for the services that list what a hostname resolves to.
+   */
+  @Bean
+  public HostResolver hostResolver() {
+    return InetAddress::getAllByName;
   }
 }

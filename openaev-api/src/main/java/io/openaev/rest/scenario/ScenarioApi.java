@@ -83,16 +83,17 @@ public class ScenarioApi extends RestBehavior {
 
   public static final String SCENARIO_URI = "/api/scenarios";
   public static final String TENANT_SCENARIO_URI = TENANT_PREFIX + "/scenarios";
+  public static final String SCENARIO_EXPORT_URI = SCENARIO_URI + "/{scenarioId}/export";
+  public static final String TENANT_SCENARIO_EXPORT_URI =
+      TENANT_SCENARIO_URI + "/{scenarioId}/export";
 
   private final CustomDashboardService customDashboardService;
   private final TagRepository tagRepository;
-  private final TeamRepository teamRepository;
   private final UserRepository userRepository;
   private final ScenarioRepository scenarioRepository;
   private final ImportService importService;
   private final ScenarioService scenarioService;
   private final RecurrenceService recurrenceService;
-  private final TeamService teamService;
   private final AssetGroupService assetGroupService;
   private final EndpointService endpointService;
   private final EndpointMapper endpointMapper;
@@ -431,11 +432,11 @@ public class ScenarioApi extends RestBehavior {
 
   // -- EXPORT --
 
-  @GetMapping({SCENARIO_URI + "/{scenarioId}/export", TENANT_SCENARIO_URI + "/{scenarioId}/export"})
+  @GetMapping({SCENARIO_EXPORT_URI, TENANT_SCENARIO_EXPORT_URI})
   @Transactional
   @AccessControl(
       resourceId = "#scenarioId",
-      actionPerformed = Action.SEARCH,
+      actionPerformed = Action.READ,
       resourceType = ResourceType.SCENARIO)
   public void exportScenario(
       TxCtx ctx,
@@ -594,12 +595,9 @@ public class ScenarioApi extends RestBehavior {
       @PathVariable @NotBlank final String scenarioId,
       @PathVariable @NotBlank final String teamId,
       @Valid @RequestBody final ScenarioTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(input.getPlayersIds());
-    team.getUsers().removeAll(fromIterable(teamUsers));
-    teamRepository.save(team);
     return hydrateForResponse(
-        this.scenarioService.disablePlayers(ctx, scenarioId, teamId, input.getPlayersIds()));
+        this.scenarioService.removeScenarioTeamPlayers(
+            ctx, scenarioId, teamId, input.getPlayersIds()));
   }
 
   // -- RECURRENCE --

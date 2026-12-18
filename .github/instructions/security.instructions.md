@@ -49,6 +49,10 @@ Every REST endpoint must have `@AccessControl`. See the annotation in `io.openae
 - Never assign platform-only capabilities to tenant roles or vice versa
 - **Dual-scope entities** (Settings, User, Role, Group): `PlatformXxxApi` must require platform-admin capabilities; `TenantXxxApi` must require tenant-scoped capabilities — never share `@AccessControl` between the two
 
+## Permission Decisions
+
+- A capability or grant decision taken in a tenant goes through `PermissionService`: when a second place needs the same decision, add one method there and call it, never write the same calls again
+
 ## Admin Flag (`user_admin`)
 
 - `User.admin` bypasses every RBAC check and is reserved to the root user (`User.ADMIN_UUID`)

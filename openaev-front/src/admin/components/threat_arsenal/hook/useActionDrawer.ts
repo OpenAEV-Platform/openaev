@@ -4,7 +4,6 @@ import { installCatalogPayload } from '../../../../actions/catalog/payload-catal
 import { useFormatter } from '../../../../components/i18n';
 import { type PayloadVersionOutput, type ThreatArsenalAction } from '../../../../utils/api-types';
 import { MESSAGING$ } from '../../../../utils/Environment';
-import { useIsFeatureEnabled } from '../../../../utils/utils';
 import useCatalogPayloadVersions from '../catalog/useCatalogPayloadVersions';
 import useCustomization from '../customization/useCustomization';
 import { olderUsageCount } from '../versions/usages/usageCounts';
@@ -34,7 +33,7 @@ const useActionDrawer = (
   const [tab, setTab] = useState<string>(initialTab ? 'versions' : 'overview');
   useEffect(() => setTab(initialTab ? 'versions' : 'overview'), [open, action, initialTab]);
 
-  const showVersions = useIsFeatureEnabled('CATALOG') && !!action?.action_payload;
+  const showVersions = !!action?.action_payload;
   const [versionsKey, reloadVersions] = useReducer(increment, 0);
   const versions = usePayloadVersions(action?.injector_contract_id ?? '', open && showVersions, versionsKey);
   // A move changes the usages of two versions: they are all loaded again.

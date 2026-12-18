@@ -32,7 +32,6 @@ import io.openaev.service.InjectSearchService;
 import io.openaev.service.TeamContextRightService;
 import io.openaev.service.TeamService;
 import io.openaev.service.UserService;
-import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.InputFilterOptions;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -52,8 +51,6 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.hibernate.TransientObjectException;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Propagation;
@@ -81,7 +78,6 @@ public class TeamApi extends RestBehavior {
   private final ExerciseRepository exerciseRepository;
   private final ScenarioRepository scenarioRepository;
   private final TeamRepository teamRepository;
-  private final UserRepository userRepository;
   private final OrganizationRepository organizationRepository;
   private final TagRepository tagRepository;
   private final TeamService teamService;
@@ -216,7 +212,9 @@ public class TeamApi extends RestBehavior {
         teamRepository.findByNameAndTenantIdIn(input.getName(), Set.of(writeTenant));
     if (team.isPresent()) {
       Team existingTeam = team.get();
-      existingTeam.setUpdateAttributes(input);
+      // The contextual status of an existing team is not taken from the input.
+      existingTeam.setName(input.getName());
+      existingTeam.setDescription(input.getDescription());
       existingTeam.setUpdatedAt(now());
       existingTeam.setTags(
           iterableToSet(tagRepository.findAllByIdInTenant(input.getTagIds(), writeTenant)));
@@ -266,14 +264,7 @@ public class TeamApi extends RestBehavior {
   public void deleteTeam(
       TxCtx ctx, @PathVariable @Schema(description = "ID of the team") String teamId)
       throws ResourceInUseException {
-    Team team = teamService.teamInScope(ctx, teamId);
-    try {
-      teamService.deleteAllDetachingInjects(List.of(team));
-    } catch (InvalidDataAccessApiUsageException | TransientObjectException ex) {
-      throw new ResourceInUseException(
-          "Cannot delete this team because it is still in use. Please remove its dependencies first.",
-          ex);
-    }
+    teamService.deleteTeam(ctx, userService.currentUser(), teamId);
   }
 
   @LogExecutionTime
@@ -327,28 +318,9 @@ public class TeamApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable @Schema(description = "ID of the team") String teamId,
       @Valid @RequestBody UpdateUsersTeamInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
     List<String> nextUserIds =
         input.getUserIds() == null ? Collections.emptyList() : input.getUserIds();
-    Iterable<User> teamUsers = userRepository.findAllById(nextUserIds);
-    // Reserved service/connector accounts are system users, never players: silently drop them so
-    // team membership stays consistent with the player lists that hide them.
-    List<User> nextTeamUsers = ReservedKeyValidator.excludeReservedUsers(teamUsers);
-    List<String> nextTeamUserIds = nextTeamUsers.stream().map(User::getId).toList();
-    List<String> removedUserIds =
-        team.getUsers().stream()
-            .map(User::getId)
-            .filter(existingUserId -> !nextTeamUserIds.contains(existingUserId))
-            .toList();
-
-    teamService.removeUsersFromTeamActivations(teamId, removedUserIds);
-
-    // The deletes above clear the persistence context, so the team loaded before them is stale:
-    // saving it would merge its obsolete exerciseTeamUsers collection (cascade = ALL) and
-    // re-insert the audience rows just deleted. Reload it so the entity matches the database.
-    Team refreshedTeam = removedUserIds.isEmpty() ? team : teamService.teamInScope(ctx, teamId);
-    refreshedTeam.setUsers(nextTeamUsers);
-    return teamService.withResponseCollections(teamRepository.save(refreshedTeam));
+    return teamService.updatePlayers(ctx, teamId, nextUserIds);
   }
 
   // -- OPTION --

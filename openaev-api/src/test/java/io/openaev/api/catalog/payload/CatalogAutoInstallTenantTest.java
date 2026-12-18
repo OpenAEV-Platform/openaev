@@ -45,7 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 @TestInstance(PER_CLASS)
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,CATALOG")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
 @DisplayName("Catalogue auto install off the request thread")
 class CatalogAutoInstallTenantTest extends IntegrationTest {
 

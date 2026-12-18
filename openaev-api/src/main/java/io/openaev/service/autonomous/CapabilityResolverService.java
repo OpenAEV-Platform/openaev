@@ -16,11 +16,12 @@ import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Injector;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.User;
 import io.openaev.database.repository.AgentRepository;
 import io.openaev.database.repository.CatalogConnectorRepository;
-import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.database.specification.CopyRanking;
+import io.openaev.rest.injector_contract.InjectorContractService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -59,7 +60,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class CapabilityResolverService {
 
-  private final InjectorContractRepository injectorContractRepository;
+  private final InjectorContractService injectorContractService;
   private final CatalogConnectorRepository catalogConnectorRepository;
   private final InjectorRepository injectorRepository;
   private final AgentRepository agentRepository;
@@ -114,13 +115,15 @@ public class CapabilityResolverService {
    * Resolves every technique and output type in the query against the installed threat arsenal.
    * Loads the tenant's contracts once and builds in-memory indexes; this is an on-demand advisory
    * call (run creation, capability-gap check), never a per-step hot path, so a single enumeration
-   * is acceptable.
+   * is acceptable. Only the contracts the user may see through {@link
+   * io.openaev.database.specification.InjectorContractSpecification#hasAccessToInjectorContract}
+   * are resolved.
    */
   @Transactional(readOnly = true)
-  public CapabilityReport resolve(CapabilityQueryInput input) {
+  public CapabilityReport resolve(User user, CapabilityQueryInput input) {
 
     Set<Endpoint.PLATFORM_TYPE> platformFilter = parsePlatforms(input.getPlatforms());
-    ContractIndex index = buildIndex(platformFilter);
+    ContractIndex index = buildIndex(user, platformFilter);
 
     List<CapabilityResolution> resolutions = new ArrayList<>();
     for (String technique : nonNull(input.getTechniques())) {
@@ -257,9 +260,9 @@ public class CapabilityResolverService {
    * candidate per contract id for each technique and output type: the best-ranked copy that carries
    * the technique or the output type and runs on a requested platform ({@link CopyRanking}).
    */
-  private ContractIndex buildIndex(Set<Endpoint.PLATFORM_TYPE> platformFilter) {
+  private ContractIndex buildIndex(User user, Set<Endpoint.PLATFORM_TYPE> platformFilter) {
     ContractIndex index = new ContractIndex();
-    List<InjectorContract> ranked = fromIterable(injectorContractRepository.findAll());
+    List<InjectorContract> ranked = new ArrayList<>(injectorContractService.findAllVisibleTo(user));
     ranked.sort(Comparator.comparing(c -> c.getTenant().getId(), CopyRanking.BY_TENANT_ID));
     for (InjectorContract contract : ranked) {
       ResolvedContract resolved = toResolved(contract);

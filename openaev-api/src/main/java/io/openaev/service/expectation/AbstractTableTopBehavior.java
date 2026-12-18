@@ -9,6 +9,7 @@ import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectExpectationResultRepository;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.expectation.ExpectationPropertiesConfig;
+import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.ExpectationUtils;
 import io.openaev.utils.ReferenceResolver;
 import jakarta.annotation.Nullable;
@@ -30,6 +31,8 @@ public abstract class AbstractTableTopBehavior
   @Resource protected ExpectationPropertiesConfig expectationPropertiesConfig;
 
   @Resource private ReferenceResolver referenceResolver;
+
+  @Resource private TenantUserService tenantUserService;
 
   protected final InjectExpectationRepository injectExpectationRepository;
 
@@ -73,16 +76,18 @@ public abstract class AbstractTableTopBehavior
 
     List<TableTopInjectExpectation> templates =
         expandTemplatesForContext(executableInject, expectationTemplate);
+    Set<String> recipientIds = getRecipientIds(executableInject, teams, isChaining);
 
     List<TableTopInjectExpectation> allExpectations = new ArrayList<>();
 
     for (TableTopInjectExpectation template : templates) {
       if (isChaining) {
-        buildExpectationsForChaining(executableInject, template, teams, allExpectations);
+        buildExpectationsForChaining(template, teams, recipientIds, allExpectations);
       } else if (isAtomicTesting) {
-        buildExpectationsForAtomicTesting(template, teams, allExpectations);
+        buildExpectationsForAtomicTesting(template, teams, recipientIds, allExpectations);
       } else {
-        buildExpectationsForExerciseInject(executableInject, template, teams, allExpectations);
+        buildExpectationsForExerciseInject(
+            executableInject, template, teams, recipientIds, allExpectations);
       }
     }
 
@@ -123,42 +128,75 @@ public abstract class AbstractTableTopBehavior
   }
 
   /**
-   * Builds expectations for atomic testing: one team-level and one player-level expectation per
-   * team/user combination.
+   * Returns the ids of the players who receive the inject: only they get a player expectation, so a
+   * team member left out of the recipients is not failed for an inject they never received. A
+   * chained inject without simulation resolves no recipients: every member of its teams who is a
+   * member of the inject's tenant is expected, as for an atomic testing.
+   */
+  private Set<String> getRecipientIds(
+      ExecutableInject executableInject, List<Team> teams, boolean isChaining) {
+    if (executableInject.isChainingExecution() && !isChaining) {
+      List<String> memberIds =
+          teams.stream()
+              .flatMap(team -> team.getUsers().stream())
+              .map(User::getId)
+              .distinct()
+              .toList();
+      String tenantId = executableInject.getInjection().getInject().getTenant().getId();
+      return tenantUserService.findMembers(tenantId, memberIds).stream()
+          .map(User::getId)
+          .collect(Collectors.toSet());
+    }
+    return executableInject.getUsers().stream()
+        .map(context -> context.getUser().getId())
+        .collect(Collectors.toCollection(LinkedHashSet::new));
+  }
+
+  /**
+   * Builds expectations for atomic testing: one player-level expectation per recipient of the team,
+   * and a team-level expectation when the team has a recipient or no member at all. A team whose
+   * members all are left out of the recipients gets none: it would be failed at expiration for an
+   * inject nobody in it received.
    */
   private void buildExpectationsForAtomicTesting(
       TableTopInjectExpectation template,
       List<Team> teams,
+      Set<String> recipientIds,
       List<TableTopInjectExpectation> allExpectations) {
-    teams.forEach(
-        team -> {
-          allExpectations.add(buildExpectationForTarget(template, team, null));
-
-          team.getUsers()
-              .forEach(
-                  user -> {
-                    allExpectations.add(buildExpectationForTarget(template, team, user));
-                  });
-        });
+    for (Team team : teams) {
+      List<TableTopInjectExpectation> playerExpectations =
+          team.getUsers().stream()
+              .filter(user -> recipientIds.contains(user.getId()))
+              .map(user -> buildExpectationForTarget(template, team, user))
+              .toList();
+      if (playerExpectations.isEmpty() && !team.getUsers().isEmpty()) {
+        continue;
+      }
+      allExpectations.add(buildExpectationForTarget(template, team, null));
+      allExpectations.addAll(playerExpectations);
+    }
   }
 
   /**
-   * Builds expectations for exercise injects: player-level expectations for enabled players only,
-   * with team-level expectations only for teams that have at least one enabled player.
+   * Builds expectations for exercise injects: player-level expectations for enabled players who
+   * receive the inject only, with team-level expectations only for teams that have at least one of
+   * them.
    */
   private void buildExpectationsForExerciseInject(
       ExecutableInject executableInject,
       TableTopInjectExpectation template,
       List<Team> teams,
+      Set<String> recipientIds,
       List<TableTopInjectExpectation> allExpectations) {
     String exerciseId = executableInject.getInjection().getExercise().getId();
 
     List<TableTopInjectExpectation> playerExpectations = new ArrayList<>();
 
-    // Create expectations for every enabled player in every team
+    // Create expectations for every enabled player who receives the inject, in every team
     for (Team team : teams) {
       team.getExerciseTeamUsers().stream()
           .filter(etu -> etu.getExercise().getId().equals(exerciseId))
+          .filter(etu -> recipientIds.contains(etu.getUser().getId()))
           .forEach(
               etu ->
                   playerExpectations.add(buildExpectationForTarget(template, team, etu.getUser())));
@@ -201,15 +239,10 @@ public abstract class AbstractTableTopBehavior
    * team expectation to derive, so it is its own leaf (see {@link #getLeaves}).
    */
   private void buildExpectationsForChaining(
-      ExecutableInject executableInject,
       TableTopInjectExpectation template,
       List<Team> teams,
+      Set<String> recipientIds,
       List<TableTopInjectExpectation> allExpectations) {
-    Set<String> recipientIds =
-        executableInject.getUsers().stream()
-            .map(context -> context.getUser().getId())
-            .collect(Collectors.toCollection(LinkedHashSet::new));
-
     Set<String> coveredByTeamIds = new HashSet<>();
     for (Team team : teams) {
       List<TableTopInjectExpectation> playerExpectations =

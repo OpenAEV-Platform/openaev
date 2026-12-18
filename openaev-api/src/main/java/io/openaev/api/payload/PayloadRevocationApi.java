@@ -3,13 +3,11 @@ package io.openaev.api.payload;
 import static io.openaev.rest.payload.PayloadApi.TENANT_PAYLOAD_URI;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.payload.dto.PayloadRevocationInput;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.payload.PayloadRevocationService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -25,7 +23,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class PayloadRevocationApi {
 

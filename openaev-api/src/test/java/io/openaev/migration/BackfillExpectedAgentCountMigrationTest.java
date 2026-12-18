@@ -12,9 +12,10 @@ import static org.mockito.Mockito.verify;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.ExecutionStatus;
+import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.utils.InjectStatusUtils;
-import io.openaev.utils.InjectStatusUtils.CompleteTrace;
+import io.openaev.utils.InjectStatusUtils.TargetTrace;
 import io.openaev.utils.migration.WalLagPacer;
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -355,12 +356,14 @@ class BackfillExpectedAgentCountMigrationTest extends IntegrationTest {
 
   /** The status a reader who sees {@code visible} gets, with the backfilled count. */
   private ExecutionStatus readerSees(
-      ExecutionStatus stored, String status, List<CompleteTrace> visible) throws SQLException {
+      ExecutionStatus stored, String status, List<TargetTrace> visible) throws SQLException {
     return InjectStatusUtils.visibleStatus(stored, expectedAgentCount(status), visible);
   }
 
-  private static List<CompleteTrace> completeOf(String agent, String traceStatus) {
-    return List.of(new CompleteTrace(ExecutionTraceStatus.valueOf(traceStatus), agent));
+  private static List<TargetTrace> completeOf(String agent, String traceStatus) {
+    return List.of(
+        new TargetTrace(
+            ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.valueOf(traceStatus), agent));
   }
 
   private void seedTrace(String status, String agent, String action, String traceStatus)

@@ -80,11 +80,13 @@ public class ResultUtils {
                   .filter(r -> r.getSourceId().equals(securityPlatform.getId()))
                   .toList());
 
-          exp.setScore(
+          Double platformScore =
               exp.getResults().stream()
                   .max(Comparator.comparing(InjectExpectationResult::getScore))
                   .map(InjectExpectationResult::getScore)
-                  .orElse(null));
+                  .orElse(null);
+          exp.setScore(platformScore);
+          exp.setVisibleScore(platformScore);
         });
 
     return injectExpectationMapper.extractExpectationResultByTypes(injectIds, expectations);
@@ -98,10 +100,12 @@ public class ResultUtils {
    * in grouped results suitable for MITRE ATT&CK matrix visualization.
    *
    * @param injects the list of injects to process (must not be null)
+   * @param visibleStatusByInjectId the status each inject shows the reader, by inject id
    * @return a list of expectation results grouped by attack pattern
    */
   public List<InjectExpectationResultsByAttackPattern> computeInjectExpectationResults(
-      @NotNull final List<Inject> injects) {
+      @NotNull final List<Inject> injects,
+      @NotNull final Map<String, ExecutionStatus> visibleStatusByInjectId) {
 
     Map<AttackPattern, List<Inject>> groupedByAttackPattern =
         injects.stream()
@@ -123,7 +127,7 @@ public class ResultUtils {
         .map(
             entry ->
                 injectExpectationMapper.toInjectExpectationResultsByAttackPattern(
-                    entry.getKey(), entry.getValue()))
+                    entry.getKey(), entry.getValue(), visibleStatusByInjectId))
         .toList();
   }
 }

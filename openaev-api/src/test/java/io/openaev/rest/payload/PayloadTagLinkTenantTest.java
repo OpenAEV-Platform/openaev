@@ -2,6 +2,7 @@ package io.openaev.rest.payload;
 
 import static io.openaev.rest.payload.PayloadApi.PAYLOAD_URI;
 import static io.openaev.rest.payload.PayloadApi.TENANT_PAYLOAD_URI;
+import static io.openaev.rest.payload.PayloadSaveResponse.savedPayloadId;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.TagLinkJdbc.column;
 import static io.openaev.utils.TagLinkJdbc.saveTag;
@@ -92,16 +93,18 @@ class PayloadTagLinkTenantTest extends IntegrationTest {
       armRequest(payload);
 
       // -- Act --
-      mvc.perform(
-              put(PAYLOAD_URI + "/" + payload)
-                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(updateBody(List.of(tagInOther, tagInDefault))))
-                  .with(csrf()))
-          .andExpect(status().isOk());
+      String saved =
+          savedPayloadId(
+              mvc.perform(
+                      put(PAYLOAD_URI + "/" + payload)
+                          .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
+                          .contentType(MediaType.APPLICATION_JSON)
+                          .content(asJsonString(updateBody(List.of(tagInOther, tagInDefault))))
+                          .with(csrf()))
+                  .andExpect(status().isOk()));
 
       // -- Assert --
-      assertThat(column(entityManager, CONTRACT_TAGS, payload))
+      assertThat(column(entityManager, CONTRACT_TAGS, saved))
           .as("tags linked to the payload: kept %s, dropped %s", tagInDefault, tagInOther)
           .containsExactly(tagInDefault);
     }
@@ -121,15 +124,17 @@ class PayloadTagLinkTenantTest extends IntegrationTest {
       armRequest(payload);
 
       // -- Act --
-      mvc.perform(
-              put(TENANT_PAYLOAD_URI + "/" + payload, Tenant.DEFAULT_TENANT_UUID)
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(updateBody(List.of(tagInDefault))))
-                  .with(csrf()))
-          .andExpect(status().isOk());
+      String saved =
+          savedPayloadId(
+              mvc.perform(
+                      put(TENANT_PAYLOAD_URI + "/" + payload, Tenant.DEFAULT_TENANT_UUID)
+                          .contentType(MediaType.APPLICATION_JSON)
+                          .content(asJsonString(updateBody(List.of(tagInDefault))))
+                          .with(csrf()))
+                  .andExpect(status().isOk()));
 
       // -- Assert --
-      assertThat(column(entityManager, CONTRACT_TAGS, payload)).containsExactly(tagInDefault);
+      assertThat(column(entityManager, CONTRACT_TAGS, saved)).containsExactly(tagInDefault);
     }
   }
 
