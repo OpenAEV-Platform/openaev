@@ -33,6 +33,85 @@ const setScrollSize = (grid: HTMLElement, width: number, height: number) => {
   });
 };
 
+const LIST_EXPORT_PREFIX = 'data-export-virtual-list-';
+
+const trackScrollTop = (scroller: HTMLElement, value: number) => {
+  let current = value;
+  const writes: number[] = [];
+  Object.defineProperty(scroller, 'scrollTop', {
+    configurable: true,
+    get: () => current,
+    set: (next: number) => {
+      writes.push(Number(next));
+      current = Number(next);
+    },
+  });
+  return writes;
+};
+
+const mountVirtualList = (scrollTop: number, starts: number[], id: string) => {
+  const scroller = document.createElement('div');
+  scroller.style.overflow = 'auto';
+  const scrollerWrites = trackScrollTop(scroller, scrollTop);
+  const list = document.createElement('div');
+  list.id = id;
+  list.setAttribute('role', 'list');
+  list.style.position = 'relative';
+  const listWrites = trackScrollTop(list, 0);
+  const rows = starts.map((start) => {
+    const row = document.createElement('div');
+    row.setAttribute('role', 'listitem');
+    row.style.position = 'absolute';
+    row.style.top = '0px';
+    row.style.transform = `translateY(${start}px)`;
+    row.textContent = `row-${start}`;
+    list.append(row);
+    return row;
+  });
+  scroller.append(list);
+  return {
+    scroller,
+    list,
+    rows,
+    scrollerWrites,
+    listWrites,
+  };
+};
+
+const exportMarker = (element: Element) => (
+  element.getAttributeNames().find(name => name.startsWith(LIST_EXPORT_PREFIX)) ?? null
+);
+
+// html-to-image inlines computed top without !important and serializes the clone under svg > foreignObject.
+const standaloneListExport = (source: HTMLElement) => {
+  const svgNs = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNs, 'svg');
+  const foreignObject = document.createElementNS(svgNs, 'foreignObject');
+  const clone = source.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll<HTMLElement>('[role="list"]').forEach((list) => {
+    if (list.style.position === 'relative') list.style.setProperty('top', '0px');
+  });
+  foreignObject.append(clone);
+  svg.append(foreignObject);
+  const parsed = new DOMParser().parseFromString(new XMLSerializer().serializeToString(svg), 'image/svg+xml');
+  const top = (id: string) => {
+    const list = parsed.getElementById(id);
+    return list ? getComputedStyle(list).top : null;
+  };
+  const row = parsed.getElementById('list-a')?.querySelector('[role="listitem"]');
+  return {
+    a: top('list-a'),
+    b: top('list-b'),
+    zero: top('list-zero'),
+    plain: top('plain-list'),
+    menu: top('menu-list'),
+    inlineTop: parsed.getElementById('list-a') instanceof HTMLElement
+      ? (parsed.getElementById('list-a') as HTMLElement).style.top
+      : '',
+    rowTransform: row instanceof HTMLElement ? row.style.transform : '',
+  };
+};
+
 describe('dashboard export', () => {
   let grid: HTMLDivElement;
   beforeEach(() => {
@@ -389,5 +468,200 @@ describe('dashboard export', () => {
     expect(width * options.pixelRatio!).toBeLessThanOrEqual(MAX_EXPORT_SIDE);
     expect(height * options.pixelRatio!).toBeLessThanOrEqual(MAX_EXPORT_SIDE);
     expect((width * options.pixelRatio!) * (height * options.pixelRatio!)).toBeLessThanOrEqual(MAX_EXPORT_PIXELS);
+  });
+
+  it.each(['png', 'pdf'] as const)('offsets two scrolled virtual lists in the $format export and leaves live rows in place', async (format) => {
+    // Arrange: two scrolled virtual lists, one at the top, a relative list that is not virtual, and a menu.
+    const originalAppendChild = Node.prototype.appendChild;
+    const first = mountVirtualList(180, [130, 180, 230], 'list-a');
+    const second = mountVirtualList(40, [40, 90], 'list-b');
+    const zero = mountVirtualList(0, [0, 50], 'list-zero');
+    const plainScroller = document.createElement('div');
+    plainScroller.style.overflow = 'auto';
+    const plainWrites = trackScrollTop(plainScroller, 90);
+    const plain = document.createElement('div');
+    plain.id = 'plain-list';
+    plain.setAttribute('role', 'list');
+    plain.style.position = 'relative';
+    const plainItem = document.createElement('div');
+    plainItem.setAttribute('role', 'listitem');
+    plainItem.textContent = 'Static row';
+    plain.append(plainItem);
+    plainScroller.append(plain);
+    const menuScroller = document.createElement('div');
+    menuScroller.style.overflow = 'auto';
+    const menuWrites = trackScrollTop(menuScroller, 200);
+    const menu = document.createElement('div');
+    menu.id = 'menu-list';
+    menu.setAttribute('role', 'list');
+    const menuItem = document.createElement('div');
+    menuItem.setAttribute('role', 'listitem');
+    menuItem.textContent = 'Not virtual';
+    menu.append(menuItem);
+    menuScroller.append(menu);
+    grid.append(first.scroller, second.scroller, zero.scroller, plainScroller, menuScroller);
+    document.body.append(grid);
+    const lists = [first, second, zero];
+    const liveCss = lists.map(entry => ({
+      list: entry.list.style.cssText,
+      rows: entry.rows.map(row => row.style.cssText),
+    }));
+    const liveTops = lists.map(entry => ({
+      list: getComputedStyle(entry.list).top,
+      rows: entry.rows.map(row => getComputedStyle(row).top),
+    }));
+
+    try {
+      vi.mocked(toBlob).mockImplementationOnce(async (node, options) => {
+        expect(node).toBe(grid);
+        const marked = Array.from(grid.querySelectorAll<HTMLElement>('*')).filter(el => exportMarker(el));
+        expect(marked).toEqual([first.list, second.list]);
+        const firstMarker = exportMarker(first.list);
+        const secondMarker = exportMarker(second.list);
+        expect(firstMarker).toBeTruthy();
+        expect(secondMarker).toBeTruthy();
+        expect(firstMarker).not.toBe(secondMarker);
+        const style = grid.querySelector('style');
+        expect(style?.parentElement).toBe(grid);
+        expect(style?.textContent).toBe([
+          `:root > foreignObject [${firstMarker}] { top: -180px !important; }`,
+          `:root > foreignObject [${secondMarker}] { top: -40px !important; }`,
+        ].join('\n'));
+        expect(options?.filter?.(style as HTMLElement)).toBe(true);
+        // A static list has no computed top. The scrolled menu must not receive its scroll offset.
+        expect(standaloneListExport(grid)).toEqual({
+          a: '-180px',
+          b: '-40px',
+          zero: '0px',
+          plain: '0px',
+          menu: '',
+          inlineTop: '0px',
+          rowTransform: 'translateY(130px)',
+        });
+        lists.forEach((entry, index) => {
+          expect(entry.list.style.cssText).toBe(liveCss[index].list);
+          expect(entry.rows.map(row => row.style.cssText)).toEqual(liveCss[index].rows);
+          expect(getComputedStyle(entry.list).top).toBe(liveTops[index].list);
+          expect(entry.rows.map(row => getComputedStyle(row).top)).toEqual(liveTops[index].rows);
+          expect(entry.scrollerWrites).toEqual([]);
+          expect(entry.listWrites).toEqual([]);
+        });
+        expect(plainWrites).toEqual([]);
+        expect(menuWrites).toEqual([]);
+        expect(plain.style.top).toBe('');
+        expect(menu.style.top).toBe('');
+        expect(Node.prototype.appendChild).toBe(originalAppendChild);
+        return png;
+      });
+
+      // Act
+      await capture(grid, format);
+
+      // Assert
+      expect(Array.from(grid.querySelectorAll<HTMLElement>('*')).filter(el => exportMarker(el))).toEqual([]);
+      expect(grid.querySelector('style')).toBeNull();
+      lists.forEach((entry, index) => {
+        expect(entry.list.style.cssText).toBe(liveCss[index].list);
+        expect(entry.rows.map(row => row.style.cssText)).toEqual(liveCss[index].rows);
+        expect(getComputedStyle(entry.list).top).toBe(liveTops[index].list);
+        expect(entry.rows.map(row => getComputedStyle(row).top)).toEqual(liveTops[index].rows);
+        expect(entry.scroller.scrollTop).toBe([180, 40, 0][index]);
+        expect(entry.scrollerWrites).toEqual([]);
+        expect(entry.listWrites).toEqual([]);
+      });
+      expect(plainWrites).toEqual([]);
+      expect(menuWrites).toEqual([]);
+      expect(plainScroller.scrollTop).toBe(90);
+      expect(menuScroller.scrollTop).toBe(200);
+      expect(Node.prototype.appendChild).toBe(originalAppendChild);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(grid.hasAttribute('xmlns:data')).toBe(false);
+      expect(download).toHaveBeenCalledWith(
+        expect.any(Blob),
+        `Ops_East_West.${format}`,
+        format === 'pdf' ? 'application/pdf' : 'image/png',
+      );
+    } finally {
+      grid.remove();
+    }
+  });
+
+  it('clears virtual list export markers and style when capture fails', async () => {
+    // Arrange
+    const originalAppendChild = Node.prototype.appendChild;
+    const first = mountVirtualList(180, [180, 230], 'list-a');
+    const second = mountVirtualList(40, [40], 'list-b');
+    const zero = mountVirtualList(0, [0], 'list-zero');
+    first.list.setAttribute('data-export-virtual-list-0', 'kept');
+    zero.list.setAttribute('data-export-virtual-list-9', 'other');
+    const kept = document.createElement('style');
+    kept.textContent = '.kept { color: red; }';
+    grid.append(kept, first.scroller, second.scroller, zero.scroller);
+    document.body.append(grid);
+    const lists = [first, second, zero];
+    const liveCss = lists.map(entry => ({
+      list: entry.list.style.cssText,
+      rows: entry.rows.map(row => row.style.cssText),
+    }));
+    const liveTops = lists.map(entry => getComputedStyle(entry.list).top);
+    const liveRowTops = lists.map(entry => entry.rows.map(row => getComputedStyle(row).top));
+    let sawExportStyle = false;
+
+    try {
+      vi.mocked(toBlob).mockImplementationOnce(async () => {
+        expect(first.list.getAttribute('data-export-virtual-list-0')).toBe('');
+        expect(exportMarker(second.list)).toBe('data-export-virtual-list-1');
+        expect(zero.list.getAttribute('data-export-virtual-list-9')).toBe('other');
+        expect(zero.list.hasAttribute('data-export-virtual-list-0')).toBe(false);
+        expect(zero.list.hasAttribute('data-export-virtual-list-1')).toBe(false);
+        expect(first.rows.every(row => exportMarker(row) === null)).toBe(true);
+        expect(exportMarker(first.scroller)).toBeNull();
+        const styles = Array.from(grid.querySelectorAll('style'));
+        const exported = styles.find(style => style.textContent?.includes(':root > foreignObject'));
+        sawExportStyle = exported != null;
+        expect(exported?.textContent).toBe([
+          ':root > foreignObject [data-export-virtual-list-0] { top: -180px !important; }',
+          ':root > foreignObject [data-export-virtual-list-1] { top: -40px !important; }',
+        ].join('\n'));
+        expect(styles).toContain(kept);
+        lists.forEach((entry, index) => {
+          expect(entry.list.style.cssText).toBe(liveCss[index].list);
+          expect(entry.rows.map(row => row.style.cssText)).toEqual(liveCss[index].rows);
+          expect(getComputedStyle(entry.list).top).toBe(liveTops[index]);
+          expect(entry.rows.map(row => getComputedStyle(row).top)).toEqual(liveRowTops[index]);
+          expect(entry.scrollerWrites).toEqual([]);
+          expect(entry.listWrites).toEqual([]);
+        });
+        expect(Node.prototype.appendChild).toBe(originalAppendChild);
+        throw new Error('failed');
+      });
+
+      // Act
+      await expect(capture(grid, 'png')).rejects.toThrow('failed');
+
+      // Assert
+      expect(sawExportStyle).toBe(true);
+      expect(first.list.getAttribute('data-export-virtual-list-0')).toBe('kept');
+      expect(exportMarker(second.list)).toBeNull();
+      expect(second.list.getAttributeNames().some(name => name.startsWith(LIST_EXPORT_PREFIX))).toBe(false);
+      expect(zero.list.getAttribute('data-export-virtual-list-9')).toBe('other');
+      expect(zero.list.hasAttribute('data-export-virtual-list-0')).toBe(false);
+      expect(Array.from(grid.querySelectorAll('style'))).toEqual([kept]);
+      lists.forEach((entry, index) => {
+        expect(entry.list.style.cssText).toBe(liveCss[index].list);
+        expect(entry.rows.map(row => row.style.cssText)).toEqual(liveCss[index].rows);
+        expect(getComputedStyle(entry.list).top).toBe(liveTops[index]);
+        expect(entry.rows.map(row => getComputedStyle(row).top)).toEqual(liveRowTops[index]);
+        expect(entry.scroller.scrollTop).toBe([180, 40, 0][index]);
+        expect(entry.scrollerWrites).toEqual([]);
+        expect(entry.listWrites).toEqual([]);
+      });
+      expect(Node.prototype.appendChild).toBe(originalAppendChild);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(grid.hasAttribute('xmlns:data')).toBe(false);
+      expect(download).not.toHaveBeenCalled();
+    } finally {
+      grid.remove();
+    }
   });
 });

@@ -85,6 +85,68 @@ const includeInExport = (node: HTMLElement) => {
     && node.parentElement?.firstElementChild?.matches('.MuiTypography-h4'));
 };
 
+// html-to-image keeps each virtual row's translateY and drops the scroller's scrollTop, so a
+// scrolled list exports blank. The style tag sits inside the grid and is cloned into the
+// standalone SVG, where :root is that svg and foreignObject is its direct child. The selector
+// matches nothing in the live document. top !important overrides the computed top copied onto
+// the position:relative list and shifts the mounted rows back into view.
+const VIRTUAL_LIST_EXPORT_PREFIX = 'data-export-virtual-list-';
+
+const isVirtualRow = (child: Element) => (
+  child instanceof HTMLElement
+  && child.getAttribute('role') === 'listitem'
+  && child.style.transform.includes('translateY(')
+);
+
+type ScrolledVirtualList = {
+  list: HTMLElement;
+  offset: number;
+};
+
+const scrolledVirtualLists = (grid: HTMLElement) => {
+  const found: ScrolledVirtualList[] = [];
+  for (const list of grid.querySelectorAll<HTMLElement>('[role="list"]')) {
+    if (!(list instanceof HTMLElement) || list.style.position !== 'relative') continue;
+    if (!Array.from(list.children).some(isVirtualRow)) continue;
+    const scroller = list.parentElement;
+    if (!(scroller instanceof HTMLElement)) continue;
+    const offset = scroller.scrollTop;
+    if (!Number.isFinite(offset) || offset <= 0) continue;
+    found.push({
+      list,
+      offset,
+    });
+  }
+  return found;
+};
+
+const installVirtualListExportOffset = (grid: HTMLElement) => {
+  const scrolled = scrolledVirtualLists(grid);
+  if (scrolled.length === 0) return () => {};
+  const rules: string[] = [];
+  const markers = scrolled.map((entry, index) => {
+    const name = `${VIRTUAL_LIST_EXPORT_PREFIX}${index}`;
+    const previous = entry.list.getAttribute(name);
+    entry.list.setAttribute(name, '');
+    rules.push(`:root > foreignObject [${name}] { top: -${entry.offset}px !important; }`);
+    return {
+      list: entry.list,
+      name,
+      previous,
+    };
+  });
+  const style = document.createElement('style');
+  style.textContent = rules.join('\n');
+  grid.append(style);
+  return () => {
+    style.remove();
+    markers.forEach((marker) => {
+      if (marker.previous === null) marker.list.removeAttribute(marker.name);
+      else marker.list.setAttribute(marker.name, marker.previous);
+    });
+  };
+};
+
 const captureGrid = async (grid: HTMLElement, backgroundColor: string, signal: AbortSignal) => {
   signal.throwIfAborted();
   // ApexCharts legends use data: attributes that need a bound XML prefix.
@@ -92,6 +154,7 @@ const captureGrid = async (grid: HTMLElement, backgroundColor: string, signal: A
   if (addNamespace) grid.setAttribute('xmlns:data', 'ApexChartsNS');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
+  let clearListExport: (() => void) | undefined;
   try {
     const png = await new Promise<Blob | null>((resolve, reject) => {
       onAbort = () => {
@@ -103,6 +166,7 @@ const captureGrid = async (grid: HTMLElement, backgroundColor: string, signal: A
       }, CAPTURE_TIMEOUT_MS);
       const width = grid.scrollWidth;
       const height = grid.scrollHeight;
+      clearListExport = installVirtualListExportOffset(grid);
       Promise.resolve(toBlob(grid, {
         backgroundColor,
         width,
@@ -114,6 +178,7 @@ const captureGrid = async (grid: HTMLElement, backgroundColor: string, signal: A
     if (!png) throw new Error('Empty dashboard capture');
     return png;
   } finally {
+    clearListExport?.();
     clearTimeout(timer);
     if (onAbort) signal.removeEventListener('abort', onAbort);
     if (addNamespace) grid.removeAttribute('xmlns:data');
