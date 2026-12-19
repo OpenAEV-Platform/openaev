@@ -1,7 +1,6 @@
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent } from 'react';
 
-import { type CommunicationHelper } from '../../../../../actions/communications/communication-helper';
 import { fetchExerciseInjects } from '../../../../../actions/Inject';
 import { type InjectHelper } from '../../../../../actions/injects/inject-helper';
 import Chart from '../../../../../components/Chart';
@@ -13,7 +12,6 @@ import { useAppDispatch } from '../../../../../utils/hooks';
 import useDataLoader from '../../../../../utils/hooks/useDataLoader';
 import { descendBy } from '../../../../../utils/Sorting';
 import SamplePreview from '../../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
-import { computeInjectsCommunicationsNumber } from './mailsDistributionUtils';
 import { sampleMailsByInject } from './mailsSampleData';
 
 interface Props { exerciseId: Exercise['exercise_id'] }
@@ -25,23 +23,17 @@ const MailDistributionByInject: FunctionComponent<Props> = ({ exerciseId }) => {
   const theme = useTheme();
 
   // Fetching data
-  const { injects, communications } = useHelper((helper: CommunicationHelper & InjectHelper) => ({
-    injects: helper.getExerciseInjects(exerciseId),
-    // Loaded by the sibling charts of the Mails view, not fetched again here
-    communications: helper.getExerciseCommunications(exerciseId),
-  }));
+  const { injects } = useHelper((helper: InjectHelper) => ({ injects: helper.getExerciseInjects(exerciseId) }));
   useDataLoader(() => {
     dispatch(fetchExerciseInjects(exerciseId));
   });
 
-  // Count from the simulation mails, not `inject_communications_number` (#10056)
-  const communicationsNumberByInject = computeInjectsCommunicationsNumber(communications || []);
   const injectsMailsBars: {
     x: string;
     y: number;
   }[] = (injects || []).map((i: Inject) => ({
     x: i.inject_title,
-    y: communicationsNumberByInject[i.inject_id] ?? 0,
+    y: i.inject_communications_number ?? 0,
   })).toSorted(descendBy('y')).slice(0, 10);
   const totalMailsByInjectData = [
     {
