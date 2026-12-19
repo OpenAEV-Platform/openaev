@@ -118,7 +118,8 @@ public class CatalogConnectorIngestionService {
     String containerType = contract.path("container_type").asText(null);
     if (containerType != null && !containerType.isBlank()) {
       try {
-        connector.setContainerType(ConnectorType.valueOf(containerType.trim().toUpperCase()));
+        connector.setContainerType(
+            ConnectorType.valueOf(containerType.trim().toUpperCase(Locale.ROOT)));
       } catch (IllegalArgumentException e) {
         log.warn("Unknown container_type '{}', ignoring it", containerType);
       }
@@ -164,7 +165,8 @@ public class CatalogConnectorIngestionService {
         // - schemaConf == null means the schema no longer defines this key
         // - Protected system keys must NEVER be deleted
         boolean keyRemovedFromSchema =
-            schemaConf == null && !PROTECTED_KEYS.contains(instConf.getKey().toUpperCase());
+            schemaConf == null
+                && !PROTECTED_KEYS.contains(instConf.getKey().toUpperCase(Locale.ROOT));
 
         // Configuration changed to "PASSWORD" format but the stored value is not encrypted:
         // - schemaConf exists
@@ -234,7 +236,7 @@ public class CatalogConnectorIngestionService {
         try {
           conf.setConnectorConfigurationType(
               CatalogConnectorConfiguration.CONNECTOR_CONFIGURATION_TYPE.valueOf(
-                  connectorConfigurationType.trim().toUpperCase()));
+                  connectorConfigurationType.trim().toUpperCase(Locale.ROOT)));
         } catch (IllegalArgumentException e) {
           log.warn(
               "Unknown type '{}' for property '{}', ignoring it", connectorConfigurationType, key);
@@ -249,7 +251,7 @@ public class CatalogConnectorIngestionService {
         try {
           conf.setConnectorConfigurationFormat(
               CatalogConnectorConfiguration.CONNECTOR_CONFIGURATION_FORMAT.valueOf(
-                  connectorConfigurationFormat.trim().toUpperCase()));
+                  connectorConfigurationFormat.trim().toUpperCase(Locale.ROOT)));
         } catch (IllegalArgumentException e) {
           log.warn(
               "Unknown format '{}' for property '{}', ignoring it",
