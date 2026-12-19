@@ -41,12 +41,8 @@ Follow `Group.java` (tenant-scoped) or `Tenant.java` (platform-level):
 - No business logic: state and mapping only (see `backend.instructions.md` → Entities)
 - Follow conventions from `database.instructions.md`
 
-**If dual-scope** (Settings, User, Role, Group pattern):
-- Implement `DualScopeBase` interface
-- Use `ModelBaseListener` only
-- Do **NOT** add `@Filter("tenantFilter")`
-- `tenant_id` must be **nullable**: `@JoinColumn(name = "tenant_id", nullable = true)`
-- `@JsonIgnore` on the tenant relation
+**If dual-scope** (Settings, User, Role, Group pattern): implement `DualScopeBase` and follow the
+Dual-Scope Pattern of [multi-tenancy.instructions.md](../../../.github/instructions/multi-tenancy.instructions.md).
 
 ### Step 2 — Create the Repository
 

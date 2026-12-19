@@ -20,5 +20,4 @@ paths:
 <!-- `paths` = the single-file entries of `applyTo` in .github/instructions/findings-refactoring.instructions.md
      (its folders are covered by a CLAUDE.md in each folder). Keep both lists in sync. -->
 
-This file belongs to the Finding model under refactoring (epic #7848). Before changing it, read
-`.github/instructions/findings-refactoring.instructions.md` and follow it.
+@../../.github/instructions/findings-refactoring.instructions.md

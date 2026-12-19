@@ -13,7 +13,7 @@ description: "Database conventions: schema naming, Flyway migrations, PostgreSQL
 - FK to tenant: `tenant_id VARCHAR(255)` — `NOT NULL` for tenant-only entities, **`NULLABLE`** for dual-scope entities (Settings, User, Role, Group) + `ON DELETE CASCADE`
 - Always add index on `tenant_id` for tenant-scoped and dual-scope tables
 - Join tables: `{table1}_{table2}` with composite PK + FKs `ON DELETE CASCADE`
-- **Every FK column must have a supporting index** (for composite FKs, index the same column set). PostgreSQL does not index FK columns automatically, and `ON DELETE CASCADE`/`SET NULL` checks run **once per deleted parent row** — an unindexed FK turns each parent delete into a full sequential scan of the child table (cause of the boot crash-loop in #6780)
+- **Every FK column must have a supporting index** (for composite FKs, index the same column set). PostgreSQL does not index FK columns automatically, and `ON DELETE CASCADE`/`SET NULL` checks run **once per deleted parent row** — an unindexed FK turns each parent delete into a full sequential scan of the child table
 
 ## Business Keys & Unique Constraints
 
@@ -28,7 +28,7 @@ description: "Database conventions: schema naming, Flyway migrations, PostgreSQL
 
 ## Flyway Migrations
 
-- Java-based, in `io.openaev.migration`; name: see [migration.instructions.md › Naming Convention](migration.instructions.md#naming-convention)
+- Java-based, in `io.openaev.migration`; name: see migration.instructions.md › Naming Convention
 - Extends `BaseJavaMigration`, annotated `@Component`
 - Use `context.getConnection().createStatement()` for raw SQL
 - Batch a data change over 1000 rows: `statement.addBatch(...)` then `statement.executeBatch()`. On a large table, follow ADR-023 (`migration.instructions.md` rule 5), not a plain primary-key-order batch loop
@@ -37,16 +37,15 @@ description: "Database conventions: schema naming, Flyway migrations, PostgreSQL
 
 ## Multi-tenancy
 
-- No Hibernate `@Filter` on any entity (`TenantFilterRemovedArchTest`): read isolation is the statement inspector, for every tenant table except the self-isolated ones of `TenantTables`
-- A tenant-scoped row names its tenant explicitly on every insert. A persist that names none fails on `tenant_id NOT NULL`; a native `INSERT` lists `tenant_id`, because several legacy tenant columns carry a database default of the default tenant and an `INSERT` that omits the column lands there
-- A native query on a gated table is rewritten by the inspector. A query on a self-isolated table (`TenantTables.SELF_ISOLATED_TABLES`) has no ambient isolation: add `WHERE tenant_id = :tenantId`
+- A tenant-scoped row names its tenant on every insert. A native `INSERT` lists `tenant_id`: several legacy tenant columns default to the default tenant, and an `INSERT` that omits the column lands there
+- Dual-scope tables (Settings, User, Role, Group): one table, `tenant_id` `NULL` = platform, non-null = tenant
 
-### Dual-Scope Entities (Settings, User, Role, Group)
-
-- Implement `DualScopeBase` — single table with **nullable `tenant_id`**: `NULL` = platform, non-null = tenant-scoped
-- Repository keeps generic JPA methods (`findByKey()`, `findAll()`, etc.)
-- Repository adds platform-scoped methods: `findByKeyAndTenantIsNull()`, `findAllByTenantIsNull()`
-- Repository adds tenant-scoped methods: `findByKeyAndTenantId()`, `findAllByTenantId()`
+```sql
+-- Wrong
+INSERT INTO tags (tag_id, tag_name) VALUES (?, ?);
+-- Right
+INSERT INTO tags (tag_id, tag_name, tenant_id) VALUES (?, ?, ?);
+```
 
 ## Audit Timestamps
 

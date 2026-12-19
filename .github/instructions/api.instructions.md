@@ -7,10 +7,9 @@ description: "API layer conventions: controller structure, DTOs, pagination, err
 
 ## DTO Rules
 
-- **Never expose JPA entities in API responses** — always use Output DTOs
 - Separate `CreateInput` / `UpdateInput` from `Output` when fields differ
 - Use `@Valid` on all `@RequestBody` parameters
-- Use `@JsonIgnore` on any field that should not be serialized (`tenant_id`, internal relations)
+- Use `@JsonIgnore` on any field that should not be serialized (internal relations)
 - **Outputs start minimal**: only the fields a screen or client reads today; add fields with the screen
   that needs them
 - **One output per kind**: no shared output whose fields stay empty for some kinds
@@ -31,6 +30,14 @@ description: "API layer conventions: controller structure, DTOs, pagination, err
 ## Pagination
 
 - Search endpoints return `Page<T>`, never `List<T>`
+
+```java
+// Wrong
+@PostMapping("/search") public List<TagOutput> search(...)
+// Right
+@PostMapping("/search") public Page<TagOutput> search(@RequestBody @Valid SearchPaginationInput input)
+```
+
 - Accept `SearchPaginationInput` — Spring resolves page, size, sorts, filters
 - List endpoints (`GET /api/{entities}`) may return `List<T>` for small reference data only
 - Options endpoints return `List<FilterUtilsJpa.Option>` for autocomplete dropdowns
@@ -48,11 +55,4 @@ description: "API layer conventions: controller structure, DTOs, pagination, err
 - Swagger (the OpenAPI annotations) is the API reference: never document a new endpoint by hand in
   `docs/rest-api.md`; describe it with `@Operation`, `@ApiResponse` and `@Schema`
 
-## Anti-Patterns
-
-- ❌ Business logic in controllers — controllers only validate input, call service, map output
-- ❌ Catching exceptions in controllers — let `@ControllerAdvice` handle them
-- ❌ Injecting `Repository` in controllers — always go through `Service`
-- ❌ Returning JPA entities directly from endpoints — always map to Output DTOs
-- ❌ Missing `@AccessControl` on any endpoint — every endpoint must be protected
-
+Layering (no logic, repository or try/catch in controllers, no entity returned) lives in backend.instructions.md.

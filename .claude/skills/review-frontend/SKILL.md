@@ -1,9 +1,8 @@
 ---
 name: review-frontend
 description: >-
-  Frontend review checklist for OpenAEV React/TypeScript code: component patterns, Filigran
-  Design System adoption, forms, MUI usage, permissions, i18n, state management, dead code.
-  Use when reviewing PRs or auditing frontend features.
+  Frontend review procedure for OpenAEV React/TypeScript code: components, Filigran Design
+  System, forms, permissions, i18n, state, dead code. Use when reviewing or modifying openaev-front/**.
 ---
 
 # Frontend Review

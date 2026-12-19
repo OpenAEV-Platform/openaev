@@ -36,14 +36,14 @@ Steps whose order or severity matters (rules in `multi-tenancy.instructions.md`)
   like and what severity a gap gets. Do not apply the explicit `WHERE tenant_id` checklist to a gated
   table, or the `TxCtx` checklist to a self-isolated one: each produces false positives on the other's
   table.
-- **Step 5 (background contexts)**: [Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope). Flag as 🔴 CRITICAL a background unit
+- **Step 5 (background contexts)**: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md). Flag as 🔴 CRITICAL a background unit
   that reads tenant rows with no transaction scope or writes a row that names no tenant, and as 🟠 HIGH
   a write of a row with no tenant column under a scope of several tenants (its events carry the default
-  tenant). A cross-tenant read through
-  `session.disableFilter("tenantFilter")` → ask for the primitive with an explicit scope.
-- **Step 3 (native queries)**: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 2 and 8 — look at what the join is *keyed on*; an unwaived join on a
+  tenant). A cross-tenant read with no explicit
+  scope → ask for the primitive with an explicit scope.
+- **Step 3 (native queries)**: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) — look at what the join is *keyed on*; an unwaived join on a
   shared tenant key → 🟠 HIGH.
-- **Step 3b (ids named in a request body)**: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 10 — read for the calls the guard does not see; each → 🟠 HIGH.
+- **Step 3b (ids named in a request body)**: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) — read for the calls the guard does not see; each → 🟠 HIGH.
 
 ## Model Policy
 
@@ -65,21 +65,21 @@ When the Test Specialist writes isolation tests, flag this agent to verify the p
 | Severity | Criteria | Action |
 |---|---|---|
 | 🔴 **CRITICAL** | Cross-tenant data leak: query returns data from other tenants | `issue (blocking):` — PR must not merge |
-| 🔴 **CRITICAL** | Entrypoint reaching a gated table without `TxCtx`: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 3 | `issue (blocking):` — silent empty-result regression |
-| 🔴 **CRITICAL** | Hibernate `@Filter` or `enableFilter` / `disableFilter` call: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 4 | `issue (blocking):` |
-| 🟠 **HIGH** | Query on a self-isolated table without `WHERE tenant_id`: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 1 | `issue (blocking):` no ambient read isolation |
-| 🟠 **HIGH** | Native query shape on a gated table: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 2 | `issue (blocking):` — fails closed in production (#7007) |
-| 🟠 **HIGH** | Global unique constraint: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 6 | `issue (blocking):` — blocks multi-tenant usage |
-| 🟠 **HIGH** | Dual-scope entity with one service, or unscoped `findAll()` / `findById()`: [Dual-Scope Pattern](../instructions/multi-tenancy.instructions.md#dual-scope-pattern) | `issue (blocking):` — cross-scope data leak risk |
-| 🟠 **HIGH** | Tenant-scoped endpoint also on `/api/...`: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 9 | `issue (blocking):` — ambiguous write for a user in several tenants |
-| 🟡 **MEDIUM** | Service that resolves the tenant itself when a caller can pass it as an argument: [code-review › Multi-Tenancy](../instructions/code-review.instructions.md#multi-tenancy) | `suggestion (blocking):` — hidden coupling, breaks testability and async safety |
-| 🔴 **CRITICAL** | Background job / queue consumer / async task reading tenant rows with no tenant scope, or writing rows that name no tenant (`TenantScopedJobRunner` sets the transaction scope only) ([multi-tenancy › Background Threads Carry Their Transaction Scope](../instructions/multi-tenancy.instructions.md#background-threads-carry-their-transaction-scope)) | `issue (blocking):` reads silently come back empty; a persist that names no tenant fails, a native insert that omits it lands in the default tenant, and a write naming the wrong tenant lands there silently |
-| 🟡 **MEDIUM** | Cache key without the tenant: [Critical Rules](../instructions/multi-tenancy.instructions.md#critical-rules) 11 | `suggestion (non-blocking):` — cross-tenant cache poisoning risk |
+| 🔴 **CRITICAL** | Entrypoint reaching a gated table without `TxCtx`: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) | `issue (blocking):` — silent empty-result regression |
+| 🔴 **CRITICAL** | Hibernate `@Filter` or `enableFilter` / `disableFilter` call: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) | `issue (blocking):` |
+| 🟠 **HIGH** | Query on a self-isolated table without `WHERE tenant_id`: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) | `issue (blocking):` no ambient read isolation |
+| 🟠 **HIGH** | Native query shape on a gated table: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) | `issue (blocking):` — fails closed in production (#7007) |
+| 🟠 **HIGH** | Global unique constraint: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) | `issue (blocking):` — blocks multi-tenant usage |
+| 🟠 **HIGH** | Dual-scope entity with one service, or unscoped `findAll()` / `findById()`: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) | `issue (blocking):` — cross-scope data leak risk |
+| 🟠 **HIGH** | Tenant-scoped endpoint also on `/api/...`: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) | `issue (blocking):` — ambiguous write for a user in several tenants |
+| 🟡 **MEDIUM** | Service that resolves the tenant itself when a caller can pass it as an argument: [code-review.instructions.md](../instructions/code-review.instructions.md) | `suggestion (blocking):` — hidden coupling, breaks testability and async safety |
+| 🔴 **CRITICAL** | Background job / queue consumer / async task reading tenant rows with no tenant scope, or writing rows that name no tenant (`TenantScopedJobRunner` sets the transaction scope only) ([multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md)) | `issue (blocking):` reads silently come back empty; a persist that names no tenant fails, a native insert that omits it lands in the default tenant, and a write naming the wrong tenant lands there silently |
+| 🟡 **MEDIUM** | Cache key without the tenant: [multi-tenancy.instructions.md](../instructions/multi-tenancy.instructions.md) | `suggestion (non-blocking):` — cross-tenant cache poisoning risk |
 | 🟢 **LOW** | Entity could be tenant-scoped but isn't yet (tech debt tracking) | `note:` — informational |
 
 ## What NOT to Flag
 
-In addition to **Shared Exceptions** in `AGENTS.md`:
+In addition to **Do Not Flag** in `code-review.instructions.md`:
 
 - `@PathVariable String tenantId` in new `io.openaev.api` controllers → this is the correct pattern
 - Service receiving `tenantId` as a method parameter (not resolving it itself) → correct

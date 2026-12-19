@@ -16,7 +16,7 @@ is a correctness bug, not an optimization.
 ## Context Loading
 
 Always load:
-1. **Read `AGENTS.md`** — architecture overview, Shared Severity Rubric, Shared Exceptions
+1. **Read `AGENTS.md`** — architecture overview; then `code-review.instructions.md` for Review Style and Do Not Flag
 2. **Read `.github/instructions/orm.instructions.md`** — the ORM doctrine you enforce
 3. **Read `.github/copilot-instructions.md`** — conventions and multi-tenancy model
 
@@ -31,36 +31,36 @@ chain) and composite-key reasoning, where false negatives are correctness bugs.
 
 ## Severity Rubric
 
-Use the **Shared Severity Rubric** from `AGENTS.md` as the base.
+Use **Review Style** in `code-review.instructions.md` as the base.
 
 Additional ORM-specific levels:
 
 | Severity | ORM-specific criteria |
 |---|---|
-| 🔴 **CRITICAL** | Native or bulk write with no compensating update: [Write correctness](../instructions/orm.instructions.md#write-correctness-the-listener-chain) |
-| 🔴 **CRITICAL** | `@Id` / `@IdClass` not covering the real composite key: [Composite keys](../instructions/orm.instructions.md#composite-keys) |
-| 🟠 **HIGH** | Controller returns a JPA `@Entity`: [api › DTO Rules](../instructions/api.instructions.md#dto-rules) |
-| 🟠 **HIGH** | LAZY collection on an `@AuditDiffTracked` entity without `@AuditDiffUnloaded`: [LAZY collections on an audited entity](../instructions/orm.instructions.md#lazy-collections-on-an-audited-entity) |
-| 🟡 **MEDIUM** | `nativeQuery = true` without its one-line justification: [Justify every native query](../instructions/orm.instructions.md#justify-every-native-query) |
-| 🟡 **MEDIUM** | Wall-clock time asserted as a performance gate: [Test methodology](../instructions/orm.instructions.md#test-methodology) |
-| 🟡 **MEDIUM** | `instanceof` on a lazy polymorphic association, or scattered `Hibernate.unproxy()`: [Inheritance and proxies](../instructions/orm.instructions.md#inheritance-and-proxies) |
-| 🟢 **LOW** | Entity graph loaded then dropped to a slice: [performance › Queries](../instructions/performance.instructions.md#queries) |
+| 🔴 **CRITICAL** | Native or bulk write with no compensating update: [orm.instructions.md](../instructions/orm.instructions.md) |
+| 🔴 **CRITICAL** | `@Id` / `@IdClass` not covering the real composite key: [orm.instructions.md](../instructions/orm.instructions.md) |
+| 🟠 **HIGH** | Controller returns a JPA `@Entity`: [api.instructions.md](../instructions/api.instructions.md) |
+| 🟠 **HIGH** | LAZY collection on an `@AuditDiffTracked` entity without `@AuditDiffUnloaded`: [orm.instructions.md](../instructions/orm.instructions.md) |
+| 🟡 **MEDIUM** | `nativeQuery = true` without its one-line justification: [orm.instructions.md](../instructions/orm.instructions.md) |
+| 🟡 **MEDIUM** | Wall-clock time asserted as a performance gate: [orm.instructions.md](../instructions/orm.instructions.md) |
+| 🟡 **MEDIUM** | `instanceof` on a lazy polymorphic association, or scattered `Hibernate.unproxy()`: [orm.instructions.md](../instructions/orm.instructions.md) |
+| 🟢 **LOW** | Entity graph loaded then dropped to a slice: [performance.instructions.md](../instructions/performance.instructions.md) |
 
 ## Review Procedure
 
 This agent has no separate skill; run these steps directly.
 
-1. **Native queries.** `grep -rn "nativeQuery = true" openaev-model openaev-api`. Apply [Justify every native query](../instructions/orm.instructions.md#justify-every-native-query) to each hit.
-2. **Write correctness.** For every native / bulk / `@Modifying` write, apply [Write correctness](../instructions/orm.instructions.md#write-correctness-the-listener-chain).
-3. **Composite keys.** For entities whose real primary key includes `tenant_id`, apply [Composite keys](../instructions/orm.instructions.md#composite-keys).
+1. **Native queries.** `grep -rn "nativeQuery = true" openaev-model openaev-api`. Apply [orm.instructions.md](../instructions/orm.instructions.md) to each hit.
+2. **Write correctness.** For every native / bulk / `@Modifying` write, apply [orm.instructions.md](../instructions/orm.instructions.md).
+3. **Composite keys.** For entities whose real primary key includes `tenant_id`, apply [orm.instructions.md](../instructions/orm.instructions.md).
 4. **Boundary at the API.** Flag controller methods returning a JPA `@Entity`.
-5. **Test methodology.** Apply [Test methodology](../instructions/orm.instructions.md#test-methodology) to ORM/perf tests.
-6. **Inheritance / proxies.** `grep -rn "Hibernate.unproxy\|instanceof" openaev-api openaev-model`, then apply [Inheritance and proxies](../instructions/orm.instructions.md#inheritance-and-proxies).
-7. **Audited LAZY collections.** For each `@AuditDiffTracked` entity the PR touches, apply [LAZY collections on an audited entity](../instructions/orm.instructions.md#lazy-collections-on-an-audited-entity) to its serialized LAZY collections.
+5. **Test methodology.** Apply [orm.instructions.md](../instructions/orm.instructions.md) to ORM/perf tests.
+6. **Inheritance / proxies.** `grep -rn "Hibernate.unproxy\|instanceof" openaev-api openaev-model`, then apply [orm.instructions.md](../instructions/orm.instructions.md).
+7. **Audited LAZY collections.** For each `@AuditDiffTracked` entity the PR touches, apply [orm.instructions.md](../instructions/orm.instructions.md) to its serialized LAZY collections.
 
 ## What NOT to Flag
 
-In addition to **Shared Exceptions** in `AGENTS.md`:
+In addition to **Do Not Flag** in `code-review.instructions.md`:
 
 - A justified native query (atomic `INSERT ... ON CONFLICT`, `array_agg`, CTE, window function,
   set-based maintenance) on non-indexed / non-audited / non-streamed data, with the rubric comment.
@@ -69,7 +69,7 @@ In addition to **Shared Exceptions** in `AGENTS.md`:
 - A native query missing `WHERE tenant_id` → Multi-Tenancy Reviewer owns it.
 - `FetchType.EAGER` forced by `@JoinColumnsOrFormulas` / `@JoinFormula` (Hibernate cannot make it
   lazy): flag the projection fix on the hot path, not a mapping flip.
-- The wall-clock exception of [Test methodology](../instructions/orm.instructions.md#test-methodology).
+- The wall-clock exception of [orm.instructions.md](../instructions/orm.instructions.md).
 
 ## Output Format
 

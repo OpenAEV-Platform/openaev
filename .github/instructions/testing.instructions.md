@@ -1,5 +1,5 @@
 ---
-applyTo: "**/*Test.java,**/*Test*.java,**/test/**,**/*.test.*,**/*.spec.*,**/tests_e2e/**"
+applyTo: "**/*Test*.java,**/test/**,**/*.test.*,**/*.spec.*,**/tests_e2e/**"
 description: "Testing conventions: integration tests, unit tests, fixtures, composers, assertions"
 ---
 
@@ -27,41 +27,48 @@ description: "Testing conventions: integration tests, unit tests, fixtures, comp
 - URI constant at class level: `public static final String FEATURE_URI = "/api/..."`
 - **Public endpoints** (`@AccessControl(skipRBAC = true)`): test WITHOUT `@WithMockUser` to verify unauthenticated access works
 - **Constant sharing**: reuse constants from the controller via package-private `static final` + `static import` in the test — never duplicate literal values between source and test
-- **Mock user has NO tenant membership by default.** `@WithMockUser` does not put the mock user in `users_tenants` unless asked to. Two ways to opt in, pick the narrower one:
-  - The test already grants a specific tenant (e.g. via `TenantIsolationTestHelper` or `tenantRepository.addUserToTenant(...)`) → nothing else to do, that membership is what the endpoint should see.
-  - The test hits an endpoint that attributes a tenant for writes (`TxCtx` + `TenantWriteScopeResolver`, typically behind `@RequireTenantSelector`) and does NOT otherwise grant any tenant → add `@WithMockUser(autoJoinDefaultTenant = true)` **on that one test method**, not at the class level.
-  - Never flip it on at the class/suite level "to be safe": it silently turns a single-tenant caller into a two-tenant caller for any test in that class that also grants its own tenant (trips the "tenant scope already set for this transaction" guard on nested `@Transactional` calls), and defeats every test asserting a 400 on an ambiguous/missing tenant selector (e.g. `createWithoutSelectorIsRejected`) since the fallback selector no longer sees an unambiguous single tenant. This exact regression shipped once across several test classes at once — see `WithMockUser.autoJoinDefaultTenant()` javadoc.
+- `@WithMockUser` gives no tenant membership. A test that writes through a tenant selector and grants no tenant
+  of its own uses `@WithMockUser(autoJoinDefaultTenant = true)` on that method only, never on the class.
 
-### Tenant Isolation Tests (API)
+### Examples
 
-- Use skill: [add-tenant-isolation-test](../../.claude/skills/add-test/TENANT_ISOLATION.md)
+```java
+// Wrong: no AAA sections
+Tag tag = tagComposer.forTag(TagFixture.getTagWithText("blue")).persist().get();
+mvc.perform(delete(TAG_URI + "/" + tag.getId())).andExpect(status().isNoContent());
 
-### Unscoped Reads and Wrong-Tenant Writes (PR Gate)
+// Right
+// Arrange
+Tag tag = tagComposer.forTag(TagFixture.getTagWithText("blue")).persist().get();
+// Act
+ResultActions result = mvc.perform(delete(TAG_URI + "/" + tag.getId()));
+// Assert
+result.andExpect(status().isNoContent());
+```
 
-Every API shard of the pull request CI runs with `-Dopenaev.failclosed.detector=on
--Dopenaev.writeattr.detector=on`: a test fails when production code reads an active tenant table with
-an empty scope (zero rows in production), or writes a `tenant_id` outside the request or job scope.
-The failure names the site, its tables and the thread that ran the statement. Clear it in this order:
+```java
+// Wrong: literal copied from the source
+.header("X-Chat-Client-Id", id)
+// Right: constant imported from the source class (XtmOneClient)
+.header(CHAT_CLIENT_ID_HEADER, id)
+```
 
-- Scope the test: seed fixtures inside `TenantScopedTransaction` with their tenant, and give the caller
-  a membership (`TenantIsolationTestHelper`).
-- `@ExpectsEmptyScopeReads("reason")` (`io.openaev.config`) only on a test whose subject is the empty
-  answer of a caller or a path with no scope: it turns the fail-closed gate off for the whole test.
-- `@WaivesUnscopedReads(value = "reason", reads = {"io.openaev.Foo.bar tables=t1,t2"})` on a test that
-  asserts a positive outcome and cannot avoid the reads it names (a member of no tenant, a route that
-  names no tenant). It waives those sites, for those tables, for that test only; an entry without
-  `tables=` is refused.
-- Each test carrying either annotation has its line in `test-scoped-read-waivers.txt`, whose size
-  `TestScopedReadWaiversArchTest` freezes: a new annotation adds a line and raises `SIZE`.
-- `failclosed-baseline.txt` and `writeattr-baseline.txt` waive a site for every test: the last resort,
-  for a production read or write that is safe by design, with a comment giving the reason and the test
-  that pins it.
+```java
+// Wrong: asserts the message wording
+assertThat(trace.getMessage()).isEqualTo("Agent busy");
+// Right: asserts the status or error code
+assertThat(trace.getStatus()).isEqualTo(BUSY);
+```
 
-`DetectorFlagsCanaryExtension` fails every test class of a CI run whose JVM lacks either flag. A shard
-also fails when the write-attribution trigger cannot be installed or a statement's warnings cannot be
-read: the test during which it happens fails, and the CI step fails on a non-zero count in
-`writeattr-instrumentation-failures.txt`. A detector test that forces such a failure removes it with
-`WriteAttrDetectorRecorder.discardInstrumentationFailures` once it has asserted it.
+### Unscoped Reads and Wrong-Tenant Writes
+
+- CI fails a test whose code reads an active tenant table with an empty scope or writes a `tenant_id` outside its
+  scope. Fix the test scope first (fixtures in `TenantScopedTransaction`, membership via `TenantIsolationTestHelper`).
+- `@ExpectsEmptyScopeReads("reason")` only on a test whose subject is the empty answer (it turns the gate off for
+  the whole test); `@WaivesUnscopedReads` only on a positive-outcome test that cannot avoid the reads it names, each
+  with `tables=`. Either annotation adds its line to `test-scoped-read-waivers.txt`.
+- `failclosed-baseline.txt` / `writeattr-baseline.txt` are the last resort, for a production site safe by design,
+  with a comment giving the reason and the test that pins it.
 
 ## Integration Tests (Service)
 
@@ -96,9 +103,9 @@ read: the test during which it happens fails, and the CI step fails on a non-zer
 
 For entities with nullable `tenant_id` (Settings, User, Role, Group):
 
-- **Isolation test**: create a platform entity (`tenant_id = null`) and a tenant entity (`tenant_id = X`); verify `PlatformXxxService.list()` returns only platform entries and `TenantXxxService.list(tenantId)` returns only tenant entries
-- **Cross-tenant test**: create entities in tenant A and tenant B; verify `TenantXxxService.list(tenantA)` never returns tenant B data
-- **Create scope test**: verify `PlatformXxxService.create()` always sets `tenant = null`; verify `TenantXxxService.create(tenantId)` always sets `tenant` to a non-null reference
+- **Isolation test**: create a platform entity (`tenant_id = null`) and a tenant entity (`tenant_id = X`); the platform service (e.g. `PlatformSettingsService`) lists only platform entries, the tenant service (e.g. `TenantSettingsService`) only that tenant's entries
+- **Cross-tenant test**: create entities in tenant A and tenant B; the tenant service for tenant A never returns tenant B data
+- **Create scope test**: the platform service always creates with `tenant = null`; the tenant service always sets a non-null tenant
 - Test both APIs independently with appropriate `@WithMockUser` capabilities
 
 ## Frontend Tests (Vitest)

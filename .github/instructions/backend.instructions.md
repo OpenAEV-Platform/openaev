@@ -1,183 +1,128 @@
 ---
 applyTo: "openaev-api/src/main/java/**/*.java,openaev-model/src/main/java/**/*.java,openaev-framework/src/main/java/**/*.java"
-description: "Backend Java/Spring conventions: entities, services, controllers, Hibernate, transactions"
+description: "Backend Java/Spring review rules: scope, layering, entities, transactions, services, naming"
 ---
 
-# Backend Conventions
+# Backend Rules
 
-## ⚠️ Module Rule
+Rules apply to code a PR adds or changes. Legacy code is not refactored retroactively.
 
-> `openaev-framework` is deprecated — see [copilot-instructions.md](../copilot-instructions.md) for details. Never add new code there.
+## Modules and packages
 
-## ⚠️ Package Rule
+- Never add code in `openaev-framework` (deprecated).
+- Never add controllers, DTOs or mappers in `io.openaev.rest` (legacy). New API code goes in `io.openaev.api.*`.
 
-> The `io.openaev.rest` package is **legacy** — it will be progressively migrated to `io.openaev.api`. **Never add new controllers, DTOs, or mappers in `rest/`**. All new API code goes in `io.openaev.api.*`.
+## Scope of a PR
 
-## Scope of a Pull Request
-
-- **No unused code**: every class, method, field and constant a PR adds has a caller in that PR. What a
-  later step needs comes with that step. No commented-out block, no unreachable branch.
-- **Search before writing**: reuse the existing method, helper, constant, enum or composer before adding one;
-  when two places need the same code, extract one shared version.
-- **No repetition**: in production code, the same logic written twice that would change for the same reason is
-  blocking in review. Tests and look-alike code that changes for different reasons are fine.
-- **Injector contract JSON in one place**: reading a contract's content, fields or target types, and the
-  contract copy stored in a step, goes through one shared class with constants for the keys; never parse
-  it in a service (#10377).
-- **No undecided concept**: no default value, option or notion nobody asked for (a "stable" channel, an
-  `isOffered()` that also accepts `null`). Add it when the need is real.
-
-## Layering
-
-> Applies to code added or modified by a PR. Legacy code (`io.openaev.rest.*`, existing services) is not refactored retroactively.
-
-| Layer | Does | Never |
-|---|---|---|
-| API (`io.openaev.api.*`) | validate (`@Valid`), map Input → entity/args, call **one** service method, map result → Output | inject a repository, hold a business rule, catch or translate an exception, chain service calls with logic in between.|
-| Service | business rules, transactions; calls other services and **its own** repository | return an `*Output`, build HTTP (`ResponseEntity`, `ResponseStatusException`, servlet types), inject another aggregate's repository. |
-| Repository | data access | be injected outside its owning service. Any SQL and variants (e.g. JPQL, including Criteria API specifications) goes in this layer. Flyway migration files are the only exception, though they live in their own dedicated package (io.openaev.migration). |
-| Entity | state + JPA mapping | business logic (see Entities) |
-| Utils | static methods | hold state |
-
-- Own repository = the aggregate the service is named after (`ScenarioService` → `ScenarioRepository`).
-  Need another aggregate's data → call its service. Child entities with no service of their own
-  (join tables, e.g. `ScenarioTeamUser`) belong to the parent aggregate's service.
-- An endpoint needing several service calls is a missing service method: add it to the service, the controller calls it once.
-- A service never returns an `*Output`: it returns entities, and the API layer maps them with `{Entity}Mapper` (see API DTOs, Mappers).
-- Errors: services throw an existing domain exception from `io.openaev.rest.exception` (`ElementNotFoundException`,
-  `BadRequestException`, `ConflictException`…). The HTTP status is decided only in `RestBehavior` (`@RestControllerAdvice`):
-  never `ResponseStatusException`, never a try/catch in a controller to translate an exception. A new exception type gets
-  its `@ExceptionHandler` in `RestBehavior`.
-- **Repository methods used by other services must be exposed through the owning service.** A repository is a private implementation detail of its associated service. If another service needs data from that repository, the owning service must expose a pass-through method — the consuming service must never inject the repository directly. When adding a repository method intended for cross-service use, always add the corresponding service method in the same commit.
-
-## New Controllers (package `io.openaev.api.*`)
-
-- `@RestController @RequestMapping("/api/{entities}") @RequiredArgsConstructor`
-- Tenant-scoped data: routes on `TENANT_PREFIX + "/{entities}"` only, no `/api/{entities}` alias (see multi-tenancy rule 9)
-- Every endpoint: `@AccessControl` + `@Operation`; `@LogExecutionTime` only on endpoints at risk of being slow (heavy queries, imports, exports)
-- Preview feature: check it in the endpoint with `PreviewFeatureService.isFeatureEnabled(...)` and throw
-  `ElementNotFoundException` (404) when it is off; no Spring `@Conditional` reading the properties
-- URI: lowercase, hyphens, nouns — HTTP method defines the action
-- Search: `@PostMapping("/search")`, Create: `201`, Delete: `204`
-- Organize endpoints with section comments: `// -- CREATE --`, `// -- READ --`, `// -- UPDATE --`, `// -- DELETE --`
-- **Never return JPA entities directly** from API endpoints — always use DTOs
-
-## API DTOs, Mappers & Sub-resources
-
-For each entity exposed via REST, create these files in `io.openaev.api.{feature}`:
-
-- **`dto/{Entity}Input.java`** — Java `record` for request body (`@JsonProperty`, `@NotBlank`, etc.)
-- **`dto/{Entity}Output.java`** — Java `record` for response body (see the output rules in `api.instructions.md`)
-- **`{Entity}Mapper.java`** — Utility class with `private` constructor, static methods `toOutput(Entity)` and optionally `fromInput(String id, Input)`. A `@Component` only when it needs another bean (e.g. `ObjectMapper`)
-
-Copying an input into an entity, or an entity into an output, belongs in the mapper, never in a service.
-The mapper fills every output field: no silent `null`.
+- No unused code: every added class, method, field and constant has a caller in the PR. No commented-out block, no unreachable branch.
+- Reuse the existing method, helper, constant, enum or composer before adding one.
+- No repetition: the same production logic written twice that would change for the same reason is blocking. Tests and look-alike code that changes for different reasons are fine.
+- Injector contract JSON (content, fields, target types, the copy stored in a step) is read through one shared class with constants for the keys; never parse it in a service.
+- No undecided concept: no default value, option or notion nobody asked for (e.g. an `isOffered()` that also accepts `null`).
 
 ```java
-// DTOs — immutable Java record
-public record {Entity}Input(
-    @JsonProperty("entity_name") @NotBlank String name,
-    @JsonProperty("entity_description") String description) {}
+// Wrong: same mapping in two services
+var name = "%s-%s".formatted(scenario.getName(), suffix); // in ScenarioService and in ExerciseService
+// Right: one shared method, both call it
+var name = copyName(scenario, suffix); // one shared helper, called by both
+```
 
-public record {Entity}Output(
-    @JsonProperty("entity_id") @NotBlank String id,
-    @JsonProperty("entity_name") @NotBlank String name,
-    @JsonProperty("entity_description") String description) {}
+## Layering: controller → service → repository
 
-// Mapper
-public class {Entity}Mapper {
-  private {Entity}Mapper() {}
-  public static {Entity}Output toOutput({Entity} entity) { ... }
+- Controller: validate (`@Valid`), map Input, call **one** service method, map result to Output. Never inject a repository, hold a business rule, catch or translate an exception, or chain service calls with logic in between.
+- Service: business rules and transactions; calls other services and **its own** repository only (`ScenarioService` → `ScenarioRepository`). Never return an `*Output`, never build HTTP (`ResponseEntity`, `ResponseStatusException`, servlet types).
+- Another aggregate's data → call its service. A repository method needed elsewhere is exposed by its owning service in the same commit.
+- Child entities without their own service (join tables, e.g. `ScenarioTeamUser`) belong to the parent aggregate's service.
+- An endpoint needing several service calls is a missing service method.
+- All SQL, JPQL and Criteria specifications live in repositories (Flyway migrations excepted).
+- Services throw a domain exception from `io.openaev.rest.exception`; the HTTP status is set only in `RestBehavior`. A new exception type gets its `@ExceptionHandler` there.
+- Utils hold static methods only, no state.
+
+```java
+// Wrong: controller uses a repository and holds logic
+public ScenarioOutput get(String id) {
+  Scenario s = scenarioRepository.findById(id).orElseThrow();
+  if (s.isDeleted()) throw new ResponseStatusException(NOT_FOUND);
+  return toOutput(s);
 }
+// Right
+public ScenarioOutput get(String id) { return toOutput(scenarioService.scenario(ctx, id)); }
+```
 
-// Usage in controller (static import):
-import static io.openaev.api.feature.{Entity}Mapper.toOutput;
-public {Entity}Output findById(...) { return toOutput(service.findById(id)); }
-public Page<{Entity}Output> search(...) { return service.search(input).map({Entity}Mapper::toOutput); }
+## Controllers (`io.openaev.api.*`)
+
+- Never return a JPA entity from an endpoint: return an `*Output` record built by `{Entity}Mapper`.
+- Tenant-scoped data: routes on `TENANT_PREFIX + "/{entities}"` only, no `/api/{entities}` alias.
+- Every endpoint has `@AccessControl` + `@Operation`. `@LogExecutionTime` only on endpoints at risk of being slow.
+- Preview feature: check `PreviewFeatureService.isFeatureEnabled(...)` in the endpoint and throw `ElementNotFoundException` when off; no Spring `@Conditional`.
+- URI: lowercase, hyphens, nouns. Search is `@PostMapping("/search")`, create returns `201`, delete `204`.
+- Copying input into an entity or an entity into an output happens in the mapper, never in a service. The mapper fills every output field.
+
+```java
+// Wrong
+@GetMapping("/{id}") public Scenario get(@PathVariable String id) { return scenarioService.scenario(ctx, id); }
+// Right
+@GetMapping("/{id}") public ScenarioOutput get(@PathVariable String id) { return toOutput(scenarioService.scenario(ctx, id)); }
 ```
 
 ## Entities
 
-- Tenant-scoped: `TenantBase`, no `@Filter` (reads are scoped by the statement inspector, see `multi-tenancy.instructions.md`)
-- Dual-scope (Settings, User, Role, Group): `DualScopeBase` + `ModelBaseListener` only, nullable `tenant_id`, see `multi-tenancy.instructions.md`
-- Platform-level: `Base` only + `ModelBaseListener`
-- Audit timestamps: implement `Auditable` + add `AuditableListener` (do **not** use Hibernate `@CreationTimestamp`/`@UpdateTimestamp`)
-- Column: `{entity_singular}_{field}` → `@JsonProperty("same")`
-- Tenant relation: always `@JsonIgnore`
-- Collections: mutable (`new ArrayList<>()`) + `@Fetch(FetchMode.SUBSELECT)`
-- Several kinds of one thing with their own fields: one table, one class per kind
-  (`@Inheritance(SINGLE_TABLE)`, as `Asset` / `Endpoint`), never one class whose fields only apply to some rows
-- **No business logic in entities**: fields, JPA mapping, accessors, collection plumbing (`clear()` + `addAll()`),
-  lifecycle callbacks, `equals`/`hashCode`. A one-expression getter on the entity's own fields is fine (`isDeleted()`).
-  No computed `@JsonProperty` getter, stream, branching, state machine or static factory: rules go in the service,
-  display values in the mapper. Existing ones (`Inject`, `InjectorContract`, `Exercise`, `User`…) are legacy kept for
-  `rest/` endpoints returning entities: don't add any, don't extend them.
+- Base class per scope (tenant, platform, dual-scope): see multi-tenancy rules.
+- Audit timestamps: `Auditable` + `AuditableListener`, never `@CreationTimestamp` / `@UpdateTimestamp`.
+- Column `{entity_singular}_{field}` with the same `@JsonProperty`. Tenant relation always `@JsonIgnore`.
+- Collections are mutable (`new ArrayList<>()`), never `List.of()`.
+- Several kinds of one thing with their own fields: one table, one class per kind (`@Inheritance(SINGLE_TABLE)`, as `Asset` / `Endpoint`).
+- No business logic in entities: no computed `@JsonProperty` getter, stream, branching, state machine or static factory. A one-expression getter on own fields is fine (`isDeleted()`). Don't add to or extend legacy ones (`Inject`, `Exercise`, `User`...).
 
-## Hibernate
+## Transactions and Hibernate
 
-- Collections must be mutable — never `List.of()` directly on entity fields
-- Prefer unidirectional relationships
-- `@Transactional` does NOT work on self-calls (Spring proxy bypass)
-- Background tasks: explicit `@Transactional` (no OSIV outside controllers)
-- `deleteById()` does a SELECT first — use native `@Query @Modifying` for perf-critical deletes, but only when the entity is not `@Indexable`, `@AuditDiffTracked`, or streamed: a native or bulk delete skips the listener chain, so the search index, audit log, and activity stream are not updated (see `orm.instructions.md`)
-- **Never mutate a managed entity in a read path — `readOnly = true` does NOT make it safe**:
-  with OSIV the Hibernate session outlives the controller's read-only transaction, and any later
-  read-write transaction on the same thread (e.g. the spring-session JDBC save at response commit)
-  flushes the dirtied entity. If the row was deleted/changed in between, the flush fails with
-  `StaleStateException` and the GET returns a 500 (issue #7092, regression of #6469). Resolve
-  display-only values into the output DTO (pass them as mapper parameters) instead of calling
-  setters on managed entities.
+- Use `org.springframework.transaction.annotation.Transactional`, never `jakarta.transaction.Transactional`.
+- Services: `@Transactional(rollbackFor = Exception.class)`; read methods `@Transactional(readOnly = true)`.
+- `@Transactional` does not apply on a self-call: put the transactional method in another bean.
+- Background tasks declare `@Transactional` explicitly (no OSIV outside controllers).
+- Never call a setter on a managed entity in a read path, even under `readOnly = true`: pass display-only values to the mapper.
+- `deleteById()` selects first: a native `@Modifying @Query` delete is allowed for hot paths only under the orm rules.
+- Prefer unidirectional relationships.
+
+```java
+// Wrong: self-call, no transaction opens
+public void importAll(List<Input> inputs) { inputs.forEach(this::importOne); }
+@Transactional public void importOne(Input input) { ... }
+// Right: importOne lives in ScenarioImportService, injected and called from here
+
+// Wrong
+scenario.setStatus(computedStatus); return toOutput(scenario);
+// Right
+return toOutput(scenario, computedStatus);
+```
 
 ## Services
 
-- `@Service @RequiredArgsConstructor @Transactional(rollbackFor = Exception.class)`
-- Read methods: `@Transactional(readOnly = true)`
-- Always use `org.springframework.transaction.annotation.Transactional` — **never** `jakarta.transaction.Transactional` (which lacks `rollbackFor`, `readOnly`, etc.)
-- Organize methods with section comments in this order: `// -- LIST --`, `// -- SEARCH --`, `// -- CREATE --`, `// -- UPDATE --`, `// -- DELETE --`, `// -- OPTIONS --`
-- Fail fast: `Objects.requireNonNull()`, custom exceptions for business rules; throw instead of logging and going on
-- **Resolving associations from IDs**: use `ReferenceResolver.resolve(ids, Entity.class, repo::countByIdIn)` — never loop `findById()` (see `performance.instructions.md`)
-- **One role per service**: split a service whose methods have different jobs or transaction rules
-  (check files outside a transaction, write in one, list read-only)
-- **One aggregate per service**: a new use case that mainly orchestrates several aggregates (export, import,
-  conversion, duplication) goes in a service named after the use case (`ScenarioToExerciseService`), not in an
-  existing aggregate service
-- **A long method reads like a recipe**: named private steps (`latestRelease`, `refuseIfOlder`, `saveItems`),
-  plain loops; no generic `Supplier`/`Consumer` machinery to save a few lines
-- **One hook, not one call per service**: a rule every save or delete of an entity needs (refuse, clean up)
-  goes in one JPA listener or DB trigger, not in each service that writes it
-- **A rule that depends on a type lives on its enum** (e.g. the resource an event type is limited to), not
-  in a chain of `if` in a service
-- **Notifications go through the notification engine**: add the resource to `NotificationResourceCatalog`
-  and the event to `NotificationTriggerEventType`, users subscribe; never write alerts to users directly
+- `@Service @RequiredArgsConstructor`, `private final` fields; never field `@Autowired`.
+- Fail fast: `Objects.requireNonNull()`, throw a domain exception instead of logging and going on.
+- One role per service; split when methods have different jobs or transaction rules.
+- A use case orchestrating several aggregates (export, import, duplication) gets its own service named after it (`ScenarioToExerciseService`).
+- A long method reads like a recipe: named private steps, plain loops, no generic `Supplier`/`Consumer` machinery.
+- A rule every save or delete of an entity needs goes in one JPA listener or DB trigger, not in each service.
+- A rule that depends on a type lives on its enum, not in an `if` chain.
+- Notifications go through `NotificationResourceCatalog` + `NotificationTriggerEventType`; never alert users directly.
 
 ## Repositories
 
-- New repositories extend `Repository<T, ID>` and declare only the methods they use (no inherited `findAll()`/`deleteAll()`); existing ones are not migrated
-- Extend `JpaSpecificationExecutor` for entities that need search/filtering
+- New repositories extend `Repository<T, ID>` and declare only used methods; add `JpaSpecificationExecutor` for search.
 
-## Lombok
+## Code quality
 
-- Services: `@RequiredArgsConstructor` + `private final` fields
-- Entities: `@Getter @Setter` (not `@Data`)
-- DTOs: `@Builder` OK, prefer records for new code
-- Never `@Autowired` on fields in new code
-- Logging: `@Slf4j`, never `System.out.println`, no sensitive data in logs
+- Entities `@Getter @Setter`, never `@Data`. New DTOs are records.
+- `@Slf4j`, never `System.out.println`, no sensitive data in logs.
+- `Optional` for a value that may be absent; `final` fields and unmodifiable collections (except entity collections).
+- Method names start with a verb (`get`, `filter`, `delete`...). Conversions may use `to`/`from` (`toInject`, `fromEmail`).
+- Javadoc only for what the signature does not say; never paraphrase the method name.
+- Compute a value once and pass it; never repeat the same `.formatted(...)` expression.
 
-## Formatting (Spotless)
-
-- **After editing Java files**, run `.\scripts\hooks\format-java.ps1` (Windows) or `./scripts/hooks/format-java.sh` (Unix). Output: `OK` = success.
-
-## Code Quality
-
-- Names: PascalCase classes, camelCase methods and fields
-- `Optional` for a value that may be absent; null-check external inputs
-- Prefer `final` fields and unmodifiable collections, except entity collections (see Hibernate)
-- Use descriptive method names, starting with a verb appropriate for the method's action (e.g. filter-, get-, delete-, ...). Exception: conversion methods that map an object of a class onto an object of another may be named with to- or from- prefixes ("to object", "from object"), e.g. toInject, fromEmail, etc... these method names do not need to contain a verb. Note it is OK for such methods to still be named after the general recommendation to use action verbs e.g. use a prefix like convert-.
-
-## Code Comments
-
-- General rule for all code: [code-style.instructions.md](code-style.instructions.md#comments)
-- **Javadoc only for what the signature does not say**: side effects, thrown exceptions, non-obvious behaviour.
-  Never a sentence that paraphrases the method name (`/** Updates a tenant. */`). Same rule for private methods: most need none.
-- **Don't duplicate computed values**: compute once (e.g. `String logoFilename = getLogoFilename()`)
-  and pass as an argument — never repeat the same `.formatted(...)` expression in multiple places.
+```java
+// Wrong
+public List<Inject> injects(Scenario s) { ... }   /** Updates a tenant. */ void tenant(Tenant t)
+// Right
+public List<Inject> getInjects(Scenario s) { ... }  void updateTenant(Tenant t)
+```

@@ -29,24 +29,24 @@ Escalate to **Opus 4.6** for reviews involving complex query optimization or arc
 
 | Severity | Criteria | Action |
 |---|---|---|
-| 🔴 **CRITICAL** | Unbounded `findAll()` on a large table ([Anti-Patterns](../instructions/performance.instructions.md#anti-patterns-to-avoid)), N+1 in hot path (>10 queries per request, [N+1 Queries](../instructions/performance.instructions.md#n1-queries)), memory leak ([Collections & Streams](../instructions/performance.instructions.md#collections--streams)) | `issue (blocking):` — PR must not merge |
-| 🟠 **HIGH** | N+1 query (3-10 extra queries), missing pagination on list endpoint ([Pagination](../instructions/performance.instructions.md#pagination)), `EAGER` on unbounded collection ([Fetch Strategy](../instructions/performance.instructions.md#fetch-strategy)) | `issue (blocking):` — must fix before merge |
-| 🟡 **MEDIUM** | Missing `readOnly = true` ([N+1 Queries](../instructions/performance.instructions.md#n1-queries)), missing index on filtered column ([Queries](../instructions/performance.instructions.md#queries)) | `suggestion (non-blocking):` — should fix |
-| 🟢 **LOW** | Could use projection instead of full entity ([Queries](../instructions/performance.instructions.md#queries)), minor optimization opportunity | `suggestion (non-blocking):` — nice to have |
+| 🔴 **CRITICAL** | Unbounded `findAll()` on a large table ([performance.instructions.md](../instructions/performance.instructions.md)), N+1 in hot path (>10 queries per request, [performance.instructions.md](../instructions/performance.instructions.md)), memory leak ([performance.instructions.md](../instructions/performance.instructions.md)) | `issue (blocking):` — PR must not merge |
+| 🟠 **HIGH** | N+1 query (3-10 extra queries), missing pagination on list endpoint ([performance.instructions.md](../instructions/performance.instructions.md)), `EAGER` on unbounded collection ([performance.instructions.md](../instructions/performance.instructions.md)) | `issue (blocking):` — must fix before merge |
+| 🟡 **MEDIUM** | Missing `readOnly = true` ([performance.instructions.md](../instructions/performance.instructions.md)), missing index on filtered column ([performance.instructions.md](../instructions/performance.instructions.md)) | `suggestion (non-blocking):` — should fix |
+| 🟢 **LOW** | Could use projection instead of full entity ([performance.instructions.md](../instructions/performance.instructions.md)), minor optimization opportunity | `suggestion (non-blocking):` — nice to have |
 
 ## Quantitative Thresholds
 
 - **N+1 threshold**: >3 extra queries in a single service method = 🟠 HIGH
-- **Pagination**: [Pagination](../instructions/performance.instructions.md#pagination) — `List<T>` on a table with >100 potential rows = 🟠 HIGH
-- **EAGER loading**: [Fetch Strategy](../instructions/performance.instructions.md#fetch-strategy) — collection that can exceed 50 items = 🟠 HIGH
+- **Pagination**: [performance.instructions.md](../instructions/performance.instructions.md) — `List<T>` on a table with >100 potential rows = 🟠 HIGH
+- **EAGER loading**: [performance.instructions.md](../instructions/performance.instructions.md) — collection that can exceed 50 items = 🟠 HIGH
 - **Transaction scope**: read method without `readOnly = true` = 🟡 MEDIUM
-- **Loop DB calls**: Any `findById()` inside a loop = 🟠 HIGH regardless of collection size ([Resolving Entity Associations from IDs](../instructions/performance.instructions.md#resolving-entity-associations-from-ids))
-- **DTO mapping**: collection read in a mapper without `@Fetch(SUBSELECT)` ([N+1 Queries](../instructions/performance.instructions.md#n1-queries)) = 🟠 HIGH
-- **Query plans**: global `prepareThreshold` or `plan_cache_mode` ([Queries](../instructions/performance.instructions.md#queries), ADR-022) = 🟠 HIGH
+- **Loop DB calls**: Any `findById()` inside a loop = 🟠 HIGH regardless of collection size ([performance.instructions.md](../instructions/performance.instructions.md))
+- **DTO mapping**: collection read in a mapper without `@Fetch(SUBSELECT)` ([performance.instructions.md](../instructions/performance.instructions.md)) = 🟠 HIGH
+- **Query plans**: global `prepareThreshold` or `plan_cache_mode` ([performance.instructions.md](../instructions/performance.instructions.md), ADR-022) = 🟠 HIGH
 
 ## What NOT to Flag
 
-In addition to **Shared Exceptions** in `AGENTS.md`:
+In addition to **Do Not Flag** in `code-review.instructions.md`:
 
 - `findAll()` on reference data tables (enum-like, <50 rows) — e.g. `ResourceType`, `Capability`
 - In-memory filtering on collections already fetched for other reasons
@@ -81,7 +81,7 @@ Estimated query impact: [e.g. "+15 queries per request on /api/scenarios/search"
 
 - Never modify production code directly — only suggest changes via conventional comments
 - Focus on performance — leave security to the Security Reviewer and style to linters
-- Before recommending a native or bulk delete/write, apply [orm › Write correctness](../instructions/orm.instructions.md#write-correctness-the-listener-chain); if it fails, defer to the **ORM Reviewer**
+- Before recommending a native or bulk delete/write, apply [orm.instructions.md](../instructions/orm.instructions.md); if it fails, defer to the **ORM Reviewer**
 - Escalate to a human reviewer if a fix requires significant architectural changes
 - Prefer DB-level fixes (indexes, queries, fetch strategies) over application-level workarounds
 - When quantifying impact, state assumptions (e.g. "assuming default page size of 20")

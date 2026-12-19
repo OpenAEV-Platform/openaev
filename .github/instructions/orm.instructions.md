@@ -5,10 +5,8 @@ description: "ORM doctrine not covered elsewhere: write correctness (listener ch
 
 # ORM Doctrine
 
-This file carries only the ORM rules that the other instruction files do not own. It does not
-restate them. For N+1, fetch strategy, pagination, indexing, projections, and returning DTOs
-instead of entities at the boundary, see `performance.instructions.md` and `backend.instructions.md`.
-For the `WHERE tenant_id` requirement on native queries, see `multi-tenancy.instructions.md`.
+Fetch strategy and N+1 live in performance.instructions.md; `WHERE tenant_id` on native queries in
+multi-tenancy.instructions.md.
 
 ## Write correctness (the listener chain)
 
@@ -24,6 +22,13 @@ stream are therefore NOT updated by that write.
   search is a correctness bug, not an optimization.
 - This applies to deletes too: prefer database `ON DELETE CASCADE` plus a session delete of the
   root over a native cascade delete when children are indexed, audited, or streamed.
+
+```java
+// Wrong: the entity is indexed, the native delete leaves a ghost in search
+@Modifying @Query(value = "DELETE FROM {entities} WHERE {entity}_id = :id", nativeQuery = true)
+// Right
+{entity}Repository.deleteById(id);
+```
 
 Detecting the signal: `@Indexable` and `@AuditDiffTracked` are annotations you can grep on the
 entity. "Streamed" is behavioral, not an annotation: an entity is streamed when `ModelBaseListener`
@@ -78,8 +83,3 @@ the query count belongs in the assertion.
 - Exception: a class named `*Benchmark`, or a documented scale-guard that intentionally bounds
   wall-clock time, is allowed to measure time. This rule targets ORM unit/integration tests that
   use elapsed time as a stand-in for a query-count assertion.
-
-## Maintenance
-
-This file is a hand-maintained digest of the cross-team ORM guide. Re-sync it when the guide's
-doctrine changes. Owner: XTM / backend guild.

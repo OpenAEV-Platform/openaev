@@ -1,9 +1,9 @@
 ---
 name: review-migration
 description: >-
-  Step-by-step Flyway migration review for OpenAEV pull requests.
-  Covers naming, class structure, idempotency, tenant isolation, data safety,
-  and Elasticsearch reindex requirements.
+  Flyway migration review procedure for OpenAEV: naming, class structure, idempotency, tenant
+  isolation, data safety, Elasticsearch reindex. Use when reviewing or modifying a file under
+  openaev-api/src/main/java/io/openaev/migration/.
 ---
 
 # Review Migration
@@ -25,7 +25,7 @@ ls openaev-api/src/main/java/io/openaev/migration/ | sort | tail -10
 ```
 
 Verify for each new migration:
-- ☐ Name follows [migration.instructions.md › Naming Convention](../../../.github/instructions/migration.instructions.md#naming-convention)
+- ☐ Name follows [migration.instructions.md](../../../.github/instructions/migration.instructions.md)
 - ☐ Migration filename is unique
 - ☐ No existing migration file was modified (Flyway checksums will break), unless it is the ADR-023 in-place-fix exception (step 6 covers it)
 
@@ -107,7 +107,7 @@ grep -n "UPDATE\|INSERT INTO\|DELETE FROM" openaev-api/src/main/java/io/openaev/
 ```
 
 On a small or catalog-sized table, batching in chunks of 1000 rows is enough. On a large table, follow
-ADR-023 (`migration.instructions.md` rule 5) instead:
+ADR-023 (`migration.instructions.md`, large backfills) instead:
 - ☐ No primary-key-order batching on a random (UUID) primary key: it scatters each batch across the
   whole table
 - ☐ No `VACUUM` call inside the migration

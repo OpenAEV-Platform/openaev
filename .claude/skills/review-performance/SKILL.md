@@ -1,8 +1,8 @@
 ---
 name: review-performance
 description: >-
-  Performance review checklist for OpenAEV code: N+1 queries, fetch strategy,
-  pagination, indexing, memory usage. Use when reviewing PRs or auditing performance of a feature.
+  Performance review procedure for OpenAEV: N+1 queries, fetch strategy, pagination, indexing,
+  memory. Use when reviewing or modifying repositories, queries, list endpoints or bulk processing.
 ---
 
 # Performance Review

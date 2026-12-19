@@ -1,146 +1,93 @@
 ---
-applyTo: "openaev-model/src/main/java/**/*.java,openaev-api/src/main/java/**/*.java,**/migration/**"
-description: "Multi-tenancy conventions: tenant isolation, dual-scope, anti-patterns"
+applyTo: "openaev-model/src/main/java/**/*.java,openaev-api/src/main/java/io/openaev/*.java,openaev-api/src/main/java/org/**,openaev-api/src/main/java/io/openaev/aop/**,openaev-api/src/main/java/io/openaev/api/**,openaev-api/src/main/java/io/openaev/authorisation/**,openaev-api/src/main/java/io/openaev/collectors/**,openaev-api/src/main/java/io/openaev/config/**,openaev-api/src/main/java/io/openaev/debug/**,openaev-api/src/main/java/io/openaev/diagnostics/**,openaev-api/src/main/java/io/openaev/ee/**,openaev-api/src/main/java/io/openaev/execution/**,openaev-api/src/main/java/io/openaev/executors/**,openaev-api/src/main/java/io/openaev/expectation/**,openaev-api/src/main/java/io/openaev/export/**,openaev-api/src/main/java/io/openaev/finding/**,openaev-api/src/main/java/io/openaev/health/**,openaev-api/src/main/java/io/openaev/healthcheck/**,openaev-api/src/main/java/io/openaev/helper/**,openaev-api/src/main/java/io/openaev/importer/**,openaev-api/src/main/java/io/openaev/injectors/**,openaev-api/src/main/java/io/openaev/integration/**,openaev-api/src/main/java/io/openaev/logging/**,openaev-api/src/main/java/io/openaev/notification/**,openaev-api/src/main/java/io/openaev/opencrq/**,openaev-api/src/main/java/io/openaev/opencti/**,openaev-api/src/main/java/io/openaev/output_processor/**,openaev-api/src/main/java/io/openaev/processor/**,openaev-api/src/main/java/io/openaev/ratelimit/**,openaev-api/src/main/java/io/openaev/rest/**,openaev-api/src/main/java/io/openaev/runner/**,openaev-api/src/main/java/io/openaev/scheduler/**,openaev-api/src/main/java/io/openaev/schema/**,openaev-api/src/main/java/io/openaev/search/**,openaev-api/src/main/java/io/openaev/secrets/**,openaev-api/src/main/java/io/openaev/security/**,openaev-api/src/main/java/io/openaev/service/**,openaev-api/src/main/java/io/openaev/sso/**,openaev-api/src/main/java/io/openaev/telemetry/**,openaev-api/src/main/java/io/openaev/tools/**,openaev-api/src/main/java/io/openaev/utils/**,openaev-api/src/main/java/io/openaev/xtm/**,openaev-api/src/main/java/io/openaev/xtmhub/**,openaev-api/src/main/java/io/openaev/xtmone/**"
+description: "Multi-tenancy rules: tenant isolation, dual-scope entities, TxCtx, background jobs"
 ---
 
-# Multi-Tenancy Conventions
+# Multi-Tenancy Rules
 
 ## Entity Scoping
 
 | Tenant-scoped | Platform-level | Dual-scope (Settings, User, Role, Group) |
 |---------------|----------------|------------------------------------------|
-| `TenantBase` + `ModelBaseListener` (no ambient-tenant listener, no `@Filter`) | `Base` + `ModelBaseListener` | `DualScopeBase` + `ModelBaseListener` |
+| `TenantBase` + `ModelBaseListener` | `Base` + `ModelBaseListener` | `DualScopeBase` + `ModelBaseListener` |
 | `tenant_id NOT NULL` | No `tenant_id` | `tenant_id` **NULLABLE** |
 | Unique: composite `(field, tenant_id)` | Simple unique | Partial unique indexes |
-| Single service + single API | Single service + single API | Two services + two APIs |
+| Single service + single API | Single service + single API | A platform service and a tenant service, two APIs |
 
-## Dual-Scope Pattern
+## Dual-Scope Entities
 
-- Entity implements `DualScopeBase` — `@Nullable getTenant()` / `setTenant()`
-- Repository keeps generic JPA methods (`findByKey()`, `findAll()`, etc.) and adds explicit platform-scoped methods (`findByKeyAndTenantIsNull()`, `findAllByTenantIsNull()`) and tenant-scoped methods (`findByTenantIdAndKey()`, `findAllByTenantId()`): the tenant (`TxCtx` or `tenantId`) comes first, in the parameters and in a derived query name
-- Two services: `PlatformXxxService` (uses `*TenantIsNull` methods, never receives tenantId) / `TenantXxxService` (uses `*TenantId` methods, always receives tenantId)
-- Two APIs: `/api/platform-{entities}` / `TENANT_PREFIX + "/{entities}"`
+- Entity implements `DualScopeBase` (`@Nullable getTenant()` / `setTenant()`).
+- Repository keeps generic JPA methods (`findByKey()`, `findAll()`) and adds platform methods
+  (`findByKeyAndTenantIsNull()`, `findAllByTenantIsNull()`) and tenant methods (`findByTenantIdAndKey()`,
+  `findAllByTenantId()`).
+- Tenant first: `TxCtx` or `tenantId` is the first parameter and comes first in a derived query name.
+- A platform service uses the `*TenantIsNull` methods and never receives a tenant id; a tenant service uses the
+  `*TenantId` methods and always receives one. Example pair: `PlatformSettingsService` / `TenantSettingsService`.
+  Exception: User has `TenantUserService` but no platform user service; its platform API uses `UserService`.
+- Two APIs: `/api/platform-{entities}` and `TENANT_PREFIX + "/{entities}"`.
+- Never an unscoped `findAll()` from a platform or tenant service.
 
-## Read Isolation: the Statement Inspector
+## Rules
 
-No entity declares a Hibernate `@Filter`, and `TenantFilterRemovedArchTest` fails the build when one
-does. Read isolation comes from `TenantStatementInspector` (`can_access_tenant`), scoped per
-transaction by a `TxCtx` argument. The inspector gates every tenant table of the schema, always, except
-the self-isolated tables of `TenantTables`; no property turns a table off.
-
-| | Gated tenant table | Self-isolated table (reason in `TenantTables`) |
-|---|---|---|
-| Read isolation | SQL rewritten by the inspector | None ambient: every query names its tenant |
-| Entrypoint requirement | Every `@Transactional` entrypoint whose call graph reaches the table (directly, via another service, or via an association/join) **must** declare a `TxCtx` parameter | None |
-| `find()` by primary key | Filtered: the inspector rewrites the SQL text | Not filtered |
-| Native query safety | Needs a FROM/JOIN shape the inspector already accepts (see `TenantStatementInspectorTest`); a shape it does not recognize fails closed (`TENANT_FILTERING_REFUSED`) | Needs an explicit `WHERE tenant_id` |
-| Background writer | Convert the job to `TenantScopedTransaction` (`openaev-model/…/context/TenantScopedTransaction.java`) so it runs inside a real per-tenant transaction | Not required |
-
-The gated set is derived from the schema at startup, so a new tenant table is gated from the day it
-exists; only the self-isolated tables of `TenantTables` are left out. A write names its tenant explicitly:
-the tenant of the owning row, resolved in the API layer and passed as an argument. There is no
-filter to remove.
-
-**Missing `TxCtx` fails silently, not loudly.** If a gated table is
-reached without a `TxCtx` in scope, the inspector fail-closes the read: no
-exception, just an empty result. This shipped once — `ExerciseApi#changeExerciseStatus`
-called the same EE-executor-launchability gate as its sibling methods
-(`updateExerciseStart`), which had `TxCtx` wired, but `changeExerciseStatus`
-didn't; `agent.getExecutor()` (an eager `@ManyToOne` on the gated
-`executors` table) silently returned null, so the Enterprise Edition license
-check on manual launch never threw. `TenantScopedEntrypointsTxCtxArchTest`
-enumerates every entrypoint required to carry `TxCtx`; when a change makes an
-entrypoint reach a tenant table, walk the *entire* call graph up to every
-`@RestController` entrypoint (not just one hop) and add each one found.
-
-A bare `TxCtx` parameter is always safe to add: `TxCtxArgumentResolver`
-defaults to the caller's full authorized tenant set when no
-`@RequireTenantSelector` is present, so it never over- or under-scopes an
-unrelated read.
-
-## Critical Rules
-
-1. Native `@Query` or JPQL on a **self-isolated table** (`TenantTables.SELF_ISOLATED_TABLES`) has no ambient read isolation → always add `WHERE tenant_id = :tenantId`
-2. Native query on any other tenant table → no `WHERE tenant_id` needed, but the FROM/JOIN shape must already be accepted by `TenantStatementInspector` (see table above)
-3. Every entrypoint whose call graph reaches a **gated** tenant table must declare a `TxCtx` parameter — its absence is a silent empty-result regression, not a build/runtime error
-4. Never declare a Hibernate `@Filter` or call `enableFilter` / `disableFilter` / `getEnabledFilter`: `TenantFilterRemovedArchTest` fails the build
-5. Never return `tenant_id` in API responses → `@JsonIgnore` on tenant relation
-6. Unique constraints on tenant-scoped entities → composite `(field, tenant_id)`
-7. Off the request thread, **both** tenant scopes must be set — see below
-8. A join keyed on an id that **repeats across tenants** (a composite unique index whose other
-   column is `tenant_id`) must constrain both sides to the same tenant. The id alone is not a
-   tenant boundary. `SharedTenantKeyJoinArchTest` fails the build; the shared keys live in
-   `shared-tenant-keys.txt` and the reasoned exceptions in `shared-tenant-key-join-waivers.txt`,
-   whose `reaches-active-table:` reasons are checked against the tables the inspector gates
-9. A new endpoint on tenant-scoped data is mapped under `TENANT_PREFIX` only, never also under a
-   short `/api/...` route: without the tenant in the URI, a write is ambiguous for a user in
-   several tenants
+1. Never declare a Hibernate `@Filter` or call `enableFilter` / `disableFilter` / `getEnabledFilter`:
+   `TenantFilterRemovedArchTest` fails the build. Reads are scoped by `TenantStatementInspector`.
+2. A native `@Query` or JPQL on a self-isolated table (`TenantTables.SELF_ISOLATED_TABLES`) always has
+   `WHERE tenant_id = :tenantId`.
+3. A native query on any other tenant table needs no `WHERE tenant_id`, but its FROM/JOIN shape must be one
+   that `TenantStatementInspectorTest` covers; an unknown shape fails with `TENANT_FILTERING_REFUSED`.
+4. Every `@Transactional` entrypoint whose call graph reaches a gated tenant table (directly, through another
+   service, or through an association) declares a `TxCtx` parameter and is listed in
+   `TenantScopedEntrypointsTxCtxArchTest`. A missing `TxCtx` returns empty results with no error. Walk the
+   whole call graph up to every `@RestController` method, not one hop.
+5. A write names its tenant: the tenant of the owning row, resolved in the API layer and passed as an argument.
+   Services never resolve the tenant themselves.
+6. Never return `tenant_id` in an API response: `@JsonIgnore` on the tenant relation.
+7. Unique constraints on a tenant-scoped entity are composite `(field, tenant_id)`.
+8. A join on an id that repeats across tenants (composite unique index with `tenant_id`) constrains both
+   sides to the same tenant: the id alone is not a tenant boundary. `SharedTenantKeyJoinArchTest` fails the
+   build; keys in `shared-tenant-keys.txt`, reasoned exceptions in `shared-tenant-key-join-waivers.txt`, whose
+   `reaches-active-table:` reasons are checked against the gated tables.
+9. A new endpoint on tenant-scoped data is mapped under `TENANT_PREFIX` only, never also on a short
+   `/api/...` route: without the tenant in the URI, a write is ambiguous for a user in several tenants.
 10. Ids named in a request body resolve with `findAllByIdInTenant(ids, tenantId)` (or
-    `findAllByIdInAndTenantId`) and the tenant of the entity written, never with `findAllById` or
-    `getReferenceById`: an id of another tenant is treated like an unknown id. `TagRepository` is the
-    model to copy. `LinkedIdResolutionArchTest` fails the build on a call that resolves ids without a
-    tenant on the repository of a gated table, outside `linked-id-resolution-baseline.txt`. That
-    file pins the number of calls of each listed method, and its `link` lines are debt that only
-    shrinks. A new tenant table's link sites resolve with the tenant in the change that adds it.
-    The guard does not see `findById` on a body id, calls through generic helpers, id lookups
-    declared under other names (`SecurityPlatformRepository.findAllByIds`,
-    `AiTargetRepository.findAiTargetsByIds`, `InjectorContractRepository.findAllByIdOrExternalIdIn`),
-    `deleteAllById`, `findAll(Specification)` or `entityManager.find`: a reviewer reads for them.
-11. A cache key includes the tenant id
+    `findAllByIdInAndTenantId`) and the tenant of the entity written; never `findAllById` or
+    `getReferenceById`. Copy `TagRepository`. `LinkedIdResolutionArchTest` fails on a new tenant-less
+    call; `linked-id-resolution-baseline.txt` pins the calls per method and only shrinks. A new tenant table's
+    link sites resolve with the tenant in the change that adds it. The guard misses `findById` on a body id,
+    generic helpers, `SecurityPlatformRepository.findAllByIds`, `AiTargetRepository.findAiTargetsByIds`,
+    `InjectorContractRepository.findAllByIdOrExternalIdIn`, `deleteAllById`, `findAll(Specification)` and
+    `entityManager.find`: check them by reading.
+11. A cache key includes the tenant id.
+12. Background work (Quartz job, queue consumer, `@Async`, `parallelStream`) runs inside
+    `tenantScopedJobRunner.runInTenant(tenantId, ...)` or `TenantScopedTransaction`; without it a gated read
+    returns no rows.
+13. Background work names the tenant of every row it writes, from the owning row or its parent
+    (`ParentTenant.inherit`); never a default tenant. Every reader it reaches takes the tenant of its row or a
+    `TxCtx`.
+14. A background write of a row with no tenant column runs in a one-tenant scope (`runInTenant`,
+    `TxCtx.forTenant`) so its entity events carry that tenant.
+15. No thread-local tenant and no `#tenantContext` SpEL in a `@Query` (`ThreadLocalFieldsArchTest`,
+    `TenantSpelExtensionRemovedArchTest`).
 
-## Background Threads Carry Their Transaction Scope
-
-On an HTTP request `TxCtxArgumentResolver` resolves the v2 `TxCtx`, and `TenantInterceptor` checks
-that the caller belongs to the tenant of the path. Nothing
-resolves a `TxCtx` on a Quartz job, a queue consumer, an `@Async` task or a `parallelStream` worker,
-so a background entry point opens a transaction scoped to the tenant of what it handles:
+## Examples
 
 ```java
-tenantScopedJobRunner.runInTenant(tenantId, () -> work());  // a transaction scoped to tenantId
+// Wrong: ids from the request body resolved without the tenant
+tagRepository.findAllById(input.tagIds());
+// Right
+tagRepository.findAllByIdInTenant(input.tagIds(), tenantId);
 ```
 
-Without that scope, a read on a gated table returns no rows (`can_access_tenant` is false when no tenant is set).
+```java
+// Wrong: entrypoint reaches a gated table without TxCtx (silently empty)
+public Exercise changeExerciseStatus(ExerciseStatus status, String exerciseId) { ... }
+// Right
+public Exercise changeExerciseStatus(TxCtx ctx, ExerciseStatus status, String exerciseId) { ... }
+```
 
-The runner sets the transaction scope only. So background work meets three conditions:
-
-- every row it writes names its tenant, set from the owning row, or takes it from its parent row
-  (`ParentTenant.inherit`). A persist that names no tenant fails on `tenant_id NOT NULL`; a native
-  `INSERT` lists `tenant_id`, because several legacy tenant columns carry a database default of the
-  default tenant. A write that resolves its references in the wrong tenant fails nowhere: scheduled
-  inject execution resolved another tenant's endpoints and created a customer simulation's
-  expectations against them (`InjectsExecutionJob#executeInTenant`);
-- every reader it reaches takes the tenant of its row or a `TxCtx`, never a default tenant;
-- the entity events it publishes take their tenant from the transaction scope. Off a request, a
-  `BaseEvent` takes the tenant its transaction scope pins (`TransactionTenantScope.pinnedTenant()`),
-  set by `TenantScopedTransaction` and by the transaction aspect alike. Only a scope of exactly one
-  tenant pins it: a scope of several tenants (`allTenants()`, `forTenants(...)`) pins none, and the
-  event then takes the tenant column of its row. An event with no declared, pinned or row tenant
-  carries no tenant and reaches no stream consumer. The stream reads that tenant for the markings
-  of a row with no tenant column (an expectation, a status) and for the fields of a user, and the
-  notification engine for the deletion of a grant-managed root (a scenario, a simulation, an atomic
-  testing). So a write of such a row runs in a one-tenant scope.
-
-A green `findById` proves nothing about scoping on a self-isolated table, and a
-deliberately cross-tenant sweep must set the tenant explicitly on anything it writes. A cross-tenant
-read goes through `TenantScopedTransaction` with an explicit scope; there is no Hibernate filter to
-disable, and `TenantFilterRemovedArchTest` fails any call that tries.
-
-**No thread-local tenant**: a tenant comes from an explicit scope (`TxCtx`, the background primitive)
-or from the owning row, never from a thread-local, and no `@Query` reads a `#tenantContext` SpEL
-variable. A job names the tenant of every row it writes. `ThreadLocalFieldsArchTest` lists the
-thread-local fields of the platform and `TenantSpelExtensionRemovedArchTest` refuses a SpEL extension.
-
-## Anti-Patterns
-
-| ❌ Don't | ✅ Do |
-|----------|-------|
-| Native query on a self-isolated table without `WHERE tenant_id` | Add explicit tenant clause (rule 1) |
-| `@Column(unique = true)` on tenant-scoped field | Composite `UNIQUE (field, tenant_id)` |
-| Single service for dual-scope entity | Split `PlatformXxxService` / `TenantXxxService` |
-| `tenant_id` in API response | `@JsonIgnore` on tenant relation |
-| Background job writing a row that names no tenant, relying on a default tenant to fill it | Name the tenant of every row it writes, from the owning row or its parent (`ParentTenant.inherit`); `TenantScopedJobRunner` sets the transaction scope only |
-| Background write of a row with no tenant column under a scope of several tenants | Run it in a one-tenant scope (`runInTenant`, `TxCtx.forTenant`), so its entity events carry that tenant |
-| Entrypoint reaching a gated table with no `TxCtx` param | Add `TxCtx ctx` and register it in `TenantScopedEntrypointsTxCtxArchTest` |
-| A Hibernate `@Filter` or `enableFilter` call on a tenant entity | Leave it out: the inspector gates the table and `TenantFilterRemovedArchTest` forbids the filter |
-| New tenant-scoped endpoint also mapped on `/api/{entities}` | Map it on `TENANT_PREFIX + "/{entities}"` only |
-| `findAllById` / `getReferenceById` on ids named in a request body | `findAllByIdInTenant(ids, tenantId)` with the tenant of the entity written (rule 10) |
+```java
+// Wrong: job reads gated tables outside a tenant scope
+void execute() { work(); }
+// Right
+void execute() { tenantScopedJobRunner.runInTenant(tenantId, () -> work()); }
+```

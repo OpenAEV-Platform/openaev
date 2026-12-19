@@ -26,7 +26,7 @@ description: >-
 ls openaev-api/src/main/java/io/openaev/migration/ | sort | tail -5
 ```
 
-Follow [migration.instructions.md › Naming Convention](../../../.github/instructions/migration.instructions.md#naming-convention).
+Follow [migration.instructions.md](../../../.github/instructions/migration.instructions.md).
 
 ### Step 2 — Create the migration class
 
@@ -76,8 +76,7 @@ model name is the `index` of its `@Indexable` class (`grep -rn "@Indexable(index
 and it is also its `indexing_status_type`. A new field on an indexed model needs no migration: the
 engine drivers add it to the existing index at boot.
 
-**Never `DELETE FROM indexing_status`.** During a rolling deploy, a pod still running re-creates the
-deleted row before the new pod's boot check, which then finds a row and never wipes the index.
+Pick one of the two patterns below; the rule is [migration.instructions.md](../../../.github/instructions/migration.instructions.md) (search index rebuild).
 
 **Re-feed in place** — the documents only need rewriting. The index stays complete throughout. Example:
 `V6_20261022140626000__Request_finding_refeed_after_sensitive_value_masking`.
@@ -111,7 +110,7 @@ EsIndexingUtils.requestReindexAtStartup(MODEL);
 
 A migration that rewrites rows of a table that grows with use (`UPDATE`, `DELETE FROM`,
 `INSERT ... SELECT`, a column type change, `VACUUM FULL`, `CLUSTER`) follows ADR-023
-(`migration.instructions.md` rule 5): a physical walk in batches, one committed transaction per
+(`migration.instructions.md`, large backfills): a physical walk in batches, one committed transaction per
 batch, and the WAL paced with `WalLagPacer` (`io.openaev.utils.migration`):
 
 ```java
