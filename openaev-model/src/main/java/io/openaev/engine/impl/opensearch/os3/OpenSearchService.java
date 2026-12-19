@@ -13,7 +13,6 @@ import io.openaev.config.EngineConfig;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboardParameters;
 import io.openaev.database.model.Filters;
-import io.openaev.database.model.Grant;
 import io.openaev.database.model.IndexingStatus;
 import io.openaev.database.raw.RawGrant;
 import io.openaev.database.raw.RawUserAuth;
@@ -28,6 +27,9 @@ import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.model.EsBase;
 import io.openaev.engine.model.EsSearch;
 import io.openaev.engine.query.*;
+import io.openaev.engine.security.EngineReadFilter;
+import io.openaev.engine.security.EngineReadScope;
+import io.openaev.engine.security.EngineSecurityRegistry;
 import io.openaev.exception.AnalyticsEngineException;
 import io.openaev.exception.UnknownEngineFieldException;
 import io.openaev.schema.PropertySchema;
@@ -38,16 +40,19 @@ import jakarta.annotation.Resource;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
+import java.io.StringReader;
 import java.lang.reflect.ParameterizedType;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import os3.org.opensearch.client.json.JsonData;
+import os3.org.opensearch.client.json.jackson.JacksonJsonpMapper;
 import os3.org.opensearch.client.opensearch.OpenSearchClient;
 import os3.org.opensearch.client.opensearch._types.*;
 import os3.org.opensearch.client.opensearch._types.aggregations.*;
@@ -175,7 +180,8 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   private Query queryFromBaseFilter(
       Filters.Filter filter,
       Map<String, String> parameters,
-      Map<String, CustomDashboardParameters> definitionParameters) {
+      Map<String, CustomDashboardParameters> definitionParameters,
+      Set<String> hiddenAssetIds) {
     Filters.FilterOperator operator = filter.getOperator();
     BoolQuery.Builder boolQuery = new BoolQuery.Builder();
     Filters.FilterMode filterMode = filter.getMode();
@@ -192,6 +198,12 @@ public class OpenSearchService implements EngineService, AutoCloseable {
                       || !parameter.getType().isInstance
                       || hasText(computeValue);
                 });
+    if (!hiddenAssetIds.isEmpty()
+        && EngineSecurityRegistry.ASSET_REFERENCE_FIELDS.contains(field)) {
+      return parseQuery(
+          EngineReadFilter.visibleReferences(
+              filter, elasticField, parameters, hasFilteringValues, hiddenAssetIds));
+    }
     switch (operator) {
       case eq:
         if (hasFilteringValues) {
@@ -380,105 +392,6 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   }
 
   /**
-   * The grant scope of the global search, for a user who does not read every scenario and
-   * simulation: a scenario or a simulation matches when the user holds a grant of that type on its
-   * own id. An inject, an expectation, a finding or an observation follows the simulation it
-   * belongs to; one that belongs to no simulation follows its scenario; one that belongs to neither
-   * matches. This method scopes these entities; the restriction of the others follows the markings
-   * work, issue/3768. An admin user is not scoped. The callers that read everything use {@link
-   * #searchUnscoped}.
-   *
-   * @return the scope, or null when the user is an admin
-   */
-  private Query searchGrantScope(RawUserAuth user) {
-    if (user.getUser_admin()) {
-      return null;
-    }
-    List<FieldValue> scenarios = grantedResources(user, Grant.GRANT_RESOURCE_TYPE.SCENARIO);
-    List<FieldValue> simulations = grantedResources(user, Grant.GRANT_RESOURCE_TYPE.SIMULATION);
-    Query notGrantScoped =
-        BoolQuery.of(
-                b ->
-                    b.mustNot(
-                        termsOnField(
-                            "base_entity.keyword", entityValues(EsBase.GRANT_SCOPED_ENTITIES))))
-            .toQuery();
-    Query grantedScenario =
-        BoolQuery.of(
-                b ->
-                    b.filter(
-                        termsOnField(
-                            "base_entity.keyword", entityValues(List.of(EsBase.SCENARIO_ENTITY))),
-                        termsOnField("base_id.keyword", scenarios)))
-            .toQuery();
-    Query grantedSimulation =
-        BoolQuery.of(
-                b ->
-                    b.filter(
-                        termsOnField(
-                            "base_entity.keyword", entityValues(List.of(EsBase.SIMULATION_ENTITY))),
-                        termsOnField("base_id.keyword", simulations)))
-            .toQuery();
-    Query inScenarioOrNone =
-        BoolQuery.of(
-                b ->
-                    b.should(
-                            notExistsQuery("base_scenario_side.keyword"),
-                            termsOnField("base_scenario_side.keyword", scenarios))
-                        .minimumShouldMatch("1"))
-            .toQuery();
-    Query followsScenario =
-        BoolQuery.of(
-                b -> b.filter(notExistsQuery("base_simulation_side.keyword"), inScenarioOrNone))
-            .toQuery();
-    Query tiedRule =
-        BoolQuery.of(
-                b ->
-                    b.should(
-                            termsOnField("base_simulation_side.keyword", simulations),
-                            followsScenario)
-                        .minimumShouldMatch("1"))
-            .toQuery();
-    Query tiedToScenarioOrSimulation =
-        BoolQuery.of(
-                b ->
-                    b.filter(
-                        termsOnField("base_entity.keyword", entityValues(EsBase.TIED_ENTITIES)),
-                        tiedRule))
-            .toQuery();
-    Query scope =
-        BoolQuery.of(
-                b ->
-                    b.should(
-                            notGrantScoped,
-                            grantedScenario,
-                            grantedSimulation,
-                            tiedToScenarioOrSimulation)
-                        .minimumShouldMatch("1"))
-            .toQuery();
-    return scope;
-  }
-
-  private static List<FieldValue> grantedResources(
-      RawUserAuth user, Grant.GRANT_RESOURCE_TYPE resourceType) {
-    return user.getUser_grants().stream()
-        .filter(grant -> grant.getGrant_resource_type() == resourceType)
-        .map(RawGrant::getGrant_resource)
-        .distinct()
-        .map(FieldValue::of)
-        .toList();
-  }
-
-  private static List<FieldValue> entityValues(List<String> entities) {
-    return entities.stream().map(FieldValue::of).toList();
-  }
-
-  private static Query termsOnField(String field, List<FieldValue> values) {
-    return TermsQuery.of(t -> t.field(field).terms(TermsQueryField.of(tq -> tq.value(values))))
-        .toQuery();
-  }
-
-  /**
    * Build the query from a search
    *
    * @param search the search
@@ -504,13 +417,16 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   private Query queryFromFilter(
       Filters.FilterGroup groupFilter,
       Map<String, String> parameters,
-      Map<String, CustomDashboardParameters> definitionParameters) {
+      Map<String, CustomDashboardParameters> definitionParameters,
+      Set<String> hiddenAssetIds) {
     Filters.FilterMode filterMode = groupFilter.getMode();
     BoolQuery.Builder filterQuery = new BoolQuery.Builder();
     List<Query> filterQueries = new ArrayList<>();
     List<Filters.Filter> filters = groupFilter.getFilters();
     filters.forEach(
-        f -> filterQueries.add(queryFromBaseFilter(f, parameters, definitionParameters)));
+        f ->
+            filterQueries.add(
+                queryFromBaseFilter(f, parameters, definitionParameters, hiddenAssetIds)));
     if (filterMode == Filters.FilterMode.and) {
       filterQuery.must(filterQueries);
     } else {
@@ -523,7 +439,6 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   /**
    * Build the query
    *
-   * @param user the user auth to use
    * @param search the search to use
    * @param groupFilter the filter to use
    * @param parameters the parameters to use
@@ -532,19 +447,15 @@ public class OpenSearchService implements EngineService, AutoCloseable {
    */
   private Query buildQuery(
       TxCtx ctx,
-      RawUserAuth user,
+      EngineReadScope scope,
       String search,
       Filters.FilterGroup groupFilter,
       Map<String, String> parameters,
       Map<String, CustomDashboardParameters> definitionParameters) {
     BoolQuery.Builder mainQuery = new BoolQuery.Builder();
     List<Query> mainMust = new ArrayList<>();
-    // TODO issue/3768: widget queries use the tenant filter; their restriction follows the
-    // markings work.
-    /*Query restrictionQuery = buildQueryRestrictions(user);
-    if (restrictionQuery != null) {
-      mainMust.add(restrictionQuery);
-    }*/
+    // Fail closed: without a scope the per-reader filter cannot be applied.
+    Objects.requireNonNull(scope, "an engine read needs an EngineReadScope");
     BoolQuery.Builder dataQueryBuilder = new BoolQuery.Builder();
     List<Query> shouldList = new ArrayList<>();
     if (search != null) {
@@ -552,7 +463,13 @@ public class OpenSearchService implements EngineService, AutoCloseable {
       shouldList.add(searchQuery);
     }
     if (groupFilter != null && groupFilter.getFilters() != null) {
-      Query filterQuery = queryFromFilter(groupFilter, parameters, definitionParameters);
+      // The reader's hidden assets: a filter on a dependency field only sees visible references.
+      Query filterQuery =
+          queryFromFilter(
+              groupFilter,
+              parameters,
+              definitionParameters,
+              scope.unrestricted() ? Set.of() : scope.hiddenAssetIds());
       shouldList.add(filterQuery);
     }
     if (shouldList.isEmpty()) {
@@ -565,7 +482,30 @@ public class OpenSearchService implements EngineService, AutoCloseable {
     if (tenantFilter != null) {
       mainQuery.filter(tenantFilter);
     }
+    Query readerFilter = readerFilter(scope);
+    if (readerFilter != null) {
+      mainQuery.filter(readerFilter);
+    }
     return mainQuery.must(mainMust).build().toQuery();
+  }
+
+  /**
+   * The reader filter of {@link EngineReadFilter}, parsed for this engine; {@code null} for an
+   * unrestricted reader.
+   */
+  private Query readerFilter(EngineReadScope scope) {
+    JsonNode filter = EngineReadFilter.readerFilter(scope);
+    return filter == null ? null : parseQuery(filter);
+  }
+
+  /**
+   * A query tree of {@link EngineReadFilter}, parsed with this engine's client (its {@code Query}
+   * builder has no {@code withJson}).
+   */
+  private static Query parseQuery(JsonNode query) {
+    JacksonJsonpMapper mapper = new JacksonJsonpMapper();
+    return Query._DESERIALIZER.deserialize(
+        mapper.jsonProvider().createParser(new StringReader(query.toString())), mapper);
   }
 
   /**
@@ -610,12 +550,11 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   /**
    * Resolve the ids of the representative
    *
-   * @param user the user to use
    * @param ids the ids to check
    * @return a map of ids
    */
   private Map<String, String> resolveIdsRepresentative(
-      TxCtx ctx, RawUserAuth user, List<String> ids) {
+      TxCtx ctx, EngineReadScope scope, List<String> ids) {
     Filters.FilterGroup filterGroup = new Filters.FilterGroup();
     Filters.Filter filter = new Filters.Filter();
     filter.setKey("base_id");
@@ -623,7 +562,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
     filter.setValues(ids);
     filter.setMode(Filters.FilterMode.or);
     filterGroup.setFilters(List.of(filter));
-    Query query = buildQuery(ctx, user, null, filterGroup, new HashMap<>(), new HashMap<>());
+    Query query = buildQuery(ctx, scope, null, filterGroup, new HashMap<>(), new HashMap<>());
     try {
       SearchResponse<EsBase> response =
           openSearchClient.search(
@@ -940,13 +879,13 @@ public class OpenSearchService implements EngineService, AutoCloseable {
 
   // region query
 
-  public EsCountInterval count(TxCtx ctx, RawUserAuth user, CountRuntime runtime) {
+  public EsCountInterval count(TxCtx ctx, EngineReadScope scope, CountRuntime runtime) {
     FlatConfiguration widgetConfig = runtime.getConfig();
     try {
       Query countQuery =
           buildQuery(
               ctx,
-              user,
+              scope,
               null,
               runtime
                   .getConfig()
@@ -1008,14 +947,14 @@ public class OpenSearchService implements EngineService, AutoCloseable {
     return new EsCountInterval(0L, 0L, 0L);
   }
 
-  public EsAvgs average(TxCtx ctx, RawUserAuth user, AverageRuntime averageRuntime) {
+  public EsAvgs average(TxCtx ctx, EngineReadScope scope, AverageRuntime averageRuntime) {
     AverageConfiguration widgetConfig = averageRuntime.getConfig();
 
     BoolQuery.Builder queryBuilder = new BoolQuery.Builder();
     Query filterQuery =
         buildQuery(
             ctx,
-            user,
+            scope,
             null,
             averageRuntime.getConfig().getSeries().getFirst().getFilter(),
             averageRuntime.getParameters(),
@@ -1075,7 +1014,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
       Buckets<StringTermsBucket> domainBuckets =
           response.aggregations().get(domainAggregationKey).sterms().buckets();
 
-      return averageSTerms(ctx, domainBuckets, user, typeAggregationKey, statusAggregationKey);
+      return averageSTerms(ctx, domainBuckets, scope, typeAggregationKey, statusAggregationKey);
 
     } catch (Exception e) {
       log.error(String.format("Opensearch client failed to aggregate data: %s", e.getMessage()), e);
@@ -1086,7 +1025,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   private EsAvgs averageSTerms(
       @NotNull final TxCtx ctx,
       @NotNull Buckets<StringTermsBucket> domainBuckets,
-      @NotNull final RawUserAuth user,
+      @NotNull final EngineReadScope scope,
       String typeAggregationKey,
       String statusAggregationKey) {
     Map<String, String> resolutions = new HashMap<>();
@@ -1095,7 +1034,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
             .flatMap(s -> Arrays.stream(s.key().split(",")))
             .distinct()
             .toList();
-    resolutions.putAll(resolveIdsRepresentative(ctx, user, ids));
+    resolutions.putAll(resolveIdsRepresentative(ctx, scope, ids));
 
     List<EsDomainsAvgData> data =
         domainBuckets.array().stream()
@@ -1134,7 +1073,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
 
   public EsSeries termHistogram(
       TxCtx ctx,
-      RawUserAuth user,
+      EngineReadScope scope,
       StructuralHistogramWidget widgetConfig,
       Series config,
       Map<String, String> parameters,
@@ -1142,7 +1081,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
 
     BoolQuery.Builder queryBuilder = new BoolQuery.Builder();
     Query filterQuery =
-        buildQuery(ctx, user, null, config.getFilter(), parameters, definitionParameters);
+        buildQuery(ctx, scope, null, config.getFilter(), parameters, definitionParameters);
     Query query;
     if (widgetConfig.getTimeRange().equals(ALL_TIME)) {
       query = queryBuilder.must(filterQuery).build().toQuery();
@@ -1166,11 +1105,16 @@ public class OpenSearchService implements EngineService, AutoCloseable {
       // co.elastic.clients.elasticsearch._types.ElasticsearchException: [es/search] failed:
       // [x_content_parse_exception] [1:82] [terms] failed to parse field [size]
       if (widgetConfig.getLimit() > 0) {
-        TermsAggregation termsAggregation =
-            new TermsAggregation.Builder()
-                .field(elasticField)
-                .size(widgetConfig.getLimit())
-                .build();
+        TermsAggregation.Builder termsBuilder =
+            new TermsAggregation.Builder().field(elasticField).size(widgetConfig.getLimit());
+        // A "by asset" breakdown of visible documents (an inject targeting a hidden asset among
+        // others) must not show a bucket for the hidden asset.
+        Set<String> hiddenAssetIds = scope.unrestricted() ? Set.of() : scope.hiddenAssetIds();
+        if (!hiddenAssetIds.isEmpty()
+            && EngineSecurityRegistry.ASSET_REFERENCE_FIELDS.contains(field)) {
+          termsBuilder.exclude(TermsExclude.of(e -> e.terms(List.copyOf(hiddenAssetIds))));
+        }
+        TermsAggregation termsAggregation = termsBuilder.build();
 
         searchBuilder.aggregations(
             aggregationKey, new Aggregation.Builder().terms(termsAggregation).build());
@@ -1189,7 +1133,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
           || propertyField.getType() == Boolean.class) {
         return termHistogramLTerms(config, aggregate);
       } else {
-        return termHistogramSTerms(ctx, user, config, aggregate, field);
+        return termHistogramSTerms(ctx, scope, config, aggregate, field);
       }
     } catch (Exception e) {
       log.error(String.format("termHistogram exception: %s", e.getMessage()), e);
@@ -1201,7 +1145,6 @@ public class OpenSearchService implements EngineService, AutoCloseable {
    * Histogram for string type
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
    * @param config the config for a structural histogram
    * @param aggregate the aggregate
    * @param field the field
@@ -1209,7 +1152,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
    */
   private EsSeries termHistogramSTerms(
       @NotNull final TxCtx ctx,
-      @NotNull final RawUserAuth user,
+      @NotNull final EngineReadScope scope,
       @NotNull final Series config,
       @NotNull final Aggregate aggregate,
       @NotNull final String field) {
@@ -1222,7 +1165,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
               .flatMap(s -> Arrays.stream(s.key().split(",")))
               .distinct()
               .toList();
-      resolutions.putAll(resolveIdsRepresentative(ctx, user, ids));
+      resolutions.putAll(resolveIdsRepresentative(ctx, scope, ids));
     }
     List<EsSeriesData> data =
         buckets.array().stream()
@@ -1280,25 +1223,26 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   }
 
   public List<EsSeries> multiTermHistogram(
-      TxCtx ctx, RawUserAuth user, StructuralHistogramRuntime runtime) {
+      TxCtx ctx, EngineReadScope scope, StructuralHistogramRuntime runtime) {
     Map<String, String> parameters = runtime.getParameters();
     Map<String, CustomDashboardParameters> definitionParameters = runtime.getDefinitionParameters();
     return runtime.getWidget().getSeries().stream()
         .map(
-            c -> termHistogram(ctx, user, runtime.getWidget(), c, parameters, definitionParameters))
+            c ->
+                termHistogram(ctx, scope, runtime.getWidget(), c, parameters, definitionParameters))
         .toList();
   }
 
   public EsSeries dateHistogram(
       TxCtx ctx,
-      RawUserAuth user,
+      EngineReadScope scope,
       DateHistogramWidget widgetConfig,
       Series config,
       Map<String, String> parameters,
       Map<String, CustomDashboardParameters> definitionParameters) {
     BoolQuery.Builder queryBuilder = new BoolQuery.Builder();
     Query filterQuery =
-        buildQuery(ctx, user, null, config.getFilter(), parameters, definitionParameters);
+        buildQuery(ctx, scope, null, config.getFilter(), parameters, definitionParameters);
 
     Instant finalStart = calcStartDate(widgetConfig, parameters, definitionParameters);
     Instant finalEnd = calcEndDate(widgetConfig, parameters, definitionParameters);
@@ -1355,16 +1299,17 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   }
 
   public List<EsSeries> multiDateHistogram(
-      TxCtx ctx, RawUserAuth user, DateHistogramRuntime runtime) {
+      TxCtx ctx, EngineReadScope scope, DateHistogramRuntime runtime) {
     Map<String, String> parameters = runtime.getParameters();
     Map<String, CustomDashboardParameters> definitionParameters = runtime.getDefinitionParameters();
     return runtime.getWidget().getSeries().stream()
         .map(
-            c -> dateHistogram(ctx, user, runtime.getWidget(), c, parameters, definitionParameters))
+            c ->
+                dateHistogram(ctx, scope, runtime.getWidget(), c, parameters, definitionParameters))
         .toList();
   }
 
-  public EsEntities entities(TxCtx ctx, RawUserAuth user, ListRuntime runtime) {
+  public EsEntities entities(TxCtx ctx, EngineReadScope scope, ListRuntime runtime) {
     String entityName = commonSearchService.getListEntityName(runtime.getWidget());
     Filters.FilterGroup searchFilters = runtime.getWidget().getPerspective().getFilter();
     List<EngineSortField> sorts = runtime.getWidget().getSorts();
@@ -1397,7 +1342,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
     Query listQuery =
         buildQuery(
             ctx,
-            user,
+            scope,
             "",
             searchFilters,
             runtime.getParameters(),
@@ -1429,10 +1374,11 @@ public class OpenSearchService implements EngineService, AutoCloseable {
                       .trackTotalHits(tth -> tth.enabled(true)),
               commonSearchService.getModelClass(entityName));
       long total = response.hits().total() != null ? response.hits().total().value() : 0;
+      UnaryOperator<EsBase> stripHiddenAssets = scope.assetStripper();
       return new EsEntities(
           response.hits().hits().stream()
               .filter(hit -> hit.source() != null)
-              .map(hit -> (EsBase) hit.source())
+              .map(hit -> stripHiddenAssets.apply((EsBase) hit.source()))
               .toList(),
           total,
           runtime.getPagination().getSize(),
@@ -1448,7 +1394,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
   @Override
   @SuppressWarnings("unchecked")
   public <T extends EsBase> List<T> searchCursorPaged(
-      RawUserAuth user, Class<T> model, CursorPageQuery query) {
+      EngineReadScope scope, Class<T> model, CursorPageQuery query) {
     if (query.size() <= 0 || query.size() > CURSOR_PAGE_MAX_SIZE) {
       throw new IllegalArgumentException(
           "size must be in [1, " + CURSOR_PAGE_MAX_SIZE + "], was " + query.size());
@@ -1492,10 +1438,18 @@ public class OpenSearchService implements EngineService, AutoCloseable {
       filters.add(
           buildKeysetPredicate("base_updated_at", toElasticField("base_id"), afterTs, after.id()));
     }
-    // issue/3768: buildQueryRestrictions is otherwise dead code (its call site in buildQuery is
-    // commented out); it is re-enabled here only, because an unfiltered export would leak across
-    // grants. A null user (the caller resolved a grant bypass) and an admin user both skip it.
-    Query restrictionQuery = user == null ? null : buildQueryRestrictions(user);
+    Objects.requireNonNull(scope, "an engine read needs an EngineReadScope");
+    Query readerFilter = readerFilter(scope);
+    if (readerFilter != null) {
+      filters.add(readerFilter);
+    }
+    // MARKING preview feature off: the former grant-only filter of the export (issue/3768), carried
+    // by an unrestricted scope. A null legacy user (the caller resolved a grant bypass) and an
+    // admin user both skip it.
+    Query restrictionQuery =
+        scope.unrestricted() && scope.legacyGrantUser() != null
+            ? buildQueryRestrictions(scope.legacyGrantUser())
+            : null;
     if (restrictionQuery != null) {
       filters.add(restrictionQuery);
     }
@@ -1529,7 +1483,11 @@ public class OpenSearchService implements EngineService, AutoCloseable {
                       .query(finalQuery)
                       .sort(sorts),
               model);
-      return response.hits().hits().stream().map(Hit::source).filter(Objects::nonNull).toList();
+      return response.hits().hits().stream()
+          .map(Hit::source)
+          .filter(Objects::nonNull)
+          .map(scope.<T>assetStripper())
+          .toList();
     } catch (IOException e) {
       log.error("searchCursorPaged exception: {}", e.getMessage(), e);
       throw new AnalyticsEngineException("searchCursorPaged failed", e);
@@ -1566,40 +1524,8 @@ public class OpenSearchService implements EngineService, AutoCloseable {
 
   @Override
   public List<EsSearch> search(
-      TxCtx ctx, RawUserAuth user, String search, Filters.FilterGroup filter) {
-    return execute(buildQuery(ctx, user, search, filter, new HashMap<>(), new HashMap<>()));
-  }
-
-  @Override
-  public List<EsSearch> searchUnscoped(TxCtx ctx, String search, Filters.FilterGroup filter) {
-    return execute(buildQuery(ctx, null, search, filter, new HashMap<>(), new HashMap<>()));
-  }
-
-  @Override
-  public List<EsSearch> searchInScopes(
-      TxCtx ctx, List<SearchScope> scopes, String search, Filters.FilterGroup filter) {
-    if (scopes.isEmpty()) {
-      return List.of();
-    }
-    Query built = buildQuery(ctx, null, search, filter, new HashMap<>(), new HashMap<>());
-    List<Query> inScope =
-        SearchScope.merged(scopes).stream()
-            .map(
-                scope -> {
-                  List<Query> parts = new ArrayList<>();
-                  Query tenants = tenantFilter(scope.ctx());
-                  if (tenants != null) {
-                    parts.add(tenants);
-                  }
-                  Query grants = scope.user() == null ? null : searchGrantScope(scope.user());
-                  if (grants != null) {
-                    parts.add(grants);
-                  }
-                  return BoolQuery.of(b -> b.filter(parts)).toQuery();
-                })
-            .toList();
-    Query anyScope = BoolQuery.of(b -> b.should(inScope).minimumShouldMatch("1")).toQuery();
-    return execute(BoolQuery.of(b -> b.must(built).filter(anyScope)).toQuery());
+      TxCtx ctx, EngineReadScope scope, String search, Filters.FilterGroup filter) {
+    return execute(buildQuery(ctx, scope, search, filter, new HashMap<>(), new HashMap<>()));
   }
 
   private List<EsSearch> execute(Query query) {
