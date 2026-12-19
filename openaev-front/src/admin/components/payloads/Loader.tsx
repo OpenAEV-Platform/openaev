@@ -1,4 +1,4 @@
-import { CircularProgress } from '@mui/material';
+import { Spinner } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
 import { FiligranLoader } from 'filigran-icon';
 
@@ -16,7 +16,7 @@ const Loader = () => {
       {!hasFiligranLoader ? (
         <FiligranLoader height={24} color={theme?.palette?.grey.A100} />
       ) : (
-        <CircularProgress size={24} thickness={1} />
+        <Spinner size="lg" />
       )}
     </>
   );
