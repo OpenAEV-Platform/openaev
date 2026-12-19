@@ -9,8 +9,9 @@ import { applyMiddleware, createStore } from 'redux';
 import { thunk } from 'redux-thunk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { mockAddInjectorContract, DOMAIN } = vi.hoisted(() => ({
+const { mockAddInjectorContract, mockSearchInjectorContracts, DOMAIN } = vi.hoisted(() => ({
   mockAddInjectorContract: vi.fn(),
+  mockSearchInjectorContracts: vi.fn(),
   DOMAIN: {
     domain_id: 'domain-id',
     domain_name: 'Endpoint',
@@ -18,7 +19,10 @@ const { mockAddInjectorContract, DOMAIN } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('../../../../../../actions/InjectorContracts.ts', () => ({ addInjectorContract: mockAddInjectorContract }));
+vi.mock('../../../../../../actions/InjectorContracts.ts', () => ({
+  addInjectorContract: mockAddInjectorContract,
+  searchInjectorContracts: mockSearchInjectorContracts,
+}));
 
 vi.mock('../../../../../../components/i18n', () => ({
   default: (Wrapped: ComponentType<Record<string, unknown>>) => (props: Record<string, unknown>) => (
@@ -51,6 +55,16 @@ import CreateInjectorContract from '../../../../../../admin/components/integrati
 
 const TEMPLATE_ID = 'd02e9132-b9d0-4daa-b3b1-4b9871f8472c';
 
+const TEMPLATE = {
+  injector_contract_id: TEMPLATE_ID,
+  injector_contract_labels: { en: 'Manual' },
+  injector_contract_content: JSON.stringify({
+    contract_id: TEMPLATE_ID,
+    label: { en: 'Manual' },
+    fields: [],
+  }),
+};
+
 const renderCreateInjectorContract = () => {
   const store = createStore((state = {}) => state, applyMiddleware(thunk));
   return render(
@@ -62,15 +76,6 @@ const renderCreateInjectorContract = () => {
               injector_id: 'injector-id',
               injector_name: 'Manual',
             }}
-            injectorContracts={[{
-              injector_contract_id: TEMPLATE_ID,
-              injector_contract_labels: { en: 'Manual' },
-              injector_contract_content: JSON.stringify({
-                contract_id: TEMPLATE_ID,
-                label: { en: 'Manual' },
-                fields: [],
-              }),
-            }]}
           />
         </TooltipProvider>
       </ThemeProvider>
@@ -88,11 +93,12 @@ describe('CreateInjectorContract', () => {
     it('given_aTemplateContract_should_storeTheNewContractIdInTheCopiedContent', async () => {
       // Arrange
       mockAddInjectorContract.mockReturnValue(() => Promise.resolve({ result: 'new-contract-id' }));
+      mockSearchInjectorContracts.mockResolvedValue({ data: { content: [TEMPLATE] } });
       const { container } = renderCreateInjectorContract();
 
       // Act
       fireEvent.click(screen.getByTestId('button-create'));
-      fireEvent.click(screen.getByRole('button', { name: 'Manual' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Manual' }));
       fireEvent.change(screen.getByLabelText('Name'), { target: { value: '[test] custom' } });
       fireEvent.click(screen.getByRole('button', { name: 'pick domain' }));
       const form = container.querySelector<HTMLFormElement>('#injectorContractCustomForm')!;
