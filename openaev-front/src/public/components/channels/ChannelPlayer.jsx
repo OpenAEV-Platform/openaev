@@ -1,5 +1,5 @@
 import { Button } from '@filigran/design-system';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { Link, useParams } from 'react-router';
 import { makeStyles } from 'tss-react/mui';
@@ -9,6 +9,7 @@ import { fetchPlayerChannel } from '../../../actions/channels/channel-action';
 import { fetchSimulationPlayerDocuments } from '../../../actions/Document';
 import { useFormatter } from '../../../components/i18n';
 import Loader from '../../../components/Loader';
+import SimpleError from '../../../components/SimpleError';
 import { useHelper } from '../../../store';
 import { useQueryParameter } from '../../../utils/Environment';
 import useSimulationPermissions from '../../../utils/permissions/useSimulationPermissions';
@@ -34,9 +35,10 @@ const ChannelPlayer = () => {
   const { channel_information: channel, channel_exercise: exercise } = channelReader ?? {};
   // Pass the full exercise because the exercise is never loaded in the store at this point
   const permissions = useSimulationPermissions(exerciseId, exercise);
+  const [loadFailed, setLoadFailed] = useState(false);
   useEffect(() => {
     dispatch(fetchMe());
-    dispatch(fetchPlayerChannel(exerciseId, channelId, userId));
+    dispatch(fetchPlayerChannel(exerciseId, channelId, userId)).catch(() => setLoadFailed(true));
     dispatch(fetchSimulationPlayerDocuments(exerciseId, userId));
   }, []);
   if (channel) {
@@ -81,6 +83,13 @@ const ChannelPlayer = () => {
         {channel.channel_type === 'tv' && (
           <ChannelTvChannel channelReader={channelReader} />
         )}
+      </div>
+    );
+  }
+  if (loadFailed) {
+    return (
+      <div className={classes.root}>
+        <SimpleError />
       </div>
     );
   }
