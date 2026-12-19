@@ -448,6 +448,7 @@ public abstract class AbstractTechnicalBehavior
             asset ->
                 recomputeParent(
                         asset, agentsByAssetId.getOrDefault(asset.getAsset().getId(), List.of()))
+                    .map(AbstractTechnicalBehavior::keepDirectVulnerableVerdict)
                     .ifPresent(updatedParents::add));
     expectationsOfInjectWithSameType.stream()
         .filter(ExpectationUtils::isAssetGroupExpectation)
@@ -488,14 +489,17 @@ public abstract class AbstractTechnicalBehavior
               .date(Instant.now())
               .build());
     }
-    Double score =
+    parent.setScore(
         computeChildrenScore(
-            parent.isExpectationGroup(), parent.getExpectedScore(), testedChildren);
-    // A direct VULNERABLE verdict on the parent row comes from legacy data only (assessment
-    // injectors such as Nuclei used to answer the asset / asset-group row itself): it must survive
-    // the children rollup.
-    parent.setScore(reconcileWithDirectVulnerableVerdict(parent, score));
+            parent.isExpectationGroup(), parent.getExpectedScore(), testedChildren));
     return Optional.of(parent);
+  }
+
+  // Legacy assessment injectors answered the asset row itself; an asset group row only rolls up
+  private static TechnicalInjectExpectation keepDirectVulnerableVerdict(
+      TechnicalInjectExpectation asset) {
+    asset.setScore(reconcileWithDirectVulnerableVerdict(asset, asset.getScore()));
+    return asset;
   }
 
   private static final String UNTESTED_SOURCE_NAME = "Expectations Expiration Manager";
