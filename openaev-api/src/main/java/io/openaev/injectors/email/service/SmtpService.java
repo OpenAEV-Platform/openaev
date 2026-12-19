@@ -1,11 +1,14 @@
 package io.openaev.injectors.email.service;
 
+import static io.openaev.database.model.SettingKeys.SMTP_SERVICE_AVAILABLE;
+import static io.openaev.database.model.SettingKeys.SMTP_SERVICE_ERROR;
+
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.repository.SettingRepository;
 import io.openaev.utils.base.ExternalServiceBase;
+import jakarta.annotation.PostConstruct;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
@@ -13,18 +16,23 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 @Service
-@Slf4j
 @RequiredArgsConstructor
 public class SmtpService extends ExternalServiceBase {
 
   @Value("${openaev.listener.smtp.enabled:#{true}}")
   private boolean enabled;
 
-  private static final String SMTP_SETTINGS_KEY = "smtp_service_available";
+  private static final ServiceSettings SERVICE_SETTINGS =
+      new ServiceSettings("SMTP", SMTP_SERVICE_AVAILABLE, SMTP_SERVICE_ERROR);
 
   private final JavaMailSender mailSender;
   private final SettingRepository settingRepository;
   private final TenantScopedTransaction tenantScopedTransaction;
+
+  @PostConstruct
+  private void init() {
+    this.saveServiceOff();
+  }
 
   public MimeMessage createMimeMessage() {
     return this.mailSender.createMimeMessage();
@@ -46,13 +54,12 @@ public class SmtpService extends ExternalServiceBase {
       try {
         if (mailSender instanceof JavaMailSenderImpl javaMailSender) {
           javaMailSender.testConnection();
-          this.saveServiceState(SMTP_SETTINGS_KEY, true);
+          this.saveServiceAvailable();
         } else {
-          this.saveServiceState(SMTP_SETTINGS_KEY, false);
+          this.saveServiceOff();
         }
       } catch (Exception e) {
-        log.warn(e.getMessage());
-        this.saveServiceState(SMTP_SETTINGS_KEY, false);
+        this.saveServiceFailure(e);
       }
     }
   }
@@ -65,5 +72,10 @@ public class SmtpService extends ExternalServiceBase {
   @Override
   public TenantScopedTransaction getTenantScopedTransaction() {
     return tenantScopedTransaction;
+  }
+
+  @Override
+  protected ServiceSettings getServiceSettings() {
+    return SERVICE_SETTINGS;
   }
 }

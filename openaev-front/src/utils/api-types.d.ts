@@ -11820,6 +11820,8 @@ export interface PlatformSettings {
   filigran_chatbot_ai_cgu_status?: string;
   /** IMAP Service availability */
   imap_service_available?: string;
+  /** Reason of the last IMAP connection failure, empty when it did not fail */
+  imap_service_error?: string;
   /** Current version of Java */
   java_version?: string;
   /** URL of the server containing the map tile with dark theme */
@@ -11902,6 +11904,8 @@ export interface PlatformSettings {
   runtime_settings?: RuntimeSettingOutput[];
   /** SMTP Service availability */
   smtp_service_available?: string;
+  /** Reason of the last SMTP connection failure, empty when it did not fail */
+  smtp_service_error?: string;
   /** True if telemetry manager enable */
   telemetry_manager_enable?: boolean;
   /** Container image XTM Composer reported, empty when it reported none */
