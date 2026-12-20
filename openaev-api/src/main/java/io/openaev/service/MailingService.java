@@ -149,7 +149,7 @@ public class MailingService {
    * Sends an operator-written simulation email: its subject and body are templates, interpolated
    * per recipient like an email inject.
    */
-  public void sendEmail(
+  public void sendTemplatedEmail(
       String subject, String body, List<User> users, Optional<Exercise> exercise) {
     String tenantId = exercise.map(ex -> ex.getTenant().getId()).orElse(DEFAULT_TENANT_UUID);
     sendEmail(subject, body, users, exercise, tenantId, false);

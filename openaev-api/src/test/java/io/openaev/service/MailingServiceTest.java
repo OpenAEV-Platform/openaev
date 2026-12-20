@@ -233,7 +233,8 @@ class MailingServiceTest {
       recipient.setEmail("player@example.com");
 
       // -- EXECUTE --
-      mailingService.sendEmail("subject", "body", List.of(recipient), Optional.of(exercise));
+      mailingService.sendTemplatedEmail(
+          "subject", "body", List.of(recipient), Optional.of(exercise));
 
       // -- ASSERT --
       ArgumentCaptor<ExecutableInject> sent = ArgumentCaptor.forClass(ExecutableInject.class);
