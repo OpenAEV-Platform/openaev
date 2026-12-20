@@ -4128,9 +4128,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@uiw/react-md-editor@npm:4.1.6":
-  version: 4.1.6
-  resolution: "@uiw/react-md-editor@npm:4.1.6"
+"@uiw/react-md-editor@npm:4.2.7":
+  version: 4.2.7
+  resolution: "@uiw/react-md-editor@npm:4.2.7"
   dependencies:
     "@babel/runtime": "npm:^7.14.6"
     "@uiw/react-markdown-preview": "npm:^5.2.0"
@@ -4139,7 +4139,7 @@ __metadata:
   peerDependencies:
     react: ">=16.8.0"
     react-dom: ">=16.8.0"
-  checksum: 10c0/394cb5f62ca1190612aac5676c855dafada2920873232152d07cbf2cefbeaf6619d67c4fcec1fc525a9d8674f5561a01869ead8b7c39bf2c23b017c7b7a11b98
+  checksum: 10c0/ead4367c3ec3ff6d969759f8be958d8f6ee5d480b30239fc0c386247f7f40923dc8e926a4db82d029c72b24baf70791719cf794e0a37c8ac1fec9ac0d804ce39
   languageName: node
   linkType: hard
 
@@ -10030,7 +10030,7 @@ __metadata:
     "@types/react-csv": "npm:1.1.10"
     "@types/react-dom": "npm:19.3.0"
     "@types/react-syntax-highlighter": "npm:15"
-    "@uiw/react-md-editor": "npm:4.1.6"
+    "@uiw/react-md-editor": "npm:4.2.7"
     "@vitejs/plugin-react": "npm:6.3.1"
     "@vitest/coverage-v8": "npm:5.1.2"
     "@vitest/eslint-plugin": "npm:1.6.28"
