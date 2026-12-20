@@ -41,6 +41,13 @@ const ChannelPlayer = () => {
     dispatch(fetchPlayerChannel(exerciseId, channelId, userId)).catch(() => setLoadFailed(true));
     dispatch(fetchSimulationPlayerDocuments(exerciseId, userId));
   }, []);
+  if (loadFailed) {
+    return (
+      <div className={classes.root}>
+        <SimpleError />
+      </div>
+    );
+  }
   if (channel) {
     return (
       <div className={classes.root}>
@@ -83,13 +90,6 @@ const ChannelPlayer = () => {
         {channel.channel_type === 'tv' && (
           <ChannelTvChannel channelReader={channelReader} />
         )}
-      </div>
-    );
-  }
-  if (loadFailed) {
-    return (
-      <div className={classes.root}>
-        <SimpleError />
       </div>
     );
   }
