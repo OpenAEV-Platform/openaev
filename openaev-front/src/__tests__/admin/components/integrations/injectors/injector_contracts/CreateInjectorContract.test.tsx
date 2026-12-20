@@ -93,7 +93,12 @@ describe('CreateInjectorContract', () => {
     it('given_aTemplateContract_should_storeTheNewContractIdInTheCopiedContent', async () => {
       // Arrange
       mockAddInjectorContract.mockReturnValue(() => Promise.resolve({ result: 'new-contract-id' }));
-      mockSearchInjectorContracts.mockResolvedValue({ data: { content: [TEMPLATE] } });
+      mockSearchInjectorContracts.mockResolvedValue({
+        data: {
+          content: [TEMPLATE],
+          totalPages: 1,
+        },
+      });
       const { container } = renderCreateInjectorContract();
 
       // Act

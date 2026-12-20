@@ -26,6 +26,11 @@ class CreateInjectorContractComponent extends Component {
       selectedInjectorContract: null,
       templates: [],
     };
+    this.templatesRequest = 0;
+  }
+
+  componentWillUnmount() {
+    this.templatesRequest += 1;
   }
 
   handleOpen() {
@@ -35,18 +40,30 @@ class CreateInjectorContractComponent extends Component {
 
   loadTemplates() {
     const { injector } = this.props;
-    const searchPaginationInput = buildSearchPagination({
+    this.templatesRequest += 1;
+    const request = this.templatesRequest;
+    const searchTemplatesPage = page => searchInjectorContracts(buildSearchPagination({
+      page,
       size: TEMPLATES_PAGE_SIZE,
       sorts: initSorting('injector_contract_labels'),
       filterGroup: {
         mode: 'and',
         filters: [buildFilter('injector_contract_injectors', [injector.injector_id], 'contains')],
       },
-    });
-    searchInjectorContracts(searchPaginationInput).then(({ data }) => this.setState({ templates: data.content }));
+    })).then(({ data }) => data);
+    searchTemplatesPage(0)
+      .then(firstPage => Promise.all(
+        Array.from({ length: Math.max(firstPage.totalPages - 1, 0) }, (_, index) => searchTemplatesPage(index + 1)),
+      ).then(nextPages => [firstPage, ...nextPages].flatMap(page => page.content)))
+      .then((templates) => {
+        if (request === this.templatesRequest) {
+          this.setState({ templates });
+        }
+      });
   }
 
   handleClose() {
+    this.templatesRequest += 1;
     this.setState({
       open: false,
       activeStep: 0,
