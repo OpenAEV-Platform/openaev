@@ -29,7 +29,7 @@
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
         <jacoco-plugin.version>0.8.16</jacoco-plugin.version>
         <jjwt.version>0.13.0</jjwt.version>
-        <pyroscope.version>2.9.2</pyroscope.version>
+        <pyroscope.version>2.10.0</pyroscope.version>
         <bouncycastle.version>1.87</bouncycastle.version>
         <jackson-bom.version>3.3.1</jackson-bom.version>
         <jackson-2-bom.version>2.23.1</jackson-2-bom.version>
