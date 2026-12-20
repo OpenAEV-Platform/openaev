@@ -651,9 +651,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@filigran/design-system@npm:1.17.0":
-  version: 1.17.0
-  resolution: "@filigran/design-system@npm:1.17.0"
+"@filigran/design-system@npm:1.18.0":
+  version: 1.18.0
+  resolution: "@filigran/design-system@npm:1.18.0"
   dependencies:
     "@dnd-kit/core": "npm:^6.3.1"
     "@dnd-kit/sortable": "npm:^10.0.0"
@@ -694,7 +694,7 @@ __metadata:
     react-dom: ^19.0.0
   bin:
     filigran-design-system: bin/install-skills.mjs
-  checksum: 10c0/8570eca85ac3f6e813ad34427744de3623ebd5071e26c6dd0fe21e4877e02f157e90216c376c6e1d0e9028886d3225112443d420073edc19e4e74755f91d9d43
+  checksum: 10c0/1e3db272985438998499e22abbdfda7b40eb5e98b7abe79a82a962fe05a4ca2d30f67884b1144685be4fe997df1d22d6ad9ea2b070d7a326a3a27c41c88ee7c9
   languageName: node
   linkType: hard
 
@@ -753,17 +753,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@fontsource/geologica@npm:5.3.0":
-  version: 5.3.0
-  resolution: "@fontsource/geologica@npm:5.3.0"
-  checksum: 10c0/05e2f55acbba39d358d25d391a6126eb5f7c78da5fdd3493d07943c98978e3c9e43ff6e72527bf4ce6a4fbaa455430b5a5e1121632e3d774ee3a7dd1e6371119
+"@fontsource/geologica@npm:5.3.1":
+  version: 5.3.1
+  resolution: "@fontsource/geologica@npm:5.3.1"
+  checksum: 10c0/577d903497bc965801c8f36fd27cf21ebc33b1129a7c9f23b9d759e72e6fc8a90518d5565c82b8afa20c0fb53b011f90f2f9b79bbc35aea73c2098546c7866ec
   languageName: node
   linkType: hard
 
-"@fontsource/ibm-plex-sans@npm:5.3.0":
-  version: 5.3.0
-  resolution: "@fontsource/ibm-plex-sans@npm:5.3.0"
-  checksum: 10c0/8e4c7a849e8167c8de1905282a62ff312a4266e364e3c436fa6d89d650bbb30b3386157ae31af3783e00f85fa64fd7e26bee7ca232db7d22fdc082f6b531edb5
+"@fontsource/ibm-plex-sans@npm:5.3.1":
+  version: 5.3.1
+  resolution: "@fontsource/ibm-plex-sans@npm:5.3.1"
+  checksum: 10c0/23546515731eb1c3dfdbbf30a4b3fd1f816630bfd1f6b396067223245d45e69b39d98604387415ad9f72587021ed04425c77a42d853716393742ed98900d1136
   languageName: node
   linkType: hard
 
@@ -3037,15 +3037,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tanstack/react-virtual@npm:3.14.32":
-  version: 3.14.32
-  resolution: "@tanstack/react-virtual@npm:3.14.32"
+"@tanstack/react-virtual@npm:3.15.3":
+  version: 3.15.3
+  resolution: "@tanstack/react-virtual@npm:3.15.3"
   dependencies:
-    "@tanstack/virtual-core": "npm:3.19.17"
+    "@tanstack/virtual-core": "npm:3.22.1"
   peerDependencies:
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-  checksum: 10c0/b3ca3e3b80682296fb2bfb93337d0b6e462921704473a3c0d2cced53ea9226cfd154ac871b90e454c314ac293e086164154a64d102c43c50f50a9e7235be1bdb
+  checksum: 10c0/86eaf186a7847f4efdac3c76bce94ba81bb534cb1d7ebac7c247ee0fe1904d8959f4b5df765196fe8509c424a47851f48c99b23943e614171a102e9b697ff4e0
   languageName: node
   linkType: hard
 
@@ -3065,10 +3065,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tanstack/virtual-core@npm:3.19.17":
-  version: 3.19.17
-  resolution: "@tanstack/virtual-core@npm:3.19.17"
-  checksum: 10c0/1f08378fe656712982d30b1c7c24f172178440fc4a48ea9fb1ddc6809ebfa14362b2e8bf07ad96c1b63f900fce4556fb149ae89d49dfd8ad78f8b9e1bad9b24c
+"@tanstack/virtual-core@npm:3.22.1":
+  version: 3.22.1
+  resolution: "@tanstack/virtual-core@npm:3.22.1"
+  checksum: 10c0/6839455ced53f5ac2f598fbfffea695f050b0ec2903283531ae64e05379a4f7a62209b9c1a27854fd6d372d2ceb919ed08402360104dae74b8be9e33cdf3d7c4
   languageName: node
   linkType: hard
 
@@ -5198,12 +5198,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cronstrue@npm:3.54.0":
-  version: 3.54.0
-  resolution: "cronstrue@npm:3.54.0"
+"cronstrue@npm:3.70.0":
+  version: 3.70.0
+  resolution: "cronstrue@npm:3.70.0"
   bin:
     cronstrue: bin/cli.js
-  checksum: 10c0/9959a3c7bc9e1cbd48bdb0c01c6ab22e29770ae0b7df838150fc60732289db1ffb652fa54daba6d6ad562e075d0f3d6fc3f1d3281fe6b6f54ead924fdf8ed511
+  checksum: 10c0/bdd0dfff2fa5ae068b89097d14725d9c432661bf1547d505e38a15ccab932dcb730482fb59b759295d2e71429d53d9abf449c6b6e98793d6f3324ae82f48b7fc
   languageName: node
   linkType: hard
 
@@ -7319,13 +7319,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"html-dom-parser@npm:8.0.2":
-  version: 8.0.2
-  resolution: "html-dom-parser@npm:8.0.2"
+"html-dom-parser@npm:8.1.0":
+  version: 8.1.0
+  resolution: "html-dom-parser@npm:8.1.0"
   dependencies:
     domhandler: "npm:6.0.1"
     htmlparser2: "npm:12.0.0"
-  checksum: 10c0/817835d5aeb80df228e1167825a142273561c35bbbfdd57feb8072e5b675158b840d0455d219dc0defeef7adf2d6e05e6581704583df217c58a3086f39866b96
+  checksum: 10c0/aa46eb0099d478e8726e251092b2114c8a005d5010da6d3dc24ab270440681cab414c4cf363a77e55f9411cc8901331fd316541d449182e480ee8fb56e3e2854
   languageName: node
   linkType: hard
 
@@ -7343,12 +7343,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"html-react-parser@npm:6.1.10":
-  version: 6.1.10
-  resolution: "html-react-parser@npm:6.1.10"
+"html-react-parser@npm:6.1.13":
+  version: 6.1.13
+  resolution: "html-react-parser@npm:6.1.13"
   dependencies:
     domhandler: "npm:6.0.1"
-    html-dom-parser: "npm:8.0.2"
+    html-dom-parser: "npm:8.1.0"
     react-property: "npm:2.0.2"
     style-to-js: "npm:2.0.2"
   peerDependencies:
@@ -7357,7 +7357,7 @@ __metadata:
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/79a6051c15519f391f7cf85100f1e8d4fc620261b011c0fb50041e350b03b1349067f7a8e3caacbea6193d0465ba801649fa0a47a4876017152987be0ac6af63
+  checksum: 10c0/2153f1941cbd1b04635f6b042fe65f8b1e5732d9c895a1e8574f26d5ae266715dfaaf044870002a6c37f4aa9d653e84bdf4e95818f3186e33455cd30606d6be0
   languageName: node
   linkType: hard
 
@@ -10008,10 +10008,10 @@ __metadata:
     "@eslint/js": "npm:10.0.1"
     "@faker-js/faker": "npm:10.6.0"
     "@filigran/chatbot": "npm:15.0.1"
-    "@filigran/design-system": "npm:1.17.0"
+    "@filigran/design-system": "npm:1.18.0"
     "@filigran/rich-text-editor": "npm:@filigran/rich-text-editor@1.2.2"
-    "@fontsource/geologica": "npm:5.3.0"
-    "@fontsource/ibm-plex-sans": "npm:5.3.0"
+    "@fontsource/geologica": "npm:5.3.1"
+    "@fontsource/ibm-plex-sans": "npm:5.3.1"
     "@hello-pangea/dnd": "npm:18.0.1"
     "@hookform/resolvers": "npm:5.9.2"
     "@microsoft/fetch-event-source": "npm:2.0.1"
@@ -10020,7 +10020,7 @@ __metadata:
     "@playwright/test": "npm:1.65.2"
     "@redux-devtools/extension": "npm:4.0.1"
     "@stylistic/eslint-plugin": "npm:5.10.0"
-    "@tanstack/react-virtual": "npm:3.14.32"
+    "@tanstack/react-virtual": "npm:3.15.3"
     "@testing-library/dom": "npm:10.4.2"
     "@testing-library/jest-dom": "npm:7.0.1"
     "@testing-library/react": "npm:16.3.3"
@@ -10037,7 +10037,7 @@ __metadata:
     "@xyflow/react": "npm:12.12.1"
     apexcharts: "npm:4.7.0"
     axios: "npm:1.22.0"
-    cronstrue: "npm:3.54.0"
+    cronstrue: "npm:3.70.0"
     cross-env: "npm:10.1.0"
     date-fns: "npm:4.4.0"
     dependency-cruiser: "npm:18.9.0"
@@ -10055,7 +10055,7 @@ __metadata:
     final-form-arrays: "npm:4.0.1"
     globals: "npm:17.15.0"
     happy-dom: "npm:21.0.4"
-    html-react-parser: "npm:6.1.10"
+    html-react-parser: "npm:6.1.13"
     html-to-image: "npm:1.11.13"
     i18n-auto-translation: "npm:2.2.3"
     immutable: "npm:5.2.1"
@@ -10082,7 +10082,7 @@ __metadata:
     react-intl: "npm:12.2.3"
     react-markdown: "npm:10.1.0"
     react-redux: "npm:9.3.1"
-    react-router: "npm:8.5.3"
+    react-router: "npm:8.5.5"
     react-syntax-highlighter: "npm:16.1.2"
     redux: "npm:5.0.1"
     redux-thunk: "npm:3.1.0"
@@ -11139,9 +11139,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-router@npm:8.5.3":
-  version: 8.5.3
-  resolution: "react-router@npm:8.5.3"
+"react-router@npm:8.5.5":
+  version: 8.5.5
+  resolution: "react-router@npm:8.5.5"
   dependencies:
     "@remix-run/route-pattern": "npm:^0.22.1"
     cookie-es: "npm:^3.1.1"
@@ -11157,7 +11157,7 @@ __metadata:
       optional: true
     react-dom:
       optional: true
-  checksum: 10c0/3941806b91d3c1d983b4943f07919bb6baa7f30108c11140ebe7bf31f72ed6a16f9d0682de007cec4f326d32d2567b1c27152e8d1ba7bd0b4f585223b07bae2e
+  checksum: 10c0/16c47e0022ca908e4d01b411cbe0693344f74074ca24886f385e50b77a05879d0c07f3e078e1de55891444502562eaf91dfe1feceb07eb0e51c3c20a6d500f3b
   languageName: node
   linkType: hard
 
