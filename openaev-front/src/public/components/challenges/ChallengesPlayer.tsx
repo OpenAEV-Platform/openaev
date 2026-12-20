@@ -44,7 +44,7 @@ const ChallengesPlayer = () => {
   const { t } = useFormatter();
   const [currentChallengeEntry, setCurrentChallengeEntry] = useState<ChallengeInformation | null>(null);
   const [submissionOutcome, setSubmissionOutcome] = useState<'success' | 'failure' | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failedRequest, setFailedRequest] = useState<string | null>(null);
   const [userId] = useQueryParameter(['user']);
   const { exerciseId } = useParams() as { exerciseId: Exercise['exercise_id'] };
   const { challengesReader }: { challengesReader: SimulationChallengesReader } = useHelper(
@@ -65,11 +65,12 @@ const ChallengesPlayer = () => {
     setSubmissionOutcome(null);
   };
 
+  const currentRequest = `${exerciseId}:${userId}`;
   useEffect(() => {
     dispatch(fetchMe());
-    dispatch(fetchSimulationPlayerChallenges(exerciseId, userId)).catch(() => setLoadFailed(true));
+    dispatch(fetchSimulationPlayerChallenges(exerciseId, userId)).catch(() => setFailedRequest(currentRequest));
     dispatch(fetchSimulationPlayerDocuments(exerciseId, userId));
-  }, [dispatch, exerciseId, userId]);
+  }, [dispatch, exerciseId, userId, currentRequest]);
 
   const submit = (challengeId: string | undefined, data: ChallengeTryInput) => {
     if (!challengeId) {
@@ -97,7 +98,7 @@ const ChallengesPlayer = () => {
   const invalidResult = () => answeredResults.some(r => r.result === FAILED) || submissionOutcome === 'failure';
   const maxAttemptsExceeded = () => !!currentChallenge?.challenge_max_attempts && (currentAttempt ?? 0) >= currentChallenge.challenge_max_attempts;
 
-  if (!exercise && loadFailed) {
+  if (failedRequest === currentRequest) {
     return (
       <div style={{ padding: theme.spacing(2) }}>
         <SimpleError />
