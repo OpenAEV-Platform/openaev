@@ -221,6 +221,14 @@ public class PlatformSettings extends PublicPlatformSettings {
   @Schema(description = "IMAP Service availability")
   private String imapServiceAvailable;
 
+  @JsonProperty("smtp_service_error")
+  @Schema(description = "Reason of the last SMTP connection failure, empty when it did not fail")
+  private String smtpServiceError;
+
+  @JsonProperty("imap_service_error")
+  @Schema(description = "Reason of the last IMAP connection failure, empty when it did not fail")
+  private String imapServiceError;
+
   @JsonProperty("platform_license")
   @Schema(description = "Platform licensing information")
   private License platformLicense;

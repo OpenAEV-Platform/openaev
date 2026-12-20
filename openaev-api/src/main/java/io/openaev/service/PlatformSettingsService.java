@@ -306,6 +306,14 @@ public class PlatformSettingsService {
         ofNullable(dbSettings.get(IMAP_SERVICE_AVAILABLE.key()))
             .map(Setting::getValue)
             .orElse(IMAP_SERVICE_AVAILABLE.defaultValue()));
+    platformSettings.setSmtpServiceError(
+        ofNullable(dbSettings.get(SMTP_SERVICE_ERROR.key()))
+            .map(Setting::getValue)
+            .orElse(SMTP_SERVICE_ERROR.defaultValue()));
+    platformSettings.setImapServiceError(
+        ofNullable(dbSettings.get(IMAP_SERVICE_ERROR.key()))
+            .map(Setting::getValue)
+            .orElse(IMAP_SERVICE_ERROR.defaultValue()));
 
     // Authenticated user settings
     platformSettings.setMapTileServerLight(openAEVConfig.getMapTileServerLight());
