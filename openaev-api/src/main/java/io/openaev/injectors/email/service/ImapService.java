@@ -100,10 +100,19 @@ public class ImapService extends ExternalServiceBase {
 
   private void connectStore() throws MessagingException {
     imapStore.connect(host, port, username, password);
-    Folder sentBox = imapStore.getDefaultFolder().getFolder(sentFolder);
-    if (!sentBox.exists()) {
-      sentBox.create(Folder.READ_WRITE);
-      sentBox.setSubscribed(true);
+    try {
+      Folder sentBox = imapStore.getDefaultFolder().getFolder(sentFolder);
+      if (!sentBox.exists()) {
+        sentBox.create(Folder.READ_WRITE);
+        sentBox.setSubscribed(true);
+      }
+    } catch (MessagingException e) {
+      try {
+        imapStore.close();
+      } catch (MessagingException closeFailure) {
+        e.addSuppressed(closeFailure);
+      }
+      throw e;
     }
   }
 
