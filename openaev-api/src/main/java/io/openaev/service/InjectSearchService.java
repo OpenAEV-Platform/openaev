@@ -16,6 +16,8 @@ import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.database.repository.AiTargetRepository;
 import io.openaev.database.repository.AssetGroupRepository;
 import io.openaev.database.repository.AssetRepository;
+import io.openaev.database.repository.CommunicationRepository;
+import io.openaev.database.repository.CommunicationRepository.InjectCommunicationsCount;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.specification.InjectSpecification;
@@ -66,6 +68,7 @@ public class InjectSearchService {
   private final AssetRepository assetRepository;
   private final AssetGroupRepository assetGroupRepository;
   private final AiTargetRepository aiTargetRepository;
+  private final CommunicationRepository communicationRepository;
   private final InjectVisibleStatusService injectVisibleStatusService;
 
   private final InjectMapper injectMapper;
@@ -214,6 +217,29 @@ public class InjectSearchService {
   }
 
   private List<InjectOutput> execInject(TypedQuery<Tuple> query) {
+    List<InjectOutput> injects = mapInjects(query);
+    setCommunicationsNumbers(injects);
+    return injects;
+  }
+
+  private void setCommunicationsNumbers(List<InjectOutput> injects) {
+    if (injects.isEmpty()) {
+      return;
+    }
+    Set<String> injectIds = injects.stream().map(InjectOutput::getId).collect(Collectors.toSet());
+    Map<String, InjectCommunicationsCount> countsByInject =
+        communicationRepository.countByInjectIds(injectIds).stream()
+            .collect(Collectors.toMap(InjectCommunicationsCount::getInjectId, count -> count));
+    injects.forEach(
+        inject -> {
+          InjectCommunicationsCount count = countsByInject.get(inject.getId());
+          inject.setCommunicationsNumber(count == null ? 0L : count.getCommunicationsNumber());
+          inject.setCommunicationsNotAckNumber(
+              count == null ? 0L : count.getCommunicationsNotAckNumber());
+        });
+  }
+
+  private List<InjectOutput> mapInjects(TypedQuery<Tuple> query) {
     return query.getResultList().stream()
         .map(
             tuple -> {
