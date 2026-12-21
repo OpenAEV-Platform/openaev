@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { applyMiddleware, createStore } from 'redux';
@@ -43,16 +44,30 @@ const NavigationProbe = () => {
   return null;
 };
 
-const renderPage = (url: string) => render(
-  <Provider store={createStore((state = {}) => state, applyMiddleware(thunk))}>
-    <MemoryRouter initialEntries={[url]}>
-      <NavigationProbe />
-      <Routes>
-        <Route path="channels/:exerciseId/:channelId" element={<ChannelPlayer />} />
-      </Routes>
-    </MemoryRouter>
-  </Provider>,
-);
+const renderPage = (url: string, strict = false) => {
+  const page = (
+    <Provider store={createStore((state = {}) => state, applyMiddleware(thunk))}>
+      <MemoryRouter initialEntries={[url]}>
+        <NavigationProbe />
+        <Routes>
+          <Route path="channels/:exerciseId/:channelId" element={<ChannelPlayer />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>
+  );
+  return render(strict ? <StrictMode>{page}</StrictMode> : page);
+};
+
+const deferred = () => {
+  let reject: (reason: unknown) => void = () => {};
+  const promise = new Promise((_resolve, rejectPromise) => {
+    reject = rejectPromise;
+  });
+  return {
+    promise,
+    reject,
+  };
+};
 
 const answerWith = (answer: (channelId: string) => Promise<unknown>) => {
   vi.mocked(fetchPlayerChannel).mockImplementation(((_simulationId: string, channelId: string) => () => answer(channelId)) as never);
@@ -96,6 +111,43 @@ describe('ChannelPlayer', () => {
       expect(await screen.findByTestId('channel-content')).toBeInTheDocument();
       expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
       expect(fetchPlayerChannel).toHaveBeenLastCalledWith('simulation-1', 'channel-2', 'user-1');
+    });
+
+    it('given another channel still loading after the failure, should show the loader', async () => {
+      // Arrange
+      readers['channel-2'] = newspaperReader;
+      answerWith(channelId => (channelId === 'channel-1' ? Promise.reject(new Error('refused')) : new Promise(() => {})));
+      renderPage('/channels/simulation-1/channel-1?user=user-1');
+      await screen.findByText(ERROR);
+
+      // Act
+      await act(async () => navigate('/channels/simulation-1/channel-2?user=user-1'));
+
+      // Assert
+      expect(screen.getByTestId('loader')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('channel-content')).not.toBeInTheDocument();
+    });
+
+    it('given the first request of strict mode refused after the second loaded, should keep the channel', async () => {
+      // Arrange
+      const first = deferred();
+      let calls = 0;
+      answerWith(() => {
+        calls += 1;
+        if (calls === 1) return first.promise;
+        readers['channel-1'] = newspaperReader;
+        return Promise.resolve({});
+      });
+      renderPage('/channels/simulation-1/channel-1?user=user-1', true);
+      await screen.findByTestId('channel-content');
+
+      // Act
+      await act(async () => first.reject(new Error('refused')));
+
+      // Assert
+      expect(screen.getByTestId('channel-content')).toBeInTheDocument();
+      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
     });
   });
 });

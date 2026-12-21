@@ -195,21 +195,24 @@ describe('ChallengesPlayer', () => {
       expect(screen.getByText(ERROR)).toBeInTheDocument();
     });
 
-    it('given the first request of strict mode refused and the second loaded, should show the challenges', async () => {
+    it('given the first request of strict mode refused after the second loaded, should keep the challenges', async () => {
       // Arrange
+      const first = deferred();
       let calls = 0;
       answerWith(() => {
         calls += 1;
-        if (calls === 1) return refused();
+        if (calls === 1) return first.promise;
         readers['simulation-1'] = simulationReader;
         return Promise.resolve({});
       });
+      renderPage('/challenges/simulation-1?user=user-1', true);
+      await screen.findByText(CHALLENGE);
 
       // Act
-      renderPage('/challenges/simulation-1?user=user-1', true);
+      await act(async () => first.reject(new Error('refused')));
 
       // Assert
-      expect(await screen.findByText(CHALLENGE)).toBeInTheDocument();
+      expect(screen.getByText(CHALLENGE)).toBeInTheDocument();
       expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
     });
   });
