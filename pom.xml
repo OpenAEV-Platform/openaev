@@ -35,6 +35,7 @@
         <jackson-2-bom.version>2.23.1</jackson-2-bom.version>
         <netty.version>4.2.22.Final</netty.version>
         <commons-lang3.version>3.22.0</commons-lang3.version>
+        <commons-codec.version>1.23.0</commons-codec.version>
         <tomcat.version>11.0.30</tomcat.version>
         <!-- Override Spring Boot BOM: httpcore5-h2 HTTP/2 HPACK DoS CVE-2026-54428 -->
         <httpcore5.version>5.5.1</httpcore5.version>
@@ -123,6 +124,11 @@
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
                 <version>${commons-lang3.version}</version> <!-- Force version for lack of update in commons-collections4 -->
+            </dependency>
+            <dependency>
+                <groupId>commons-codec</groupId>
+                <artifactId>commons-codec</artifactId>
+                <version>${commons-codec.version}</version> <!-- Override Spring Boot BOM, which manages 1.22.1 -->
             </dependency>
             <dependency>
                 <groupId>org.xerial.snappy</groupId>
