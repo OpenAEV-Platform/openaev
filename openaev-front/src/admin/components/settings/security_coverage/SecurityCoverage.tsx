@@ -23,6 +23,7 @@ const SecurityCoverage = () => {
 
   const [requireSocApproval, setRequireSocApproval] = useState(false);
   const [pending, setPending] = useState(true);
+  const [settingsCallError, setSettingsCallError] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -30,8 +31,10 @@ const SecurityCoverage = () => {
     fetchSecurityCoverageSettings().then((response: { data: SecurityCoverageSettingsOutput }) => {
       if (current) {
         setRequireSocApproval(response.data.security_coverage_require_soc_approval);
+        setSettingsCallError(false);
       }
     }).catch((error) => {
+      setSettingsCallError(true);
       notifyErrorHandler(error);
     }).finally(() => setPending(false));
     return () => {
@@ -102,7 +105,7 @@ const SecurityCoverage = () => {
               </div>
               <Switch
                 checked={isEnterpriseEdition && requireSocApproval}
-                disabled={!isEnterpriseEdition || !canManage || pending}
+                disabled={!isEnterpriseEdition || !canManage || pending || settingsCallError}
                 onCheckedChange={checked => toggle(checked === true)}
                 aria-label={t('Require SOC approval for scenarios from OpenCTI Security Coverages')}
               />
