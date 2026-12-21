@@ -56,6 +56,7 @@ public enum ReservedServiceAccount {
               Capability.MANAGE_PAYLOADS,
               Capability.MANAGE_THREAT_ARSENALS,
               Capability.DELETE_THREAT_ARSENALS,
+              Capability.APPROVE_THREAT_ARSENALS,
               Capability.RESOLVE_INJECT_SECRET,
               Capability.RESOLVE_INJECT_DOCUMENT,
               Capability.SYNC_CATALOG),
