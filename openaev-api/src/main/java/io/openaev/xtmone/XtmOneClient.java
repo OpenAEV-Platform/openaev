@@ -1307,13 +1307,6 @@ public class XtmOneClient {
     }
   }
 
-  /**
-   * Hands the upstream stream to the consumer and, when the consumer fails, aborts the upstream
-   * request before the stream is closed. The consumer fails when the browser is gone: XTM One's
-   * keep-alive every 15 seconds makes the next write fail. Closing a chunked body reads what is
-   * left of it, and this one never ends, so without the abort the close blocks for as long as XTM
-   * One keeps the stream open, and the keep-alives that exposed the dead browser keep it fed.
-   */
   static void relayAbortingUpstreamOnFailure(
       HttpUriRequestBase request, InputStream stream, StreamConsumer consumer) throws IOException {
     try {
