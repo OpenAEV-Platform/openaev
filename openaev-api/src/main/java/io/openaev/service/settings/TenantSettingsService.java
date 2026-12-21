@@ -5,12 +5,15 @@ import static io.openaev.database.model.TenantSettingKeys.ASSET_STALE_AFTER_DAYS
 import static io.openaev.database.model.TenantSettingKeys.DEFAULT_LANG;
 import static io.openaev.database.model.TenantSettingKeys.DEFAULT_THEME;
 import static io.openaev.database.model.TenantSettingKeys.PLATFORM_NAME;
+import static io.openaev.database.model.TenantSettingKeys.SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL;
 import static io.openaev.database.model.TenantSettingKeys.TENANT_HOME_DASHBOARD;
 import static io.openaev.database.model.TenantSettingKeys.TENANT_SCENARIO_DASHBOARD;
 import static io.openaev.database.model.TenantSettingKeys.TENANT_SIMULATION_DASHBOARD;
 
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.model.Setting;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantSettingKeys;
@@ -46,6 +49,7 @@ public class TenantSettingsService {
   private final SettingRepository settingRepository;
   private final OpenAEVConfig openAEVConfig;
   private final ThemeAssetUrlValidator themeAssetUrlValidator;
+  private final LicenseCacheManager licenseCacheManager;
 
   public String buildTenantUrl(String tenantId) {
     return openAEVConfig.getBaseUrl() + "/" + tenantId;
@@ -162,6 +166,45 @@ public class TenantSettingsService {
       days = Integer.parseInt(ASSET_STALE_AFTER_DAYS.defaultValue());
     }
     return new AssetFreshnessSettingsInput(days, readDiscoveryTag(tenantSettings));
+  }
+
+  /**
+   * Whether the scenarios created from an automated OpenCTI Security Coverage wait for a Launch in
+   * this tenant: true only when the Enterprise Edition license is active and the tenant turned the
+   * rule on. The caller checks the feature flag.
+   */
+  @Transactional(readOnly = true)
+  public boolean isSocApprovalRequired(TxCtx ctx, @NotBlank String tenantId) {
+    if (!licenseCacheManager.isEnterpriseEditionActive()) {
+      return false;
+    }
+    return readSocApprovalRequired(tenantId);
+  }
+
+  /**
+   * Stores the rule for this tenant and records its value before and after for the audit log of the
+   * request: {@code Setting} is not diff-tracked, so the audit would miss the previous value.
+   */
+  public void updateSocApprovalRequired(@NotBlank String tenantId, boolean required) {
+    boolean before = readSocApprovalRequired(tenantId);
+    Setting setting =
+        upsert(
+            new Tenant(tenantId),
+            SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(),
+            String.valueOf(required));
+    AuditLogContext.storeSnapshot(
+        setting.getId(),
+        new AuditLogContext.EntitySnapshot(
+            Setting.class.getSimpleName(),
+            "update",
+            Map.of(SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(), before),
+            Map.of(SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL.key(), required)));
+  }
+
+  private boolean readSocApprovalRequired(String tenantId) {
+    String value =
+        resolveValue(loadTenantSettings(tenantId), SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL);
+    return value != null && Boolean.parseBoolean(value.trim());
   }
 
   public void updateCatalogAutoInstall(
@@ -297,7 +340,7 @@ public class TenantSettingsService {
     return key.defaultValue();
   }
 
-  private void upsert(Tenant tenant, String key, String value) {
+  private Setting upsert(Tenant tenant, String key, String value) {
     Setting setting =
         settingRepository
             .findByKeyAndTenantId(key, tenant.getId())
@@ -308,7 +351,7 @@ public class TenantSettingsService {
                   return s;
                 });
     setting.setValue(value);
-    settingRepository.save(setting);
+    return settingRepository.save(setting);
   }
 
   private void upsertThemeKey(
