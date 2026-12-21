@@ -237,19 +237,23 @@ describe('CreateInjectorContract', () => {
       expect(screen.queryByRole('button', { name: 'First page template' })).not.toBeInTheDocument();
     });
 
-    it('given_aRefusalAfterUnmount_should_beHandled', async () => {
+    it('given_aRefusalAfterUnmount_should_leaveNoUnhandledRejection', async () => {
       // Arrange
       const pending = deferred();
       mockSearchInjectorContracts.mockImplementationOnce(() => pending.promise);
+      const onUnhandledRejection = vi.fn();
+      process.on('unhandledRejection', onUnhandledRejection);
       const { unmount } = renderCreateInjectorContract();
       openDrawer();
       unmount();
 
       // Act
       await act(async () => pending.reject(new Error('refused')));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      process.off('unhandledRejection', onUnhandledRejection);
 
       // Assert
-      expect(mockSearchInjectorContracts).toHaveBeenCalledTimes(1);
+      expect(onUnhandledRejection).not.toHaveBeenCalled();
     });
   });
 });
