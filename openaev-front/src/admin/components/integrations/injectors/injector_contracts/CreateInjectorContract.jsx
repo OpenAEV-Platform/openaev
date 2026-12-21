@@ -12,6 +12,7 @@ import { buildFilter } from '../../../../../components/common/queryable/filter/F
 import { initSorting } from '../../../../../components/common/queryable/Page';
 import { buildSearchPagination } from '../../../../../components/common/queryable/QueryableUtils';
 import inject18n from '../../../../../components/i18n';
+import SimpleError from '../../../../../components/SimpleError';
 import { parseExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
 import InjectorContractCustomForm from './InjectorContractCustomForm';
 
@@ -25,6 +26,7 @@ class CreateInjectorContractComponent extends Component {
       activeStep: 0,
       selectedInjectorContract: null,
       templates: [],
+      templatesFailed: false,
     };
     this.templatesRequest = 0;
   }
@@ -63,7 +65,7 @@ class CreateInjectorContractComponent extends Component {
         },
         () => {
           if (request === this.templatesRequest) {
-            this.handleClose();
+            this.setState({ templatesFailed: true });
           }
         },
       );
@@ -76,6 +78,7 @@ class CreateInjectorContractComponent extends Component {
       activeStep: 0,
       selectedInjectorContract: null,
       templates: [],
+      templatesFailed: false,
     });
   }
 
@@ -180,7 +183,7 @@ class CreateInjectorContractComponent extends Component {
 
   render() {
     const { t } = this.props;
-    const { open, activeStep, selectedInjectorContract, templates } = this.state;
+    const { open, activeStep, selectedInjectorContract, templates, templatesFailed } = this.state;
     return (
       <>
         <ButtonCreate onClick={this.handleOpen.bind(this)} />
@@ -198,7 +201,7 @@ class CreateInjectorContractComponent extends Component {
                 <StepLabel>{t('Create the injector contract')}</StepLabel>
               </Step>
             </Stepper>
-            {activeStep === 0 && this.renderInjectorContracts()}
+            {activeStep === 0 && (templatesFailed ? <SimpleError /> : this.renderInjectorContracts())}
             {activeStep === 1 && (
               <InjectorContractCustomForm
                 editing={false}

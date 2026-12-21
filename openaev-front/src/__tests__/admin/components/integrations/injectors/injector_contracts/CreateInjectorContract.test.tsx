@@ -203,7 +203,7 @@ describe('CreateInjectorContract', () => {
       expect(screen.queryByRole('button', { name: 'Former template' })).not.toBeInTheDocument();
     });
 
-    it('given_aRefusalAfterTheDrawerReopened_should_keepTheNewDrawerOpen', async () => {
+    it('given_aRefusalAfterTheDrawerReopened_should_notShowItInTheNewDrawer', async () => {
       // Arrange
       const former = deferred();
       mockSearchInjectorContracts
@@ -220,9 +220,10 @@ describe('CreateInjectorContract', () => {
 
       // Assert
       expect(screen.getByRole('button', { name: 'Current template' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
-    it('given_aRefusedLaterPage_should_closeTheDrawer', async () => {
+    it('given_aRefusedLaterPage_should_showTheErrorInTheOpenDrawer', async () => {
       // Arrange
       mockSearchInjectorContracts.mockImplementation((input: { page: number }) => (input.page === 0
         ? Promise.resolve(templatesPage([template('template-1', 'First page template')], 2))
@@ -233,8 +234,27 @@ describe('CreateInjectorContract', () => {
       openDrawer();
 
       // Assert
-      await waitFor(() => expect(screen.queryByText('Select the template')).not.toBeInTheDocument());
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.getByText('Select the template')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'First page template' })).not.toBeInTheDocument();
+    });
+
+    it('given_aFailedOpening_should_offerTheTemplatesOnReopening', async () => {
+      // Arrange
+      mockSearchInjectorContracts
+        .mockImplementationOnce(() => Promise.reject(new Error('refused')))
+        .mockImplementationOnce(() => Promise.resolve(templatesPage([template('template-1', 'Current template')], 1)));
+      renderCreateInjectorContract();
+      openDrawer();
+      await screen.findByRole('alert');
+      closeDrawer();
+
+      // Act
+      openDrawer();
+
+      // Assert
+      expect(await screen.findByRole('button', { name: 'Current template' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('given_aRefusalAfterUnmount_should_leaveNoUnhandledRejection', async () => {
