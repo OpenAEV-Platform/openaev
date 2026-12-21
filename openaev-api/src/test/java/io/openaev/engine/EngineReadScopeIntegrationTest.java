@@ -276,6 +276,21 @@ class EngineReadScopeIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given asset not readable, should not resolve the name of a surviving bucket")
+    void given_assetNotReadable_should_notResolveBucketNames() {
+      // -- ACT --
+      List<EsSeriesData> data = injectsByAssetData(hiding(Set.of(red), INJECT));
+
+      // -- ASSERT --
+      assertThat(data).extracting(EsSeriesData::getKey).contains(green).doesNotContain(red);
+      assertThat(data)
+          .filteredOn(d -> d.getKey().equals(green))
+          .extracting(EsSeriesData::getLabel)
+          .doesNotContain(greenName);
+      assertThat(data).extracting(EsSeriesData::getLabel).doesNotContain(redName);
+    }
+
+    @Test
     @DisplayName("given a hidden asset, should keep its inject but strip it from the targets")
     void given_hiddenAsset_should_stripItFromInjectTargets() {
       // -- ACT --
