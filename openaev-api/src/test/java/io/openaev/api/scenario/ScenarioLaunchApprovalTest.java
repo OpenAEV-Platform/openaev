@@ -257,6 +257,25 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("given a waiting schedule starting later should leave its dates as they are")
+    void given_waitingScheduleStartingLater_should_leaveItsDatesAsTheyAre() throws Exception {
+      // Arrange
+      String tenantId = tenantWith("approval-future-start", LAUNCH);
+      Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+      Instant end = start.plus(10, ChronoUnit.DAYS);
+      Scenario waiting = seedScenario(tenantId, true, start, end);
+
+      // Act
+      launch(tenantId, waiting.getId()).andExpect(status().isOk());
+
+      // Assert
+      Scenario approved = reload(waiting.getId());
+      assertThat(approved.isAwaitingApproval()).isFalse();
+      assertThat(approved.getRecurrenceStart()).isEqualTo(start);
+      assertThat(approved.getRecurrenceEnd()).isEqualTo(end);
+    }
+
+    @Test
     @DisplayName("given a waiting scenario without schedule should leave it not planned")
     void given_waitingScenarioWithoutSchedule_should_leaveItNotPlanned() throws Exception {
       // Arrange

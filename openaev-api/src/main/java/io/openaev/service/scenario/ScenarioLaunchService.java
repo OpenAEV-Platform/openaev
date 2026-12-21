@@ -98,7 +98,8 @@ public class ScenarioLaunchService {
                     workflowService.startWorkflowByScenarioIdAndSimulation(scenarioId, simulation));
           }
           // In the transaction of the Launch: a failed Launch keeps the scenario waiting.
-          this.scenarioService.releaseFromApproval(ctx, scenarioId, launchedAt);
+          this.scenarioService.releaseFromApproval(
+              ctx, scenario.getTenant().getId(), scenarioId, launchedAt);
           return simulation.getId();
         });
   }

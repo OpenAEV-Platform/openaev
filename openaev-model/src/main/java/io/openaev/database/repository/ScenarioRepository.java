@@ -415,8 +415,11 @@ public interface ScenarioRepository
    * the scenario no longer matches and it gets nothing.
    */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
-  @Query("SELECT s FROM Scenario s WHERE s.id = :id AND s.awaitingApproval = true")
-  Optional<Scenario> findWaitingForUpdateById(@Param("id") String id);
+  @Query(
+      "SELECT s FROM Scenario s WHERE s.tenant.id = :tenantId AND s.id = :id"
+          + " AND s.awaitingApproval = true")
+  Optional<Scenario> findWaitingForUpdateByTenantIdAndId(
+      @Param("tenantId") String tenantId, @Param("id") String id);
 
   /** The scenarios among the given ids that belong to the given tenant. */
   @NotNull
