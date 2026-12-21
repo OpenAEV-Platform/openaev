@@ -53,7 +53,6 @@ vi.mock('../../../../utils/permissions/useSimulationPermissions', () => ({
   }),
 }));
 
-const ERROR = 'An unknown error occurred. Please contact your administrator or the OpenAEV maintainers.';
 const CHALLENGE = 'Find the flag';
 
 const simulationReader = {
@@ -123,7 +122,7 @@ describe('ChallengesPlayer', () => {
       renderPage('/challenges/simulation-1?user=user-1');
 
       // Assert
-      expect(await screen.findByText(ERROR)).toBeInTheDocument();
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
       expect(screen.queryByText(CHALLENGE)).not.toBeInTheDocument();
     });
 
@@ -131,13 +130,13 @@ describe('ChallengesPlayer', () => {
       // Arrange
       answerWith(simulationId => (simulationId === 'simulation-1' ? refused() : pending()));
       renderPage('/challenges/simulation-1?user=user-1');
-      await screen.findByText(ERROR);
+      await screen.findByRole('alert');
 
       // Act
       await act(async () => navigate('/challenges/simulation-2?user=user-1'));
 
       // Assert
-      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.getByTestId('loader')).toBeInTheDocument();
     });
 
@@ -152,7 +151,7 @@ describe('ChallengesPlayer', () => {
         return Promise.resolve({});
       });
       renderPage('/challenges/simulation-1?user=user-1');
-      await screen.findByText(ERROR);
+      await screen.findByRole('alert');
       await act(async () => navigate('/challenges/simulation-2?user=user-1'));
 
       // Act
@@ -160,7 +159,7 @@ describe('ChallengesPlayer', () => {
 
       // Assert
       expect(await screen.findByText(CHALLENGE)).toBeInTheDocument();
-      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('given a late refusal of the former simulation, should not apply it to the current one', async () => {
@@ -175,9 +174,9 @@ describe('ChallengesPlayer', () => {
       await act(async () => former.reject(new Error('refused')));
 
       // Assert
-      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       await act(async () => current.reject(new Error('refused')));
-      expect(screen.getByText(ERROR)).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
     });
 
     it('given the current failure, should keep it when the former simulation is refused late', async () => {
@@ -186,13 +185,13 @@ describe('ChallengesPlayer', () => {
       answerWith(simulationId => (simulationId === 'simulation-1' ? former.promise : refused()));
       renderPage('/challenges/simulation-1?user=user-1');
       await act(async () => navigate('/challenges/simulation-2?user=user-1'));
-      await screen.findByText(ERROR);
+      await screen.findByRole('alert');
 
       // Act
       await act(async () => former.reject(new Error('refused')));
 
       // Assert
-      expect(screen.getByText(ERROR)).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
     });
 
     it('given the first request of strict mode refused after the second loaded, should keep the challenges', async () => {
@@ -213,7 +212,7 @@ describe('ChallengesPlayer', () => {
 
       // Assert
       expect(screen.getByText(CHALLENGE)).toBeInTheDocument();
-      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
 

@@ -32,7 +32,6 @@ vi.mock('../../../../public/components/channels/ChannelNewspaper', () => ({ defa
 vi.mock('../../../../public/components/channels/ChannelMicroblogging', () => ({ default: () => <div data-testid="channel-content" /> }));
 vi.mock('../../../../public/components/channels/ChannelTvChannel', () => ({ default: () => <div data-testid="channel-content" /> }));
 
-const ERROR = 'An unknown error occurred. Please contact your administrator or the OpenAEV maintainers.';
 const newspaperReader = {
   channel_information: { channel_type: 'newspaper' },
   channel_exercise: {},
@@ -90,7 +89,7 @@ describe('ChannelPlayer', () => {
       renderPage('/channels/simulation-1/channel-1?user=user-1');
 
       // Assert
-      expect(await screen.findByText(ERROR)).toBeInTheDocument();
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
       expect(screen.queryByTestId('channel-content')).not.toBeInTheDocument();
     });
 
@@ -102,14 +101,14 @@ describe('ChannelPlayer', () => {
         return Promise.resolve({});
       });
       renderPage('/channels/simulation-1/channel-1?user=user-1');
-      await screen.findByText(ERROR);
+      await screen.findByRole('alert');
 
       // Act
       await act(async () => navigate('/channels/simulation-1/channel-2?user=user-1'));
 
       // Assert
       expect(await screen.findByTestId('channel-content')).toBeInTheDocument();
-      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(fetchPlayerChannel).toHaveBeenLastCalledWith('simulation-1', 'channel-2', 'user-1');
     });
 
@@ -118,14 +117,14 @@ describe('ChannelPlayer', () => {
       readers['channel-2'] = newspaperReader;
       answerWith(channelId => (channelId === 'channel-1' ? Promise.reject(new Error('refused')) : new Promise(() => {})));
       renderPage('/channels/simulation-1/channel-1?user=user-1');
-      await screen.findByText(ERROR);
+      await screen.findByRole('alert');
 
       // Act
       await act(async () => navigate('/channels/simulation-1/channel-2?user=user-1'));
 
       // Assert
       expect(screen.getByTestId('loader')).toBeInTheDocument();
-      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.queryByTestId('channel-content')).not.toBeInTheDocument();
     });
 
@@ -147,7 +146,7 @@ describe('ChannelPlayer', () => {
 
       // Assert
       expect(screen.getByTestId('channel-content')).toBeInTheDocument();
-      expect(screen.queryByText(ERROR)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
   });
 });
