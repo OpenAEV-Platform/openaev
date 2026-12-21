@@ -19,11 +19,13 @@ Statistics tab.
 Three endpoints, each a fake agent (`FakeAgentApiHelpers.register`), so injects dispatch to them and
 their callbacks produce findings.
 
-| Asset | Marking |
-|---|---|
-| `A-RED` | `TLP:RED` |
-| `A-GREEN` | `TLP:GREEN` |
-| `A-NONE` | none |
+| Asset | Name in the product | Marking |
+|---|---|---|
+| `A-RED` | `dash-red-manual` | `TLP:RED` |
+| `A-GREEN` | `dash-green-manual` | `TLP:GREEN` |
+| `A-NONE` | `dash-none-manual` | none |
+
+Names end with the seed's suffix: `manual` for the seed, the test's own suffix in a Playwright run.
 
 ### Readers
 
@@ -42,20 +44,34 @@ so the result does not depend on the seed.
 
 ### Runs
 
-| Scenario | Targets | Grant to the `*-granted` group | Simulation |
-|---|---|---|---|
-| `S1` | `A-RED`, `A-GREEN`, `A-NONE` | on `S1`, **before** launch | `SIM1`: gets a copy of the grant |
-| `S2` | `A-RED`, `A-GREEN`, `A-NONE` | on `S2`, **after** launch | `SIM2`: not granted (7a) |
-| `S3` | `A-GREEN` | none | `SIM3`: not granted |
+Three scenarios, each launched once. A launch creates a simulation with **the same name as its scenario**,
+so `Dash S1 manual` is both the scenario `S1` and its simulation `SIM1`.
 
-`S1` and `S2` have four injects, `S3` only `I-GREEN`, all on a CVE payload (§3.2):
-
-| Inject | Targets | Expectation rows |
+| Scenario | Simulation | Grant to the `*-granted` group |
 |---|---|---|
-| `I-ALL` | `A-RED`, `A-GREEN`, `A-NONE` | one per asset |
-| `I-RED` | `A-RED` | one |
-| `I-GREEN` | `A-GREEN` | one |
-| `I-NONE` | `A-NONE` | one |
+| `S1` = `Dash S1 manual` | `SIM1` = `Dash S1 manual` | on `S1`, **before** launch: `SIM1` gets a copy |
+| `S2` = `Dash S2 manual` | `SIM2` = `Dash S2 manual` | on `S2`, **after** launch: `SIM2` not granted (7a) |
+| `S3` = `Dash S3 manual` | `SIM3` = `Dash S3 manual` | none: `SIM3` not granted |
+
+Each inject is titled `Dash <scenario> <inject> manual`: `Dash S1 all manual` is the inject `I-ALL` of
+`S1`. The scenario holds the template, its simulation a copy with the same title; the dashboard counts the
+copies only (see below). All injects use the same CVE payload (§3.2). The 9 injects of the runs:
+
+| Scenario | Inject (`I-…`) | Title in the product | Targets | Expectation rows | CVE reported |
+|---|---|---|---|---|---|
+| `S1` | `I-ALL` | `Dash S1 all manual` | `dash-red-manual`, `dash-green-manual`, `dash-none-manual` | 3 (one per asset) | `CVE-2026-1010` on red, `CVE-2026-1011` on green, `CVE-2026-1012` on none |
+| `S1` | `I-RED` | `Dash S1 red manual` | `dash-red-manual` | 1 | `CVE-2026-1010` |
+| `S1` | `I-GREEN` | `Dash S1 green manual` | `dash-green-manual` | 1 | `CVE-2026-1011` |
+| `S1` | `I-NONE` | `Dash S1 none manual` | `dash-none-manual` | 1 | `CVE-2026-1012` |
+| `S2` | `I-ALL` | `Dash S2 all manual` | `dash-red-manual`, `dash-green-manual`, `dash-none-manual` | 3 (one per asset) | `CVE-2026-1020` on red, `CVE-2026-1021` on green, `CVE-2026-1022` on none |
+| `S2` | `I-RED` | `Dash S2 red manual` | `dash-red-manual` | 1 | `CVE-2026-1020` |
+| `S2` | `I-GREEN` | `Dash S2 green manual` | `dash-green-manual` | 1 | `CVE-2026-1021` |
+| `S2` | `I-NONE` | `Dash S2 none manual` | `dash-none-manual` | 1 | `CVE-2026-1022` |
+| `S3` | `I-GREEN` | `Dash S3 green manual` | `dash-green-manual` | 1 | `CVE-2026-1031` |
+
+So the scenario targets are the union of its injects' targets: `S1` and `S2` target the three assets,
+`S3` only `dash-green-manual`. In a run, `I-ALL` and the single-asset inject report the same CVE on the
+same asset: one finding, one vulnerable endpoint per asset and simulation.
 
 Each agent reports one CVE **per run and asset** (`cveOf` in `utils/dashboardMatrix.ts`, e.g. `S1` /
 `A-RED` → `CVE-2026-1010`). A finding exists per type, value and location (#7848): with one CVE per asset
@@ -110,10 +126,10 @@ What the fixture holds (admin view): 3 scenarios, 3 simulations, 9 injects (4 in
 | M1 | Asset list | `red`, `green`, `none` | `green`, `none` | An asset is hidden above the clearance; unmarked is visible to all | ✅ ok |
 | M2 | Asset number | 3 | 2 | Same | ✅ ok |
 | M3 | Scenario list | `S1`, `S2`, `S3` | `S1`, `S2`, `S3` | A scenario is not hidden by its targets | ✅ ok |
-| M4 | Scenario targets in the returned documents (`base_assets_side`): DevTools, response of `POST …/dashboards/entities/<scenario list widget>` | `S1`, `S2`: 3 assets; `S3`: `green` | `S1`, `S2`: `green`, `none`; `S3`: `green` | Hidden ids stripped (step 5) |  |
-| M5 | Scenario breakdown by asset | `red`: 2, `green`: 3, `none`: 2 | `green`: 3, `none`: 2; no `red` bar | Bucket `exclude` (step 5) |  |
+| M4 | Scenario targets in the returned documents (`base_assets_side`): DevTools, response of `POST …/dashboards/entities/<scenario list widget>` | `Dash S1 manual`: `red`, `green`, `none` ids<br>`Dash S2 manual`: `red`, `green`, `none` ids<br>`Dash S3 manual`: `green` id | `Dash S1 manual`: `green`, `none` ids (2, no `red`)<br>`Dash S2 manual`: `green`, `none` ids (2, no `red`)<br>`Dash S3 manual`: `green` id | Hidden ids stripped (step 5) | ✅ ok |
+| M5 | Scenario breakdown by asset | `red`: 2, `green`: 3, `none`: 2 | `green`: 3, `none`: 2; no `red` bar | Bucket `exclude` (step 5) | ✅ ok |
 | M6 | Scenarios targeting `red` (filter widget) | 2 (`S1`, `S2`) | 0 | Filter sees visible targets only (7b) |  |
-| M7 | Simulation list / breakdown by asset | `SIM1`, `SIM2`, `SIM3`; `red`: 2, `green`: 3, `none`: 2 | `SIM1`, `SIM2`, `SIM3`; `green`: 3, `none`: 2 | As M3–M5 |  |
+| M7 | Simulation list / breakdown by asset | `SIM1`, `SIM2`, `SIM3`; `red`: 2, `green`: 3, `none`: 2 | `SIM1`, `SIM2`, `SIM3`; `green`: 3, `none`: 2 | As M3–M5 | ✅ ok (list and targets as `green`; breakdown not checked yet) |
 | M8 | Inject list / number | 9: `all`, `red`, `green`, `none` of `S1` and `S2`, `green` of `S3` | 9, same injects | An inject is not hidden by its targets (as the REST list) ⚠️ |  |
 | M9 | Inject targets in the returned documents: DevTools, response of `POST …/dashboards/entities/<inject list widget>` | `all`: 3 assets; `red`: `red` | `all`: `green`, `none`; `red`: none | Stripped; the `red` inject listed with no target (as `S3` in 7b) |  |
 | M10 | Inject breakdown by asset | `red`: 4, `green`: 5, `none`: 4 | `green`: 5, `none`: 4 | Bucket `exclude` |  |

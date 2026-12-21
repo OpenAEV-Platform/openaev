@@ -398,7 +398,10 @@ export const buildFixture = async (
         ...common,
         widget_configuration_type: 'flat',
         title: `${entity} number`,
-        series: [{ filter: scope }],
+        series: [{
+          name: '',
+          filter: scope,
+        }],
       },
     });
     if (breakdown) {
@@ -412,7 +415,11 @@ export const buildFixture = async (
           mode: 'structural',
           field: breakdown,
           limit: 100,
-          series: [{ filter: scope }],
+          // Named like the UI names it: the bar chart draws nothing for a series without a name.
+          series: [{
+            name: '',
+            filter: scope,
+          }],
         },
       });
     }
@@ -424,6 +431,7 @@ export const buildFixture = async (
       widget_configuration_type: 'flat',
       title: 'scenarios targeting the red asset',
       series: [{
+        name: '',
         filter: {
           mode: 'and',
           filters: [filter('base_entity', ['scenario']), scopeOf.scenario, filter('base_assets_side', [assets.red.id])],
