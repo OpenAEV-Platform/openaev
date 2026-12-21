@@ -48,7 +48,9 @@ public class MarkingFilteringConfig {
   /**
    * {@code data_type = 'ARRAY'} is how information_schema reports any array column; {@code
    * udt_name} then carries the element type prefixed with an underscore, hence {@code _text} for
-   * {@code text[]}. Both are checked so a {@code marking_ids integer[]} is rejected too.
+   * {@code text[]}. Both are checked so a {@code marking_ids integer[]} is rejected too. Frozen
+   * levels are stored as jsonb paths instead (ADR-027): the second parameter names the {@code
+   * udt_name} accepted besides the text arrays, {@code jsonb} for them only.
    */
   private static final String MARKED_TABLE_QUERY =
       "SELECT c.table_name FROM information_schema.columns c "
@@ -57,8 +59,8 @@ public class MarkingFilteringConfig {
           + "WHERE c.table_schema = current_schema() "
           + "  AND t.table_type = 'BASE TABLE' "
           + "  AND c.column_name = ? "
-          + "  AND c.data_type = 'ARRAY' "
-          + "  AND c.udt_name IN ('_text', '_varchar') "
+          + "  AND ((c.data_type = 'ARRAY' AND c.udt_name IN ('_text', '_varchar'))"
+          + "    OR c.udt_name = ?) "
           + "ORDER BY c.table_name";
 
   @Bean
@@ -130,14 +132,15 @@ public class MarkingFilteringConfig {
   }
 
   /**
-   * The tables holding {@code column} as a text array: {@link MarkedTable#MARKING_COLUMN} for
-   * marking ids, {@link MarkedTable#LEVEL_COLUMN} for frozen levels.
+   * The tables holding {@code column}: {@link MarkedTable#MARKING_COLUMN} as a text array for
+   * marking ids, {@link MarkedTable#LEVEL_COLUMN} as jsonb for frozen level paths.
    */
   static MarkedTables deriveFromSchema(DataSource dataSource, String column) {
     Map<String, MarkedTable> marked = new LinkedHashMap<>();
     try (Connection connection = dataSource.getConnection();
         PreparedStatement statement = connection.prepareStatement(MARKED_TABLE_QUERY)) {
       statement.setString(1, column);
+      statement.setString(2, MarkedTable.LEVEL_COLUMN.equals(column) ? "jsonb" : "");
       try (ResultSet rows = statement.executeQuery()) {
         while (rows.next()) {
           String table = rows.getString("table_name").toLowerCase(Locale.ROOT);

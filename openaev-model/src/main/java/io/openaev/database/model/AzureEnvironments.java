@@ -3,6 +3,7 @@ package io.openaev.database.model;
 import com.azure.core.management.AzureEnvironment;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -39,6 +40,34 @@ public final class AzureEnvironments {
         .filter(entry -> known.contains(entry.getValue()))
         .map(Map.Entry::getKey)
         .toList();
+  }
+
+  /**
+   * Finds the cloud name of a legacy value: a cloud name or the portal URL of a cloud.
+   *
+   * @param value cloud name or portal URL
+   * @return the cloud name, or null when the value matches no cloud
+   */
+  public static String nameFromLegacyValue(String value) {
+    if (value == null) {
+      return null;
+    }
+    String lower = value.trim().toLowerCase(Locale.ROOT);
+    for (String name : names()) {
+      if (name.toLowerCase(Locale.ROOT).equals(lower)) {
+        return name;
+      }
+    }
+    if (lower.contains("azure.cn")) {
+      return "AzureChinaCloud";
+    }
+    if (lower.contains("azure.us")) {
+      return "AzureUSGovernment";
+    }
+    if (lower.contains("microsoftazure.de")) {
+      return "AzureGermanCloud";
+    }
+    return null;
   }
 
   /**

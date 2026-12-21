@@ -9,7 +9,6 @@ import ItemDomains from '../../../../components/ItemDomains';
 import ItemTags from '../../../../components/ItemTags';
 import PlatformIcon from '../../../../components/PlatformIcon';
 import { type ThreatArsenalAction } from '../../../../utils/api-types';
-import { useIsFeatureEnabled } from '../../../../utils/utils';
 import InjectIcon from '../../common/injects/InjectIcon';
 import PayloadStatusComponent from '../../payloads/PayloadStatusComponent';
 import { type OpenedTab } from '../hook/useOpenedAction';
@@ -44,8 +43,7 @@ const ThreatArsenalListRow: FunctionComponent<Props> = ({
   const { t, tPick, nsdt } = useFormatter();
   const bodyItemsStyles = useBodyItemsStyles();
   const name = tPick(action.action_labels);
-  const catalog = useIsFeatureEnabled('CATALOG');
-  const revoked = isShownRevoked(action, catalog);
+  const revoked = isShownRevoked(action);
 
   return (
     <ListItem

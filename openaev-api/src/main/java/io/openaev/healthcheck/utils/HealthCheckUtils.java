@@ -7,9 +7,7 @@ import static io.openaev.utils.injector_contract.InjectorContractContentUtils.ma
 import static java.time.Instant.now;
 import static java.util.Optional.ofNullable;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.*;
@@ -38,8 +36,6 @@ import org.springframework.stereotype.Component;
 public class HealthCheckUtils {
   // Caps how long health checks and expectations drift may hold a pooled DB connection.
   public static final int READINESS_CHECK_TIMEOUT_SECONDS = 30;
-
-  private static final ObjectMapper mapper = new ObjectMapper();
 
   /** Scope allowlist entry types consumed by asset/IP-centric (technical) steps. */
   private static final Set<ScopeRuleValueType> TECHNICAL_SCOPE_TYPES =
@@ -355,21 +351,6 @@ public class HealthCheckUtils {
   }
 
   /**
-   * Credential reference fields are only rendered while the {@code CREDENTIAL_ASSET} preview
-   * feature is enabled: checking them when it is disabled would report a mandatory field the user
-   * has no way to fill, and block the inject at execution time.
-   *
-   * @param jsonField the contract field to check
-   * @return {@code false} only for a credential reference field while the preview feature is
-   *     disabled; any other field is always checked
-   */
-  private boolean isContractCredentialFieldEnabled(JsonNode jsonField) {
-    return !CONTRACT_ELEMENT_CONTENT_CREDENTIAL_REFERENCE.equals(
-            jsonField.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText())
-        || previewFeatureService.isFeatureEnabled(PreviewFeature.CREDENTIAL_ASSET);
-  }
-
-  /**
    * Run content checks by inject
    *
    * @param inject to verify
@@ -430,18 +411,6 @@ public class HealthCheckUtils {
       return result;
     }
 
-    ArrayNode injectContractFields;
-
-    try {
-      injectContractFields =
-          (ArrayNode)
-              mapper
-                  .readValue(injectorContract.getContent(), ObjectNode.class)
-                  .get(CONTRACT_CONTENT_FIELDS);
-    } catch (JsonProcessingException e) {
-      throw new RuntimeException("Error parsing injector contract content", e);
-    }
-
     if (injectorContract.getConvertedContent() == null) {
       result.add(
           new HealthCheck(
@@ -451,8 +420,9 @@ public class HealthCheckUtils {
               now()));
       return result;
     }
+    ArrayNode injectContractFields =
+        (ArrayNode) injectorContract.getConvertedContent().get(CONTRACT_CONTENT_FIELDS);
     Map<String, JsonNode> contractFields = injectorContractContentUtils.fields(injectorContract);
-    contractFields.values().removeIf(field -> !isContractCredentialFieldEnabled(field));
 
     for (Set<String> group :
         mandatoryFieldGroups(

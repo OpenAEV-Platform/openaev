@@ -1,11 +1,12 @@
 package io.openaev.database.model;
 
-import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.List;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.Type;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * Normalized WorkflowState entry (ADR-011). Maps 1:1 the {@code workflow_state_entries} table added
@@ -62,15 +63,15 @@ public class WorkflowStateEntry {
   private String correlationType;
 
   /**
-   * The marking ids the producing step inherited. When a value is produced again under a strictly
-   * less restrictive marking, it takes that one: a row only ever becomes more visible. Engine-only:
-   * the column is not named {@code marking_ids}, so the marking design never filters the table nor
-   * scrubs a deleted definition from it, and the engine reads every entry whatever the caller's
-   * clearance.
+   * The marking paths of the producers of the value, as lists of marking ids (ADR-027); null when
+   * unmarked. A producer found again adds its path, or replaces the higher ones: a row only ever
+   * becomes more visible. Engine-only: the column is not named {@code marking_ids}, so the marking
+   * design never filters the table nor scrubs a deleted definition from it, and the engine reads
+   * every entry whatever the caller's clearance.
    */
-  @Type(StringArrayType.class)
-  @Column(name = "chaining_marking_ids", columnDefinition = "text[]")
-  private String[] markingIds;
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "chaining_marking_ids", columnDefinition = "jsonb")
+  private List<List<String>> markingPaths;
 
   @Column(name = "created_at", nullable = false, updatable = false)
   @CreationTimestamp

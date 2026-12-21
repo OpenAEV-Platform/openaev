@@ -69,6 +69,9 @@ test.describe.serial('Agent implant registration', () => {
     const endpointsTab = page.getByRole('tab', { name: 'Endpoints' });
     const endpointRow = page.getByRole('button', { name: new RegExp(hostname, 'i') });
     const spawnTrace = page.getByText('Implant spawn by the agent');
+    // The platform writes the spawn trace when the agent retrieves the job, before the command runs:
+    // the stdout trace lands later, so each reload looks for it instead of asserting it once at the end.
+    const stdoutTrace = page.getByText(new RegExp(`"stdout":".*${echoToken}`));
 
     await expect(async () => {
       await page.reload();
@@ -76,14 +79,12 @@ test.describe.serial('Agent implant registration', () => {
         await endpointsTab.click();
       }
       await endpointRow.first().click();
-      // The START trace is only rendered once the agent has executed and reported.
+      // The spawn trace comes first; the attack command trace then carries the echo output in stdout.
       await expect(spawnTrace).toBeVisible({ timeout: 5_000 });
+      await expect(stdoutTrace).toBeVisible({ timeout: 5_000 });
     }).toPass({
       intervals: [10_000],
       timeout: 240_000,
     });
-
-    // Verify the attack command trace contains the echo output in stdout
-    await expect(page.getByText(new RegExp(`"stdout":".*${echoToken}`))).toBeVisible();
   });
 });

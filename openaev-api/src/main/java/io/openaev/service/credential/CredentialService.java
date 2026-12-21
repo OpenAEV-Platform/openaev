@@ -117,6 +117,15 @@ public class CredentialService {
                             HashSecret.HASH_ALGORITHM.NTLM.name()))
                     .build())),
         new CredentialContractOutput(
+            CredentialSecretReference.CREDENTIAL_TYPE.API,
+            CredentialSecretReference.CREDENTIAL_AUTH_METHOD.API_TOKEN,
+            List.of(
+                CredentialContractField.builder()
+                    .fieldName("credential_api_token")
+                    .fieldType(CredentialContractFieldType.password)
+                    .required(true)
+                    .build())),
+        new CredentialContractOutput(
             CredentialSecretReference.CREDENTIAL_TYPE.CLOUD_AWS,
             CredentialSecretReference.CREDENTIAL_AUTH_METHOD.AWS_ACCESS_KEY,
             List.of(
@@ -413,6 +422,13 @@ public class CredentialService {
         .orElseThrow(() -> new ElementNotFoundException("Credential not found"));
   }
 
+  public CredentialSecretReference getCredentialById(
+      @NotBlank final String tenantId, @NotBlank final String credentialId) {
+    return credentialSecretReferenceRepository
+        .findByTenantIdAndId(tenantId, credentialId)
+        .orElseThrow(() -> new ElementNotFoundException("Credential not found"));
+  }
+
   /**
    * Retrieve full credential output enriched with non-sensitive secret metadata.
    *
@@ -520,15 +536,9 @@ public class CredentialService {
     CredentialSecretReference persistedCredential =
         tenantTx.execute(
             TxCtx.forTenant(tenantId),
-            () -> {
-              CredentialSecretReference credential = new CredentialSecretReference();
-              applyCreateInputToCredential(credential, input, provider.getId(), tenantId);
-              return (CredentialSecretReference)
-                  provider.store(
-                      credential,
-                      convertCredentialInputToSecretStoreRequest(
-                          input, gcpPrivateKeyJson, azureRequestsCertificate));
-            });
+            () ->
+                storeCredential(
+                    input, provider, tenantId, gcpPrivateKeyJson, azureRequestsCertificate));
 
     // Phase 2 — validate connectivity after write, in a separate transaction to avoid any rollback
     // of the credential creation
@@ -536,6 +546,31 @@ public class CredentialService {
     return tenantTx.execute(
         TxCtx.forTenant(tenantId),
         () -> credentialMapper.toOutput(getCredentialById(persistedCredential.getId())));
+  }
+
+  /**
+   * Stores a credential in the caller's transaction, with no connectivity test.
+   *
+   * @param input credential input payload
+   * @param provider provider holding the secret
+   * @param tenantId tenant identifier
+   * @param gcpPrivateKeyJson GCP service account key file, null when none
+   * @param azureRequestsCertificate Azure requests certificate, null when none
+   * @return the stored credential reference
+   */
+  public CredentialSecretReference storeCredential(
+      CredentialInput input,
+      SecretsProvider provider,
+      String tenantId,
+      byte[] gcpPrivateKeyJson,
+      byte[] azureRequestsCertificate) {
+    CredentialSecretReference credential = new CredentialSecretReference();
+    applyCreateInputToCredential(credential, input, provider.getId(), tenantId);
+    return (CredentialSecretReference)
+        provider.store(
+            credential,
+            convertCredentialInputToSecretStoreRequest(
+                input, gcpPrivateKeyJson, azureRequestsCertificate));
   }
 
   private record UpdatedCredentialContext(
@@ -659,7 +694,8 @@ public class CredentialService {
         input.gcpCustomOauthAccessToken(),
         input.azureAuthorityHostUri(),
         input.azureScope(),
-        azureRequestsCertificate);
+        azureRequestsCertificate,
+        input.credentialApiToken());
   }
 
   /**

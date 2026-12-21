@@ -99,6 +99,8 @@ public class InjectTargetSearchTest extends IntegrationTest {
             endpoint.getTags().stream().map(Tag::getId).collect(Collectors.toSet()),
             markingIds(endpoint),
             endpoint.getPlatform().name());
+    target.setHostname(endpoint.getHostname());
+    target.setExternalReference(endpoint.getExternalReference());
     if (endpoint.getCategory() != null) {
       target.setTargetCategory(endpoint.getCategory().name());
     }
@@ -1960,6 +1962,41 @@ public class InjectTargetSearchTest extends IntegrationTest {
       }
 
       @Test
+      @DisplayName("Endpoint targets carry the asset hostname and external reference")
+      public void whenEndpointIsTargeted_thenTargetCarriesHostnameAndExternalReference()
+          throws Exception {
+        InjectComposer.Composer injectWrapper = getInjectWrapper();
+        Endpoint endpoint = EndpointFixture.createEndpoint();
+        endpoint.setName("Front web server");
+        endpoint.setHostname("srv-web-01");
+        endpoint.setExternalReference("https://cmdb.example.com/assets/srv-web-01");
+        EndpointComposer.Composer wrapper = endpointComposer.forEndpoint(endpoint).persist();
+        Inject inject = injectWrapper.withEndpoint(wrapper).persist().get();
+        entityManager.flush();
+        entityManager.clear();
+        SearchPaginationInput search =
+            PaginationFixture.simpleSearchWithAndOperator(
+                "target_name", "", Filters.FilterOperator.contains);
+
+        String response =
+            mvc.perform(
+                    post(INJECT_URI + "/" + inject.getId() + "/targets/" + targetType + "/search")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(search))
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThatJson(response).node("content[0].target_name").isEqualTo("Front web server");
+        assertThatJson(response).node("content[0].target_hostname").isEqualTo("srv-web-01");
+        assertThatJson(response)
+            .node("content[0].target_external_reference")
+            .isEqualTo("https://cmdb.example.com/assets/srv-web-01");
+      }
+
+      @Test
       @DisplayName(
           "When no applied AssetGroup filter, at most a full page of targeted endpoints should be returned")
       public void whenNoAppliedAssetGroupFilter_returnPageOfAllTargetedEndpoints()
@@ -2623,10 +2660,27 @@ public class InjectTargetSearchTest extends IntegrationTest {
                     BaseInjectExpectation.EXPECTATION_TYPE.VULNERABILITY,
                     BaseInjectExpectation.EXPECTATION_STATUS.PENDING)
                 .withAssetGroup(assetGroupWrapper);
+        // A group score is read from its assets: one asset per type with the same outcome
+        EndpointComposer.Composer memberEndpointWrapper =
+            endpointComposer.forEndpoint(EndpointFixture.createEndpoint());
+        InjectExpectationComposer.Composer expectationDetectionChildWrapper =
+            getExpectationWrapperWithResult(
+                    BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+                    BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS)
+                .withAssetGroup(assetGroupWrapper)
+                .withEndpoint(memberEndpointWrapper);
+        InjectExpectationComposer.Composer expectationPreventionChildWrapper =
+            getExpectationWrapperWithResult(
+                    BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+                    BaseInjectExpectation.EXPECTATION_STATUS.FAILED)
+                .withAssetGroup(assetGroupWrapper)
+                .withEndpoint(memberEndpointWrapper);
         injectWrapper.withAssetGroup(assetGroupWrapper);
         injectWrapper.withExpectation(expectationDetectionWrapper);
         injectWrapper.withExpectation(expectationPreventionWrapper);
         injectWrapper.withExpectation(expectationHumanResponseWrapper);
+        injectWrapper.withExpectation(expectationDetectionChildWrapper);
+        injectWrapper.withExpectation(expectationPreventionChildWrapper);
         Inject inject = injectWrapper.persist().get();
         entityManager.flush();
         entityManager.clear();

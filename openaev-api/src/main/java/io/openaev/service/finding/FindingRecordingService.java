@@ -22,6 +22,7 @@ import io.openaev.finding.identity.LocationIdentity;
 import io.openaev.finding.identity.LocationIdentity.AssetLocation;
 import io.openaev.finding.identity.LocationIdentity.UnknownLocation;
 import io.openaev.finding.identity.LocationIdentity.UserLocation;
+import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.tag.TagService;
 import io.openaev.service.AssetService;
 import io.openaev.service.tenants.TenantUserService;
@@ -61,6 +62,7 @@ public class FindingRecordingService {
   private final TagService tagService;
   private final AssetService assetService;
   private final TenantUserService tenantUserService;
+  private final InjectService injectService;
   private final ReferenceResolver referenceResolver;
   private final EntityManager entityManager;
 
@@ -84,7 +86,9 @@ public class FindingRecordingService {
     Instant date = FindingOccurrenceService.occurrenceDate(inject);
 
     // 1 - keep only the assets and users that exist in the tenant
-    List<DetectedFinding> detectedFindings = withKnownLocations(tenantId, detections);
+    // and the assets the launcher of the inject may see
+    List<DetectedFinding> detectedFindings =
+        withoutAssetsHiddenFromLauncher(inject, withKnownLocations(tenantId, detections));
 
     // 2 - find or create the locations (based on their key)
     List<FindingLocation> findingLocations =
@@ -211,6 +215,30 @@ public class FindingRecordingService {
                       withUnknownLocation(detection);
                   default -> detection;
                 })
+        .toList();
+  }
+
+  /**
+   * An asset the launcher of the inject may not see becomes the unknown location, as an asset that
+   * does not exist: the finding is recorded without a target.
+   */
+  private List<DetectedFinding> withoutAssetsHiddenFromLauncher(
+      Inject inject, List<DetectedFinding> detections) {
+    Set<String> hiddenAssetIds =
+        injectService.findAssetIdsHiddenFromLauncher(
+            inject,
+            detections.stream()
+                .map(detection -> assetIdOf(detection.location()))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList());
+    return detections.stream()
+        .map(
+            detection ->
+                detection.location() instanceof AssetLocation(String assetId)
+                        && hiddenAssetIds.contains(assetId)
+                    ? withUnknownLocation(detection)
+                    : detection)
         .toList();
   }
 

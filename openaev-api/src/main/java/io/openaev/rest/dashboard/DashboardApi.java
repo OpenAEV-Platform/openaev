@@ -11,7 +11,6 @@ import io.openaev.database.model.ResourceType;
 import io.openaev.engine.model.EsSearch;
 import io.openaev.engine.query.*;
 import io.openaev.rest.helper.RestBehavior;
-import io.openaev.service.UserService;
 import io.openaev.utils.es.EntitiesPaginationInput;
 import io.openaev.utils.es.WidgetToEntitiesInput;
 import io.openaev.utils.es.WidgetToEntitiesOutput;
@@ -38,7 +37,6 @@ public class DashboardApi extends RestBehavior {
   public static final String TENANT_DASHBOARD_URI = TENANT_PREFIX + "/dashboards";
 
   private final DashboardService dashboardService;
-  private final UserService userService;
 
   @PostMapping("/count/{widgetId}")
   @Transactional
@@ -163,7 +161,7 @@ public class DashboardApi extends RestBehavior {
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.DASHBOARD)
   public List<EsSearch> search(
       TxCtx ctx, @PathVariable @NotBlank @Size(max = 200) final String search) {
-    return this.dashboardService.search(ctx, userService.currentUser(), search);
+    return this.dashboardService.search(ctx, search);
   }
 
   // -- AD-HOC (non-persisted) WIDGET QUERIES --

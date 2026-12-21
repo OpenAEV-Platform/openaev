@@ -56,7 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 @CoversTenantIsolation({"catalog_items", "catalog_releases"})
 @Transactional
 @WithMockUser(isAdmin = true)
-@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING,CATALOG")
+@TestPropertySource(properties = "openaev.enabled-dev-features=MARKING")
 @DisplayName("catalog_items and catalog_releases refuse another tenant's row")
 class CatalogHttpIsolationTest extends IntegrationTest {
 

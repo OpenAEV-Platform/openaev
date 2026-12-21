@@ -8,6 +8,7 @@ import io.openaev.database.model.*;
 import io.openaev.database.model.WorkflowStateEntry.EntryType;
 import io.openaev.database.raw.RawWorkflowStateEntry;
 import io.openaev.database.raw.RawWorkflowStateInput;
+import io.openaev.service.chaining.ChainingMarkings;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
@@ -273,24 +274,32 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           .containsExactlyInAnyOrder("10.0.0.1", "10.0.0.2");
     }
 
-    private String[] markingOfPort(String value) {
+    private List<List<String>> markingOfPort(String value) {
       return workflowStateEntryRepository.findInputs(workflowState.getId(), Set.of("Port")).stream()
           .filter(row -> row.getEntryValue().equals(value))
           .findFirst()
           .orElseThrow()
-          .getMarkingIds();
+          .getMarkingPaths();
     }
 
-    /** Inserts the value under the marking, then lowers it when stored, as a marked sync does. */
+    /** The marking ids as one path in JSON, or null when there is none (unmarked). */
+    private String onePath(String... markingIds) {
+      return ChainingMarkings.toJsonArray(MarkingPaths.single(List.of(markingIds)));
+    }
+
+    /** Inserts the value under the marking, then merges it when stored, as a marked sync does. */
     private int insertPort(String value, String... markingIds) {
       return workflowStateEntryRepository.insertMarkedInputs(
-              workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds)
-          + lowerPort(value, markingIds);
+              workflowState.getId(),
+              new String[] {"Port"},
+              new String[] {value},
+              onePath(markingIds))
+          + mergePort(value, markingIds);
     }
 
-    private int lowerPort(String value, String... markingIds) {
-      return workflowStateEntryRepository.lowerMarkingOfInputs(
-          workflowState.getId(), new String[] {"Port"}, new String[] {value}, markingIds);
+    private int mergePort(String value, String... markingIds) {
+      return workflowStateEntryRepository.mergeMarkingOfInputs(
+          workflowState.getId(), new String[] {"Port"}, new String[] {value}, onePath(markingIds));
     }
 
     private Object lockerOfPort(String value) {
@@ -308,7 +317,7 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
     @DisplayName("a lowering never inserts a value the state does not hold")
     void given_valueNotStored_when_lowered_should_stayOutOfTheState() {
       // Act
-      int lowered = lowerPort("445");
+      int lowered = mergePort("445");
 
       // Assert
       assertThat(lowered).isZero();
@@ -342,7 +351,7 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
       insertPort("80");
 
       // Assert
-      assertThat(markingOfPort("445")).containsExactly("red");
+      assertThat(markingOfPort("445")).containsExactly(List.of("red"));
       assertThat(markingOfPort("80")).isNull();
     }
 
@@ -384,23 +393,36 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
       insertPort("445", "amber");
 
       // Assert
-      assertThat(markingOfPort("445")).containsExactly("amber");
+      assertThat(markingOfPort("445")).containsExactly(List.of("amber"));
     }
 
     @Test
-    @DisplayName("a wider or an incomparable marking never replaces the stored one")
-    void given_widerOrIncomparableMarking_should_keepTheStoredOne() {
+    @DisplayName("a wider or the same marking never changes the stored one")
+    void given_widerOrSameMarking_should_keepTheStoredOne() {
       // Arrange
       insertPort("445", "red");
 
       // Act
       int wider = insertPort("445", "red", "amber");
-      int incomparable = insertPort("445", "amber");
       int same = insertPort("445", "red");
 
       // Assert
-      assertThat(wider + incomparable + same).isZero();
-      assertThat(markingOfPort("445")).containsExactly("red");
+      assertThat(wider + same).isZero();
+      assertThat(markingOfPort("445")).containsExactly(List.of("red"));
+    }
+
+    @Test
+    @DisplayName("an incomparable marking is added to the stored one as a second path")
+    void given_incomparableMarking_should_addAPath() {
+      // Arrange
+      insertPort("445", "red");
+
+      // Act
+      int rewritten = insertPort("445", "amber");
+
+      // Assert
+      assertThat(rewritten).isEqualTo(1);
+      assertThat(markingOfPort("445")).containsExactly(List.of("amber"), List.of("red"));
     }
 
     @Test
@@ -416,11 +438,11 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
 
       // Assert
       assertThat(rewritten).isZero();
-      assertThat(markingOfPort("445")).containsExactly("red");
+      assertThat(markingOfPort("445")).containsExactly(List.of("red"));
     }
 
     @Test
-    @DisplayName("lowerMarkingOfCorrelated lowers the marking of a tuple field like the inputs")
+    @DisplayName("mergeMarkingOfCorrelated merges the marking of a tuple field like the inputs")
     void given_tupleFieldFoundByUnmarkedStep_should_dropTheMarking() {
       // Arrange
       workflowStateEntryRepository.insertMarkedCorrelated(
@@ -429,7 +451,7 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           new String[] {"10.0.0.1", "445"},
           new String[] {CORRELATION_HASH, CORRELATION_HASH},
           new String[] {"PortsScan", "PortsScan"},
-          new String[] {"red"});
+          onePath("red"));
 
       // Act
       workflowStateEntryRepository.insertMarkedCorrelated(
@@ -438,20 +460,20 @@ class WorkflowStateEntryRepositoryTest extends IntegrationTest {
           new String[] {"10.0.0.1", "445"},
           new String[] {CORRELATION_HASH, CORRELATION_HASH},
           new String[] {"PortsScan", "PortsScan"},
-          new String[0]);
-      workflowStateEntryRepository.lowerMarkingOfCorrelated(
+          null);
+      workflowStateEntryRepository.mergeMarkingOfCorrelated(
           workflowState.getId(),
           new String[] {"IPv4", "Port"},
           new String[] {"10.0.0.1", "445"},
           new String[] {CORRELATION_HASH, CORRELATION_HASH},
-          new String[0]);
+          null);
 
       // Assert
       assertThat(
               workflowStateEntryRepository
                   .findCorrelatedByHashes(workflowState.getId(), new String[] {CORRELATION_HASH})
                   .stream()
-                  .map(RawWorkflowStateEntry::getMarkingIds))
+                  .map(RawWorkflowStateEntry::getMarkingPaths))
           .containsOnlyNulls();
     }
 

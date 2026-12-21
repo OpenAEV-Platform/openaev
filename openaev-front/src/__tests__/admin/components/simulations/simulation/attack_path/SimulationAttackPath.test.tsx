@@ -1,6 +1,6 @@
 import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import type * as ReactRouter from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -107,7 +107,10 @@ const graphDto = {
     label: 'CORP-HOST',
     hostname: 'CORP-HOST',
     ref: 'host-x',
+    criticality: 'HIGH',
     findingCounts: { credentials: 1 },
+    chokepointScore: 3,
+    chokepointWeight: 3,
   }],
   attackPathEdges: [{
     edgeId: 'edge-nmap-host-x',
@@ -428,11 +431,13 @@ describe('SimulationAttackPath findings drawer + cross-focus', () => {
     // Toggle to the table view; the graph is replaced by the sortable endpoint table.
     fireEvent.click(screen.getByRole('radio', { name: 'Table' }));
 
-    // The single exposed endpoint (score 1) is listed with its friendly hostname and total findings,
-    // and the CSV export action is available. The hostname appears twice on purpose here: the table
-    // cell AND the still-open panel's title — the td is the row under test.
+    // The single exposed endpoint is listed with its friendly hostname, its total findings and the
+    // chokepoint score the backend computed, and the CSV export action is available. The hostname
+    // appears twice on purpose here: the table cell AND the still-open panel's title — the td is the
+    // row under test.
     const rowCell = (await screen.findAllByText('CORP-HOST')).find(el => el.tagName === 'TD');
     expect(rowCell).toBeTruthy();
+    expect(within(rowCell?.closest('tr') as HTMLElement).getByText('3')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Export CSV/ })).toBeTruthy();
 
     // Clicking the row focuses the graph on that endpoint's own causal path (same as a chokepoint card
@@ -461,6 +466,8 @@ describe('SimulationAttackPath live delta updates', () => {
       hostname: 'CORP-OTHER',
       ref: 'host-y',
       findingCounts: { credentials: 2 },
+      chokepointScore: 2,
+      chokepointWeight: 1,
     }],
     attackPathEdges: [{
       edgeId: 'edge-nmap-host-y',

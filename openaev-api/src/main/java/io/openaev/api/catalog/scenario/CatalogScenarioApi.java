@@ -4,14 +4,12 @@ import static io.openaev.api.catalog.CatalogRoutes.TENANT_CATALOG_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.catalog.CatalogItemMapper;
 import io.openaev.api.catalog.dto.scenario.CatalogScenarioOutput;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.catalog.scenario.CatalogScenarioOfferService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,7 +24,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** The catalogue scenarios of a tenant, installed or not, and their versions. */
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class CatalogScenarioApi {
 

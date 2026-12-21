@@ -79,6 +79,28 @@ class ChainingEndpointEnterpriseEditionAccessTest extends IntegrationTest {
         get(tenantUri(WorkflowApi.TENANT_WORKFLOW_URI) + "/workflow-id/valid-assets"));
   }
 
+  @Test
+  @WithMockUser(isAdmin = true)
+  @DisplayName("Given inactive enterprise license should deny Workflow API action details read")
+  void given_inactiveEnterpriseLicense_should_denyWorkflowActionDetailsRead() throws Exception {
+    assertEnterpriseEditionDenied(
+        get(
+            tenantUri(WorkflowApi.TENANT_WORKFLOW_URI)
+                + "/workflow-id/injector_contracts/contract-id/details"));
+  }
+
+  @Test
+  @WithMockUser(isAdmin = true)
+  @DisplayName(
+      "Given inactive enterprise license should deny Workflow API action payload documents read")
+  void given_inactiveEnterpriseLicense_should_denyWorkflowActionPayloadDocumentsRead()
+      throws Exception {
+    assertEnterpriseEditionDenied(
+        get(
+            tenantUri(WorkflowApi.TENANT_WORKFLOW_URI)
+                + "/workflow-id/injector_contracts/contract-id/payload/documents"));
+  }
+
   private void assertEnterpriseEditionDenied(MockHttpServletRequestBuilder request)
       throws Exception {
     mvc.perform(request)

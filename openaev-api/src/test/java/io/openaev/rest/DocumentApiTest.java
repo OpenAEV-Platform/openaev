@@ -197,9 +197,8 @@ class DocumentApiTest extends IntegrationTest {
      * #294 behaviour change (closes the vector on the ORIGINAL route): the service-account holds
      * only {AGENT_RUNTIME_ACCESS, AGENT_DOCUMENT_ACCESS} and no longer ACCESS_DOCUMENTS, so the
      * legacy human route /documents/{id}/file (gated by ACCESS_DOCUMENTS/READ) now returns 403 for
-     * it. The service-account must use the dedicated /agent-file route instead. This test is what
-     * concretely proves the old route is no longer reachable with the service-account capability
-     * set.
+     * it. This test is what concretely proves the old route is no longer reachable with the
+     * service-account capability set.
      */
     @Test
     @DisplayName("Given a service-account capability set should no longer download via /file")
@@ -212,65 +211,6 @@ class DocumentApiTest extends IntegrationTest {
 
       mvc.perform(get(DOCUMENT_API + "/" + document.getId() + "/file").with(csrf()))
           .andExpect(status().isForbidden());
-    }
-  }
-
-  @Nested
-  @DisplayName("Download document file for agent RBAC (GET /documents/{id}/agent-file)")
-  class DownloadDocumentAgentFileAccessControl {
-
-    private String agentFileUri(Document document) {
-      return tenantUri("/api/tenants/{tenantId}/documents/" + document.getId() + "/agent-file");
-    }
-
-    /**
-     * The dedicated agent route is gated by AGENT_DOCUMENT_READ (mapped to the hidden
-     * AGENT_DOCUMENT_ACCESS capability). A service-account token carrying the real service-account
-     * capability set {AGENT_RUNTIME_ACCESS, AGENT_DOCUMENT_ACCESS} must be able to download the
-     * file here, since it can no longer use the legacy /file route.
-     */
-    @Test
-    @DisplayName("Given a service-account capability set should download via /agent-file")
-    @WithMockUser(
-        withCapabilities = {Capability.AGENT_RUNTIME_ACCESS, Capability.AGENT_DOCUMENT_ACCESS})
-    void given_service_account_token_should_download_via_agent_endpoint() throws Exception {
-      Document document = getSimpleDocumentWithInMemoryFile();
-
-      byte[] response =
-          mvc.perform(get(agentFileUri(document)).with(csrf()))
-              .andExpect(status().isOk())
-              .andReturn()
-              .getResponse()
-              .getContentAsByteArray();
-
-      assertArrayEquals(FileFixture.getBadCoffeeFileContent().getContentBytes(), response);
-    }
-
-    /**
-     * Human-only capability: a user carrying ACCESS_DOCUMENTS (READ on DOCUMENT) but not the hidden
-     * AGENT_DOCUMENT_ACCESS must be forbidden on the agent route, which is gated by the distinct
-     * AGENT_DOCUMENT_READ action. This proves the agent route is not reachable with human document
-     * capabilities.
-     */
-    @Test
-    @DisplayName("Given a human user with ACCESS_DOCUMENTS should be forbidden on /agent-file")
-    @WithMockUser(
-        withCapabilities = {Capability.ACCESS_DOCUMENTS},
-        autoJoinDefaultTenant = true)
-    void given_human_user_with_access_documents_capability_should_be_forbidden() throws Exception {
-      Document document = getSimpleDocumentWithInMemoryFile();
-
-      mvc.perform(get(agentFileUri(document)).with(csrf())).andExpect(status().isForbidden());
-    }
-
-    /** A user without any relevant capability must be forbidden on the agent route. */
-    @Test
-    @DisplayName("Given a user without capabilities should be forbidden on /agent-file")
-    @WithMockUser(autoJoinDefaultTenant = true)
-    void given_user_without_capabilities_should_be_forbidden() throws Exception {
-      Document document = getSimpleDocumentWithInMemoryFile();
-
-      mvc.perform(get(agentFileUri(document)).with(csrf())).andExpect(status().isForbidden());
     }
   }
 
@@ -722,12 +662,9 @@ class DocumentApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName(
-        "Given a stored name carrying a path should serve only the last component to agents")
-    @WithMockUser(
-        withCapabilities = {Capability.AGENT_RUNTIME_ACCESS, Capability.AGENT_DOCUMENT_ACCESS})
-    void given_stored_name_carrying_a_path_should_serve_only_the_last_component_to_agents()
-        throws Exception {
+    @DisplayName("Given a stored name carrying a path should serve only the last component")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_stored_name_carrying_a_path_should_serve_only_the_last_component() throws Exception {
       // Arrange: a document stored before the upload sanitization existed
       BinaryFile badCoffeeFileContent = FileFixture.getBadCoffeeFileContent();
       Document legacyDocument = DocumentFixture.getDocument(badCoffeeFileContent);
@@ -740,10 +677,7 @@ class DocumentApiTest extends IntegrationTest {
               .get();
 
       // Act & Assert
-      mvc.perform(
-              get(tenantUri(
-                      "/api/tenants/{tenantId}/documents/" + document.getId() + "/agent-file"))
-                  .with(csrf()))
+      mvc.perform(get(DOCUMENT_API + "/" + document.getId() + "/file").with(csrf()))
           .andExpect(status().isOk())
           .andExpect(
               header().string(CONTENT_DISPOSITION, "attachment; filename=" + SANITIZED_FILE_NAME));

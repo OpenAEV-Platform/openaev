@@ -266,27 +266,6 @@ class CapabilityTreeBuilderTest {
   }
 
   @Test
-  @DisplayName("Credentials capabilities are hidden when CREDENTIAL_ASSET is off")
-  void given_credential_asset_off_should_hide_credentials_capabilities() {
-    // -- ARRANGE --
-    Set<PreviewFeature> enabled =
-        CapabilityTreeBuilder.featureGates().stream()
-            .filter(f -> f != PreviewFeature.CREDENTIAL_ASSET)
-            .collect(Collectors.toUnmodifiableSet());
-
-    // -- ACT --
-    List<CapabilityOutput> tree = CapabilityTreeBuilder.buildTree(TENANT, enabled);
-
-    // -- ASSERT --
-    assertThat(flattenValues(tree))
-        .doesNotContain(
-            ACCESS_CREDENTIALS.name(),
-            MANAGE_CREDENTIALS.name(),
-            DELETE_CREDENTIALS.name(),
-            RESOLVE_INJECT_SECRET.name());
-  }
-
-  @Test
   @DisplayName("Platform tree does not expose the tenant-scoped snapshot capability")
   void given_platform_scope_should_not_expose_snapshot_capability() {
     // -- ACT --

@@ -30,6 +30,7 @@ import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.fixtures.PayloadInputFixture;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
+import io.openaev.utils.helpers.PayloadChildRowTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Set;
@@ -68,6 +69,7 @@ class PayloadOutputElementTagsResponseTest extends IntegrationTest {
       "SELECT injector_contract_id FROM injectors_contracts WHERE injector_contract_payload = ?";
 
   @Autowired private MockMvc mvc;
+  @Autowired private PayloadChildRowTestHelper childRows;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private TenantScopedTransaction tenantTx;
   @Autowired private TagRepository tagRepository;
@@ -182,6 +184,7 @@ class PayloadOutputElementTagsResponseTest extends IntegrationTest {
       input.setAttackPatternsIds(List.of(attackPatternId));
       // Null leaves the stored output parsers as they are.
       input.setOutputParsers(null);
+      childRows.keepInPlace(tenant, payloadId);
 
       // -- Act --
       List<String> tags =

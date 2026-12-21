@@ -6,10 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import CapabilitiesTab from '../../../../../admin/components/settings/roles/CapabilitiesTab';
 import { type CapabilityOutput } from '../../../../../utils/api-types';
 
-const { TREE, formatter, grants, scopeResult } = vi.hoisted(() => ({
+const { TREE, formatter, grants } = vi.hoisted(() => ({
   formatter: { t: (value: string) => value },
   grants: { holdsCapability: (capability?: string) => capability !== 'UNHELD' },
-  scopeResult: { scope: 'TENANT' },
   TREE: [
     {
       capability_value: 'HELD',
@@ -27,8 +26,6 @@ const { TREE, formatter, grants, scopeResult } = vi.hoisted(() => ({
 vi.mock('../../../../../components/i18n', () => ({ useFormatter: () => formatter }));
 
 vi.mock('../../../../../utils/hooks/useCapabilityGrants', () => ({ default: () => grants }));
-
-vi.mock('../../../../../admin/components/settings/roles/RoleScopeContext', () => ({ useRoleScope: () => scopeResult }));
 
 // The box always reports its click, so the toggle rule itself is exercised.
 vi.mock('@filigran/design-system', () => ({

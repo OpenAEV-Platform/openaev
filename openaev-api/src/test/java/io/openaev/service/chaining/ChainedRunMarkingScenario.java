@@ -22,6 +22,7 @@ import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.MappingType;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.MarkingPaths;
 import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.model.ScopeRuleSelectedMode;
 import io.openaev.database.model.ScopeRuleSource;
@@ -87,6 +88,11 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>Deliberately NOT {@code @Transactional}: each step opens its own transaction, like the engine.
  */
 abstract class ChainedRunMarkingScenario extends IntegrationTest {
+
+  /** One marking path: the ids sorted, as the engine stores them. */
+  protected static List<String> path(String... ids) {
+    return MarkingPaths.single(List.of(ids)).paths().getFirst();
+  }
 
   static final String PORT = "445";
   static final String SECOND_PORT = "8080";

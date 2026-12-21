@@ -169,21 +169,22 @@ public class InjectExpectationResultUtils {
         .filter(e -> types.contains(e.getType()))
         .map(
             injectExpectation -> {
-              if (injectExpectation.getScore() == null) {
+              Double score = injectExpectation.getVisibleScore();
+              if (score == null) {
                 return null;
               }
               if (injectExpectation instanceof TableTopInjectExpectation tableTopExpectation
                   && tableTopExpectation.getTeam() != null) {
-                if (injectExpectation.getScore() >= injectExpectation.getExpectedScore()) {
+                if (score >= injectExpectation.getExpectedScore()) {
                   return 1.0;
                 } else {
                   return 0.0;
                 }
               } else {
-                if (injectExpectation.getScore() >= injectExpectation.getExpectedScore()) {
+                if (score >= injectExpectation.getExpectedScore()) {
                   return 1.0;
                 }
-                if (injectExpectation.getScore() == 0) {
+                if (score == 0) {
                   return 0.0;
                 }
                 return 0.5;
