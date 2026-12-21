@@ -513,12 +513,9 @@ class ScenarioExecutionJobTest extends IntegrationTest {
   class WithAScenarioAwaitingApproval {
 
     private Scenario createRecurringScenario(boolean awaitingApproval, Instant recurrenceEnd) {
-      ZonedDateTime now = ZonedDateTime.now(ZoneId.of("UTC"));
-      int minuteToStart = (now.getMinute() + 1) % 60;
-      int hourToStart = (now.getHour() + ((now.getMinute() + 1) / 60)) % 24;
       Scenario scenario = ScenarioFixture.getScenario();
-      scenario.setRecurrence(
-          "0 " + minuteToStart + " " + hourToStart + " * * *"); // Every day now + 1 minute
+      // Every minute: due whenever the job runs, even if the setup crosses a minute boundary
+      scenario.setRecurrence("0 * * * * *");
       scenario.setRecurrenceStart(Instant.now().minus(2, ChronoUnit.DAYS));
       scenario.setRecurrenceEnd(recurrenceEnd);
       scenario.setAwaitingApproval(awaitingApproval);

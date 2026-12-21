@@ -489,18 +489,24 @@ public class SecurityCoverageService {
             && previewFeatureService.isFeatureEnabled(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS)
             && tenantSettingsService.isSocApprovalRequired(
                 ctx, securityCoverage.getTenant().getId()));
-    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
+    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, true, caller);
     return scenarioService.createScenario(scenario, caller);
   }
 
+  /** A waiting scenario is not scheduled by an update: its schedule is the one of its import. */
   private Scenario updateScenarioFromSecurityCoverage(
       TxCtx ctx, Scenario scenario, SecurityCoverage securityCoverage, User caller) {
-    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
+    updatePropertiesFromSecurityCoverage(
+        ctx, scenario, securityCoverage, !scenario.isAwaitingApproval(), caller);
     return scenarioService.updateScenario(scenario);
   }
 
   private void updatePropertiesFromSecurityCoverage(
-      TxCtx ctx, Scenario scenario, SecurityCoverage sa, User caller) {
+      TxCtx ctx,
+      Scenario scenario,
+      SecurityCoverage sa,
+      boolean scheduleIfUnscheduled,
+      User caller) {
     scenario.setSecurityCoverage(sa);
     scenario.setName(sa.getName());
     scenario.setDescription(sa.getDescription());
@@ -509,7 +515,7 @@ public class SecurityCoverageService {
     scenario.setMainFocus(Scenario.MAIN_FOCUS_INCIDENT_RESPONSE);
     scenario.setExternalUrl(sa.getExternalUrl());
     scenario.setCategory(ATTACK_SCENARIO);
-    setRecurrence(scenario, sa, caller);
+    setRecurrence(scenario, sa, scheduleIfUnscheduled, caller);
     scenario.setTags(
         tagService.findOrCreateTagsFromNames(
             ctx,
@@ -534,8 +540,13 @@ public class SecurityCoverageService {
    * a scheduled scenario that has none: its clearance is the one the scheduled simulations run
    * with. A scheduler already recorded is kept, so a manual reschedule is not overwritten.
    */
-  private void setRecurrence(Scenario scenario, SecurityCoverage securityCoverage, User caller) {
-    if (scenario.getRecurrence() == null
+  private void setRecurrence(
+      Scenario scenario,
+      SecurityCoverage securityCoverage,
+      boolean scheduleIfUnscheduled,
+      User caller) {
+    if (scheduleIfUnscheduled
+        && scenario.getRecurrence() == null
         && !StringUtils.isBlank(securityCoverage.getScheduling())) {
       // schedule first start in 2 minutes
       // so that it is picked up soon after setting it up

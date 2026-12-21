@@ -1404,6 +1404,36 @@ class StixApiTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName(
+        "given an OpenCTI update adding a periodicity to a waiting scenario should not schedule it")
+    void given_openCtiUpdateAddingPeriodicityToWaitingScenario_should_notScheduleIt()
+        throws Exception {
+      // Arrange
+      givenLicense(true);
+      givenRuleTurnedOnIn(requestTenantId());
+      Scenario waiting = importScenario(deleteStixObjectField(stixSecurityCoverage, "periodicity"));
+      JsonNode coverageWithPeriodicity =
+          updateStixObjectField(stixSecurityCoverage, "periodicity", "P1D", emptyList(), 0);
+      JsonNode newerCoverage =
+          updateStixObjectField(
+              coverageWithPeriodicity,
+              CommonProperties.MODIFIED.toString(),
+              Instant.now().toString(),
+              emptyList(),
+              0);
+
+      // Act
+      Scenario updated = importScenario(newerCoverage);
+
+      // Assert
+      assertThat(waiting.getRecurrence()).isNull();
+      assertThat(updated.getId()).isEqualTo(waiting.getId());
+      assertThat(updated.isAwaitingApproval()).isTrue();
+      assertThat(updated.getRecurrence()).isNull();
+      assertThat(updated.getRecurrenceStart()).isNull();
+    }
+
+    @Test
     @WithMockUser(withCapabilities = {Capability.MANAGE_STIX_BUNDLE, Capability.MANAGE_ASSESSMENT})
     @DisplayName(
         "given a scenario update sending the waiting flag should keep the scenario waiting")
@@ -1440,6 +1470,7 @@ class StixApiTest extends IntegrationTest {
       String requestTenantId = requestTenantId();
       Tenant otherTenant = tenantIsolationTestHelper.createTenant("soc-approval-other");
       givenRuleTurnedOnIn(otherTenant.getId());
+      tenantIsolationTestHelper.detachCurrentUserFromTenant(otherTenant.getId());
 
       // Act
       Scenario scenario = importScenario(stixSecurityCoverage);
