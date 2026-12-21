@@ -525,8 +525,7 @@ public class SecurityCoverageService {
   private static boolean isAutomatic(ObjectBase stixCoverageObj) {
     BaseType<?> autoEnrichmentDisable =
         stixCoverageObj.getProperty(CommonProperties.AUTO_ENRICHMENT_DISABLE);
-    return autoEnrichmentDisable == null
-        || !java.lang.Boolean.TRUE.equals(autoEnrichmentDisable.getValue());
+    return autoEnrichmentDisable == null || !Objects.equals(true, autoEnrichmentDisable.getValue());
   }
 
   /**
