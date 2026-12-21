@@ -465,11 +465,7 @@ public class OpenSearchService implements EngineService, AutoCloseable {
     if (groupFilter != null && groupFilter.getFilters() != null) {
       // The reader's hidden assets: a filter on a dependency field only sees visible references.
       Query filterQuery =
-          queryFromFilter(
-              groupFilter,
-              parameters,
-              definitionParameters,
-              scope.unrestricted() ? Set.of() : scope.hiddenAssetIds());
+          queryFromFilter(groupFilter, parameters, definitionParameters, scope.hiddenAssetIds());
       shouldList.add(filterQuery);
     }
     if (shouldList.isEmpty()) {
@@ -1109,9 +1105,8 @@ public class OpenSearchService implements EngineService, AutoCloseable {
             new TermsAggregation.Builder().field(elasticField).size(widgetConfig.getLimit());
         // A "by asset" breakdown of visible documents (an inject targeting a hidden asset among
         // others) must not show a bucket for the hidden asset.
-        Set<String> hiddenAssetIds = scope.unrestricted() ? Set.of() : scope.hiddenAssetIds();
-        if (!hiddenAssetIds.isEmpty()
-            && EngineSecurityRegistry.ASSET_REFERENCE_FIELDS.contains(field)) {
+        Set<String> hiddenAssetIds = scope.hiddenAssetIdsHeldBy(field);
+        if (!hiddenAssetIds.isEmpty()) {
           termsBuilder.exclude(TermsExclude.of(e -> e.terms(List.copyOf(hiddenAssetIds))));
         }
         TermsAggregation termsAggregation = termsBuilder.build();

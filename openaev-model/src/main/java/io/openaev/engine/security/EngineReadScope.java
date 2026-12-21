@@ -143,6 +143,16 @@ public record EngineReadScope(
   }
 
   /**
+   * The hidden asset ids to drop from the buckets of an aggregation on {@code field}: none when the
+   * field holds no asset id.
+   */
+  public Set<String> hiddenAssetIdsHeldBy(String field) {
+    return EngineSecurityRegistry.ASSET_REFERENCE_FIELDS.contains(field)
+        ? hiddenAssetIds()
+        : Set.of();
+  }
+
+  /**
    * The rules for documents that carry no tenant ({@code base_tenant_side} absent): only what every
    * tenant of the scope allows, without grant filter, and without any tenant's hidden assets. A
    * type grant-filtered in one tenant is excluded, since such a document cannot be tied to a
