@@ -97,6 +97,9 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.notification_trigger.NotificationTriggerApi#createNotificationTrigger",
           "io.openaev.api.notification_trigger.NotificationTriggerApi#updateNotificationTrigger",
           "io.openaev.api.notification_trigger.NotificationTriggerApi#deleteNotificationTrigger",
+          // parameters: the Security Coverage settings of a tenant
+          "io.openaev.api.tenant_settings.SecurityCoverageSettingsApi#securityCoverageSettings",
+          "io.openaev.api.tenant_settings.SecurityCoverageSettingsApi#updateSecurityCoverageSettings",
           // notifications (v2)
           "io.openaev.api.notification.NotificationApi#searchMyNotifications",
           "io.openaev.api.notification.NotificationApi#unreadNotificationsCount",
@@ -402,9 +405,9 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // AutonomousRunApi endpoint already carries TxCtx; this one was the odd one out (#6410
           // re-inventory gap).
           "io.openaev.api.autonomous.AutonomousRunApi#resolveCapabilities",
-          // exercise lessons-learned "send" action: MailingService#sendEmail resolves the email
-          // injector contract's linked injector, v2 tenant-scoped through injectors (#6410
-          // re-inventory gap).
+          // exercise lessons-learned "send" action: MailingService#sendTemplatedEmail resolves
+          // the email injector contract's linked injector, v2 tenant-scoped through injectors
+          // (#6410 re-inventory gap).
           "io.openaev.rest.lessons.ExerciseLessonsApi#sendExerciseLessons",
           // phishing landing pages: create/update/logos/duplicate all resolve to
           // PhishingLandingPageService#upsert -> synchroniseInjectorContract, which reads the

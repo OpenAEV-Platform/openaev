@@ -20,6 +20,7 @@ import io.openaev.database.model.Step;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.service.chaining.StepTargetingService.StepTargeting;
+import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +45,9 @@ class StepTargetingServiceTest {
   @Mock private InjectorContractService injectorContractService;
   @Mock private ConditionService conditionService;
 
-  @Spy private ObjectMapper mapper = new ObjectMapper();
+  @Spy
+  private InjectorContractContentUtils contentUtils =
+      new InjectorContractContentUtils(new ObjectMapper(), null);
 
   @InjectMocks private StepTargetingService stepTargetingService;
 

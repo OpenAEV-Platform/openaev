@@ -1,7 +1,7 @@
 // fds:keep-mui the generate split button (main action + format menu) stays a MUI ButtonGroup until the library offers a split button
-import { Chip, IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { Chip, IconButton, Spinner, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
 import { ArrowDropDownOutlined, FileDownloadOutlined } from '@mui/icons-material';
-import { Box, Button, ButtonGroup, CircularProgress, Menu, MenuItem, Typography } from '@mui/material';
+import { Box, Button, ButtonGroup, Menu, MenuItem, Typography } from '@mui/material';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 
@@ -272,7 +272,7 @@ const ReportingPage = () => {
             <>
               <ButtonGroup variant="contained" size="small" disabled={generating}>
                 <Button
-                  startIcon={generating ? <CircularProgress size={14} color="inherit" /> : undefined}
+                  startIcon={generating ? <Spinner size="sm" tone="inherit" /> : undefined}
                   onClick={() => handleGenerate(defaultFormat)}
                 >
                   {generating ? t('Generating...') : `${t('Generate now')} (${defaultFormat})`}

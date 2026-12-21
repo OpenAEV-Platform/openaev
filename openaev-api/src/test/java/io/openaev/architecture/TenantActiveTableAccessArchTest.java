@@ -3614,8 +3614,8 @@ class TenantActiveTableAccessArchTest {
     claim(ActionStep.class, "run", at(StepEventService.class, "run")),
     claim(StepEventService.class, "run", at(StepEventService.class, "handleReadyStepEvent")),
     claim(Processable.class, "process", at(MigrationProcessor.class, "init")),
-    // sendEmail is called by its own overloads, by the lessons endpoint (TxCtx), by the
-    // notification dispatch (below) and by the services that open a forTenant scope around it.
+    // sendEmail is called by its own overloads, by the notification dispatch (below) and by the
+    // services that open a forTenant scope around it.
     claim(
         io.openaev.service.MailingService.class,
         "sendEmail",
@@ -3632,17 +3632,7 @@ class TenantActiveTableAccessArchTest {
             String.class,
             List.class,
             String.class),
-        overload(
-            io.openaev.service.MailingService.class,
-            "sendEmail",
-            String.class,
-            String.class,
-            List.class,
-            Optional.class),
-        at(
-            io.openaev.rest.lessons.ExerciseLessonsApi.class,
-            "sendExerciseLessons",
-            Scope.TX_CTX_ENTRY_POINT),
+        at(io.openaev.service.MailingService.class, "sendTemplatedEmail"),
         at(
             io.openaev.notification.engine.NotificationDispatchService.class,
             "handleEmailNotification"),
@@ -3667,6 +3657,14 @@ class TenantActiveTableAccessArchTest {
             io.openaev.xtmhub.XtmHubEmailService.class,
             "sendTenantLostConnectivityEmail",
             Scope.OPENED_AROUND_LAMBDA)),
+    // The only caller of sendTemplatedEmail is the lessons endpoint, which takes a TxCtx.
+    claim(
+        io.openaev.service.MailingService.class,
+        "sendTemplatedEmail",
+        at(
+            io.openaev.rest.lessons.ExerciseLessonsApi.class,
+            "sendExerciseLessons",
+            Scope.TX_CTX_ENTRY_POINT)),
     claim(
         io.openaev.notification.engine.NotificationDispatchService.class,
         "handleEmailNotification",
