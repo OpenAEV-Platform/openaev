@@ -37,12 +37,13 @@ import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.env.Environment;
@@ -132,18 +133,15 @@ class ImapServiceRecordedMailTest {
     return reply;
   }
 
-  @Test
-  @DisplayName("given_replyToAnInjectWithMails_should_saveTheInjectWithTheNewMailCounted")
-  void given_replyToAnInjectWithMails_should_saveTheInjectWithTheNewMailCounted() throws Exception {
-    // Arrange: the inject was loaded with its two former mails
+  @ParameterizedTest(name = "given_replyToAnInjectWith{0}Mails_should_saveItWithTheNewMailCounted")
+  @ValueSource(ints = {0, 2})
+  void given_replyToAnInject_should_saveItWithTheNewMailCounted(int formerMails) throws Exception {
+    // Arrange: the inject was loaded with its former mails
     Inject inject = InjectFixture.getDefaultInject();
     inject.setId(INJECT_ID);
-    inject
-        .getCommunications()
-        .addAll(
-            List.of(
-                CommunicationFixture.createDefaultCommunication(inject),
-                CommunicationFixture.createDefaultCommunication(inject)));
+    for (int i = 0; i < formerMails; i++) {
+      inject.getCommunications().add(CommunicationFixture.createDefaultCommunication(inject));
+    }
     InjectTenantRef ref = mock(InjectTenantRef.class);
     when(ref.getId()).thenReturn(INJECT_ID);
     when(ref.getTenantId()).thenReturn(Tenant.DEFAULT_TENANT_UUID);
@@ -157,6 +155,14 @@ class ImapServiceRecordedMailTest {
         .thenReturn(List.of(UserFixture.getUser()));
     when(communicationRepository.save(any(Communication.class)))
         .thenAnswer(invocation -> invocation.getArgument(0));
+    AtomicLong mailsAtSave = new AtomicLong(-1);
+    when(injectRepository.save(any(Inject.class)))
+        .thenAnswer(
+            invocation -> {
+              Inject saved = invocation.getArgument(0);
+              mailsAtSave.set(saved.getCommunicationsNumber());
+              return saved;
+            });
     Store store = mock(Store.class);
     ReflectionTestUtils.setField(imapService, "imapStore", store);
     when(store.isConnected()).thenReturn(true);
@@ -168,9 +174,8 @@ class ImapServiceRecordedMailTest {
     // Act
     imapService.connectionListener();
 
-    // Assert: the inject saved for the live update counts the new mail
-    ArgumentCaptor<Inject> saved = ArgumentCaptor.forClass(Inject.class);
-    verify(injectRepository).save(saved.capture());
-    assertThat(saved.getValue().getCommunicationsNumber()).isEqualTo(3);
+    // Assert: the inject is saved for the live update with the new mail counted
+    verify(injectRepository).save(inject);
+    assertThat(mailsAtSave.get()).isEqualTo(formerMails + 1L);
   }
 }
