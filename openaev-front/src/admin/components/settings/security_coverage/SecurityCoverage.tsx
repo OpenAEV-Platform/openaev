@@ -48,7 +48,7 @@ const SecurityCoverage = () => {
       .then((response: { data: SecurityCoverageSettingsOutput }) => {
         setRequireSocApproval(response.data.security_coverage_require_soc_approval);
       })
-      .catch(error => {
+      .catch((error) => {
         notifyErrorHandler(error);
       })
       .finally(() => setPending(false));
