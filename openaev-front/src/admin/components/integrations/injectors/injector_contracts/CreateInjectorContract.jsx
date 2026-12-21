@@ -55,11 +55,18 @@ class CreateInjectorContractComponent extends Component {
       .then(firstPage => Promise.all(
         Array.from({ length: Math.max(firstPage.totalPages - 1, 0) }, (_, index) => searchTemplatesPage(index + 1)),
       ).then(nextPages => [firstPage, ...nextPages].flatMap(page => page.content)))
-      .then((templates) => {
-        if (request === this.templatesRequest) {
-          this.setState({ templates });
-        }
-      });
+      .then(
+        (templates) => {
+          if (request === this.templatesRequest) {
+            this.setState({ templates });
+          }
+        },
+        () => {
+          if (request === this.templatesRequest) {
+            this.handleClose();
+          }
+        },
+      );
   }
 
   handleClose() {

@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ComponentType, type ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { applyMiddleware, createStore } from 'redux';
@@ -37,10 +37,19 @@ vi.mock('../../../../../../components/common/Drawer', () => ({
   default: ({
     open,
     children,
+    handleClose,
   }: {
     open: boolean;
     children: ReactNode;
-  }) => (open ? <div>{children}</div> : null),
+    handleClose: () => void;
+  }) => (open
+    ? (
+        <div>
+          <button type="button" aria-label="close drawer" onClick={handleClose} />
+          {children}
+        </div>
+      )
+    : null),
 }));
 vi.mock('../../../../../../components/OldAttackPatternField', () => ({ default: () => <div /> }));
 
@@ -65,6 +74,40 @@ const TEMPLATE = {
   }),
 };
 
+const template = (id: string, label: string) => ({
+  injector_contract_id: id,
+  injector_contract_labels: { en: label },
+  injector_contract_content: JSON.stringify({
+    contract_id: id,
+    label: { en: label },
+    fields: [],
+  }),
+});
+
+const templatesPage = (content: unknown[], totalPages: number) => ({
+  data: {
+    content,
+    totalPages,
+  },
+});
+
+const deferred = () => {
+  let resolve: (value: unknown) => void = () => {};
+  let reject: (reason: unknown) => void = () => {};
+  const promise = new Promise((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return {
+    promise,
+    resolve,
+    reject,
+  };
+};
+
+const openDrawer = () => fireEvent.click(screen.getByTestId('button-create'));
+const closeDrawer = () => fireEvent.click(screen.getByRole('button', { name: 'close drawer' }));
+
 const renderCreateInjectorContract = () => {
   const store = createStore((state = {}) => state, applyMiddleware(thunk));
   return render(
@@ -86,7 +129,7 @@ const renderCreateInjectorContract = () => {
 describe('CreateInjectorContract', () => {
   afterEach(() => {
     cleanup();
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   describe('when a contract is created from a template', () => {
@@ -114,6 +157,99 @@ describe('CreateInjectorContract', () => {
       const input = mockAddInjectorContract.mock.calls[0][0];
       expect(input.contract_id).toMatch(/^manual--/);
       expect(JSON.parse(input.contract_content).contract_id).toBe(input.contract_id);
+    });
+  });
+
+  describe('when the templates are loaded', () => {
+    it('given_templatesOnTwoPages_should_offerTheTemplatesOfEveryPageOfTheInjector', async () => {
+      // Arrange
+      mockSearchInjectorContracts.mockImplementation((input: { page: number }) => Promise.resolve(input.page === 0
+        ? templatesPage([template('template-1', 'First page template')], 2)
+        : templatesPage([template('template-2', 'Second page template')], 2)));
+      renderCreateInjectorContract();
+
+      // Act
+      openDrawer();
+      fireEvent.click(await screen.findByRole('button', { name: 'Second page template' }));
+
+      // Assert
+      expect(screen.getByLabelText('Name')).toBeInTheDocument();
+      const requests = mockSearchInjectorContracts.mock.calls.map(([input]) => input);
+      expect(requests.map(input => input.page)).toEqual([0, 1]);
+      requests.forEach(input => expect(input.filterGroup.filters).toEqual([
+        expect.objectContaining({
+          key: 'injector_contract_injectors',
+          operator: 'contains',
+          values: ['injector-id'],
+        }),
+      ]));
+    });
+
+    it('given_aResponseAfterTheDrawerClosed_should_notOfferItsTemplatesOnReopening', async () => {
+      // Arrange
+      const former = deferred();
+      mockSearchInjectorContracts
+        .mockImplementationOnce(() => former.promise)
+        .mockImplementationOnce(() => new Promise(() => {}));
+      renderCreateInjectorContract();
+      openDrawer();
+      closeDrawer();
+      openDrawer();
+
+      // Act
+      await act(async () => former.resolve(templatesPage([template('template-1', 'Former template')], 1)));
+
+      // Assert
+      expect(screen.queryByRole('button', { name: 'Former template' })).not.toBeInTheDocument();
+    });
+
+    it('given_aRefusalAfterTheDrawerReopened_should_keepTheNewDrawerOpen', async () => {
+      // Arrange
+      const former = deferred();
+      mockSearchInjectorContracts
+        .mockImplementationOnce(() => former.promise)
+        .mockImplementationOnce(() => Promise.resolve(templatesPage([template('template-1', 'Current template')], 1)));
+      renderCreateInjectorContract();
+      openDrawer();
+      closeDrawer();
+      openDrawer();
+      await screen.findByRole('button', { name: 'Current template' });
+
+      // Act
+      await act(async () => former.reject(new Error('refused')));
+
+      // Assert
+      expect(screen.getByRole('button', { name: 'Current template' })).toBeInTheDocument();
+    });
+
+    it('given_aRefusedLaterPage_should_closeTheDrawer', async () => {
+      // Arrange
+      mockSearchInjectorContracts.mockImplementation((input: { page: number }) => (input.page === 0
+        ? Promise.resolve(templatesPage([template('template-1', 'First page template')], 2))
+        : Promise.reject(new Error('refused'))));
+      renderCreateInjectorContract();
+
+      // Act
+      openDrawer();
+
+      // Assert
+      await waitFor(() => expect(screen.queryByText('Select the template')).not.toBeInTheDocument());
+      expect(screen.queryByRole('button', { name: 'First page template' })).not.toBeInTheDocument();
+    });
+
+    it('given_aRefusalAfterUnmount_should_beHandled', async () => {
+      // Arrange
+      const pending = deferred();
+      mockSearchInjectorContracts.mockImplementationOnce(() => pending.promise);
+      const { unmount } = renderCreateInjectorContract();
+      openDrawer();
+      unmount();
+
+      // Act
+      await act(async () => pending.reject(new Error('refused')));
+
+      // Assert
+      expect(mockSearchInjectorContracts).toHaveBeenCalledTimes(1);
     });
   });
 });
