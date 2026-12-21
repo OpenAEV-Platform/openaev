@@ -44,81 +44,13 @@ import io.openaev.config.TenantUriUtils;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
-import io.openaev.database.model.Article;
-import io.openaev.database.model.AttackPattern;
-import io.openaev.database.model.CatalogConnector;
-import io.openaev.database.model.CustomDashboard;
-import io.openaev.database.model.Document;
-import io.openaev.database.model.Exercise;
-import io.openaev.database.model.Inject;
-import io.openaev.database.model.InjectStatus;
-import io.openaev.database.model.InjectTestStatus;
-import io.openaev.database.model.InjectorContract;
-import io.openaev.database.model.InjectorContractId;
-import io.openaev.database.model.NotificationEventRecord;
-import io.openaev.database.model.NotificationTrigger;
-import io.openaev.database.model.Payload;
-import io.openaev.database.model.Scenario;
-import io.openaev.database.model.SecurityPlatform;
-import io.openaev.database.model.Tenant;
-import io.openaev.database.model.Vulnerability;
-import io.openaev.database.model.Widget;
+import io.openaev.database.model.*;
 import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.model.payload.HasPayloadIdentity;
 import io.openaev.database.model.payload.PayloadDeleteGuard;
 import io.openaev.database.model.payload.PayloadIdentity;
 import io.openaev.database.model.payload.PayloadLatestVersionListener;
-import io.openaev.database.repository.AgentRepository;
-import io.openaev.database.repository.AssetAgentJobRepository;
-import io.openaev.database.repository.AttackPatternRepository;
-import io.openaev.database.repository.CatalogItemRepository;
-import io.openaev.database.repository.CatalogReleaseRepository;
-import io.openaev.database.repository.ChallengeRepository;
-import io.openaev.database.repository.ChannelRepository;
-import io.openaev.database.repository.CollectorRepository;
-import io.openaev.database.repository.CollectorTypeRepository;
-import io.openaev.database.repository.ConditionRepository;
-import io.openaev.database.repository.ConnectorInstanceRepository;
-import io.openaev.database.repository.CustomDashboardRepository;
-import io.openaev.database.repository.CustomDomainRepository;
-import io.openaev.database.repository.CweRepository;
-import io.openaev.database.repository.DataPackRepository;
-import io.openaev.database.repository.DomainRepository;
-import io.openaev.database.repository.ExecutorRepository;
-import io.openaev.database.repository.FindingRepository;
-import io.openaev.database.repository.ImportMapperRepository;
-import io.openaev.database.repository.InjectRepository;
-import io.openaev.database.repository.InjectorContractRepository;
-import io.openaev.database.repository.InjectorRepository;
-import io.openaev.database.repository.KillChainPhaseRepository;
-import io.openaev.database.repository.LessonsTemplateRepository;
-import io.openaev.database.repository.MarkingDefinitionRepository;
-import io.openaev.database.repository.MitigationRepository;
-import io.openaev.database.repository.NotificationEventRecordRepository;
-import io.openaev.database.repository.NotificationRepository;
-import io.openaev.database.repository.NotificationTriggerRepository;
-import io.openaev.database.repository.NotifierRepository;
-import io.openaev.database.repository.OrganizationRepository;
-import io.openaev.database.repository.PayloadRepository;
-import io.openaev.database.repository.PhishingEmailTemplateRepository;
-import io.openaev.database.repository.PhishingLandingPageRepository;
-import io.openaev.database.repository.PhishingResultRepository;
-import io.openaev.database.repository.ReportingGenerationRepository;
-import io.openaev.database.repository.ReportingRepository;
-import io.openaev.database.repository.ReportingScheduleRepository;
-import io.openaev.database.repository.ScopeVariableRepository;
-import io.openaev.database.repository.SecurityCoverageRepository;
-import io.openaev.database.repository.StepDelayQueueRepository;
-import io.openaev.database.repository.StepRepository;
-import io.openaev.database.repository.TagRepository;
-import io.openaev.database.repository.TagRuleRepository;
-import io.openaev.database.repository.TeamRepository;
-import io.openaev.database.repository.TenantXtmHubRegistrationRepository;
-import io.openaev.database.repository.VulnerabilityRepository;
-import io.openaev.database.repository.WidgetRepository;
-import io.openaev.database.repository.WorkflowRepository;
-import io.openaev.database.repository.WorkflowScopeRuleRepository;
-import io.openaev.database.repository.WorkflowStateRepository;
+import io.openaev.database.repository.*;
 import io.openaev.database.repository.attackpath.AttackPathExecutionCollectorRepository;
 import io.openaev.database.repository.attackpath.AttackPathExecutionRemediationRepository;
 import io.openaev.database.repository.attackpath.AttackPathExecutionRepository;
@@ -319,6 +251,7 @@ import io.openaev.service.phishing.PhishingLandingPagePublicLookupService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.stix.SecurityCoverageInjectService;
 import io.openaev.service.stix.SecurityCoverageService;
+import io.openaev.service.stix.StixBundleQueueService;
 import io.openaev.service.targets.search.AgentTargetSearchAdaptor;
 import io.openaev.service.threat_arsenal.ThreatArsenalImportService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
@@ -511,7 +444,8 @@ class TenantActiveTableAccessArchTest {
           "execution_traces",
           "roles",
           "scenario_revisions",
-          "groups");
+          "groups",
+          "stix_bundle_queue_items");
 
   @ArchTest
   static void every_active_table_is_guarded(JavaClasses classes) throws Exception {
@@ -794,6 +728,20 @@ class TenantActiveTableAccessArchTest {
           .areAssignableTo(MitigationRepository.class)
           .because(
               "mitigations is tenant-active: an accessor without a tenant scope silently reads"
+                  + " zero rows. New accessors must carry a scope and be allowlisted here");
+
+  @ArchTest
+  static final ArchRule stix_bundle_queue_items_repository_access_is_reviewed =
+      noClasses()
+          .that()
+          .doNotBelongToAnyOf(
+              // TxCtx-carrying entrypoint, pinned by TenantScopedEntrypointsTxCtxArchTest:
+              StixBundleQueueService.class)
+          .should()
+          .dependOnClassesThat()
+          .areAssignableTo(StixBundleQueueItemRepository.class)
+          .because(
+              "stix_bundle_queue_items is tenant-active: an accessor without a tenant scope silently reads"
                   + " zero rows. New accessors must carry a scope and be allowlisted here");
 
   @ArchTest

@@ -2511,11 +2511,6 @@ export interface BulkOperation {
   bulk_operation_total?: number;
 }
 
-export interface CTIEvent {
-  event: Event;
-  internal: Internal;
-}
-
 export interface CVEBulkInsertInput {
   cves: CveCreateInput[];
   initial_dataset_completed?: boolean;
@@ -6008,11 +6003,6 @@ export interface EvaluationInput {
   evaluation_score?: number;
 }
 
-export interface Event {
-  /** @minLength 1 */
-  stix_objects: string;
-}
-
 export interface EventInput {
   /** @minItems 1 */
   event_conditions: ConditionCreateInput[];
@@ -8776,13 +8766,6 @@ export interface InstalledInjector {
   name?: string;
   /** True when the injector can carry custom payloads */
   payloads?: boolean;
-}
-
-export interface Internal {
-  draft_id?: string;
-  trigger?: string;
-  /** @minLength 1 */
-  work_id: string;
 }
 
 export interface JsonApiDocumentResourceObject {

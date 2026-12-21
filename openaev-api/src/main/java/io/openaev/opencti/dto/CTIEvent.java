@@ -5,12 +5,15 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
+import lombok.Setter;
 import org.springframework.validation.annotation.Validated;
 
 @Getter
+@Setter
 @Validated
 public class CTIEvent {
   @Getter
+  @Setter
   public static class Internal {
     @JsonProperty(value = "work_id", required = true)
     @NotBlank
@@ -32,6 +35,7 @@ public class CTIEvent {
   }
 
   @Getter
+  @Setter
   public static class Event {
     @JsonProperty(value = "stix_objects", required = true)
     @NotBlank

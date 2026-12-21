@@ -20,6 +20,7 @@ import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.*;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.Type;
@@ -29,6 +30,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Entity
 @Table(name = "asset_groups")
 @EntityListeners({ModelBaseListener.class})
+@EqualsAndHashCode
 @NamedEntityGraphs({
   @NamedEntityGraph(
       name = "AssetGroup.tags-assets",
@@ -153,5 +155,13 @@ public class AssetGroup implements TenantBase {
   @Override
   public int hashCode() {
     return Objects.hash(id);
+  }
+
+  @Override
+  public boolean equals(Object o) {
+    if (this == o) return true;
+    if (o == null || !Base.class.isAssignableFrom(o.getClass())) return false;
+    Base base = (Base) o;
+    return id.equals(base.getId());
   }
 }
