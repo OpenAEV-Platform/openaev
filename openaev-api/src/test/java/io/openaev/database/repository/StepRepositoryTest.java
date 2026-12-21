@@ -65,9 +65,9 @@ class StepRepositoryTest extends IntegrationTest {
     @Test
     void given_executedSteps_should_returnOnlyTheMarkedOnesOfTheRequestedHashes() {
       // Arrange
-      Step marked = executedStep("{\"_chaining_hash\":\"h1\",\"_chaining_markings\":[\"red\"]}");
+      Step marked = executedStep("{\"_chaining_hash\":\"h1\",\"_chaining_markings\":[[\"red\"]]}");
       executedStep("{\"_chaining_hash\":\"h2\"}");
-      executedStep("{\"_chaining_hash\":\"h3\",\"_chaining_markings\":[\"red\"]}");
+      executedStep("{\"_chaining_hash\":\"h3\",\"_chaining_markings\":[[\"red\"]]}");
       stepRepository.flush();
 
       // Act

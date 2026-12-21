@@ -284,6 +284,7 @@ import io.openaev.service.TenantGroupService;
 import io.openaev.service.attackpath.AttackPathCausalSeedService;
 import io.openaev.service.attackpath.AttackPathDeltaService;
 import io.openaev.service.attackpath.AttackPathGraphService;
+import io.openaev.service.attackpath.AttackPathResultsExportService;
 import io.openaev.service.attackpath.AttackPathSecurityPlatformResolver;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
@@ -1066,7 +1067,6 @@ class TenantActiveTableAccessArchTest {
               io.openaev.rest.asset_group.AssetGroupApi.class,
               io.openaev.rest.document.DocumentApi.class,
               io.openaev.rest.challenge.ChallengeApi.class,
-              io.openaev.rest.asset.ai_targets.AiTargetApi.class,
               io.openaev.rest.asset.security_platforms.SecurityPlatformApi.class,
               // Services behind the entrypoints above and import/export paths using explicit
               // tenant-scoped tag lookups:
@@ -1076,6 +1076,7 @@ class TenantActiveTableAccessArchTest {
               io.openaev.service.scenario.ScenarioService.class,
               io.openaev.rest.user.PlayerService.class,
               io.openaev.service.EndpointService.class,
+              io.openaev.service.asset.AiTargetService.class,
               // Bulk asset update: resolves the tags to add with findAllByIdInTenant(ids, tenantId)
               // in the caller's write tenant.
               io.openaev.service.AssetService.class,
@@ -1668,6 +1669,9 @@ class TenantActiveTableAccessArchTest {
               // Same read path, same TxCtx-carrying controller: the delta endpoint's cursor reads
               // (pinned by AttackPathDeltaApiTest and AttackPathHttpIsolationTest):
               AttackPathDeltaService.class,
+              // Same TxCtx-carrying controller: the results CSV export reads (pinned by
+              // AttackPathResultsExportApiTest):
+              AttackPathResultsExportService.class,
               // Background writer, scoped: opens its own transaction through the tenant primitive
               // with the inject's tenant, and stamps the row through TenantWriteScopeResolver.
               // Pinned by AttackPathIngestionTenantAttributionTest:
@@ -1700,6 +1704,9 @@ class TenantActiveTableAccessArchTest {
               // Same read path, same TxCtx-carrying controller: the delta endpoint's cursor reads
               // (pinned by AttackPathDeltaApiTest and AttackPathHttpIsolationTest):
               AttackPathDeltaService.class,
+              // Same TxCtx-carrying controller: the results CSV export reads (pinned by
+              // AttackPathResultsExportApiTest):
+              AttackPathResultsExportService.class,
               // Scoped writer: deletes a simulation's findings on reset/delete through the tenant
               // primitive (executeNew with the exercise's tenant). Pinned by
               // AttackPathIngestionTenantAttributionTest#deleteClearsTheSimulationScopedToItsTenant.
@@ -4879,10 +4886,6 @@ class TenantActiveTableAccessArchTest {
               // Autonomous attack path step narrative, reading inside the scoped transaction the
               // autonomous run's own TxCtx-carrying entrypoint opened:
               AutonomousRunService.class,
-              // injectorCommandLine (executionDetail's private helper) reads the traces of the
-              // status executionDetail loaded to reconstruct a network injector's command line,
-              // inside the read transaction of AttackPathApi#executionDetail, which carries TxCtx:
-              AttackPathGraphService.class,
               // hasOnlyValidTraces takes the method reference to refuse an agent with an
               // error/inactive trace. Reached only from InjectExpectationService
               // .computeAndSaveExpectations, called by the injector Executors
@@ -4893,13 +4896,15 @@ class TenantActiveTableAccessArchTest {
               AgentUtils.class,
               // The reader's status of one inject, from the traces of a status the inject and
               // execution-log endpoints loaded in their TxCtx-carrying scoped transaction:
-              io.openaev.service.InjectVisibleStatusService.class,
-              // isTestProven / untestedReason read the traces of the inject of a vulnerability
-              // leaf to tell a tested leaf from an untested one. Reached from expireLeaves, run
-              // by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
-              // for the tenant being expired, and from the execution callback of that inject
-              // (InjectExecutionService), which already loaded its status:
-              io.openaev.service.expectation.VulnerabilityBehavior.class)
+              io.openaev.service.InjectVisibleStatusService.class)
+          // TargetExecutionProof (package-private, named by its fully qualified name) reads the
+          // traces of the inject of a technical leaf (vulnerability, detection, prevention) to
+          // tell a target the payload ran on from one it never ran on. Reached from expireLeaves,
+          // run by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
+          // for the tenant being expired, and from the execution callback of that inject
+          // (InjectExecutionService), which already loaded its status:
+          .and()
+          .doNotHaveFullyQualifiedName("io.openaev.service.expectation.TargetExecutionProof")
           .should(callOrReferenceMethod(InjectStatus.class, "getTraces"))
           .because(
               "execution_traces is reached through InjectStatus's EAGER traces association WITHOUT"

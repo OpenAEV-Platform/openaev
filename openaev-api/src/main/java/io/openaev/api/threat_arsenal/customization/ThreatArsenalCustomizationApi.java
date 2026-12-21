@@ -3,7 +3,6 @@ package io.openaev.api.threat_arsenal.customization;
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.TENANT_THREAT_ARSENAL_URL;
 
 import io.openaev.aop.AccessControl;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.threat_arsenal.customization.dto.PayloadCustomizationOutput;
 import io.openaev.api.threat_arsenal.customization.dto.PayloadCustomizationUpdateInput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalAction;
@@ -12,7 +11,6 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.payload.PayloadCustomizationService;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.mapper.ThreatArsenalMapper;
@@ -29,7 +27,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class ThreatArsenalCustomizationApi {
 

@@ -472,6 +472,30 @@ public interface StepRepository extends JpaRepository<Step, String> {
       @Param("injectorContractIds") Collection<String> injectorContractIds,
       @Param("tenantId") String tenantId);
 
+  /**
+   * The TEMPLATE steps of the tenant whose inject content still holds a plaintext cloud secret.
+   * Same tenant resolution as {@link #findTemplateStepsByInjectorContractIds}.
+   */
+  // Native: a text match on the step_data jsonb, which JPQL cannot express. Read-only, so no
+  // listener side effect is lost.
+  @Query(
+      value =
+          """
+        SELECT s.* FROM steps s
+        JOIN workflows w ON w.workflow_id = s.step_workflow_id
+        LEFT JOIN scenarios sc ON sc.scenario_id = w.workflow_scenario_id
+        LEFT JOIN exercises e ON e.exercise_id = w.workflow_simulation_id
+        WHERE s.step_status = 'TEMPLATE'
+          AND s.step_template_id IS NULL
+          AND COALESCE(sc.tenant_id, e.tenant_id) = :tenantId
+          AND (CAST(s.step_data -> 'inject_content' AS text) LIKE '%aws_secret_access_key%'
+            OR CAST(s.step_data -> 'inject_content' AS text) LIKE '%azure_client_secret%'
+            OR CAST(s.step_data -> 'inject_content' AS text) LIKE '%gcp_service_account_json%'
+            OR CAST(s.step_data -> 'inject_content' AS text) LIKE '%gcp_service_account_key%')
+      """,
+      nativeQuery = true)
+  List<Step> findTemplateStepsWithLegacyCloudSecrets(@Param("tenantId") String tenantId);
+
   /** The scenario step templates running this injector contract. */
   // Native: the contract is read from the step's JSON data; a read, no session side effect lost.
   @Query(

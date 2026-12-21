@@ -6,7 +6,6 @@ import Drawer from '../../../components/common/Drawer';
 import { useFormatter } from '../../../components/i18n';
 import { type ThreatArsenalAction } from '../../../utils/api-types';
 import { type ThreatArsenalActionCreateCustomInput } from '../../../utils/api-types-custom';
-import { useIsFeatureEnabled } from '../../../utils/utils';
 import InjectorContractForm, { type InjectorContractFormValues } from '../integrations/injectors/injector_contracts/InjectorContractForm';
 import PayloadUpdateBanner from './customization/PayloadUpdateBanner';
 import useActionEdit from './hook/useActionEdit';
@@ -29,8 +28,7 @@ const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClo
   const theme = useTheme();
   const edit = useActionEdit(action);
   const actionId = action?.injector_contract_id ?? '';
-  const catalog = useIsFeatureEnabled('CATALOG');
-  const revoked = usePayloadVersions(actionId, isShownRevoked(action, catalog))
+  const revoked = usePayloadVersions(actionId, isShownRevoked(action))
     ?.find(version => version.payload_action_id === actionId && version.payload_revoked);
   const payloadId = action?.action_payload?.payload_id ?? '';
   const name = action ? tPick(action.action_labels) : '';

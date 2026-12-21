@@ -6,17 +6,20 @@ import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.api.chaining.dto.ScopeAssetOutput;
 import io.openaev.api.chaining.dto.ScopeTeamOutput;
+import io.openaev.api.chaining.dto.WorkflowActionDetailsOutput;
 import io.openaev.api.chaining.dto.WorkflowConfigurationInput;
 import io.openaev.api.chaining.dto.WorkflowConfigurationOutput;
 import io.openaev.api.chaining.dto.WorkflowInjectorContractOutput;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
+import io.openaev.database.raw.RawDocument;
 import io.openaev.rest.asset.endpoint.form.EndpointOutput;
 import io.openaev.rest.asset_group.form.AssetGroupOutput;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.service.chaining.ScopeService;
+import io.openaev.service.chaining.WorkflowActionDetailsService;
 import io.openaev.service.chaining.WorkflowService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -43,6 +46,8 @@ public class WorkflowApi extends RestBehavior {
   private final ScopeService scopeService;
   private final WorkflowConfigurationMapper workflowConfigurationMapper;
   private final InjectorContractService injectorContractService;
+  private final WorkflowActionDetailsService workflowActionDetailsService;
+  private final WorkflowActionDetailsMapper workflowActionDetailsMapper;
 
   // -- READ --
 
@@ -227,6 +232,52 @@ public class WorkflowApi extends RestBehavior {
       @PathVariable @NotBlank final String injectorContractId) {
     return WorkflowInjectorContractOutput.fromInjectorContract(
         injectorContractService.injectorContractForWorkflow(ctx, injectorContractId, workflowId));
+  }
+
+  @Operation(
+      summary = "Get what an action of a workflow runs",
+      description =
+          "The action of a step's contract as the threat arsenal shows it, payload included.")
+  @Transactional(readOnly = true)
+  @ApiResponse(responseCode = "200", description = "Action details retrieved successfully")
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Workflow or injector contract not found, or the contract is not used by the workflow")
+  @GetMapping("/{workflowId}/injector_contracts/{injectorContractId}/details")
+  @AccessControl(
+      resourceId = "#workflowId",
+      actionPerformed = Action.READ,
+      resourceType = ResourceType.WORKFLOW,
+      isEnterpriseEdition = true)
+  public WorkflowActionDetailsOutput getWorkflowActionDetails(
+      TxCtx ctx,
+      @PathVariable @NotBlank final String workflowId,
+      @PathVariable @NotBlank final String injectorContractId) {
+    return workflowActionDetailsMapper.toOutput(
+        workflowActionDetailsService.findActionDetails(ctx, workflowId, injectorContractId));
+  }
+
+  @Operation(
+      summary = "Get the documents of a workflow action's payload",
+      description = "Files a step's payload drops or executes; empty when its contract has none.")
+  @Transactional(readOnly = true)
+  @ApiResponse(responseCode = "200", description = "Payload documents retrieved successfully")
+  @ApiResponse(
+      responseCode = "404",
+      description =
+          "Workflow or injector contract not found, or the contract is not used by the workflow")
+  @GetMapping("/{workflowId}/injector_contracts/{injectorContractId}/payload/documents")
+  @AccessControl(
+      resourceId = "#workflowId",
+      actionPerformed = Action.READ,
+      resourceType = ResourceType.WORKFLOW,
+      isEnterpriseEdition = true)
+  public List<RawDocument> getWorkflowActionPayloadDocuments(
+      TxCtx ctx,
+      @PathVariable @NotBlank final String workflowId,
+      @PathVariable @NotBlank final String injectorContractId) {
+    return workflowActionDetailsService.findPayloadDocuments(ctx, workflowId, injectorContractId);
   }
 
   // -- UPDATE --

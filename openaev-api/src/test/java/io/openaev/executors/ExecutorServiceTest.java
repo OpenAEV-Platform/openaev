@@ -3,6 +3,7 @@ package io.openaev.executors;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -19,6 +20,7 @@ import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.ExecutorMapper;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Instant;
@@ -152,6 +154,36 @@ class ExecutorServiceTest {
           .isNotNull()
           .isEqualTo("tenant-001");
     }
+
+    @Test
+    @DisplayName("Given an unreachable storage, register should still persist the executor")
+    void given_unreachableStorage_should_stillPersistTheExecutor() throws Exception {
+      // -------- Arrange --------
+      when(executorRepository.findByExecutorId("exec-storage-failure"))
+          .thenReturn(Optional.empty());
+      when(executorRepository.save(any(Executor.class)))
+          .thenAnswer(invocation -> invocation.getArgument(0));
+      doThrow(new IOException("unexpected end of stream"))
+          .when(fileService)
+          .uploadStream(anyString(), anyString(), anyString(), any());
+
+      // -------- Act --------
+      Executor result =
+          executorService.register(
+              "tenant-001",
+              "exec-storage-failure",
+              "openaev_test_executor",
+              "TestExecutor",
+              null,
+              null,
+              new ByteArrayInputStream("icon".getBytes()),
+              new ByteArrayInputStream("banner".getBytes()),
+              new String[] {"Linux"});
+
+      // -------- Assert --------
+      assertThat(result.getId()).isEqualTo("exec-storage-failure");
+      verify(executorRepository).save(any(Executor.class));
+    }
   }
 
   @Nested
@@ -265,6 +297,22 @@ class ExecutorServiceTest {
       assertThat(input.getValue().getStatus()).isEqualTo("ERROR");
       assertThat(input.getValue().getAction()).isEqualTo(InjectExecutionAction.complete);
       assertThat(input.getValue().getMessage()).isEqualTo("Device offline");
+    }
+
+    @Test
+    @DisplayName("Given a busy device, a waiting trace is saved without ending the agent")
+    void given_busyDevice_should_saveInfoTraceWithoutEndingTheAgent() throws Exception {
+      // Act
+      executorService.saveWaitingTrace("tenant-001", "inject-1", "agent-1", "Waiting");
+
+      // Assert
+      ArgumentCaptor<InjectExecutionInput> input =
+          ArgumentCaptor.forClass(InjectExecutionInput.class);
+      verify(injectExecutionCallbackService)
+          .recordPlatformCallback(eq("tenant-001"), eq("inject-1"), eq("agent-1"), input.capture());
+      assertThat(input.getValue().getStatus()).isEqualTo("INFO");
+      assertThat(input.getValue().getAction()).isEqualTo(InjectExecutionAction.data);
+      assertThat(input.getValue().getMessage()).isEqualTo("Waiting");
     }
 
     @Test

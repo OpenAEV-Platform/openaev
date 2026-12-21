@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { eventTypeLabel, eventTypeSeverity, eventTypesOf, TRIGGER_RESOURCE_TYPES, triggerResourceTypes } from '../../../../../admin/components/profile/triggers/triggerUtils';
+import { eventTypeLabel, eventTypeSeverity, eventTypesOf, TRIGGER_RESOURCE_TYPES } from '../../../../../admin/components/profile/triggers/triggerUtils';
 
 describe('eventTypeSeverity', () => {
   it('gives every event type of every trigger resource type an explicit severity', () => {
-    const eventTypes = new Set(TRIGGER_RESOURCE_TYPES.flatMap(option => eventTypesOf(option.value, true)));
+    const eventTypes = new Set(TRIGGER_RESOURCE_TYPES.flatMap(option => eventTypesOf(option.value)));
     eventTypes.forEach((eventType) => {
       expect({
         eventType,
@@ -28,31 +28,16 @@ describe('eventTypeSeverity', () => {
 
 describe('triggerUtils', () => {
   describe('eventTypesOf', () => {
-    it.each<[string, boolean, string[]]>([
-      ['SCENARIO', false, ['CREATE', 'UPDATE', 'DELETE', 'SCORE_DEGRADATION']],
-      ['SCENARIO', true, ['CREATE', 'UPDATE', 'DELETE', 'SCORE_DEGRADATION', 'REVOKED', 'PAYLOAD_REVOKED', 'NEW_PAYLOAD_VERSION']],
-      ['PAYLOAD', true, ['CREATE', 'UPDATE', 'DELETE', 'REVOKED', 'REVOCATION_LIFTED', 'BASE_UPDATE_AVAILABLE']],
-      ['CATALOG_SYNC', false, []],
-      ['CATALOG_SYNC', true, ['RELEASE_RECEIVED', 'INSTALLED_AUTOMATICALLY', 'SYNC_BLOCKED']],
-    ])('offers the events %s sends, catalogue preview %s', (resourceType, catalogEnabled, expected) => {
+    it.each<[string, string[]]>([
+      ['SCENARIO', ['CREATE', 'UPDATE', 'DELETE', 'SCORE_DEGRADATION', 'REVOKED', 'PAYLOAD_REVOKED', 'NEW_PAYLOAD_VERSION']],
+      ['PAYLOAD', ['CREATE', 'UPDATE', 'DELETE', 'REVOKED', 'REVOCATION_LIFTED', 'BASE_UPDATE_AVAILABLE']],
+      ['CATALOG_SYNC', ['RELEASE_RECEIVED', 'INSTALLED_AUTOMATICALLY', 'SYNC_BLOCKED']],
+    ])('offers the events %s sends', (resourceType, expected) => {
       // Act
-      const eventTypes = eventTypesOf(resourceType, catalogEnabled);
+      const eventTypes = eventTypesOf(resourceType);
 
       // Assert
       expect(eventTypes).toEqual(expected);
-    });
-  });
-
-  describe('triggerResourceTypes', () => {
-    it('offers the Filigran catalog only with the catalogue preview on', () => {
-      // Act
-      const off = triggerResourceTypes(false).map(option => option.value);
-      const on = triggerResourceTypes(true).map(option => option.value);
-
-      // Assert
-      expect(off).not.toContain('CATALOG_SYNC');
-      expect(on).toContain('CATALOG_SYNC');
-      expect(on.filter(value => value !== 'CATALOG_SYNC')).toEqual(off);
     });
   });
 

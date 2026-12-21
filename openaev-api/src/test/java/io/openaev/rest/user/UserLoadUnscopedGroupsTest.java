@@ -219,7 +219,7 @@ class UserLoadUnscopedGroupsTest extends IntegrationTest {
 
       // Act: an operator with no tenant membership, whose scope is empty; the tag replacement
       // reloads the user under it
-      userService.updateUser(TxCtx.missing(), member.getId(), input);
+      userService.updateUser(TxCtx.missing(), UserFixture.getUser(), member.getId(), input);
 
       // Assert
       assertThat(storedGroupIds()).containsExactlyInAnyOrder(platformGroupId, tenantGroupId);

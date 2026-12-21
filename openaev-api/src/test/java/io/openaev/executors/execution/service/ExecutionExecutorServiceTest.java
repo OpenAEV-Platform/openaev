@@ -129,7 +129,7 @@ public class ExecutionExecutorServiceTest {
     assertThrows(
         ExecutionExecutorException.class,
         () -> {
-          executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
+          executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null);
         });
   }
 
@@ -257,7 +257,7 @@ public class ExecutionExecutorServiceTest {
     // Act & Assert
     assertThrows(
         ExecutionExecutorException.class,
-        () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS));
+        () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null));
 
     ArgumentCaptor<List<ExecutionTrace>> executionTraces = ArgumentCaptor.forClass(List.class);
     verify(executionTraceRepository, times(2)).saveAll(executionTraces.capture());
@@ -466,13 +466,14 @@ public class ExecutionExecutorServiceTest {
       ExecutorContextService mockContextService = mock(ExecutorContextService.class);
       when(manager.requestForInstance(eq(connectorInstance), eq(ExecutorContextService.class)))
           .thenReturn(mockContextService);
-      when(mockContextService.launchBatchExecutorSubprocess(any(), any(), any(), anyString()))
+      when(mockContextService.launchBatchExecutorSubprocess(
+              any(), any(), any(), anyString(), any()))
           .thenReturn(List.of());
       when(agentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant(anyString()))
           .thenReturn(Optional.of("token"));
 
       // Act
-      executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
+      executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null);
 
       // Assert
       verify(connectorInstanceConfigurationRepository)
@@ -480,9 +481,9 @@ public class ExecutionExecutorServiceTest {
               eq("EXECUTOR_ID"), eq(executor.getId()), anyString());
       verify(manager).requestForInstance(eq(connectorInstance), eq(ExecutorContextService.class));
       verify(mockContextService)
-          .launchBatchExecutorSubprocess(eq(inject), any(), any(), anyString());
+          .launchBatchExecutorSubprocess(eq(inject), any(), any(), anyString(), any());
       verify(mockContextService)
-          .launchExecutorSubprocess(eq(inject), any(Endpoint.class), any(), anyString());
+          .launchExecutorSubprocess(eq(inject), any(Endpoint.class), any(), anyString(), any());
       // The agent count resolved at launch is persisted on the status so the COMPLETE callback
       // path can decide completion without re-resolving the asset/agent graph.
       ArgumentCaptor<InjectStatus> statusCaptor = ArgumentCaptor.forClass(InjectStatus.class);
@@ -536,13 +537,14 @@ public class ExecutionExecutorServiceTest {
       ExecutorContextService mockContextService = mock(ExecutorContextService.class);
       when(manager.requestForInstance(eq(connectorInstance), eq(ExecutorContextService.class)))
           .thenReturn(mockContextService);
-      when(mockContextService.launchBatchExecutorSubprocess(any(), any(), any(), anyString()))
+      when(mockContextService.launchBatchExecutorSubprocess(
+              any(), any(), any(), anyString(), any()))
           .thenReturn(List.of());
       when(agentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant(anyString()))
           .thenReturn(Optional.of("token"));
 
       // Act
-      executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
+      executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null);
 
       // Assert
       ArgumentCaptor<AuditEvent> eventCaptor = ArgumentCaptor.forClass(AuditEvent.class);
@@ -577,13 +579,15 @@ public class ExecutionExecutorServiceTest {
       ExecutorContextService mockContextService = mock(ExecutorContextService.class);
       when(manager.requestForInstance(eq(connectorInstance), eq(ExecutorContextService.class)))
           .thenReturn(mockContextService);
-      when(mockContextService.launchBatchExecutorSubprocess(any(), any(), any(), anyString()))
+      when(mockContextService.launchBatchExecutorSubprocess(
+              any(), any(), any(), anyString(), any()))
           .thenThrow(new RuntimeException("CrowdStrike API timeout"));
       when(agentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant(anyString()))
           .thenReturn(Optional.of("token"));
 
       // Act & Assert
-      assertThatThrownBy(() -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS))
+      assertThatThrownBy(
+              () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null))
           .isInstanceOf(ExecutionExecutorException.class)
           .hasMessageContaining("No asset executed");
 
@@ -612,7 +616,8 @@ public class ExecutionExecutorServiceTest {
       when(managerFactory.getManager(anyString())).thenReturn(manager);
 
       // Act & Assert: final for this executor, so no asset is executed
-      assertThatThrownBy(() -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS))
+      assertThatThrownBy(
+              () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null))
           .isInstanceOf(ExecutionExecutorException.class)
           .hasMessageContaining("No asset executed");
 
@@ -655,7 +660,8 @@ public class ExecutionExecutorServiceTest {
           .thenReturn(Optional.empty());
 
       // Act & Assert: final for this executor, so no asset is executed
-      assertThatThrownBy(() -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS))
+      assertThatThrownBy(
+              () -> executorService.launchExecutorContext(inject, RESOLVED_TARGETS, null))
           .isInstanceOf(ExecutionExecutorException.class)
           .hasMessageContaining("No asset executed");
 
@@ -738,25 +744,32 @@ public class ExecutionExecutorServiceTest {
           .thenReturn(mockCtx1);
       when(manager.requestForInstance(eq(instance2), eq(ExecutorContextService.class)))
           .thenReturn(mockCtx2);
-      when(mockCtx1.launchBatchExecutorSubprocess(any(), any(), any(), anyString()))
+      when(mockCtx1.launchBatchExecutorSubprocess(any(), any(), any(), anyString(), any()))
           .thenReturn(List.of());
-      when(mockCtx2.launchBatchExecutorSubprocess(any(), any(), any(), anyString()))
+      when(mockCtx2.launchBatchExecutorSubprocess(any(), any(), any(), anyString(), any()))
           .thenReturn(List.of());
       when(agentServiceAccountPrivilegeService.findTokenUserServiceAccountByTenant(anyString()))
           .thenReturn(Optional.of("token"));
 
       // Act
-      executorService.launchExecutorContext(inject, RESOLVED_TARGETS);
+      executorService.launchExecutorContext(inject, RESOLVED_TARGETS, "authorisation-code");
 
       // Assert
       verify(manager).requestForInstance(eq(instance1), eq(ExecutorContextService.class));
       verify(manager).requestForInstance(eq(instance2), eq(ExecutorContextService.class));
-      verify(mockCtx1).launchBatchExecutorSubprocess(eq(inject), any(), any(), anyString());
-      verify(mockCtx2).launchBatchExecutorSubprocess(eq(inject), any(), any(), anyString());
+      // The caller's code, the same for every executor and agent
       verify(mockCtx1)
-          .launchExecutorSubprocess(eq(inject), any(Endpoint.class), eq(agent1), anyString());
+          .launchBatchExecutorSubprocess(
+              eq(inject), any(), any(), anyString(), eq("authorisation-code"));
       verify(mockCtx2)
-          .launchExecutorSubprocess(eq(inject), any(Endpoint.class), eq(agent2), anyString());
+          .launchBatchExecutorSubprocess(
+              eq(inject), any(), any(), anyString(), eq("authorisation-code"));
+      verify(mockCtx1)
+          .launchExecutorSubprocess(
+              eq(inject), any(Endpoint.class), eq(agent1), anyString(), eq("authorisation-code"));
+      verify(mockCtx2)
+          .launchExecutorSubprocess(
+              eq(inject), any(Endpoint.class), eq(agent2), anyString(), eq("authorisation-code"));
 
       ArgumentCaptor<AuditEvent> eventCaptor = ArgumentCaptor.forClass(AuditEvent.class);
       verify(auditLogger, times(2)).logEvent(eventCaptor.capture());

@@ -215,31 +215,30 @@ public interface AttackPathFindingRepository extends CrudRepository<AttackPathFi
   List<AttackPathEndpointFindingRow> findByExecutionId(@Param("executionId") String executionId);
 
   /**
-   * Replaces the marking of the findings linked to {@code executionIds} by {@code markingLevels}
-   * when it is strictly less restrictive than theirs. A finding already unmarked, or held lower by
-   * another path, keeps its marking. Every linked finding is re-stamped: the link to an execution
-   * that becomes visible only reaches the delta read with its finding row.
+   * Merges {@code levels} into the marking of the findings linked to {@code executionIds}
+   * (ADR-027): a lower marking replaces theirs, one of another type is added as a path, a higher
+   * one changes nothing; a finding already unmarked stays so. Every linked finding is re-stamped:
+   * the link to an execution that becomes visible only reaches the delta read with its finding row.
+   *
+   * @param levels the level paths as a JSON array; {@code null} = unmarked
    */
-  // Native: compares text[] level sets with marking_level_set_covers, which JPQL cannot call;
+  // Native: merges jsonb level paths with marking_level_paths_merge, which JPQL cannot call;
   // attackpath_finding is not indexed, audited or streamed, so no session side effect is lost.
   @Modifying(flushAutomatically = true)
   @Query(
       value =
-          "UPDATE attackpath_finding f SET marking_levels = CASE"
-              + " WHEN COALESCE(cardinality(f.marking_levels), 0) > 0"
-              + " AND marking_level_set_covers(f.marking_levels, CAST(:levels AS text[]))"
-              + " AND NOT marking_level_set_covers(CAST(:levels AS text[]), f.marking_levels)"
-              + " THEN CAST(:levels AS text[]) ELSE f.marking_levels END,"
+          "UPDATE attackpath_finding f SET marking_levels ="
+              + " marking_level_paths_merge(f.marking_levels, CAST(:levels AS jsonb)),"
               + " attackpath_finding_row_version = :rowVersion"
               + " WHERE f.tenant_id = :tenantId"
               + " AND f.attackpath_finding_id IN (SELECT l.finding_id"
               + " FROM attackpath_execution_finding l"
               + " WHERE l.execution_id = ANY(CAST(:executionIds AS text[])))",
       nativeQuery = true)
-  int lowerMarkingOfLinkedFindings(
+  int mergeMarkingOfLinkedFindings(
       @Param("tenantId") String tenantId,
       @Param("executionIds") String[] executionIds,
-      @Param("levels") String[] levels,
+      @Param("levels") String levels,
       @Param("rowVersion") long rowVersion);
 
   /**
