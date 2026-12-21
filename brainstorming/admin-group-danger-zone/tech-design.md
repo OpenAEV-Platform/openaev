@@ -69,7 +69,7 @@ Why a flag rather than a check on the id or the name:
 
 | Step | Kind | What it does |
 |---|---|---|
-| `V6_20261214100000000__Add_group_protected` | Flyway | Adds the column and flags the platform group by its fixed id (one row at most). |
+| `V6_20261221100000000__Add_group_protected` | Flyway | Adds the column and flags the platform group by its fixed id (one row at most). |
 | `V20261214_Protected_admin_group` | Datapack, once per tenant, also for tenants created later | Flags the tenant's "Admin" group, if there is one. |
 
 The tenant group cannot be flagged in SQL: it has no fixed id. The datapack finds it the way

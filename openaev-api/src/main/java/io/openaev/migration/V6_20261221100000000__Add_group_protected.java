@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  * restored when it was deleted, by the {@code V20261214_Protected_admin_group} datapack.
  */
 @Component
-public class V6_20261214100000000__Add_group_protected extends BaseJavaMigration {
+public class V6_20261221100000000__Add_group_protected extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
