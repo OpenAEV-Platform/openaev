@@ -6,6 +6,7 @@ import { fetchSecurityCoverageSettings, updateSecurityCoverageSettings } from '.
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import { useFormatter } from '../../../../components/i18n';
 import type { SecurityCoverageSettingsOutput } from '../../../../utils/api-types';
+import { notifyErrorHandler } from '../../../../utils/error/errorHandlerUtil';
 import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
@@ -44,7 +45,8 @@ const SecurityCoverage = () => {
       .then((response: { data: SecurityCoverageSettingsOutput }) => {
         setRequireSocApproval(response.data.security_coverage_require_soc_approval);
       })
-      .catch(() => {
+      .catch((error) => {
+        notifyErrorHandler(error);
       })
       .finally(() => setPending(false));
   };
