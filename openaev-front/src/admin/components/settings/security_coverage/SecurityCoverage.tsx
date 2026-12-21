@@ -30,10 +30,10 @@ const SecurityCoverage = () => {
     fetchSecurityCoverageSettings().then((response: { data: SecurityCoverageSettingsOutput }) => {
       if (current) {
         setRequireSocApproval(response.data.security_coverage_require_soc_approval);
-        setPending(false);
       }
-    }).catch(() => {
-    });
+    }).catch((error) => {
+      notifyErrorHandler(error);
+    }).finally(() => setPending(false));
     return () => {
       current = false;
     };
