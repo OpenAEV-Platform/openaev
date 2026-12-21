@@ -1,0 +1,8 @@
+# Snyk policy for the daily scan of the rolling platform images
+# (.github/workflows/snyk-rolling-image-scan.yml). Each entry carries a reason and an expiry date.
+version: v1.25.0
+ignore:
+  SNYK-JAVA-COMMONSCODEC-22391319:
+    - '*':
+        reason: commons-codec stays on the version managed by Spring Boot, because 1.23.0 breaks SAML certificate decoding. The affected GitIdentifiers class is not used by the platform.
+        expires: 2027-03-31T00:00:00.000Z
