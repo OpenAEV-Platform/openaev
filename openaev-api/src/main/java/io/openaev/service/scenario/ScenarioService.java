@@ -579,23 +579,27 @@ public class ScenarioService {
   /**
    * The Launch approves a scenario awaiting approval: it no longer waits, and a kept schedule
    * starts from the Launch, its end shifted by the same amount, so waiting does not consume its
-   * duration. Adds the change of the flag to the audit event of the Launch request: {@code
-   * Scenario} is not diff-tracked, so the audit would miss it. A scenario that was not waiting is
-   * left as it is.
+   * duration. A schedule saved without a start has none to shift: it starts from the Launch and
+   * keeps its end. Adds the change of the flag to the audit event of the Launch request: {@code
+   * Scenario} is not diff-tracked, so the audit would miss it. The scenario is read under a row
+   * lock, so of two concurrent Launches only the first approves and audits; a scenario that was not
+   * waiting is left as it is.
    */
   public void releaseFromApproval(
       @NotNull final TxCtx ctx, @NotBlank final String scenarioId, @NotNull Instant launchedAt) {
-    Scenario scenario = scenario(ctx, scenarioId);
-    if (!scenario.isAwaitingApproval()) {
+    Optional<Scenario> waiting = scenarioRepository.findWaitingForUpdateById(scenarioId);
+    if (waiting.isEmpty()) {
       return;
     }
+    Scenario scenario = waiting.get();
     scenario.setAwaitingApproval(false);
-    if (scenario.getRecurrenceStart() != null) {
-      Duration shift = Duration.between(scenario.getRecurrenceStart(), launchedAt);
-      scenario.setRecurrenceStart(launchedAt);
-      if (scenario.getRecurrenceEnd() != null) {
-        scenario.setRecurrenceEnd(scenario.getRecurrenceEnd().plus(shift));
+    if (scenario.getRecurrence() != null) {
+      Instant start = scenario.getRecurrenceStart();
+      if (start != null && scenario.getRecurrenceEnd() != null) {
+        scenario.setRecurrenceEnd(
+            scenario.getRecurrenceEnd().plus(Duration.between(start, launchedAt)));
       }
+      scenario.setRecurrenceStart(launchedAt);
     }
     scenarioRepository.save(scenario);
     AuditLogContext.storeSnapshot(

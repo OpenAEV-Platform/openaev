@@ -88,10 +88,24 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
 
   private Scenario seedScenario(
       String tenantId, boolean awaitingApproval, Instant recurrenceStart, Instant recurrenceEnd) {
+    return seedScenario(
+        tenantId,
+        awaitingApproval,
+        recurrenceStart,
+        recurrenceEnd,
+        recurrenceStart == null ? null : CRON);
+  }
+
+  private Scenario seedScenario(
+      String tenantId,
+      boolean awaitingApproval,
+      Instant recurrenceStart,
+      Instant recurrenceEnd,
+      String cron) {
     Scenario scenario =
-        recurrenceStart == null
+        cron == null
             ? ScenarioFixture.getScenario()
-            : ScenarioFixture.getRecurringScenario(CRON, recurrenceStart, recurrenceEnd);
+            : ScenarioFixture.getRecurringScenario(cron, recurrenceStart, recurrenceEnd);
     scenario.setTenant(new Tenant(tenantId));
     scenario.setAwaitingApproval(awaitingApproval);
     Scenario saved = scenarioComposer.forScenario(scenario).persist().get();
@@ -182,6 +196,64 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
           .isEqualTo(simulationId);
       assertThat(approvals.getFirst().change().before()).containsEntry(AWAITING_APPROVAL, true);
       assertThat(approvals.getFirst().change().after()).containsEntry(AWAITING_APPROVAL, false);
+    }
+
+    @Test
+    @DisplayName(
+        "given a waiting scenario whose end passed while waiting should keep its duration from the"
+            + " Launch")
+    void given_waitingScenarioWhoseEndPassed_should_keepItsDurationFromTheLaunch()
+        throws Exception {
+      // Arrange
+      String tenantId = tenantWith("approval-end-passed", LAUNCH);
+      Instant start = Instant.now().minus(10, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+      Instant end = start.plus(2, ChronoUnit.DAYS);
+      Scenario waiting = seedScenario(tenantId, true, start, end);
+
+      // Act
+      launch(tenantId, waiting.getId()).andExpect(status().isOk());
+
+      // Assert
+      Scenario approved = reload(waiting.getId());
+      assertThat(approved.getRecurrenceEnd()).isAfter(Instant.now());
+      assertThat(Duration.between(approved.getRecurrenceStart(), approved.getRecurrenceEnd()))
+          .isEqualTo(Duration.between(start, end));
+    }
+
+    @Test
+    @DisplayName("given a waiting schedule without start should start it from the Launch")
+    void given_waitingScheduleWithoutStart_should_startItFromTheLaunch() throws Exception {
+      // Arrange
+      String tenantId = tenantWith("approval-no-start", LAUNCH);
+      Instant end = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+      Scenario waiting = seedScenario(tenantId, true, null, end, CRON);
+      Instant beforeLaunch = Instant.now();
+
+      // Act
+      launch(tenantId, waiting.getId()).andExpect(status().isOk());
+
+      // Assert
+      Scenario approved = reload(waiting.getId());
+      assertThat(approved.getRecurrenceStart()).isBetween(beforeLaunch, Instant.now());
+      assertThat(approved.getRecurrenceEnd()).isEqualTo(end);
+    }
+
+    @Test
+    @DisplayName("given a second Launch should approve and audit only once")
+    void given_secondLaunch_should_approveAndAuditOnlyOnce() throws Exception {
+      // Arrange
+      String tenantId = tenantWith("approval-twice", LAUNCH);
+      Instant start = Instant.now().minus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+      Scenario waiting = seedScenario(tenantId, true, start, null);
+      launch(tenantId, waiting.getId()).andExpect(status().isOk());
+      Instant firstStart = reload(waiting.getId()).getRecurrenceStart();
+
+      // Act
+      launch(tenantId, waiting.getId()).andExpect(status().isOk());
+
+      // Assert
+      assertThat(reload(waiting.getId()).getRecurrenceStart()).isEqualTo(firstStart);
+      assertThat(approvalsOf(waiting.getId())).hasSize(1);
     }
 
     @Test
