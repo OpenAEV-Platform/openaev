@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  * scenarios meanwhile.
  */
 @Component
-public class V6_20261217120000000__Add_scenario_awaiting_approval extends BaseJavaMigration {
+public class V6_20261221140000000__Add_scenario_awaiting_approval extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
