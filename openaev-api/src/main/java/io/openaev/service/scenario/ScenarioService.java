@@ -8,6 +8,11 @@ import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.rest.scenario.utils.ScenarioUtils.handleCustomFilter;
 import static io.openaev.service.ImportService.EXPORT_ENTRY_ATTACHMENT;
 import static io.openaev.service.ImportService.EXPORT_ENTRY_SCENARIO;
+import static io.openaev.utils.ExportFileNameUtils.SCENARIO_ENTRY;
+import static io.openaev.utils.ExportFileNameUtils.buildAttachmentHeader;
+import static io.openaev.utils.ExportFileNameUtils.buildDocumentEntryNames;
+import static io.openaev.utils.ExportFileNameUtils.buildZipFileName;
+import static io.openaev.utils.ExportFileNameUtils.rewriteDocumentTargets;
 import static io.openaev.utils.StringUtils.duplicateString;
 import static io.openaev.utils.constants.Constants.ARTICLES;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
@@ -69,7 +74,6 @@ import io.openaev.rest.scenario.response.ScenarioTeamUserOutput;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.*;
 import io.openaev.service.AuthorService;
-import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.chaining.ScopeService;
 import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
@@ -570,17 +574,22 @@ public class ScenarioService {
 
   // -- RECURRENCE --
 
-  /** Scenario is recurring AND end date is after now */
+  /** Scenario is recurring AND end date is after now AND not awaiting approval */
   public List<Scenario> recurringScenarios(@NotNull final Instant instant) {
     return this.scenarioRepository.findAll(
         ScenarioSpecification.isRecurring()
+            .and(ScenarioSpecification.notAwaitingApproval())
             .and(ScenarioSpecification.recurrenceStopDateAfter(instant)));
   }
 
-  /** Scenario is recurring AND start date is before now OR stop date is before now */
+  /**
+   * Scenario is recurring AND not awaiting approval AND start date is before now OR stop date is
+   * before now. A waiting scenario keeps its schedule until its Launch.
+   */
   public List<Scenario> potentialOutdatedRecurringScenario(@NotNull final Instant instant) {
     return this.scenarioRepository.findAll(
         ScenarioSpecification.isRecurring()
+            .and(ScenarioSpecification.notAwaitingApproval())
             .and(
                 ScenarioSpecification.recurrenceStartDateBefore(instant)
                     .or(ScenarioSpecification.recurrenceStopDateBefore(instant))));
@@ -1230,45 +1239,50 @@ public class ScenarioService {
               + ")";
     }
 
-    String zipName = (scenario.getName() + "_" + now().toString()) + "_" + infos + ".zip";
-    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + zipName);
+    List<Document> documents =
+        documentIds.stream()
+            .distinct()
+            .map(docId -> this.documentRepository.findById(docId).orElseThrow())
+            .toList();
+    Map<String, String> entryNames =
+        buildDocumentEntryNames(documents.stream().map(Document::getTarget).toList());
+
+    String zipName = buildZipFileName(scenario.getName(), infos);
+    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, buildAttachmentHeader(zipName));
     response.addHeader(HttpHeaders.CONTENT_TYPE, "application/zip");
     response.setStatus(HttpServletResponse.SC_OK);
     ZipOutputStream zipExport = new ZipOutputStream(response.getOutputStream());
-    ZipEntry zipEntry = new ZipEntry(scenario.getName() + ".json");
+    ZipEntry zipEntry = new ZipEntry(SCENARIO_ENTRY);
     zipEntry.setComment(EXPORT_ENTRY_SCENARIO);
     zipExport.putNextEntry(zipEntry);
     ObjectNode exportNode = objectMapper.valueToTree(scenarioFileExport);
     FileExportBase.dropForeignOrganizationReferences(exportNode, "scenario");
     workflowExportInitializer.enrichWorkflowDataForExport(
         exportNode, "scenario_workflow", objectMapper, scenario.getTenant().getId());
+    rewriteDocumentTargets(exportNode, "scenario_documents", entryNames);
     zipExport.write(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(exportNode));
     zipExport.closeEntry();
     // Add the documents
-    documentIds.stream()
-        .distinct()
-        .forEach(
-            docId -> {
-              Document doc = this.documentRepository.findById(docId).orElseThrow();
-              // Include a document's bytes only when it belongs to the scenario's tenant: a
-              // document
-              // bound from another tenant is skipped, as if the object were missing.
-              Optional<InputStream> docStream =
-                  this.fileService.getFile(
-                      doc, scenario.getTenant() == null ? null : scenario.getTenant().getId());
-              if (docStream.isPresent()) {
-                try {
-                  ZipEntry zipDoc = new ZipEntry(doc.getTarget());
-                  zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
-                  byte[] data = docStream.get().readAllBytes();
-                  zipExport.putNextEntry(zipDoc);
-                  zipExport.write(data);
-                  zipExport.closeEntry();
-                } catch (IOException e) {
-                  log.error(e.getMessage(), e);
-                }
-              }
-            });
+    documents.forEach(
+        doc -> {
+          // Include a document's bytes only when it belongs to the scenario's tenant: a document
+          // bound from another tenant is skipped, as if the object were missing.
+          Optional<InputStream> docStream =
+              this.fileService.getFile(
+                  doc, scenario.getTenant() == null ? null : scenario.getTenant().getId());
+          if (docStream.isPresent()) {
+            try {
+              ZipEntry zipDoc = new ZipEntry(entryNames.get(doc.getTarget()));
+              zipDoc.setComment(EXPORT_ENTRY_ATTACHMENT);
+              byte[] data = docStream.get().readAllBytes();
+              zipExport.putNextEntry(zipDoc);
+              zipExport.write(data);
+              zipExport.closeEntry();
+            } catch (IOException e) {
+              log.error(e.getMessage(), e);
+            }
+          }
+        });
     zipExport.finish();
     zipExport.close();
   }
@@ -1351,39 +1365,39 @@ public class ScenarioService {
 
   // -- PLAYERS --
 
+  /**
+   * Adds players to a team of the scenario's tenant and enables them on the scenario. Only members
+   * of that tenant are linked: any other id is dropped, as an unknown one.
+   *
+   * @throws ElementNotFoundException when the team is not of the scenario's tenant
+   */
+  @Transactional(rollbackFor = Exception.class)
   public Scenario addScenarioPlayer(
       @NotNull final TxCtx ctx,
       @NotBlank final String scenarioId,
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    // Players of a team are members of the team's tenant: other ids are ignored.
-    List<User> teamUsers =
-        userRepository.findAllByIdInAndTenantId(playerIds, team.getTenant().getId());
-    // Reserved service/connector accounts are system users, never players: silently drop them so
-    // team membership stays consistent with the player lists that hide them.
-    List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);
-    team.getUsers().addAll(playersToAdd);
-    Team savedTeam = teamRepository.save(team);
-    return this.enablePlayers(
-        ctx, scenarioId, savedTeam, playersToAdd.stream().map(User::getId).toList());
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    Team team = teamService.teamOfTenant(ctx, teamId, scenario.getTenant().getId());
+    List<User> playersAdded = teamService.addPlayers(team, playerIds);
+    return this.enablePlayers(scenario, team, playersAdded.stream().map(User::getId).toList());
   }
 
+  /**
+   * Enables players of a team on a scenario. The team is of the scenario's tenant; an id of a user
+   * who is not a member of that tenant is ignored.
+   *
+   * @throws ElementNotFoundException when the team is not of the scenario's tenant
+   */
+  @Transactional(rollbackFor = Exception.class)
   public Scenario enableAddScenarioTeamPlayer(
       @NotNull final TxCtx ctx,
       @NotBlank final String scenarioId,
       @NotBlank final String teamId,
       @NotNull final List<String> playerIds) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    return this.enablePlayers(ctx, scenarioId, team, playerIds);
-  }
-
-  public Scenario enablePlayers(
-      @NotNull final TxCtx ctx,
-      @NotBlank final String scenarioId,
-      @NotBlank final Team team,
-      @NotNull final List<String> playerIds) {
-    return enablePlayers(this.scenario(ctx, scenarioId), team, playerIds);
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    Team team = teamService.teamOfTenant(ctx, teamId, scenario.getTenant().getId());
+    return this.enablePlayers(scenario, team, playerIds);
   }
 
   private Scenario enablePlayers(
@@ -1416,6 +1430,24 @@ public class ScenarioService {
           this.scenarioTeamUserRepository.save(scenarioTeamUser);
         });
     return scenario;
+  }
+
+  /**
+   * Removes players from a team of the scenario's tenant, and from the scenario's audience of that
+   * team.
+   *
+   * @throws ElementNotFoundException when the team is not of the scenario's tenant
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public Scenario removeScenarioTeamPlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String scenarioId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    Scenario scenario = this.scenario(ctx, scenarioId);
+    Team team = teamService.teamOfTenant(ctx, teamId, scenario.getTenant().getId());
+    teamService.removePlayers(team, userService.find(playerIds));
+    return disablePlayers(ctx, scenarioId, teamId, playerIds);
   }
 
   public Scenario disablePlayers(

@@ -21,6 +21,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * browser-side cookie expiration slide together: a user active within the timeout window is never
  * logged out.
  *
+ * <p>When a maximum session lifetime is set, a session created before it is ended first: {@link
+ * SessionManager#expireIfOverAge} invalidates it, so the request goes on as an anonymous one and
+ * the usual entry point answers it. No session is left for the presented id, so this filter writes
+ * no cookie for it, and Spring Session's resolver writes what the response needs.
+ *
  * <p>The cookie is only rewritten when the request presented a session id that is still the id of
  * the current session at response time. In every other case Spring Session's own resolver writes
  * the authoritative cookie and a second {@code Set-Cookie} would fight it: a new session (login), a
@@ -37,9 +42,13 @@ public class RollingSessionCookieFilter extends OncePerRequestFilter {
    */
   private final boolean rollingEnabled;
 
-  public RollingSessionCookieFilter(CookieSerializer cookieSerializer, boolean rollingEnabled) {
+  private final SessionManager sessionManager;
+
+  public RollingSessionCookieFilter(
+      CookieSerializer cookieSerializer, boolean rollingEnabled, SessionManager sessionManager) {
     this.cookieSerializer = cookieSerializer;
     this.rollingEnabled = rollingEnabled;
+    this.sessionManager = sessionManager;
   }
 
   @Override
@@ -48,6 +57,9 @@ public class RollingSessionCookieFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     // Captured before the chain: the wrapped Spring Session request resolves it from the cookie.
     String requestedSessionId = request.getRequestedSessionId();
+    if (requestedSessionId != null) {
+      sessionManager.expireIfOverAge(request);
+    }
     try {
       filterChain.doFilter(request, response);
     } finally {

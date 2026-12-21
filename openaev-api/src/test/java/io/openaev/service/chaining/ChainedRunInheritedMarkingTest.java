@@ -8,18 +8,23 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.ChainingMappedType;
+import io.openaev.database.model.MarkingPaths;
 import io.openaev.database.model.PrimitiveType;
 import io.openaev.database.model.ScopeRuleSnapshot;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Workflow;
 import io.openaev.service.attackpath.AttackPathDeltaService;
+import io.openaev.service.attackpath.AttackPathResultsExportService;
 import io.openaev.service.attackpath.dto.AttackPathCounters;
 import io.openaev.service.attackpath.dto.AttackPathDTO;
+import io.openaev.service.attackpath.dto.AttackPathResultRow;
+import io.openaev.service.attackpath.dto.AttackPathResultsExport;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +55,7 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
 
   @Autowired private MarkingDefinitionService markingDefinitionService;
   @Autowired private AttackPathDeltaService deltaService;
+  @Autowired private AttackPathResultsExportService resultsExportService;
 
   /** The three steps of GREEN, RED, GREEN: each consumes what the previous one discovered. */
   private record Hops(Step first, Step second, Step third) {}
@@ -79,6 +85,42 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     assertThat(inRequestOf(greenReader, () -> detailOf(rows.control())))
         .as("the step on the GREEN asset with no RED input")
         .isNotNull();
+  }
+
+  @Test
+  @DisplayName(
+      "given a GREEN reader, should export only the rows it sees, in a file named after GREEN")
+  void given_greenReader_should_exportOnlyItsRowsUnderAGreenFileName() {
+    // Arrange
+    Chain chain = runTheChain();
+    inTenant(() -> record(chain));
+    String greenDefinition =
+        jdbc.queryForObject(
+            "SELECT marking_definition_definition FROM marking_definitions"
+                + " WHERE marking_definition_id = ?",
+            String.class,
+            tlpGreen);
+
+    // Act
+    AttackPathResultsExport export =
+        inRequestOf(
+            greenReader,
+            () -> {
+              AttackPathResultsExport read =
+                  resultsExportService.export(TxCtx.forTenant(tenantId), simulationId);
+              try (Stream<AttackPathResultRow> rows = read.rows()) {
+                return new AttackPathResultsExport(read.fileName(), rows.toList().stream());
+              }
+            });
+
+    // Assert
+    assertThat(export.rows().toList())
+        .as("only the control step, which consumed nothing from the RED asset, is exported")
+        .hasSize(1);
+    assertThat(export.fileName())
+        .as("the clearance of the reader, not every marking of the tenant")
+        .contains(greenDefinition.substring(greenDefinition.indexOf(':') + 1))
+        .endsWith(".csv");
   }
 
   @Test
@@ -127,23 +169,24 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     Chain chain = runTheChain();
 
     // Assert
-    assertThat(ChainingMarkings.fromJson(chain.discovery().getData()))
+    assertThat(ChainingMarkings.fromJson(chain.discovery().getData()).paths())
         .as("the step that targets the RED asset")
-        .containsExactly(tlpRed);
-    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()))
+        .containsExactly(path(tlpRed));
+    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()).paths())
         .as("the RED port it consumed, and the GREEN asset it targets")
-        .containsExactlyInAnyOrder(tlpRed, tlpGreen);
-    assertThat(ChainingMarkings.fromJson(chain.control().getData()))
+        .containsExactly(path(tlpRed, tlpGreen));
+    assertThat(ChainingMarkings.fromJson(chain.control().getData()).paths())
         .as("only the GREEN asset it targets")
-        .containsExactly(tlpGreen);
+        .containsExactly(path(tlpGreen));
     assertThat(
             inTenant(
                 () ->
                     workflowStateService
                         .loadGlobalEntries(workflow(), List.of("Port"), false)
-                        .markingOf("Port", PORT)))
+                        .markingOf("Port", PORT)
+                        .paths()))
         .as("the value the RED step discovered, in the state of the run")
-        .containsExactly(tlpRed);
+        .containsExactly(path(tlpRed));
   }
 
   @Test
@@ -162,9 +205,9 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
 
               Step gated = templateGatedOnPort445(run);
               List<ConditionService.ExecutionBatch> opened = checkCondition(gated, run);
-              assertThat(ChainingMarkings.fromJson(opened.getFirst().inputString()))
+              assertThat(ChainingMarkings.fromJson(opened.getFirst().inputString()).paths())
                   .as("the gate carries the marking of the value it read, before any target")
-                  .containsExactly(tlpRed);
+                  .containsExactly(path(tlpRed));
 
               Step consumer = ready(run, gated, green, opened);
               Step control = ready(run, "control", green, List.of(noInput()));
@@ -175,8 +218,8 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     Rows rows = inTenant(() -> record(chain));
 
     // Assert
-    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()))
-        .containsExactlyInAnyOrder(tlpRed, tlpGreen);
+    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()).paths())
+        .containsExactly(path(tlpRed, tlpGreen));
     assertThat(
             inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0))
                 .attackPathExecutions())
@@ -225,9 +268,9 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     Rows rows = inTenant(() -> record(chain));
 
     // Assert
-    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()))
+    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()).paths())
         .as("the IP carries the marking of the scan that found it")
-        .containsExactly(tlpRed);
+        .containsExactly(path(tlpRed));
     assertThat(
             inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0))
                 .attackPathExecutions())
@@ -274,10 +317,11 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
                 });
 
     // Assert
-    assertThat(ChainingMarkings.fromJson(hops.first().getData())).containsExactly(tlpGreen);
-    assertThat(ChainingMarkings.fromJson(hops.third().getData()))
+    assertThat(ChainingMarkings.fromJson(hops.first().getData()).paths())
+        .containsExactly(path(tlpGreen));
+    assertThat(ChainingMarkings.fromJson(hops.third().getData()).paths())
         .as("the RED stage it consumed, and its own GREEN asset")
-        .containsExactlyInAnyOrder(tlpGreen, tlpRed);
+        .containsExactly(path(tlpGreen, tlpRed));
     assertThat(
             inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0))
                 .attackPathExecutions())
@@ -336,19 +380,20 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
                 () ->
                     workflowStateService
                         .loadGlobalEntries(workflow(), List.of("Port"), false)
-                        .markingOf("Port", PORT)))
+                        .markingOf("Port", PORT)
+                        .paths()))
         .as("the value takes the less restrictive marking of the two producers")
-        .containsExactly(tlpGreen);
+        .containsExactly(path(tlpGreen));
     assertThat(rerun.hashAfter())
         .as("same combination: an executed action never runs again")
         .isEqualTo(rerun.hashBefore());
-    assertThat(ChainingMarkings.fromJson(rerun.first().getData()))
+    assertThat(ChainingMarkings.fromJson(rerun.first().getData()).paths())
         .as("created from the RED port, on the GREEN asset")
-        .containsExactlyInAnyOrder(tlpRed, tlpGreen);
+        .containsExactly(path(tlpRed, tlpGreen));
     assertThat(inRequestOf(greenReader, () -> detailOf(row))).isNull();
 
     // Act: the engine drops the combination found again and hands its marking to the step
-    List<String> greenProvenance = ChainingMarkings.fromJson(rerun.afterInput());
+    MarkingPaths greenProvenance = ChainingMarkings.fromJson(rerun.afterInput());
     inTenant(
         () -> {
           injectExecutionStep.replaceMarking(rerun.first(), greenProvenance);
@@ -356,8 +401,9 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
         });
 
     // Assert
-    assertThat(greenProvenance).containsExactly(tlpGreen);
-    assertThat(ChainingMarkings.fromJson(rerun.first().getData())).containsExactly(tlpGreen);
+    assertThat(greenProvenance.paths()).containsExactly(path(tlpGreen));
+    assertThat(ChainingMarkings.fromJson(rerun.first().getData()).paths())
+        .containsExactly(path(tlpGreen));
     assertThat(inRequestOf(greenReader, () -> detailOf(row)))
         .as("the step a GREEN asset also opens is the one a GREEN reader sees")
         .isNotNull();
@@ -396,9 +442,10 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
                 () ->
                     workflowStateService
                         .loadGlobalEntries(workflow(), List.of("Port"), false)
-                        .markingOf("Port", PORT)))
+                        .markingOf("Port", PORT)
+                        .paths()))
         .as("a later, more restricted producer never raises the marking")
-        .containsExactly(tlpGreen);
+        .containsExactly(path(tlpGreen));
     assertThat(rerun.hashAfter())
         .as("same combination: no second run")
         .isEqualTo(rerun.hashBefore());
@@ -490,9 +537,11 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     deleteRed();
 
     // Assert
-    assertThat(levelsOf(rows.discovery())).as("RED, frozen when the step ran").isEqualTo("TLP:90");
-    assertThat(levelsOf(rows.consumer())).isEqualTo("TLP:90");
-    assertThat(levelsOf(rows.control())).isEqualTo("TLP:80");
+    assertThat(levelsOf(rows.discovery()))
+        .as("RED, frozen when the step ran")
+        .isEqualTo("[[\"TLP:90\"]]");
+    assertThat(levelsOf(rows.consumer())).isEqualTo("[[\"TLP:90\"]]");
+    assertThat(levelsOf(rows.control())).isEqualTo("[[\"TLP:80\"]]");
     assertThat(
             inRequestOf(greenReader, () -> graphService.buildGraph(simulationId, "full", 0))
                 .attackPathExecutions())
@@ -512,7 +561,8 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
             () ->
                 inTenant(
                     () -> {
-                      injectExecutionStep.replaceMarking(chain.consumer(), List.of(tlpGreen));
+                      injectExecutionStep.replaceMarking(
+                          chain.consumer(), MarkingPaths.single(List.of(tlpGreen)));
                       throw new IllegalStateException("the re-sync of the outputs failed");
                     }))
         .isInstanceOf(IllegalStateException.class);
@@ -520,7 +570,7 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     // Assert
     assertThat(levelsOf(rows.consumer()))
         .as("rolled back with the step and its outputs")
-        .isEqualTo("TLP:90");
+        .isEqualTo("[[\"TLP:90\"]]");
   }
 
   @Test
@@ -535,7 +585,9 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
 
     // Assert
     assertThat(levelsOf(rows.discovery())).as("only RED, which no longer exists").isNull();
-    assertThat(levelsOf(rows.consumer())).as("the GREEN asset it targets").isEqualTo("TLP:80");
+    assertThat(levelsOf(rows.consumer()))
+        .as("the GREEN asset it targets")
+        .isEqualTo("[[\"TLP:80\"]]");
   }
 
   @Test
@@ -559,7 +611,8 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
 
     // Assert
     assertThat(batches).singleElement();
-    assertThat(ChainingMarkings.fromJson(batches.getFirst().inputString())).containsExactly(tlpRed);
+    assertThat(ChainingMarkings.fromJson(batches.getFirst().inputString()).paths())
+        .containsExactly(path(tlpRed));
   }
 
   @Test
@@ -576,7 +629,7 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
     Step step = inTenant(() -> ready(workflow(), "on-red", red, List.of(noInput())));
 
     // Assert
-    assertThat(ChainingMarkings.fromJson(step.getData())).containsExactly(tlpGreen);
+    assertThat(ChainingMarkings.fromJson(step.getData()).paths()).containsExactly(path(tlpGreen));
   }
 
   /** Gives the scope rule of an asset a launch photo in which the asset holds {@code marking}. */
@@ -611,10 +664,10 @@ class ChainedRunInheritedMarkingTest extends ChainedRunMarkingScenario {
         });
   }
 
-  /** The frozen levels of an execution row joined by a comma, or null when it is unmarked. */
+  /** The frozen level paths of an execution row as JSON, or null when it is unmarked. */
   private String levelsOf(String rowId) {
     return jdbc.queryForObject(
-        "SELECT NULLIF(array_to_string(marking_levels, ','), '') FROM attackpath_execution"
+        "SELECT CAST(marking_levels AS text) FROM attackpath_execution"
             + " WHERE attackpath_execution_id = ?",
         String.class,
         rowId);

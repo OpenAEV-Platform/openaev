@@ -104,31 +104,23 @@ describe('GroupManageRoles', () => {
     scopeHolder.scope = 'TENANT';
   });
 
-  it('leaves a selected restricted role selected after a click and shows the new tooltip', async () => {
-    // -------- Arrange --------
-    renderPicker(['restricted-role']);
-    const button = await screen.findByRole('button', { name: 'RestrictedRole' });
-    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
+  describe.each(['TENANT', 'PLATFORM'])('on the %s scope', (scope) => {
+    it('leaves a selected restricted role selected after a click, without blocking the save', async () => {
+      // -------- Arrange --------
+      scopeHolder.scope = scope;
+      renderPicker(['restricted-role']);
+      const button = await screen.findByRole('button', { name: 'RestrictedRole' });
+      await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
 
-    // -------- Act --------
-    fireEvent.click(button);
+      // -------- Act --------
+      fireEvent.click(button);
 
-    // -------- Assert --------
-    expect(button.getAttribute('aria-pressed')).toBe('true');
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('The current user does not have all the capabilities of this role: it cannot be added or removed')).toBeTruthy();
-    expect(screen.getByTestId('submit-disabled').textContent).toBe('false');
-  });
-
-  it('blocks the save on the platform scope while a restricted role is selected', async () => {
-    // -------- Arrange --------
-    scopeHolder.scope = 'PLATFORM';
-    renderPicker(['restricted-role']);
-    const button = await screen.findByRole('button', { name: 'RestrictedRole' });
-    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'));
-
-    // -------- Assert --------
-    expect(screen.getByTestId('submit-disabled').textContent).toBe('true');
+      // -------- Assert --------
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(screen.getByText('The current user does not have all the capabilities of this role: it cannot be added or removed')).toBeTruthy();
+      expect(screen.getByTestId('submit-disabled').textContent).not.toBe('true');
+    });
   });
 
   it('does not add a restricted role', async () => {

@@ -17,7 +17,6 @@ import type {
 } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
-import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { type ConnectorItem, type ConnectorItemType } from '../catalog_connectors/catalog-facets';
 import ConnectorMarketplace from '../catalog_connectors/ConnectorMarketplace';
 import builtinConnectorDescription from '../common/builtinConnectorDescriptions';
@@ -57,15 +56,12 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
   const theme = useTheme();
   const dispatch = useAppDispatch();
   const { t, nsdt, locale } = useFormatter();
-  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
 
   useDataLoader(() => {
     dispatch(injectorConfig.apiRequest.fetchAll());
     dispatch(collectorConfig.apiRequest.fetchAll());
     dispatch(executorConfig.apiRequest.fetchAll());
-    if (isCredentialAssetEnabled) {
-      dispatch(secretsProviderConfig.apiRequest.fetchAll());
-    }
+    dispatch(secretsProviderConfig.apiRequest.fetchAll());
   });
 
   const { executors } = useHelper((helper: ExecutorHelper) => ({ executors: helper.getExecutorsIncludingPending() }));
@@ -144,9 +140,7 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     append<InjectorOutput>(injectors, injectorConfig, 'INJECTOR');
     append<CollectorOutput & Collector>(collectors, collectorConfig, 'COLLECTOR');
     append<ExecutorOutput>(executors, executorConfig, 'EXECUTOR');
-    if (isCredentialAssetEnabled) {
-      append<SecretsProviderOutput>(secretsProviders, secretsProviderConfig, 'SECRETS_PROVIDER');
-    }
+    append<SecretsProviderOutput>(secretsProviders, secretsProviderConfig, 'SECRETS_PROVIDER');
 
     return {
       items: allItems,
@@ -161,7 +155,6 @@ const DeployedConnectors = ({ catalogConnectors, isXtmComposerUp }: Props) => {
     secretsProviders,
     catalogConnectors,
     locale,
-    isCredentialAssetEnabled,
   ]);
 
   // Migrate flow: converts a manually-deployed external connector into a

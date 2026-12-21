@@ -2,6 +2,7 @@ package io.openaev.rest.inject;
 
 import static io.openaev.rest.finding.FindingApi.FINDING_URI;
 import static io.openaev.rest.finding.FindingApi.TENANT_FINDING_URI;
+import static io.openaev.rest.inject.InjectApi.TENANT_INJECT_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -77,6 +78,9 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
         Arguments.of(
             "POST /injects/{injectId}/attachment/secret",
             (Call) ByIdRequestScopeGuardCoverageTest::resolveAttachmentSecret),
+        Arguments.of(
+            "POST /injects/{injectId}/attachment/document",
+            (Call) ByIdRequestScopeGuardCoverageTest::resolveAttachmentDocument),
         Arguments.of(
             "GET /injects/{injectId}/execution-result",
             (Call) ByIdRequestScopeGuardCoverageTest::getExecutionResultPayload),
@@ -180,7 +184,8 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
 
   @Test
   @DisplayName(
-      "given the controllers' by-id INJECT, ATOMIC_TESTING and INJECT_SECRET endpoints, every one is in"
+      "given the controllers' by-id INJECT, ATOMIC_TESTING, INJECT_SECRET and INJECT_DOCUMENT endpoints,"
+          + " every one is in"
           + " an"
           + " endpoint list and every listed endpoint exists")
   void given_controllersByIdInjectEndpoints_should_matchTheEndpointLists() {
@@ -213,7 +218,11 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
   private static boolean isByIdInjectEndpoint(HandlerMethod handler) {
     AccessControl accessControl = handler.getMethodAnnotation(AccessControl.class);
     return accessControl != null
-        && Set.of(ResourceType.INJECT, ResourceType.ATOMIC_TESTING, ResourceType.INJECT_SECRET)
+        && Set.of(
+                ResourceType.INJECT,
+                ResourceType.ATOMIC_TESTING,
+                ResourceType.INJECT_SECRET,
+                ResourceType.INJECT_DOCUMENT)
             .contains(accessControl.resourceType())
         && !accessControl.resourceId().isBlank();
   }
@@ -398,6 +407,21 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
     return status(
         route.with(
             post(injectsBaseUri(route) + "/" + injectId + "/attachment/secret")
+                .content(asJsonString(input))
+                .contentType(MediaType.APPLICATION_JSON)));
+  }
+
+  /** Mapped on the tenant route only: the selector of the header route names its tenant. */
+  private int resolveAttachmentDocument(Route route, String injectId) throws Exception {
+    InjectAttachmentInput input = new InjectAttachmentInput();
+    input.setAttachmentId("nonexistent-document");
+    input.setAuthorisation("nonexistent");
+    return status(
+        route.with(
+            post(TENANT_INJECT_URI.replace("{tenantId}", route.headerTenant())
+                    + "/"
+                    + injectId
+                    + "/attachment/document")
                 .content(asJsonString(input))
                 .contentType(MediaType.APPLICATION_JSON)));
   }

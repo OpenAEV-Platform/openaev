@@ -1,5 +1,6 @@
 package io.openaev.importer;
 
+import static io.openaev.database.model.InjectorContract.INJECTOR_CONTRACT_CONTENT;
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH;
@@ -1938,7 +1939,7 @@ public class V1_DataImporter implements Importer {
 
     injectorContract.setId(importNode.get("injector_contract_id").textValue());
     injectorContract.setCustom(false);
-    injectorContract.setContent(importNode.get("injector_contract_content").textValue());
+    injectorContract.setContent(importNode.get(INJECTOR_CONTRACT_CONTENT).textValue());
     injectorContract.setTenant(new Tenant(writeTenant));
     injectorContract.setConvertedContent((ObjectNode) importNode.get("convertedContent"));
     injectorContract.setExternalId(importNode.get("injector_contract_external_id").textValue());
@@ -3013,21 +3014,13 @@ public class V1_DataImporter implements Importer {
   }
 
   /**
-   * A member of the write tenant is bound as it is. A user of the platform who is not a member is
-   * attached only by a caller who may create a player in that tenant, as the player API requires.
+   * An account found by e-mail joins the write tenant through an import only when it is already a
+   * member and is not a platform administrator, or when the caller is a platform administrator. An
+   * import with no authenticated user (run by a job) has no caller.
    */
   private boolean mayJoinWriteTenant(User user, String writeTenant) {
-    if (isMemberOfTenant(user, writeTenant)) {
-      return true;
-    }
-    User caller = userService.currentUserOrNull();
-    return caller != null
-        && permissionService.holdsInTenant(
-            writeTenant,
-            caller,
-            holder ->
-                permissionService.hasCapabilityPermission(
-                    holder, ResourceType.PLAYER, Action.CREATE));
+    return tenantUserService.callerMayWriteExisting(
+        userService.currentUserOrNull(), user, writeTenant);
   }
 
   private boolean isMemberOfTenant(User user, String tenantId) {

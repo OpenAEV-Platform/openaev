@@ -29,6 +29,7 @@ import EventCreationForm from '../events/EventCreationForm';
 import { resolveConditionKeyTypes } from '../logic-flow-helpers';
 import type { ActionDetailData, ActionMeta, EventMeta } from '../types';
 import usePrimitiveTypeDescriptors from '../usePrimitiveTypeDescriptors';
+import ActionTabs from './ActionTabs';
 import AddActionList from './AddActionList';
 import ConfigureActionDetail from './ConfigureActionDetail';
 import { mapFieldLinksToStepConditions } from './ConfigureActionDetail.utils';
@@ -180,6 +181,8 @@ const ComponentStepperDrawer = ({
   const isEventPath = drawerView === 'event';
   const isEditing = !!editingStep || !!editingEvent;
   const isReadOnlyInspection = readOnly && isEditing;
+  // An existing step's action opens on its own: the stepper only serves the creation path.
+  const isExistingAction = !!editingStep && drawerView === 'actionDetail';
 
   // Derive the pre-populated data when editing a step.
   const { editingStepId, editingInitialData, editingAction } = useMemo(() => {
@@ -348,6 +351,18 @@ const ComponentStepperDrawer = ({
   };
 
   const activeAction = editingAction ?? selectedAction;
+  const actionConfiguration = (
+    <ConfigureActionDetail
+      workflowId={workflowId}
+      action={activeAction}
+      validAssets={validAssets}
+      validTeams={validTeams}
+      initialData={editingInitialData}
+      readOnly={isReadOnlyInspection}
+      onClose={handleClose}
+      onSave={handleSaveActionDetail}
+    />
+  );
 
   // Stepper header: steps + active index depend on the current path.
   const steps = useMemo(() => {
@@ -379,12 +394,12 @@ const ComponentStepperDrawer = ({
 
   const title = useMemo(() => {
     if (isReadOnlyInspection && drawerView === 'event') return t('Event details');
-    if (isReadOnlyInspection && drawerView === 'actionDetail') return t('Action details');
+    if (isExistingAction) return t('Action');
     if (drawerView === 'event') return editingEvent ? t('Update event') : t('Add event');
-    if (drawerView === 'actionDetail') return editingStep ? t('Configure action') : t('Configure action');
+    if (drawerView === 'actionDetail') return t('Configure action');
     if (drawerView === 'action') return t('Select an action');
     return t('Add component');
-  }, [drawerView, editingEvent, editingStep, isReadOnlyInspection, t]);
+  }, [drawerView, editingEvent, isExistingAction, isReadOnlyInspection, t]);
 
   return (
     <Drawer
@@ -393,18 +408,20 @@ const ComponentStepperDrawer = ({
       title={title}
     >
       <Box>
-        <Stepper activeStep={activeStep} sx={{ mb: 3 }}>
-          {steps.map((label, index) => (
-            <Step key={label} completed={!isEditing && index < activeStep}>
-              <StepLabel
-                onClick={() => handleStepClick(index)}
-                sx={{ cursor: !isEditing && index < activeStep ? 'pointer' : 'default' }}
-              >
-                {label}
-              </StepLabel>
-            </Step>
-          ))}
-        </Stepper>
+        {!isExistingAction && (
+          <Stepper activeStep={activeStep} sx={{ mb: 3 }}>
+            {steps.map((label, index) => (
+              <Step key={label} completed={!isEditing && index < activeStep}>
+                <StepLabel
+                  onClick={() => handleStepClick(index)}
+                  sx={{ cursor: !isEditing && index < activeStep ? 'pointer' : 'default' }}
+                >
+                  {label}
+                </StepLabel>
+              </Step>
+            ))}
+          </Stepper>
+        )}
 
         {drawerView === 'choose' && (
           <Box sx={{
@@ -443,16 +460,15 @@ const ComponentStepperDrawer = ({
 
         {drawerView === 'actionDetail' && (
           <InjectTargetsProvider context={context} scenarioId={scenarioId} exerciseId={exerciseId} validTeams={validTeams}>
-            <ConfigureActionDetail
-              workflowId={workflowId}
-              action={activeAction}
-              validAssets={validAssets}
-              validTeams={validTeams}
-              initialData={editingInitialData}
-              readOnly={isReadOnlyInspection}
-              onClose={handleClose}
-              onSave={handleSaveActionDetail}
-            />
+            {isExistingAction && workflowId && editingStep.meta.inject_injector_contract && editingStep.meta.inject_payload_type
+              ? (
+                  <ActionTabs
+                    workflowId={workflowId}
+                    injectorContractId={editingStep.meta.inject_injector_contract}
+                    configuration={actionConfiguration}
+                  />
+                )
+              : actionConfiguration}
           </InjectTargetsProvider>
         )}
 

@@ -23,12 +23,15 @@ import io.openaev.database.model.Condition;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.PrimitiveType;
+import io.openaev.database.model.Step;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowStatus;
 import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.ee.EnterpriseEditionService;
+import io.openaev.injectors.manual.ManualContract;
 import io.openaev.utils.fixtures.ConditionFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ConditionComposer;
@@ -73,6 +76,7 @@ class ChainingRbacIsolationTest extends IntegrationTest {
   @Autowired private WorkflowRepository workflowRepository;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private StepComposer stepComposer;
+  @Autowired private InjectorContractFixture injectorContractFixture;
   @Autowired private ConditionComposer conditionComposer;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
@@ -95,7 +99,11 @@ class ChainingRbacIsolationTest extends IntegrationTest {
     workflow.setStatus(WorkflowStatus.TEMPLATE);
     Exercise exercise = ExerciseFixture.getExercise();
     ExerciseComposer.Composer simulation = exerciseComposer.forExercise(exercise);
-    StepComposer.Composer step = stepComposer.forStep(StepFixture.getDefaultStepTemplate());
+    injectorContractFixture.getWellKnownSingleManualContract();
+    Step stepTemplate = StepFixture.getDefaultStepTemplate();
+    stepTemplate.setData(
+        "{\"inject_injector_contract\": \"" + ManualContract.MANUAL_DEFAULT + "\"}");
+    StepComposer.Composer step = stepComposer.forStep(stepTemplate);
     Workflow persisted =
         workflowComposer
             .forWorkflow(workflow)
@@ -171,6 +179,36 @@ class ChainingRbacIsolationTest extends IntegrationTest {
   @DisplayName("workflow read: an admin bypasses the grant (200)")
   void admin_workflowReadAllowed() throws Exception {
     mockMvc.perform(get(workflowUri()).with(csrf())).andExpect(status().isOk());
+  }
+
+  // -- WORKFLOW action details (a step's contract, read without access to the threat arsenal) --
+
+  private String actionDetailsUri() {
+    return tenantUri(
+        TENANT_WORKFLOW_URI
+            + "/"
+            + workflowId
+            + "/injector_contracts/"
+            + ManualContract.MANUAL_DEFAULT
+            + "/details");
+  }
+
+  @Test
+  @WithMockUser
+  @DisplayName("action details read: no grant on the simulation is forbidden (403)")
+  void given_noGrantOnSimulation_should_forbidActionDetailsRead() throws Exception {
+    // Act, Assert
+    mockMvc.perform(get(actionDetailsUri()).with(csrf())).andExpect(status().isForbidden());
+  }
+
+  @Test
+  @WithMockUser
+  @DisplayName(
+      "action details read: a READ grant on the simulation returns them without access to the"
+          + " threat arsenal (200)")
+  void given_readGrantOnSimulation_should_returnActionDetails() throws Exception {
+    grantReadOnSimulation();
+    mockMvc.perform(get(actionDetailsUri()).with(csrf())).andExpect(status().isOk());
   }
 
   // -- STEP read (resolves step -> workflow -> simulation) --

@@ -31,7 +31,8 @@ public record ImplantCommand(String windowsTemplatePrefix) {
       Inject inject,
       Agent agent,
       PLATFORM_TYPE platform,
-      String token) {
+      String token,
+      String injectAuthorisation) {
     String template = injector.getExecutorCommands().get(templateKey(platform));
     String command =
         replaceArgs(
@@ -41,6 +42,7 @@ public record ImplantCommand(String windowsTemplatePrefix) {
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             config.getBaseUrlForAgent(),
             Integer.toString(config.getLogsMaxSize()),
             Boolean.toString(config.isUnsecuredCertificate()),

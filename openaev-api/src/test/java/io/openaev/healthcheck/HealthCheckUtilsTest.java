@@ -1153,8 +1153,6 @@ public class HealthCheckUtilsTest {
     void given_a_mandatory_credential_reference_and_a_credential_should_be_ready()
         throws JsonProcessingException {
       // -- PREPARE --
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.CREDENTIAL_ASSET))
-          .thenReturn(true);
       InjectorContract injectorContract = prepareInjectorContract();
       addField(injectorContract, mapper, buildCredentialReferenceField(true));
 
@@ -1170,8 +1168,6 @@ public class HealthCheckUtilsTest {
     void given_a_mandatory_credential_reference_and_no_credential_should_not_be_ready()
         throws JsonProcessingException {
       // -- PREPARE --
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.CREDENTIAL_ASSET))
-          .thenReturn(true);
       InjectorContract injectorContract = prepareInjectorContract();
       addField(injectorContract, mapper, buildCredentialReferenceField(true));
 
@@ -1188,26 +1184,8 @@ public class HealthCheckUtilsTest {
     void given_an_optional_credential_reference_and_no_credential_should_be_ready()
         throws JsonProcessingException {
       // -- PREPARE --
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.CREDENTIAL_ASSET))
-          .thenReturn(true);
       InjectorContract injectorContract = prepareInjectorContract();
       addField(injectorContract, mapper, buildCredentialReferenceField(false));
-
-      // -- EXECUTE --
-      List<HealthCheck> healthChecks = runCredentialChecks(injectorContract, new ArrayList<>());
-
-      // -- ASSERT --
-      assertTrue(healthChecks.isEmpty());
-    }
-
-    @Test
-    void given_a_mandatory_credential_reference_and_the_feature_disabled_should_be_ready()
-        throws JsonProcessingException {
-      // -- PREPARE --
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.CREDENTIAL_ASSET))
-          .thenReturn(false);
-      InjectorContract injectorContract = prepareInjectorContract();
-      addField(injectorContract, mapper, buildCredentialReferenceField(true));
 
       // -- EXECUTE --
       List<HealthCheck> healthChecks = runCredentialChecks(injectorContract, new ArrayList<>());

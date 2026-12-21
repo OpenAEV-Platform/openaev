@@ -6,12 +6,16 @@ import static io.openaev.integration.impl.executors.mde.MdeExecutorIntegration.M
 
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
+import io.openaev.executors.ActionState;
 import io.openaev.executors.BatchExecutorContextService;
 import io.openaev.executors.ExecutorService;
+import io.openaev.executors.OpenAction;
 import io.openaev.executors.edr.ImplantCommand;
 import io.openaev.executors.mde.client.MdeExecutorClient;
 import io.openaev.executors.mde.config.MdeExecutorConfig;
 import io.openaev.executors.mde.model.MdeAction;
+import io.openaev.executors.mde.model.MdeMachineAction;
+import io.openaev.executors.utils.EdrDates;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
@@ -38,6 +42,7 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
   private static final Map<String, ActionState> STATES =
       Map.of(
           "Pending", ActionState.PENDING,
+          "InProgress", ActionState.RUNNING,
           "Succeeded", ActionState.ENDED,
           "Failed", ActionState.NOT_RUN,
           "TimeOut", ActionState.NOT_RUN,
@@ -52,14 +57,16 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   // The implant gets the OpenAEV agent id; MDE reaches the device by its own id in send.
   @Override
-  protected MdeAction newAction(Injector injector, Inject inject, Agent agent, String token) {
+  protected MdeAction newAction(
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
     Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
     boolean isWindows = platform == Endpoint.PLATFORM_TYPE.Windows;
     // First removes the implant folders older than a day.
     String command =
         (isWindows ? WINDOWS_CLEAN_PAYLOADS_COMMAND : UNIX_CLEAN_PAYLOADS_COMMAND)
             + ";"
-            + IMPLANT_COMMAND.build(openAEVConfig, injector, inject, agent, platform, token);
+            + IMPLANT_COMMAND.build(
+                openAEVConfig, injector, inject, agent, platform, token, injectAuthorisation);
     MdeAction action = new MdeAction();
     action.setAgent(agent);
     action.setScriptName(isWindows ? config.getWindowsScriptName() : config.getUnixScriptName());
@@ -82,12 +89,47 @@ public class MdeExecutorContextService extends BatchExecutorContextService<MdeAc
 
   @Override
   protected void cancel(String actionId) {
-    client.cancelAtThreshold(actionId);
+    client.cancelAction(actionId, MdeExecutorClient.THRESHOLD_COMMENT);
   }
 
   @Override
   protected String deviceId(MdeAction action) {
     return action.getAgent().getExternalReference();
+  }
+
+  // -- CLEAN --
+
+  @Override
+  protected List<OpenAction> openActions(String deviceId) {
+    return client.openLiveResponseActions(deviceId).stream().map(this::toOpenAction).toList();
+  }
+
+  private OpenAction toOpenAction(MdeMachineAction action) {
+    return new OpenAction(
+        action.getId(),
+        ActionStatus.of(action.getStatus(), STATES).state(),
+        // An unreadable date is never stale.
+        EdrDates.parse(action.getCreationDateTimeUtc()).orElse(null),
+        isStartedByOpenAev(action));
+  }
+
+  // Anyone can type the comment; only the App Registration has its requestor, when it is set.
+  private boolean isStartedByOpenAev(MdeMachineAction action) {
+    if (!MdeExecutorClient.PAYLOAD_EXECUTION_COMMENT.equals(action.getRequestorComment())) {
+      return false;
+    }
+    String requestor = config.getRequestor();
+    return requestor == null || requestor.isBlank() || requestor.equals(action.getRequestor());
+  }
+
+  @Override
+  protected Duration staleActionAge() {
+    return Duration.ofMinutes(config.getStalePendingThresholdMinutes());
+  }
+
+  @Override
+  protected void cancelStale(String actionId) {
+    client.cancelAction(actionId, MdeExecutorClient.STALE_COMMENT);
   }
 
   // -- SETTINGS --

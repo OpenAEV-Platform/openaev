@@ -9,7 +9,9 @@ import io.openaev.rest.inject.service.ResolvedAssetsToExecute;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.Hibernate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -31,6 +33,13 @@ public class ExecutableInject {
   private final String stepId;
 
   @JsonIgnore private final List<MultipartFile> directAttachments = new ArrayList<>();
+
+  /**
+   * Text composed in full by the platform (password reset, notifications): delivered as is, never
+   * evaluated as a template.
+   */
+  @JsonIgnore @Setter private boolean preRendered;
+
   @JsonIgnore private List<AssetToExecute> assetsToExecute;
 
   /** The target resolution split by marking clearance. {@code null} until cached. */
@@ -129,6 +138,14 @@ public class ExecutableInject {
       boolean runtime, boolean direct, Injection injection, List<ExecutionContext> users) {
     this(
         runtime, direct, injection, List.of(), List.of(), List.of(), List.of(), users, false, null);
+  }
+
+  public List<String> credentialReferenceIds(List<AssetToExecute> targets) {
+    return Stream.concat(
+            ofNullable(secretReferenceIds).stream().flatMap(List::stream),
+            AssetToExecute.aiTargetCredentials(targets).map(SecretReference::getId))
+        .distinct()
+        .toList();
   }
 
   public void addDirectAttachment(MultipartFile file) {

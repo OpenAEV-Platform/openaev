@@ -449,6 +449,13 @@ public class PayloadService {
         .toList();
   }
 
+  /** Empty when the contract has no payload, as an injector-based contract. */
+  public Optional<PayloadWithRelatedEntities> findPayloadWithRelatedEntities(
+      InjectorContract injectorContract) {
+    return Optional.ofNullable(injectorContract.getPayload())
+        .map(payload -> findPayloadWithRelatedEntities(payload.getId()));
+  }
+
   public PayloadWithRelatedEntities findPayloadWithRelatedEntities(String payloadId) {
     Payload payload =
         payloadRepository.findById(payloadId).orElseThrow(ElementNotFoundException::new);

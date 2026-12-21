@@ -624,25 +624,25 @@ public class InjectExecutionStep implements ActionStep {
   }
 
   /**
-   * Gives a step already created the less restrictive marking of a new input provenance, without
-   * running it again: the step data, its attack-path rows and the values it already produced take
-   * it, so a later output, finding or chained step inherits it too.
+   * Gives a step already created the paths of a new input provenance, without running it again: the
+   * step data, its attack-path rows and the values it already produced take them, so a later
+   * output, finding or chained step inherits them too (ADR-027).
    *
    * @param step the step whose combination was found again
-   * @param markingIds the new marking, strictly less restrictive than the step's
+   * @param marking the step's marking merged with the new provenance, which opens it more widely
    */
-  public void replaceMarking(Step step, List<String> markingIds) {
+  public void replaceMarking(Step step, MarkingPaths marking) {
     // Not caught: a failure must leave the step data unchanged, so the replacement is retried.
-    step.setData(ChainingMarkings.replaceInJson(step.getData(), markingIds));
-    lowerMarkingOfOutputs(step, markingIds);
+    step.setData(ChainingMarkings.replaceInJson(step.getData(), marking));
+    mergeMarkingOfOutputs(step, marking);
     // Last: the graph version row it bumps stays locked until the commit, and every attack-path
     // write of the simulation waits for it.
     attackPathFindingIngestion.replaceStepMarking(
-        step.getId(), step.getWorkflow().getTenant().getId(), markingIds);
+        step.getId(), step.getWorkflow().getTenant().getId(), marking);
   }
 
-  /** The values the step already produced take the marking; nothing is inserted. */
-  private void lowerMarkingOfOutputs(Step step, List<String> markingIds) {
+  /** The values the step already produced take the marking's paths; nothing is inserted. */
+  private void mergeMarkingOfOutputs(Step step, MarkingPaths marking) {
     String injectId = StepService.getField(step.getData(), "inject_id");
     if (step.getOutput() == null || injectId == null || injectId.isBlank()) {
       return; // nothing produced yet: the outputs to come are synced under the new marking
@@ -668,11 +668,11 @@ public class InjectExecutionStep implements ActionStep {
     if (outputData.isEmpty()) {
       return;
     }
-    workflowStateService.lowerMarkingOfState(
+    workflowStateService.mergeMarkingOfState(
         outputData,
         buildTypeMappingsFromInject(injectService.inject(injectId)),
         step.getWorkflow(),
-        markingIds);
+        marking);
   }
 
   /** Extracts structured "parsed" output entries into normalized arrays by key. */
@@ -1068,7 +1068,10 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "ASSET");
         target.addProperty("assetId", asset.getId());
-        List<String> assetMarkings = markingsOn ? markingsOf(asset, launchMarkings) : List.of();
+        MarkingPaths assetMarkings =
+            markingsOn
+                ? MarkingPaths.single(markingsOf(asset, launchMarkings))
+                : MarkingPaths.UNMARKED;
         expanded.add(
             new ConditionService.ExecutionBatch(
                 addTargetToInput(batch.inputString(), target, assetMarkings),
@@ -1086,11 +1089,10 @@ public class InjectExecutionStep implements ActionStep {
         JsonObject target = new JsonObject();
         target.addProperty("type", "MANUAL");
         target.addProperty("manual", manualTarget);
-        List<String> ipMarkings =
-            ChainingMarkings.union(
-                List.of(
-                    discoveredIps.markingOf(PrimitiveType.IPv4.name(), manualTarget),
-                    discoveredIps.markingOf(PrimitiveType.IPv6.name(), manualTarget)));
+        MarkingPaths ipMarkings =
+            discoveredIps
+                .markingOf(PrimitiveType.IPv4.name(), manualTarget)
+                .and(discoveredIps.markingOf(PrimitiveType.IPv6.name(), manualTarget));
         expanded.add(
             new ConditionService.ExecutionBatch(
                 addTargetToInput(batch.inputString(), target, ipMarkings),
@@ -1157,7 +1159,7 @@ public class InjectExecutionStep implements ActionStep {
    * the one the input already carries.
    */
   private String addTargetToInput(
-      String inputJson, JsonObject target, Collection<String> targetMarkings) {
+      String inputJson, JsonObject target, MarkingPaths targetMarkings) {
     JsonObject input =
         (inputJson == null || inputJson.isBlank())
             ? new JsonObject()

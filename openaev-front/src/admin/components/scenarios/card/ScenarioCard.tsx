@@ -11,7 +11,6 @@ import { useHelper } from '../../../../store';
 import { type Domain, type ScenarioCatalogStateOutput } from '../../../../utils/api-types';
 import { domainsOf } from '../../../../utils/domains/domainUtils';
 import useScenarioPermissions from '../../../../utils/permissions/useScenarioPermissions';
-import { useIsFeatureEnabled } from '../../../../utils/utils';
 import useScenarioLaunch from '../launch/useScenarioLaunch';
 import ScenarioPopover from '../scenario/ScenarioPopover';
 import ScenarioStatus from '../scenario/ScenarioStatus';
@@ -34,11 +33,10 @@ const ScenarioCard: FunctionComponent<Props> = ({ scenario, newerVersion, catalo
   const allDomains: Domain[] = useHelper((helper: DomainHelper) => helper.getDomains());
   const primaryDomain = domainsOf(scenario.scenario_domains, allDomains)[0];
   const lastRunAt = scenario.scenario_last_run_at;
-  const catalog = useIsFeatureEnabled('CATALOG');
   const { canLaunch, canManage } = useScenarioPermissions(scenario.scenario_id);
   const { launch, launchDrawer } = useScenarioLaunch();
   const installedVersion = scenario.scenario_version;
-  const canUpdate = catalog && canManage && !!installedVersion;
+  const canUpdate = canManage && !!installedVersion;
   const [target, setTarget] = useState<ScenarioUpdateTarget | null>(null);
 
   const lastUpdate = canUpdate ? catalogState?.scenario_catalog_state_last_update : undefined;
@@ -85,15 +83,14 @@ const ScenarioCard: FunctionComponent<Props> = ({ scenario, newerVersion, catalo
         banner={banner || undefined}
         info={[
           // Only a scenario installed from the catalogue has a version.
-          ...(catalog
-            ? [{
-                label: t('Version'),
-                value: scenario.scenario_version ? `v${scenario.scenario_version}` : '–',
-              }, {
-                label: t('Source'),
-                value: t(scenario.scenario_version ? 'Filigran' : 'Local'),
-              }]
-            : []),
+          {
+            label: t('Version'),
+            value: scenario.scenario_version ? `v${scenario.scenario_version}` : '–',
+          },
+          {
+            label: t('Source'),
+            value: t(scenario.scenario_version ? 'Filigran' : 'Local'),
+          },
           {
             label: t('Last run'),
             value: lastRunAt ? nsd(lastRunAt) : t('Never'),
@@ -107,7 +104,7 @@ const ScenarioCard: FunctionComponent<Props> = ({ scenario, newerVersion, catalo
             gap: theme.spacing(0.5),
           }}
           >
-            {catalog && canLaunch && (
+            {canLaunch && (
               <Button
                 size="sm"
                 onClick={() => launch({

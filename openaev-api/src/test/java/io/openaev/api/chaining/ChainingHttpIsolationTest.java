@@ -114,6 +114,10 @@ class ChainingHttpIsolationTest extends IntegrationTest {
       TENANT_WORKFLOW_URI + "/{workflowId}/configuration";
   private static final String WORKFLOW_INJECTOR_CONTRACT_URI =
       TENANT_WORKFLOW_URI + "/{workflowId}/injector_contracts/{injectorContractId}";
+  private static final String WORKFLOW_ACTION_DETAILS_URI =
+      WORKFLOW_INJECTOR_CONTRACT_URI + "/details";
+  private static final String WORKFLOW_ACTION_PAYLOAD_DOCUMENTS_URI =
+      WORKFLOW_INJECTOR_CONTRACT_URI + "/payload/documents";
   private static final String STEP_BY_ID_URI = TENANT_STEP_URI + "/{stepId}";
   private static final String CONDITION_BY_ID_URI = TENANT_CONDITION_URI + "/{conditionId}";
   private static final String WORKFLOW_ID_PARAM = "workflow_id";
@@ -338,6 +342,73 @@ class ChainingHttpIsolationTest extends IntegrationTest {
       perform(
           get(
               WORKFLOW_INJECTOR_CONTRACT_URI,
+              b(),
+              graphA.workflowId(),
+              ManualContract.MANUAL_DEFAULT),
+          404);
+    }
+
+    @Test
+    @DisplayName(
+        "given B's own workflow, when reading the details of an action its step uses, then they"
+            + " are returned")
+    void given_ownWorkflow_should_returnTheActionDetailsItsStepUses() throws Exception {
+      // Act
+      String response =
+          perform(
+              get(
+                  WORKFLOW_ACTION_DETAILS_URI,
+                  b(),
+                  graphB.workflowId(),
+                  ManualContract.MANUAL_DEFAULT),
+              200);
+
+      // Assert
+      assertEquals(
+          ManualContract.MANUAL_DEFAULT, JsonPath.read(response, "$.action.injector_contract_id"));
+      assertEquals(
+          ManualContract.MANUAL_DEFAULT, JsonPath.read(response, "$.action_details.action_id"));
+    }
+
+    @Test
+    @DisplayName(
+        "given A's workflow, when B reads the details of an action its step uses, then they are not"
+            + " found")
+    void given_otherTenantWorkflow_should_notReturnTheActionDetailsItsStepUses() throws Exception {
+      // Act, Assert
+      perform(
+          get(WORKFLOW_ACTION_DETAILS_URI, b(), graphA.workflowId(), ManualContract.MANUAL_DEFAULT),
+          404);
+    }
+
+    @Test
+    @DisplayName(
+        "given B's own workflow and an action without payload, when reading its payload documents,"
+            + " then none is returned")
+    void given_ownWorkflowAndActionWithoutPayload_should_returnNoDocument() throws Exception {
+      // Act
+      String response =
+          perform(
+              get(
+                  WORKFLOW_ACTION_PAYLOAD_DOCUMENTS_URI,
+                  b(),
+                  graphB.workflowId(),
+                  ManualContract.MANUAL_DEFAULT),
+              200);
+
+      // Assert
+      assertEquals("[]", response);
+    }
+
+    @Test
+    @DisplayName(
+        "given A's workflow, when B reads the payload documents of an action its step uses, then"
+            + " they are not found")
+    void given_otherTenantWorkflow_should_notReturnThePayloadDocuments() throws Exception {
+      // Act, Assert
+      perform(
+          get(
+              WORKFLOW_ACTION_PAYLOAD_DOCUMENTS_URI,
               b(),
               graphA.workflowId(),
               ManualContract.MANUAL_DEFAULT),
@@ -728,9 +799,9 @@ class ChainingHttpIsolationTest extends IntegrationTest {
               .toList();
 
       // Assert
-      // Nine workflow routes, five step routes and five condition routes: a new one must come
+      // Eleven workflow routes, five step routes and five condition routes: a new one must come
       // with its isolation cases here, and a route outside the prefix with its header route case.
-      assertThat(patterns).hasSize(19).allMatch(pattern -> pattern.startsWith(TENANT_PREFIX + "/"));
+      assertThat(patterns).hasSize(21).allMatch(pattern -> pattern.startsWith(TENANT_PREFIX + "/"));
     }
 
     @Test
