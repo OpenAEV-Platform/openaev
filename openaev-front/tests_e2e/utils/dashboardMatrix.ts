@@ -495,7 +495,8 @@ export const buildFixture = async (
         fieldName: 'base_created_at',
         direction: 'DESC',
       }],
-      columns: ['inject_title', 'inject_expectation_status', 'inject_expectation_score'],
+      // The list prints these two as raw ids: the group row has a group and no asset.
+      columns: ['inject_title', 'base_asset_side', 'base_asset_group_side', 'inject_expectation_status', 'inject_expectation_score'],
       limit: 100,
     },
   });

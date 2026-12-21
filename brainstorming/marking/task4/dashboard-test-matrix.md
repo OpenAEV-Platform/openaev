@@ -66,7 +66,7 @@ copies only (see below). All injects use the same CVE payload (§3.2). The 10 in
 | `S1` | `I-RED` | `Dash S1 red manual` | `dash-red-manual` | 1 | `CVE-2026-1010` |
 | `S1` | `I-GREEN` | `Dash S1 green manual` | `dash-green-manual` | 1 | `CVE-2026-1011` |
 | `S1` | `I-NONE` | `Dash S1 none manual` | `dash-none-manual` | 1 | `CVE-2026-1012` |
-| `S1` | `I-GROUP` | `Dash S1 group manual` | the asset group `dash-group-manual` (its three assets run it) | 4: one per asset, plus one for the group | `CVE-2026-1010` on red only; green and none report no CVE |
+| `S1` | `I-GROUP` | `Dash S1 group manual` | the asset group `dash-group-manual` (its three assets run it) | 4 on the dashboard: one per asset, plus one for the group (7 in the database, see [M19 and M20 in detail](#m19-and-m20-in-detail)) | `CVE-2026-1010` on red only; green and none report no CVE |
 | `S2` | `I-ALL` | `Dash S2 all manual` | `dash-red-manual`, `dash-green-manual`, `dash-none-manual` | 3 (one per asset) | `CVE-2026-1020` on red, `CVE-2026-1021` on green, `CVE-2026-1022` on none |
 | `S2` | `I-RED` | `Dash S2 red manual` | `dash-red-manual` | 1 | `CVE-2026-1020` |
 | `S2` | `I-GREEN` | `Dash S2 green manual` | `dash-green-manual` | 1 | `CVE-2026-1021` |
@@ -146,9 +146,9 @@ asset they cannot see: it must count 0 for a reader without `TLP:RED` (M6).
 
 And one List for the asset group (step 16), **"asset group expectations"**: the expectations narrowed like
 the expectation widgets, with a third filter `base_asset_group_side` = the id of `dash-group-manual`, and the
-columns inject title, status and score. It holds the rows of `I-GROUP`: one per asset and one for the group
-itself (M19, M20). The list shows no asset name: tell the rows apart by their status and score, or by
-`base_asset_side` in the DevTools response (empty on the group row).
+columns inject title, asset, asset group, status and score. It holds the rows of `I-GROUP`: one per asset
+and one for the group itself (M19, M20). The asset and group columns show raw ids, not names; the group
+row has an empty asset.
 
 ## 2) Matrix
 
@@ -190,8 +190,39 @@ What the fixture holds (admin view): 3 scenarios, 3 simulations, 10 injects (5 i
 | M16 | Vulnerable endpoint number | 7 | 5 | Same |  |
 | M17 | `SIM1` Statistics tab, with the matrix dashboard selected | as on the custom dashboard | as on the custom dashboard | One rule for every dashboard (§4.5): the tab does not widen it |  |
 | M18 | Re-marking: admin marks `none` `TLP:RED`, readers refresh | unchanged | assets 1, expectations 7, findings 3, vulnerable endpoints 3: `none` and its data gone | The scope is resolved on every call, no cache |  |
-| M19 | "asset group expectations" list: per-asset rows (DevTools, `base_asset_side`) | 4 rows: red `FAILED` 0, green `SUCCESS` 100, none `SUCCESS` 100, group `FAILED` 0 | 3 rows: green `SUCCESS` 100, none `SUCCESS` 100, group; no red row | A row is hidden with its asset, also under a group |  |
-| M20 | Same list: the **group** row's status and score | `FAILED`, 0 | expected: computed from the visible assets, `SUCCESS` 100; today the stored `FAILED` 0 | The group verdict follows what the reader sees (step 16) | ❌ [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687): today `FAILED` 0 for `green` (measured 2026-12-21) |
+| M19 | "asset group expectations" list, read on the dashboard (no click: a row opens the inject page, the same for every row): count the rows, read the asset column; see [M19 and M20 in detail](#m19-and-m20-in-detail) | 4 rows: red `FAILED` 0, green `SUCCESS` 100, none `SUCCESS` 100, group `FAILED` 0 | 3 rows: green `SUCCESS` 100, none `SUCCESS` 100, group; no red row | A row is hidden with its asset, also under a group | ✅ ok |
+| M20 | Same list: the **group** row's status and score | `FAILED`, 0 | expected: depends on the option of step 16, no group row (option 1) or `SUCCESS` 100 recomputed from the visible assets, as on the inject page (option 4); today the stored `FAILED` 0 | The group verdict follows what the reader sees (step 16) | ❌ [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687): today `FAILED` 0 for `green`, while the inject page shows this reader the group "Not vulnerable", 100 (both seen on screen 2026-12-21) |
+
+#### M19 and M20 in detail
+
+The four rows are one inject (`Dash S1 group manual`) aimed at one group (`dash-group-manual`), which
+holds the three assets. That gives one row per asset plus one row for the group as a whole. The list
+shows the asset and group columns as raw ids: match them with the ids printed by the seed (fixture
+summary); the group row is the one with an empty asset.
+
+| asset column | Which row | status / score | `red` sees it | `green` sees it |
+|---|---|---|---|---|
+| id of `dash-red-manual` | red asset (reported a CVE) | 🔴 `FAILED` 0 | yes | no (hidden by marking) |
+| id of `dash-green-manual` | green asset | 🟢 `SUCCESS` 100 | yes | yes |
+| id of `dash-none-manual` | none asset | 🟢 `SUCCESS` 100 | yes | yes |
+| *(empty)* | the group | 🔴 `FAILED` 0 | yes | yes |
+
+- **M19**: `red` sees 4 rows, `green` sees 3, without the red asset's row.
+- **M20**: for `green`, the group row is still `FAILED` 0, although both assets it sees succeeded (step
+  16, [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687)). The inject page already shows
+  this reader the group `SUCCESS` 100, recomputed from the visible assets (#10382). What the dashboard
+  should show depends on the option step 16 takes: no group row (option 1), or `SUCCESS` 100 like the
+  inject page (option 4).
+
+Why four rows: a group-targeted inject creates its expectations on three levels, agent → asset → group
+(`AbstractTechnicalBehavior`). The database holds 7 rows for this inject: 3 agent rows (the leaves,
+where the result is recorded), 3 asset rows (from their agents) and 1 group row (from all its assets,
+`FAILED` as soon as one fails). The dashboard indexes only the rows without an agent
+(`InjectExpectationRepository.findForIndexing`, `agent_id IS NULL`), hence 4. The group verdict is
+computed once over every asset and stored: hiding the red row does not take the red failure out of it.
+
+A click on a row opens the inject page (`?expectation_id=` only scrolls to the expectation type), the
+same page for the four rows: do not click to check M19 or M20.
 
 ⚠️ M8: the `red` inject has only a hidden target. The REST list shows such an inject (status `NOT_VISIBLE`,
 ADR-024), so the dashboard does too. To confirm with Soumaya if the product wants it hidden instead.
@@ -201,6 +232,10 @@ ADR-024), so the dashboard does too. To confirm with Soumaya if the product want
 - Execution status of the `red` injects for `green` (step 17, #10688), **seen 2026-12-21**: the inject list shows
   `EXECUTED` for `Dash S1 red manual`, while the inject page shows `NOT_VISIBLE` to the same reader.
 - Expectation score of an asset group row (step 16, [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687)): M20, the group row keeps the stored verdict.
+- Asset labels in breakdowns (step 14, [#10685](https://github.com/OpenAEV-Platform/openaev/issues/10685)): R3, a reader without `ACCESS_ASSETS` sees
+  "deleted" instead of the asset name.
+- Ids carried by an asset (step 13, [#10684](https://github.com/OpenAEV-Platform/openaev/issues/10684)): G9, a granted reader gets
+  the ids of simulations, scenarios and findings it cannot open.
 - "vulnerable-endpoint by asset" draws no bar for any reader, admin included (measured 2026-12-21): the
   breakdown on `vulnerable_endpoint_id` returns no bucket. No row relies on it (M15, M16 use the list and the
   number); to investigate before a Playwright test uses it.
@@ -211,7 +246,7 @@ ADR-024), so the dashboard does too. To confirm with Soumaya if the product want
 |---|---|---|---|---|
 | R1 | Asset list / number | as M1, M2 (`green`, `none`) | ❌ empty / 0 |  |
 | R2 | Scenario / simulation / inject list | as M3, M7, M8 | as M3, M7, M8 |  |
-| R3 | Scenario breakdown by asset | as M5 | `green`: 3, `none`: 2, labelled "deleted" (step 14, known gap) |  |
+| R3 | Scenario breakdown by asset | as M5 | `green`: 3, `none`: 2, labelled with the asset names; today "deleted" (step 14, known gap) | ❌ [#10685](https://github.com/OpenAEV-Platform/openaev/issues/10685): bars labelled "deleted" for `green-no-assets` (measured 2026-12-21) |
 | R4 | Expectation list / number | as M11 (12) | as M11 (12) |  |
 | R5 | Finding list / number | ❌ empty / 0 | as M13, M14 (5) |  |
 | R6 | Vulnerable endpoint list / number | ❌ empty / 0 (needs `ACCESS_FINDINGS`) | ❌ empty / 0 (needs `ACCESS_ASSETS`) |  |
@@ -228,6 +263,7 @@ ADR-024), so the dashboard does too. To confirm with Soumaya if the product want
 | G6 | Vulnerable endpoint list | `green`, `none` (of `SIM1`) | `red`, `green`, `none` (of `SIM1`) | Same |  |
 | G7 | Asset list | `green`, `none` | `red`, `green`, `none` | Assets are not grant-managed |  |
 | G8 | Admin revokes the `SIM1` grant, `S1` still granted; reader refreshes | `S1`, `S2` listed; `SIM1` and its injects, expectations, findings, vulnerable endpoints gone | same | The scenario grant never opens the simulation (7a) |  |
+| G9 | Asset list: ids carried by each asset (DevTools, `entities` call of "asset list": `base_simulation_side`, `base_scenario_side`, `base_findings_side`) | `SIM1` only; `S1`, `S2`; only the findings of G5 | same, with `red` | An asset does not reveal the simulations, scenarios and findings the reader cannot open (step 13) | ❌ [#10684](https://github.com/OpenAEV-Platform/openaev/issues/10684): today `green` carries `SIM1`, `SIM2`, `SIM3`, `S3` and 3 finding ids; `none` carries `SIM2` (measured 2026-12-21) |
 
 ### 2.4 Chained run (`red` vs `green`, full read)
 

@@ -1,4 +1,4 @@
-# Task 4 — Markings, grants and capabilities in dashboards: Implementation Plan (POC)
+# Task 4 — Markings, grants and capabilities in dashboards: Implementation Plan
 
 **Design doc**: [`tech-design-dashboard.md`](./tech-design-dashboard.md):
 - Part 1: how RBAC works today (Option B: The editor follows the parent);
@@ -9,7 +9,8 @@
 **Depends on**: Task 2 (`MarkingClearanceCacheManager`), Task 3 / Task 4 (asset markings,
 `is_marking_set_allowed`), the tenant filter of the engine (`tenantFilter(TxCtx)`, #8162).
 
-**Status** (2026-12-14). Branch `task4-poc-dashboard`, rebased on `main` (one squashed change).
+**Status** (2026-12-21). Merged in `main` with PR #8430 (issue #10693), behind the `MARKING` flag: the
+steps marked ✅ below are production code. The 🔴 and 🟡 steps are the follow-ups, one GitHub issue each.
 
 **Done**
 - Every dashboard read is filtered by capability, grant and marking, behind `MARKING` (steps 1–7f).
@@ -41,9 +42,10 @@
 
 ---
 
-## 1) Scope of the POC
+## 1) Scope
 
-Prove the approach end to end on **one engine**, then port it.
+The approach was first proven end to end on **one engine**, then ported to the three; it is now
+merged (#8430).
 
 **In scope**
 
@@ -119,7 +121,7 @@ each indexed type
   - **grant**: when the capability is missing and the type is grant-managed, the user's grants of
     the matching `Grant.GRANT_RESOURCE_TYPE` (`RawUserAuth.getUser_grants()` already carries it);
   - **marking**: the hidden asset ids, under the same clearance as the SQL rewrite.
-- **No cache** in the POC: the scope is resolved on every call. Caching is a step 22 decision,
+- **No cache**: the scope is resolved on every call, in production too. Caching is a step 22 decision,
   driven by the measurements.
 
 #### ✅ Step 4 — Filters in `buildQuery`
@@ -552,8 +554,12 @@ An expectation is hidden only through its asset (`base_asset_side`):
 - the **asset group row** has no asset, so it is never hidden. It carries the stored score, computed
   over every asset (#10588). A `TLP:GREEN` reader gets a group score that includes the RED asset's result.
 
-Same problem as in the UI (#10382), which recomputes the group verdict from visible children in
-Java. An Elasticsearch aggregation cannot do that.
+Same problem as in the REST API, which #10382 solved by recomputing the group verdict for each reader:
+`BaseInjectExpectation.visibleScore` is a `@Formula` (`AssetGroupScoreFormula`, SQL run at each read)
+that rolls up the group's asset rows left by the marking filter, in the group's validation mode ("all
+assets" / "at least one"); untested assets do not count, and with no visible tested asset the group
+stays pending. A `TLP:GREEN` reader of the inject page gets the group `SUCCESS` when the only failure
+is RED's. A plain Elasticsearch aggregation cannot do that; a script can (option 4).
 
 **Options** (to decide):
 1. Hide the group row when any of its assets is hidden for the reader. Index the group's member asset
@@ -563,15 +569,72 @@ Java. An Elasticsearch aggregation cannot do that.
 2. Score widgets aggregate the per-asset rows instead of the group rows when the tenant has hidden
    assets. Correctly filtered already, but the "all assets / at least one asset" validation modes do
    not map onto a plain aggregation.
-3. Known gap for the POC, linked to #10382, so the dashboard and the UI close it the same way.
+3. Accept it as a known gap, linked to #10382, until the dashboard and the UI close it the same way.
+   The leak stays in production meanwhile.
+4. **Recompute per reader in the search engine, as REST does.** Index on the group row its asset rows
+   (asset id, score, untested) with the validation mode and expected score; at query time a Painless
+   runtime field (`runtime_mappings` on es8 and es9, derived fields on OpenSearch) recomputes score and
+   status from the reader's hidden asset ids, which the read filter already passes to
+   `VISIBLE_REFERENCES_SCRIPT`. Every filter, aggregation, sort and returned value on
+   `inject_expectation_score` and `inject_expectation_status` goes through that field. Same verdict as
+   the inject page. Costs:
+   - mapping change and re-feed; the indexing query already joins the child rows (security platforms);
+   - a second copy of the `AssetGroupScoreFormula` rule, in Painless: two places to change for the same
+     reason, held together by one shared table of cases run against both;
+   - wiring the runtime field into the query builder of three engines, the largest unknown (to check:
+     OpenSearch derived fields in aggregations and sorts);
+   - a script per document on every expectation query, and no index on score or status filters.
 
-**Recommended**: option 1. Elasticsearch cannot recompute the group verdict of #10382, so by the
-principle above the group row is absent for a reader with a hidden member, rather than wrong; the
-per-asset rows stay. Option 2 would give a third rule; option 3 leaves the leak.
+   Effort: L, about two to three weeks for one developer, against about one week for option 1.
 
-**DoD**: a `TLP:GREEN` reader never gets a score that counts a RED asset; a check added to §3.
+   **Index maintenance.** Group expectations are a snapshot taken when the inject runs
+   (`AbstractTechnicalBehavior`): adding an asset to the group or removing it does not change past
+   runs (`AssetGroupService.updateAssetsOnAssetGroup` does not touch expectations), and the next run
+   writes and indexes new rows. A marking change on an asset needs no reindex either: hidden asset ids
+   are resolved per reader at query time, and the stored child scores do not depend on markings. Two
+   points to cover:
+   - **Asset deleted**: `fk_asset ... ON DELETE CASCADE` removes its rows in the database, so the REST
+     verdict stops counting it, but nothing reindexes the group document, which keeps the deleted
+     asset's score, hidden from nobody. `SIDE_CLEANUP_SCRIPT` (three engines) must also remove that
+     asset's entry from the group document.
+   - **Late child result** (a detection arriving after the run): the group document must be reindexed
+     with the new child score. Expected today, since the stored group score is recomputed and saved
+     then; to confirm with a test.
 
-> ❓ **QUESTION** ❓ to PO: which way to go? Option 1 ok?
+   Option 1 has the same maintenance profile: it also indexes the member ids and resolves hidden assets
+   at query time, and needs the same cleanup on asset deletion.
+
+**Option 1 against option 4**, for a `TLP:GREEN` reader of a group where only RED failed:
+
+| | Option 1: hide the group row | Option 4: recompute per reader |
+|---|---|---|
+| Group row on the dashboard | absent; the per-asset rows stay | `SUCCESS` 100 |
+| Same as the inject page (#10382) | no: the inject page shows the group `SUCCESS` 100 | yes |
+| Score widgets (average, count by status) | correct, without the group row | correct, with the group row |
+| Reader who sees every member | unchanged, true verdict | unchanged, true verdict |
+| Index | member asset ids on the group row | child scores, validation mode and expected score on the group row |
+| Query | one more filter clause, indexed | Painless runtime field on every expectation query; no index on score or status filters |
+| Engines | filter clause, like the existing ones | `runtime_mappings` (es8, es9) and derived fields (OpenSearch): to check in aggregations and sorts |
+| Duplicated rule | none | `AssetGroupScoreFormula` in SQL and in Painless, kept together by a shared table of cases |
+| Reindex on membership or marking change | no | no |
+| Asset deletion | cleanup of the member id | cleanup of the child entry |
+| Effort | about one week | about two to three weeks |
+| Risk | low | medium: three engines, script performance on large tenants |
+
+**Recommended**: option 1 first, as it closes the leak in production fastest: the dashboard code is
+merged (#8430), and a `TLP:GREEN` reader gets the RED-driven group verdict today. By the principle
+above, the group row is absent for a reader with a hidden member, rather than wrong; the per-asset rows
+stay. Option 4 then aligns the dashboard with the inject page, at two to three times the cost and with
+a duplicated rule: to schedule if the PO wants both screens to agree. Option 1 does not block it: option 4
+replaces its member ids with the child entries, and the cleanup on asset deletion carries over. Option 2
+would give a third rule; option 3 leaves the leak.
+
+**DoD**: a `TLP:GREEN` reader never gets a score that counts a RED asset; a check added to §3. What
+the test matrix expects for that reader (M20) depends on the option: no group row (option 1), or the
+group `SUCCESS` 100 as on the inject page (option 4).
+
+> ❓ **QUESTION** ❓ to PO: which way to go? Option 1 hides the group row where the inject page shows a
+> recomputed verdict: is that difference ok, or is option 4 worth its cost?
 
 #### 🔴 Step 17 — Execution status per reader
 
@@ -584,12 +647,9 @@ leaks it. In dashboards, a filter or breakdown on `inject_status` ("count of PAR
 the status in a returned inject, show the stored status: a `TLP:GREEN` reader learns the outcome on
 RED targets.
 
-**Options** (to decide):
-1. For a reader with hidden assets in the tenant: refuse `inject_status` as a filter or group-by, and
-   strip it from returned injects (or replace it with the visible status, computed like the REST API).
-2. Compute in the resolver the injects whose visible status differs from the stored one for this
-   reader, and exclude or relabel them. Per-reader cost to measure (step 22).
-3. Known gap for the POC, recorded in ADR-024 and the dashboard ADR.
+**2 points to discuss**:
+1. For a reader with hidden assets in the tenant: refuse `inject_status` as a filter or group-by => could we remove "inject status" from the filter => performance issue
+2. inject status should be replaced with the visible status, computed like the REST API.
 
 **Recommended**: option 1, by the principle above. A returned inject carries the visible status,
 computed as the REST API does (`InjectVisibleStatusService`); a filter or a breakdown on
@@ -615,7 +675,7 @@ their children. Frozen levels: a re-marking does not change a past run, unlike a
 
 **DoD**: a `TLP:GREEN` reader sees nothing of a step that exists only through RED data; a check added to §3.
 
-#### 🔴 Step 19 — Follow the new findings model (#7848)
+#### 🟡 Step 19 — Follow the new findings model (#7848)
 
 **Issue:** [#10682](https://github.com/OpenAEV-Platform/openaev/issues/10682), with step 7c
 
