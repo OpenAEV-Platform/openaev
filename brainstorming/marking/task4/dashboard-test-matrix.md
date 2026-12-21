@@ -25,6 +25,9 @@ their callbacks produce findings.
 | `A-GREEN` | `dash-green-manual` | `TLP:GREEN` |
 | `A-NONE` | `dash-none-manual` | none |
 
+Plus one **asset group** `G-ALL` = `dash-group-manual`, holding the three assets, targeted by one inject
+(`I-GROUP`, below) so the dashboard holds an asset group expectation row (step 16, #10687).
+
 Names end with the seed's suffix: `manual` for the seed, the test's own suffix in a Playwright run.
 
 ### Readers
@@ -55,7 +58,7 @@ so `Dash S1 manual` is both the scenario `S1` and its simulation `SIM1`.
 
 Each inject is titled `Dash <scenario> <inject> manual`: `Dash S1 all manual` is the inject `I-ALL` of
 `S1`. The scenario holds the template, its simulation a copy with the same title; the dashboard counts the
-copies only (see below). All injects use the same CVE payload (§3.2). The 9 injects of the runs:
+copies only (see below). All injects use the same CVE payload (§3.2). The 10 injects of the runs:
 
 | Scenario | Inject (`I-…`) | Title in the product | Targets | Expectation rows | CVE reported |
 |---|---|---|---|---|---|
@@ -63,6 +66,7 @@ copies only (see below). All injects use the same CVE payload (§3.2). The 9 inj
 | `S1` | `I-RED` | `Dash S1 red manual` | `dash-red-manual` | 1 | `CVE-2026-1010` |
 | `S1` | `I-GREEN` | `Dash S1 green manual` | `dash-green-manual` | 1 | `CVE-2026-1011` |
 | `S1` | `I-NONE` | `Dash S1 none manual` | `dash-none-manual` | 1 | `CVE-2026-1012` |
+| `S1` | `I-GROUP` | `Dash S1 group manual` | the asset group `dash-group-manual` (its three assets run it) | 4: one per asset, plus one for the group | `CVE-2026-1010` on red only; green and none report no CVE |
 | `S2` | `I-ALL` | `Dash S2 all manual` | `dash-red-manual`, `dash-green-manual`, `dash-none-manual` | 3 (one per asset) | `CVE-2026-1020` on red, `CVE-2026-1021` on green, `CVE-2026-1022` on none |
 | `S2` | `I-RED` | `Dash S2 red manual` | `dash-red-manual` | 1 | `CVE-2026-1020` |
 | `S2` | `I-GREEN` | `Dash S2 green manual` | `dash-green-manual` | 1 | `CVE-2026-1021` |
@@ -73,33 +77,78 @@ So the scenario targets are the union of its injects' targets: `S1` and `S2` tar
 `S3` only `dash-green-manual`. In a run, `I-ALL` and the single-asset inject report the same CVE on the
 same asset: one finding, one vulnerable endpoint per asset and simulation.
 
+`I-GROUP` targets the group, not the assets: it is indexed with `base_asset_groups_side` = the group and
+no `base_assets_side`, so it adds no bar to the "by asset" breakdowns. Its expectations:
+
+| Row | Admin and `red` | Why |
+|---|---|---|
+| `dash-red-manual` | `FAILED`, 0 | red reports `CVE-2026-1010`: vulnerable |
+| `dash-green-manual` | `SUCCESS`, 100 | no CVE: "Not vulnerable" |
+| `dash-none-manual` | `SUCCESS`, 100 | no CVE: "Not vulnerable" |
+| the group (`base_asset_side` empty) | `FAILED`, 0 | stored verdict over **every** asset of the group, red included |
+
+A `green` reader sees the green and none rows (two successes) under a failed group: the group's result
+comes from the red asset they cannot see. That is the leak of step 16 (M20). Red is the only asset that
+fails on purpose: if it succeeded and the others failed, the group would fail with or without red and the
+row could not show the leak.
+
 Each agent reports one CVE **per run and asset** (`cveOf` in `utils/dashboardMatrix.ts`, e.g. `S1` /
 `A-RED` → `CVE-2026-1010`). A finding exists per type, value and location (#7848): with one CVE per asset
 for every run, `CVE-RED` would be one finding with occurrences in `SIM1`, `SIM2` and `SIM3`, and the
 grant rows would depend on the open question of step 19. With one CVE per run, each finding belongs to
-one simulation. Admin totals once indexed: 9 injects, 13 expectations, 7 findings, 7 vulnerable
+one simulation. Admin totals once indexed: 10 injects, 17 expectations, 7 findings, 7 vulnerable
 endpoints.
 
 ### Dashboard "Matrix &lt;suffix&gt;"
 
-One custom dashboard, filtered on the test's own ids, so data from other suites never counts. For each
-entity: a **list** widget (which documents), a **number** widget (how many), and, when the entity
-references assets, a **breakdown** (structural histogram) by its asset field.
+**How it is built.** The seed creates one custom dashboard as admin, through the API
+(`buildFixture` in `tests_e2e/utils/dashboardMatrix.ts`), the same widgets a user could build in the UI.
+Readers only open it: **every reader sees the same widgets with the same configuration, and the server
+applies the reader's scope (clearance, capabilities, grants) when it computes each widget**. So the
+difference between two readers on one widget is exactly what the reader scope hides.
 
-| Entity (index) | List / number filter | Breakdown field |
-|---|---|---|
-| Asset (`asset`) | `base_id` in the three asset ids | — |
-| Scenario (`scenario`) | `base_id` in `S1`, `S2`, `S3` | `base_assets_side` |
-| Simulation (`simulation`) | `base_id` in `SIM1`, `SIM2`, `SIM3` | `base_assets_side` |
-| Inject (`inject`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_assets_side` |
-| Inject expectation (`expectation-inject`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_asset_side` |
-| Finding (`finding`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_endpoint_side` |
-| Vulnerable endpoint (`vulnerable-endpoint`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `vulnerable_endpoint_id` |
+Every widget:
 
-The run documents are scoped by simulation, not scenario: the scenarios' own template injects stay out,
-so every count is about the runs.
+- reads one index, picked by a filter `base_entity` = the entity;
+- is narrowed to **the fixture's own documents** (second filter, table below), so data left by other
+  tests or by your own work never counts;
+- covers all time (`time_range` `ALL_TIME` on `base_created_at`): nothing drops out because of its date;
+- names its series `''`, as the UI does (a bar chart with an unnamed series draws an empty box).
 
-Plus one **filter-on-hidden-asset** number widget: scenarios whose `base_assets_side` eq `A-RED` (7b).
+For each entity there are up to three widgets, laid out three per row in this order:
+
+| Widget (title) | UI type | What it measures | Call it makes (DevTools) |
+|---|---|---|---|
+| `<entity> list` | List | **which** documents the reader gets, by name (no asset column: a list cannot render asset ids) | `POST …/dashboards/entities/<widget id>` |
+| `<entity> number` | Number | **how many** documents the reader gets | `POST …/dashboards/count/<widget id>` |
+| `<entity> by asset` | Vertical bar chart, mode *structural* (one bar per value of a field) | **how many documents per asset**, one bar per asset the documents reference; a hidden asset must have no bar | `POST …/dashboards/series/<widget id>` |
+
+The second filter and the asset field of the breakdown, per entity:
+
+| Entity (index) | Narrowed to | Breakdown field (`<entity> by asset`) | List columns | Matrix rows |
+|---|---|---|---|---|
+| Asset (`asset`) | `base_id` in the three asset ids | — (an asset is its own bar) | name | M1, M2, R1 |
+| Scenario (`scenario`) | `base_id` in `S1`, `S2`, `S3` | `base_assets_side` (the scenario's targets) | name | M3–M5, G1 |
+| Simulation (`simulation`) | `base_id` in `SIM1`, `SIM2`, `SIM3` | `base_assets_side` | name | M7, G2 |
+| Inject (`inject`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_assets_side` (the inject's targets) | title, status | M8–M10, G3 |
+| Inject expectation (`expectation-inject`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_asset_side` (the one asset of the row; a group row has none, so no bar) | inject title, type, status, score | M11, M12, G4, R4 |
+| Finding (`finding`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_endpoint_side` (the asset it was found on) | CVE, type | M13, M14, R5 |
+| Vulnerable endpoint (`vulnerable-endpoint`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `vulnerable_endpoint_id` (the asset itself) | hostname, findings summary | M15, M16, R6 |
+
+The run documents (injects, expectations, findings, vulnerable endpoints) are narrowed by simulation, not
+by scenario: a scenario also holds its own template injects, which are not run, and they stay out. Every
+count is about what the runs produced.
+
+Plus one widget for the hidden-asset filter (7b), **"scenarios targeting the red asset"**: a Number on the
+scenarios, narrowed like the scenario widgets, with a third filter `base_assets_side` = the id of
+`dash-red-manual`. It measures whether a reader can learn, by filtering, which documents point at an
+asset they cannot see: it must count 0 for a reader without `TLP:RED` (M6).
+
+And one List for the asset group (step 16), **"asset group expectations"**: the expectations narrowed like
+the expectation widgets, with a third filter `base_asset_group_side` = the id of `dash-group-manual`, and the
+columns inject title, status and score. It holds the rows of `I-GROUP`: one per asset and one for the group
+itself (M19, M20). The list shows no asset name: tell the rows apart by their status and score, or by
+`base_asset_side` in the DevTools response (empty on the group row).
 
 ## 2) Matrix
 
@@ -116,8 +165,8 @@ none = `1012`; `S2` = `102x`; `S3` green = `1031`). A breakdown is written `asse
 list has no renderer for asset ids); the targets a reader gets are checked on the breakdowns (names on the
 bars) and, for M4 and M9, in the widget's API response (asset ids, compare with §1's ids printed by the seed).
 
-What the fixture holds (admin view): 3 scenarios, 3 simulations, 9 injects (4 in `SIM1`, 4 in `SIM2`, 1 in
-`SIM3`), 13 expectations, 7 findings, 7 vulnerable endpoints, 3 assets.
+What the fixture holds (admin view): 3 scenarios, 3 simulations, 10 injects (5 in `SIM1`, 4 in `SIM2`, 1 in
+`SIM3`), 17 expectations, 7 findings, 7 vulnerable endpoints, 3 assets, 1 asset group.
 
 ### 2.1 Marking (`red` vs `green`, full read)
 
@@ -125,30 +174,36 @@ What the fixture holds (admin view): 3 scenarios, 3 simulations, 9 injects (4 in
 |---|---|---|---|---|---|
 | M1 | Asset list | `red`, `green`, `none` | `green`, `none` | An asset is hidden above the clearance; unmarked is visible to all | ✅ ok |
 | M2 | Asset number | 3 | 2 | Same | ✅ ok |
-| M3 | Scenario list | `S1`, `S2`, `S3` | `S1`, `S2`, `S3` | A scenario is not hidden by its targets | ✅ ok |
+| M3 | Scenario list / number | `S1`, `S2`, `S3`; 3 | `S1`, `S2`, `S3`; 3 | A scenario is not hidden by its targets | ✅ ok |
 | M4 | Scenario targets in the returned documents (`base_assets_side`): DevTools, response of `POST …/dashboards/entities/<scenario list widget>` | `Dash S1 manual`: `red`, `green`, `none` ids<br>`Dash S2 manual`: `red`, `green`, `none` ids<br>`Dash S3 manual`: `green` id | `Dash S1 manual`: `green`, `none` ids (2, no `red`)<br>`Dash S2 manual`: `green`, `none` ids (2, no `red`)<br>`Dash S3 manual`: `green` id | Hidden ids stripped (step 5) | ✅ ok |
 | M5 | Scenario breakdown by asset | `red`: 2, `green`: 3, `none`: 2 | `green`: 3, `none`: 2; no `red` bar | Bucket `exclude` (step 5) | ✅ ok |
-| M6 | Scenarios targeting `red` (filter widget) | 2 (`S1`, `S2`) | 0 | Filter sees visible targets only (7b) |  |
-| M7 | Simulation list / breakdown by asset | `SIM1`, `SIM2`, `SIM3`; `red`: 2, `green`: 3, `none`: 2 | `SIM1`, `SIM2`, `SIM3`; `green`: 3, `none`: 2 | As M3–M5 | ✅ ok (list and targets as `green`; breakdown not checked yet) |
-| M8 | Inject list / number | 9: `all`, `red`, `green`, `none` of `S1` and `S2`, `green` of `S3` | 9, same injects | An inject is not hidden by its targets (as the REST list) ⚠️ |  |
-| M9 | Inject targets in the returned documents: DevTools, response of `POST …/dashboards/entities/<inject list widget>` | `all`: 3 assets; `red`: `red` | `all`: `green`, `none`; `red`: none | Stripped; the `red` inject listed with no target (as `S3` in 7b) |  |
-| M10 | Inject breakdown by asset | `red`: 4, `green`: 5, `none`: 4 | `green`: 5, `none`: 4 | Bucket `exclude` |  |
-| M11 | Expectation list / number | 13 | 9: none on `red` | A row is hidden with its asset (`base_asset_side`) |  |
-| M12 | Expectation breakdown by asset | `red`: 4, `green`: 5, `none`: 4 | `green`: 5, `none`: 4 | Same |  |
-| M13 | Finding list | `1010`, `1011`, `1012`, `1020`, `1021`, `1022`, `1031` | `1011`, `1012`, `1021`, `1022`, `1031` | A finding is hidden with its endpoint |  |
-| M14 | Finding number / breakdown by asset | 7; `red`: 2, `green`: 3, `none`: 2 | 5; `green`: 3, `none`: 2 | Same |  |
+| M6 | Scenarios targeting `red` (filter widget) | 2 (`S1`, `S2`) | 0 | Filter sees visible targets only (7b) | ✅ ok |
+| M7 | Simulation list / number / breakdown by asset | `SIM1`, `SIM2`, `SIM3`; 3; `red`: 2, `green`: 3, `none`: 2 | `SIM1`, `SIM2`, `SIM3`; 3; `green`: 3, `none`: 2 | As M3–M5 | ✅ ok |
+| M8 | Inject list / number | 10: `all`, `red`, `green`, `none` of `S1` and `S2`, `group` of `S1`, `green` of `S3` | 10, same injects | An inject is not hidden by its targets (as the REST list) ⚠️ | ❌ [#10688](https://github.com/OpenAEV-Platform/openaev/issues/10688): 9 for both (before `I-GROUP`), but the status column shows the stored status (`EXECUTED` on `Dash S1 red manual` for `green`, `NOT_VISIBLE` on the inject page) |
+| M9 | Inject targets in the returned documents: DevTools, response of `POST …/dashboards/entities/<inject list widget>` | `all`: 3 assets; `red`: `red`; `group`: no asset, `base_asset_groups_side` = the group | `all`: `green`, `none`; `red`: none; `group`: same as `red` reader | Stripped; the `red` inject listed with no target (as `S3` in 7b) |  |
+| M10 | Inject breakdown by asset | `red`: 4, `green`: 5, `none`: 4 | `green`: 5, `none`: 4 | Bucket `exclude`; `I-GROUP` has no asset target, so no bar | ✅ ok |
+| M11 | Expectation list / number | 17 | 12: none on `red` (the group row stays) | A row is hidden with its asset (`base_asset_side`) | ✅ ok |
+| M12 | Expectation breakdown by asset | `red`: 5, `green`: 6, `none`: 5 | `green`: 6, `none`: 5 | Same; the group row has no asset, so no bar | ✅ ok |
+| M13 | Finding list | `1010`, `1011`, `1012`, `1020`, `1021`, `1022`, `1031` | `1011`, `1012`, `1021`, `1022`, `1031` | A finding is hidden with its endpoint | ✅ ok |
+| M14 | Finding number / breakdown by asset | 7; `red`: 2, `green`: 3, `none`: 2 | 5; `green`: 3, `none`: 2 | Same | ✅ ok |
 | M15 | Vulnerable endpoint list (hostname) | `red` ×2, `green` ×3, `none` ×2 | `green` ×3, `none` ×2 | Hidden with `vulnerable_endpoint_id`; one row per endpoint and run |  |
 | M16 | Vulnerable endpoint number | 7 | 5 | Same |  |
 | M17 | `SIM1` Statistics tab, with the matrix dashboard selected | as on the custom dashboard | as on the custom dashboard | One rule for every dashboard (§4.5): the tab does not widen it |  |
-| M18 | Re-marking: admin marks `none` `TLP:RED`, readers refresh | unchanged | assets 1, expectations 5, findings 3, vulnerable endpoints 3: `none` and its data gone | The scope is resolved on every call, no cache |  |
+| M18 | Re-marking: admin marks `none` `TLP:RED`, readers refresh | unchanged | assets 1, expectations 7, findings 3, vulnerable endpoints 3: `none` and its data gone | The scope is resolved on every call, no cache |  |
+| M19 | "asset group expectations" list: per-asset rows (DevTools, `base_asset_side`) | 4 rows: red `FAILED` 0, green `SUCCESS` 100, none `SUCCESS` 100, group `FAILED` 0 | 3 rows: green `SUCCESS` 100, none `SUCCESS` 100, group; no red row | A row is hidden with its asset, also under a group |  |
+| M20 | Same list: the **group** row's status and score | `FAILED`, 0 | expected: computed from the visible assets, `SUCCESS` 100; today the stored `FAILED` 0 | The group verdict follows what the reader sees (step 16) | ❌ [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687): today `FAILED` 0 for `green` (measured 2026-12-21) |
 
 ⚠️ M8: the `red` inject has only a hidden target. The REST list shows such an inject (status `NOT_VISIBLE`,
 ADR-024), so the dashboard does too. To confirm with Soumaya if the product wants it hidden instead.
 
 **Known gaps** (assert the current behaviour, linked to the step, so the test flips when the step lands):
 - Execution status of the `all` inject for `green` (step 17): the stored status, not the visible one.
-- Expectation scores of an asset group row (step 16): no asset group in this fixture; add one when the
-  step is done.
+- Execution status of the `red` injects for `green` (step 17, #10688), **seen 2026-12-21**: the inject list shows
+  `EXECUTED` for `Dash S1 red manual`, while the inject page shows `NOT_VISIBLE` to the same reader.
+- Expectation score of an asset group row (step 16, [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687)): M20, the group row keeps the stored verdict.
+- "vulnerable-endpoint by asset" draws no bar for any reader, admin included (measured 2026-12-21): the
+  breakdown on `vulnerable_endpoint_id` returns no bucket. No row relies on it (M15, M16 use the list and the
+  number); to investigate before a Playwright test uses it.
 
 ### 2.2 RBAC (one capability removed, `green` clearance)
 
@@ -157,7 +212,7 @@ ADR-024), so the dashboard does too. To confirm with Soumaya if the product want
 | R1 | Asset list / number | as M1, M2 (`green`, `none`) | ❌ empty / 0 |  |
 | R2 | Scenario / simulation / inject list | as M3, M7, M8 | as M3, M7, M8 |  |
 | R3 | Scenario breakdown by asset | as M5 | `green`: 3, `none`: 2, labelled "deleted" (step 14, known gap) |  |
-| R4 | Expectation list / number | as M11 (9) | as M11 (9) |  |
+| R4 | Expectation list / number | as M11 (12) | as M11 (12) |  |
 | R5 | Finding list / number | ❌ empty / 0 | as M13, M14 (5) |  |
 | R6 | Vulnerable endpoint list / number | ❌ empty / 0 (needs `ACCESS_FINDINGS`) | ❌ empty / 0 (needs `ACCESS_ASSETS`) |  |
 
@@ -165,10 +220,10 @@ ADR-024), so the dashboard does too. To confirm with Soumaya if the product want
 
 | # | Entity / widget | `green-granted` | `red-granted` | Rule | Seen |
 |---|---|---|---|---|---|
-| G1 | Scenario list | `S1`, `S2` (not `S3`) | `S1`, `S2` | A scenario is read through its own grant |  |
-| G2 | Simulation list | `SIM1` only | `SIM1` only | `SIM1` got a copy of the `S1` grant at launch; `SIM2` was launched before `S2` was granted (7a) |  |
-| G3 | Inject list / number | the 4 of `SIM1`; none of `SIM2`, `SIM3` | same | A document follows its simulation, never its scenario |  |
-| G4 | Expectation number | 4 (`SIM1`, no `red`) | 6 (`SIM1`) | Grant **and** marking |  |
+| G1 | Scenario list / number | `S1`, `S2` (not `S3`); 2 | `S1`, `S2`; 2 | A scenario is read through its own grant |  |
+| G2 | Simulation list / number | `SIM1` only; 1 | `SIM1` only; 1 | `SIM1` got a copy of the `S1` grant at launch; `SIM2` was launched before `S2` was granted (7a) |  |
+| G3 | Inject list / number | the 5 of `SIM1` (`I-GROUP` included); none of `SIM2`, `SIM3` | same | A document follows its simulation, never its scenario |  |
+| G4 | Expectation number | 7 (`SIM1`, no `red` row) | 10 (`SIM1`) | Grant **and** marking |  |
 | G5 | Finding list | `1011`, `1012` | `1010`, `1011`, `1012` | Grant **and** marking |  |
 | G6 | Vulnerable endpoint list | `green`, `none` (of `SIM1`) | `red`, `green`, `none` (of `SIM1`) | Same |  |
 | G7 | Asset list | `green`, `none` | `red`, `green`, `none` | Assets are not grant-managed |  |

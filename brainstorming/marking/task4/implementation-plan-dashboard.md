@@ -22,22 +22,22 @@
 
 **Left** (🔴 open question, to PO or the owners of another work; 🟡 to do)
 
-| Step | What | Note |
-|---|---|---|
-| ✅ 10 | Reuse code between the es8, es9 and OpenSearch services | Reader filter written once (`EngineReadFilter`) |
-| ✅ 11 | Simplify `EngineReadScope` / its resolver, reuse more of the stream visibility | Rights view once per tenant, named registry factories, two guard tests |
-| 🔴 12 | Test matrix: what is left to test | |
-| 🔴 13 | Assets carry the ids of simulations the reader cannot see | Question to PO: option (b)? |
-| 🔴 14 | Asset labels in breakdowns ("deleted") | Waiting for PO |
-| 🔴 15 | Deleting a simulation opens its observations to a scenario-only reader | Review finding of PR #8430 (blocking) |
-| 🔴 16 | Expectation scores per reader | A group score still counts hidden assets |
-| 🔴 17 | Execution status per reader | Stored status leaks through filters and breakdowns |
-| 🟡 18 | Chained runs: hide by lineage (ADR-026) | Only asset markings are applied today |
-| 🔴 19 | Follow the new findings model (#7848) | Steps 7a, 7c, 7e and 4 tests are out of date |
-| 🟡 Bugs 1–5 | Five related bugs, one issue each | Still in the code on `main` (2026-12-14) |
-| 🟡 20 | ADR, user documentation, release note | After step 22 |
-| 🟡 21 | End-to-end checks (§3) and a Playwright spec | API tests done; 12 manual checks and the spec left |
-| 🟡 22 | Performance on a `main` dump, SLO | |
+| Step | What | Note | Issue |
+|---|---|---|---|
+| ✅ 10 | Reuse code between the es8, es9 and OpenSearch services | Reader filter written once (`EngineReadFilter`) | [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed) |
+| ✅ 11 | Simplify `EngineReadScope` / its resolver, reuse more of the stream visibility | Rights view once per tenant, named registry factories, two guard tests | [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed) |
+| 🔴 12 | Test matrix: what is left to test | | [#10675](https://github.com/OpenAEV-Platform/openaev/issues/10675) |
+| 🔴 13 | Assets carry the ids of simulations the reader cannot see | Question to PO: option (b)? | [#10684](https://github.com/OpenAEV-Platform/openaev/issues/10684) |
+| 🔴 14 | Asset labels in breakdowns ("deleted") | Waiting for PO | [#10685](https://github.com/OpenAEV-Platform/openaev/issues/10685) |
+| 🔴 15 | Deleting a simulation opens its observations to a scenario-only reader | Review finding of PR #8430 (blocking) | [#10686](https://github.com/OpenAEV-Platform/openaev/issues/10686) |
+| 🔴 16 | Expectation scores per reader | A group score still counts hidden assets | [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687) |
+| 🔴 17 | Execution status per reader | Stored status leaks through filters and breakdowns | [#10688](https://github.com/OpenAEV-Platform/openaev/issues/10688) |
+| 🟡 18 | Chained runs: hide by lineage (ADR-026) | Only asset markings are applied today | [#10689](https://github.com/OpenAEV-Platform/openaev/issues/10689) |
+| 🔴 19 | Follow the new findings model (#7848) | Steps 7a, 7c, 7e and 4 tests are out of date | [#10682](https://github.com/OpenAEV-Platform/openaev/issues/10682) |
+| 🟡 Bugs 1–6 | Six related bugs, one issue each | Bugs 1–5 still in the code on `main` (2026-12-14); bug 6 found in the manual pass (2026-12-21) | none yet |
+| 🟡 20 | ADR, user documentation, release note | After step 22 | [#10690](https://github.com/OpenAEV-Platform/openaev/issues/10690) |
+| 🟡 21 | End-to-end checks (§3) and a Playwright spec | API tests done; 12 manual checks and the spec left | [#10675](https://github.com/OpenAEV-Platform/openaev/issues/10675) |
+| 🟡 22 | Performance on a `main` dump, SLO | | [#10691](https://github.com/OpenAEV-Platform/openaev/issues/10691) |
 
 ---
 
@@ -98,14 +98,20 @@ teams, tags) resolve through their own `/options` endpoints and are outside this
 
 #### ✅ Step 1 — Failing tests first
 
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
+
 Engine integration tests, in the style of `EngineServiceIntegrationTest`
 
 #### ✅ Step 2 — Registry: index → resource type, asset fields, grant keys
+
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
 
 A static registry (`EngineSecurityRegistry`, next to `MarkingDerivedTables` in spirit) describing, for
 each indexed type
 
 #### ✅ Step 3 — The scope object and its resolver
+
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
 
 - `EngineReadScope` (`openaev-model`)
 - `EngineReadScopeResolver` (`openaev-api`), built from the current user and the request's `TxCtx`:
@@ -118,6 +124,8 @@ each indexed type
 
 #### ✅ Step 4 — Filters in `buildQuery`
 
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
+
 Next to `tenantFilter(ctx)`:
 
 1. **capability**: one clause per readable type;
@@ -125,6 +133,8 @@ Next to `tenantFilter(ctx)`:
 3. **marking**: `must_not terms(<asset field of X>, hidden ids)`, per index.
 
 #### 🔴 Step 5 — Buckets, labels and returned documents
+
+**Issue:** [#10681](https://github.com/OpenAEV-Platform/openaev/issues/10681)
 
 A **bucket** is one group of an Elasticsearch aggregation, i.e. one bar or slice of a chart. In a
 "scenarios broken down by asset" widget there is one bucket per asset: its key is the asset id,
@@ -145,11 +155,17 @@ asset" breakdown and in its returned `base_assets_side`.
 
 #### ✅ Step 6 — Plumbing the scope to every caller
 
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
+
 `EngineService` read methods take an `EngineReadScope` instead of `RawUserAuth`. 
 
 #### ✅ Step 7 — Everything behind the `MARKING` feature flag
 
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
+
 #### ✅ Step 7a — Grants: a simulation is read through its own grant (2026-10-21)
+
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
 
 **Use case.** Group `Analysts` (no `ACCESS_ASSESSMENT`) is granted on scenario `S1`.
 
@@ -181,6 +197,8 @@ its observation, a scenario grant alone does not. Matrix rows G2, G6, G8–G11 (
 
 #### ✅ Step 7b — Filters on targeted assets: only visible assets count (2026-10-21)
 
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
+
 **Use case.** Asset `RED` is `TLP:RED`, asset `GREEN` is `TLP:GREEN`. Scenario `S1` targets
 `GREEN` and `RED`; scenario `S3` targets `RED` only. A `TLP:GREEN` reader opens a dashboard whose
 widget counts "scenarios targeting `RED`" (built by an admin, or through a dashboard parameter).
@@ -206,6 +224,8 @@ inject targets, the same field and rule as scenarios (`eq`, `not_eq`, `empty`, `
 the fix. Matrix rows M14–M16 (step 21).
 
 ####  🔴 Step 7c — Findings on several endpoints: one visible endpoint is enough
+
+**Issue:** [#10682](https://github.com/OpenAEV-Platform/openaev/issues/10682), with step 19
 
 **Use case.** Asset `RED` is `TLP:RED`, asset `GREEN` is `TLP:GREEN`. A scan produced finding `F1` on
 `GREEN` and `RED`, finding `F2` on `RED` only, finding `F3` on no endpoint. A `TLP:GREEN` reader opens
@@ -241,6 +261,8 @@ the `main` merge, which read the index with no scope; it now passes an unrestric
 
 ####  🔴 Step 7d — Security platforms on a visible asset: a hidden platform is not shown
 
+**Issue:** none yet
+
 **Use case.** Asset `GREEN` is `TLP:GREEN`. Security platform `EDR-RED` is `TLP:RED` (a security
 platform is an asset, so it can be marked), `EDR-X` is unmarked. Both report a detection on an
 expectation of `GREEN`. A `TLP:GREEN` reader opens a dashboard with the expectations, an "expectations
@@ -273,6 +295,8 @@ observation fields stripped, nothing stripped for an unrestricted reader; 5 of t
 fix. Matrix row M17 (step 21).
 
 #### ✅ Step 7e — Observations whose run is not named: fail closed (review fix) (2026-10-23)
+
+**Issue:** [#10683](https://github.com/OpenAEV-Platform/openaev/issues/10683) (closed)
 
 **Use case.** Bob has the snapshot observation capability, no `ACCESS_ASSESSMENT`, and a grant on
 simulation `S` only.
@@ -307,6 +331,8 @@ a reader with no grant, and stays readable by the admin. All three fail without 
 
 #### ✅ Step 7f — Quick fixes from the PR review (2026-10-23)
 
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
+
 From the review of 2026-10-23 (code, security, multi-tenancy and performance reviewers).
 - **A finding's `base_dependencies` holds its hidden endpoints.** A finding on `GREEN` + `RED` is
   returned with `RED` in `base_dependencies`. Strip hidden ids from `base_dependencies` for every type
@@ -325,6 +351,8 @@ catches a strip case removed (`EsScenario`).
 
 #### ✅ Step 8 — Port to es9 (dashboards and OpenGRC export) (2026-12-14)
 
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
+
 `main` now detects the engine from the server, and Elasticsearch 9 is the default. es9 is regenerated
 from es8, apart from the client API differences. The OpenGRC snapshot export applies the reader filter,
 as es8 does; the former grant-only filter (`buildQueryRestrictions(scope.legacyGrantUser())`) is left
@@ -332,10 +360,14 @@ for the export with `MARKING` off only.
 
 #### ✅ Step 9 — Port to OpenSearch (dashboards and OpenGRC export) (2026-12-14)
 
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
+
 The es8 changes replayed on `os3/OpenSearchService`. `EngineReadScopeQueryParityTest` checks that the
 three engines send the same query for the same scope.
 
 #### ✅ Step 10 — Reuse the reader filter across es8, es9 and OpenSearch (2026-12-16, to review)
+
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
 
 **Problem.** The reader filter (`readerFilter`, `tenantClause`, `rulesQuery`, `grantedQuery`,
 `onlyHiddenAssets`) and the filter on visible references (`visibleReferencesQuery`, its Painless script)
@@ -358,6 +390,8 @@ visible-references switch is still a second copy of it (a single switch with a `
 remove it, at the price of changing code `main` already has in the three engines).
 
 #### ✅ Step 11 — Simplify `EngineReadScope` / its resolver, and what to reuse of the stream (2026-12-16, to review)
+
+**Issue:** [#10693](https://github.com/OpenAEV-Platform/openaev/issues/10693) (closed)
 
 **Problem.** `EngineReadScopeResolver`, `EngineReadScope` and `EngineSecurityRegistry` were reviewed for
 simplification, and for what they could reuse of `StreamVisibility`.
@@ -399,7 +433,11 @@ not reusable. What is shared already: the clearance (`MarkingScopeSupplier`). Wh
   of `main` (#10194) and documents with no tenant: they go with the flag.
 
 #### 🔴 Step 12 — TODO a test matrix: what is left to tests
+
+**Issue:** [#10675](https://github.com/OpenAEV-Platform/openaev/issues/10675), with step 21
 #### 🔴 Step 13 — Assets carry the ids of simulations the reader cannot see
+
+**Issue:** [#10684](https://github.com/OpenAEV-Platform/openaev/issues/10684)
 
 **Problem.** An indexed asset (`EsAsset`) carries the ids of the simulations, scenarios and findings
 it was involved in (`base_simulation_side`, `base_scenario_side`, `base_findings_side`), and widgets
@@ -421,6 +459,8 @@ of `S2` and `S3`, which he cannot open. He learns they exist and which assets th
 
 #### 🔴 Step 14 — Asset labels in breakdowns
 
+**Issue:** [#10685](https://github.com/OpenAEV-Platform/openaev/issues/10685)
+
 **Problem.** A Manager without `ACCESS_ASSETS` but with `ACCESS_ASSESSMENT` opens "scenarios broken
 down by target asset". Each bar is the id of an asset within their clearance, taken from the
 scenarios' `base_assets_side`; assets above it are already hidden (step 5). The REST API shows this
@@ -441,6 +481,8 @@ scenario.
 > ❓ **QUESTION** ❓ to PO: is option 1 ok?
 
 #### 🔴 Step 15 — Deleting a simulation opens its observations to a scenario-only reader
+
+**Issue:** [#10686](https://github.com/OpenAEV-Platform/openaev/issues/10686)
 
 **Problem.** Review finding of PR #8430 (blocking), confirmed in the code. An attack or vulnerability
 observation carries `base_simulation_side` (its latest replay) and `base_scenario_side`. The simulation
@@ -502,6 +544,8 @@ Otherwise the same person reads "Partial" on the inject page and "Failed" on the
 
 #### 🔴 Step 16 — Expectation scores per reader
 
+**Issue:** [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687)
+
 **Problem.** `inject_expectation_score` is indexed as stored, and widgets can filter and aggregate on it.
 An expectation is hidden only through its asset (`base_asset_side`):
 - per-asset rows of a hidden asset are excluded, including a group's per-asset rows: already per reader;
@@ -531,6 +575,8 @@ per-asset rows stay. Option 2 would give a third rule; option 3 leaves the leak.
 
 #### 🔴 Step 17 — Execution status per reader
 
+**Issue:** [#10688](https://github.com/OpenAEV-Platform/openaev/issues/10688)
+
 **Problem.** `EsInject.inject_status` is the stored `injects_statuses.status_name`, indexed as is and
 filterable. ADR-024 recomputes the status from the reader's clearance at read time, in the REST paths
 only (`InjectVisibleStatusService`), and its cons already warn that filtering on the stored value
@@ -556,6 +602,8 @@ tenant. Excluding the injects (option 2) would hide more than the REST API does.
 
 #### 🟡 Step 18 — Chained runs: hide by lineage
 
+**Issue:** [#10689](https://github.com/OpenAEV-Platform/openaev/issues/10689)
+
 **Problem.** ADR-026 hides a chained step, and what it found, when it consumed data from a RED asset,
 even on a GREEN asset: the attack path rows freeze `marking_levels`, filtered in SQL by
 `is_marking_level_set_allowed`. The reader scope hides by asset only, so dashboards still show those
@@ -568,6 +616,8 @@ their children. Frozen levels: a re-marking does not change a past run, unlike a
 **DoD**: a `TLP:GREEN` reader sees nothing of a step that exists only through RED data; a check added to §3.
 
 #### 🔴 Step 19 — Follow the new findings model (#7848)
+
+**Issue:** [#10682](https://github.com/OpenAEV-Platform/openaev/issues/10682), with step 7c
 
 **Problem.** A finding is now one per type, value and location, with occurrences across injects:
 `base_endpoint_side` holds one asset; `base_inject_side`, `base_simulation_side` and
@@ -585,6 +635,8 @@ their children. Frozen levels: a re-marking does not change a past run, unlike a
 
 #### 🟡 Step 20 — ADR and documentation
 
+**Issue:** [#10690](https://github.com/OpenAEV-Platform/openaev/issues/10690)
+
 - **ADR**: dashboards filtered by capability, grant and marking, with security resolved in SQL and
   ids passed to Elasticsearch. It records the one-rule decision (§4.5), the sync-lag analysis (§4.6)
   and the SLO from step 22.
@@ -598,6 +650,8 @@ their children. Frozen levels: a re-marking does not change a past run, unlike a
   must see every scenario).
 
 #### 🟡 Step 21 — End-to-end checks (API tests done; manual checks and Playwright left)
+
+**Issue:** [#10675](https://github.com/OpenAEV-Platform/openaev/issues/10675), with step 12
 
 The rules are covered by API integration tests (list in §3). What is left is to see them through the
 product: the manual checks C1–C12 of §3, then the Playwright spec below.
@@ -622,6 +676,8 @@ product: the manual checks C1–C12 of §3, then the Playwright spec below.
 **DoD**: C1–C12 done by hand on one engine, with the date here; the Playwright spec green in CI.
 
 #### 🟡 Step 22 — Performance measurement
+
+**Issue:** [#10691](https://github.com/OpenAEV-Platform/openaev/issues/10691)
 
 Following §4.7 of the design.
 
@@ -661,6 +717,8 @@ Following §4.7 of the design.
 
 #### 🟡 Bug 1 — 🪲 `fix(atomic-testing): edit form shows no target asset without ACCESS_ASSETS`
 
+**Issue:** none yet
+
 **Description.** In an atomic testing, the detail view lists the target assets through the atomic
 testing's own permission, but the edit form loads them from the asset catalogue, which needs
 `ACCESS_ASSETS`. A user allowed to read and edit the atomic testing sees and edits no target.
@@ -688,6 +746,8 @@ Scenarios and simulations do not have the bug: their forms use endpoints scoped 
 
 #### 🟡 Bug 2 — 🪲 `fix(injects): "Add assets" offered without ACCESS_ASSETS`
 
+**Issue:** none yet
+
 **Description.** The "Add" button of an inject's targets opens the asset picker, which searches the
 asset catalogue (`ACCESS_ASSETS`). It is shown to users without that capability, in scenarios,
 simulations and atomic testings, and opens an empty picker.
@@ -705,6 +765,8 @@ simulations and atomic testings, and opens an empty picker.
 check; gate them with `ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS)`. Size XS.
 
 #### 🟡 Bug 3 — 🪲 `fix(findings): embedded findings rows link to a page the user cannot open`
+
+**Issue:** none yet
 
 **Description.** The Findings tab of a scenario, simulation or atomic testing lists findings through
 the parent's permission, but every row links to the finding detail page, which needs
@@ -725,6 +787,8 @@ guarded by `ACCESS_FINDINGS`; `GET /api/findings/{id}` → `403`).
 `admin/Index.tsx` (`ProtectedRoute` on `ACCESS_FINDINGS`). Size XS.
 
 #### 🟡 Bug 4 — 🪲 `fix(assets): asset posture data checked on ACCESS_DASHBOARDS instead of ACCESS_ASSETS`
+
+**Issue:** none yet
 
 **Description.** The asset pages (detail, asset group detail, posture score column of the lists,
 security platform detail) load their posture and statistics through
@@ -759,6 +823,8 @@ Design: §3.1.
 
 #### 🟡 Bug 5 — 🪲 `fix(dashboard): custom home dashboard widgets need ACCESS_TENANT_SETTINGS`
 
+**Issue:** none yet
+
 **Description.** Follow-up of
 [OpenAEV-Platform/openaev#8367](https://github.com/OpenAEV-Platform/openaev/issues/8367): the
 `/adhoc` endpoints of the default home dashboard now check `ACCESS_DASHBOARDS`, but a tenant's
@@ -778,6 +844,36 @@ checked on `TENANT_SETTING` READ, i.e. `ACCESS_TENANT_SETTINGS`, an administrati
 
 **Additional information.** `TenantSettingsApi.java` (`@AccessControl(READ, TENANT_SETTING)` on the
 six `home-dashboard/*` data endpoints); same change as [OpenAEV-Platform/openaev#8368](https://github.com/OpenAEV-Platform/openaev/pull/8368). Size XS.
+
+#### 🟡 Bug 6 — 🪲 `fix(dashboard): inject title cannot be picked as a list column, and editing a list drops it`
+
+**Issue:** none yet
+
+**Description.** Found in the manual pass of the test matrix (step 12, 2026-12-21), unrelated to
+markings. The column picker of a list widget offers only the fields `GET /api/engine/schemas` returns,
+and that endpoint keeps the filterable ones only (`SchemaApi.engineSchemas`,
+`.filter(PropertySchema::isFilterable)`). `EsInject.inject_title` is `@Queryable(label = "inject title")`
+without `filterable = true`, so it is never offered: an inject list or an expectation list cannot show
+the inject title. Worse, the form keeps only the saved columns it finds among the offered ones
+(`ListWidgetParameters`, `WidgetColumnsCustomizationInput`), so editing a list that has the column
+(created through the API, or before the field stopped being offered) silently removes it on save.
+
+**Reproducible steps**
+1. Create a list widget on injects with the columns `inject_title` and `inject_status`, through the API
+   (`POST /api/tenants/{tenantId}/custom-dashboards/{id}/widgets`), e.g. with the matrix seed.
+2. Open the widget's edit form: "inject title" is not in the available columns.
+3. Untick and tick back "inject status", then save.
+
+**Expected output.** "inject title" is offered, and the columns are saved as shown: title and status.
+
+**Actual output.** "inject title" is not offered; after the save the widget's `columns` is
+`["inject_status"]` and the list shows the status only. Same for `inject_title` on the expectation list.
+
+**Additional information.** `SchemaApi.java` (`engineSchemas`), `EsInject.java` (`inject_title`),
+`ListWidgetParameters.tsx` (columns mapped through the offered ones). Two ways out: the picker lists
+every displayable field rather than the filterable ones only (any other non-filterable field has the
+same problem), or `inject_title` is made filterable. Of the twelve columns of the matrix seed, only
+`inject_title` (inject and expectation lists) is affected. Size S.
 
 ---
 

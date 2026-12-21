@@ -1,6 +1,7 @@
 import { type APIRequestContext, expect } from '@playwright/test';
 
 import { type Filter, type FilterGroup, type WidgetInput } from '../../src/utils/api-types';
+import AssetGroupApiHelpers from '../api-helpers/AssetGroupApiHelpers';
 import CustomDashboardApiHelpers from '../api-helpers/CustomDashboardApiHelpers';
 import EndpointsApiHelpers from '../api-helpers/EndpointsApiHelpers';
 import FakeAgentApiHelpers from '../api-helpers/FakeAgentApiHelpers';
@@ -16,8 +17,9 @@ import { tenantUrl } from './url';
 
 /**
  * The fixture of the dashboard test matrix (brainstorming/marking/task4/dashboard-test-matrix.md §1): three
- * assets played by fake agents, readers of two clearances and several rights profiles, three runs producing
- * injects, expectations, findings and vulnerable endpoints, and one dashboard reading them.
+ * assets played by fake agents and an asset group holding them, readers of two clearances and several rights
+ * profiles, three runs producing injects, expectations, findings and vulnerable endpoints, and one dashboard
+ * reading them.
  */
 
 export const ASSET_KEYS = ['red', 'green', 'none'] as const;
@@ -72,17 +74,27 @@ export const readerLogin = (reader: ReaderKey) => ({
   password: `e2e-dash-${reader}`,
 });
 
+/** The assets whose agents run each inject. `group` targets the asset group holding the three assets. */
 export const INJECT_TARGETS = {
   all: ['red', 'green', 'none'],
   red: ['red'],
   green: ['green'],
   none: ['none'],
+  group: ['red', 'green', 'none'],
 } as const satisfies Record<string, readonly AssetKey[]>;
 export type InjectKey = keyof typeof INJECT_TARGETS;
+const GROUP_INJECT: InjectKey = 'group';
+
+/**
+ * On the group inject, only the red agent reports a CVE: green and none are "Not vulnerable" (score 100), red fails,
+ * and so does the group, whose stored verdict counts every asset. A reader without TLP:RED sees two successes under
+ * a failed group (step 16).
+ */
+const reportsCve = (inject: InjectKey, asset: AssetKey) => inject !== GROUP_INJECT || asset === 'red';
 
 // S1 is granted before its launch, so its simulation gets a copy of the grant; S2 after, so its simulation does not.
 export const SCENARIOS = {
-  S1: ['all', 'red', 'green', 'none'],
+  S1: ['all', 'red', 'green', 'none', 'group'],
   S2: ['all', 'red', 'green', 'none'],
   S3: ['green'],
 } as const satisfies Record<string, readonly InjectKey[]>;
@@ -112,7 +124,7 @@ const ENTITIES = {
   },
   'expectation-inject': {
     breakdown: 'base_asset_side',
-    columns: ['inject_title', 'inject_expectation_type', 'inject_expectation_status'],
+    columns: ['inject_title', 'inject_expectation_type', 'inject_expectation_status', 'inject_expectation_score'],
   },
   'finding': {
     breakdown: 'base_endpoint_side',
@@ -133,6 +145,7 @@ export interface CreatedIds {
   dashboards: string[];
   simulations: string[];
   scenarios: string[];
+  assetGroups: string[];
   payloads: string[];
   groups: string[];
   roles: string[];
@@ -144,6 +157,7 @@ export const noneCreated = (): CreatedIds => ({
   dashboards: [],
   simulations: [],
   scenarios: [],
+  assetGroups: [],
   payloads: [],
   groups: [],
   roles: [],
@@ -159,6 +173,10 @@ export interface DashboardMatrixFixture {
     name: string;
     agentId: string;
   }>;
+  assetGroup: {
+    id: string;
+    name: string;
+  };
   readers: Record<ReaderKey, {
     userId: string;
     groupId: string;
@@ -170,12 +188,13 @@ export interface DashboardMatrixFixture {
     injects: Partial<Record<InjectKey, string>>;
   }>;
   dashboardId: string;
-  /** `<entity>.<kind>` → widget id, plus `scenario.targeting-red`. */
+  /** `<entity>.<kind>` → widget id, plus `scenario.targeting-red` and `expectation-inject.group`. */
   widgets: Record<string, string>;
 }
 
 const widgetKey = (entity: EntityKey, kind: WidgetKind) => `${entity}.${kind}`;
 export const TARGETING_RED_WIDGET = 'scenario.targeting-red';
+export const GROUP_EXPECTATIONS_WIDGET = 'expectation-inject.group';
 
 export const dashboardUrl = (fixture: DashboardMatrixFixture) =>
   tenantUrl(`/admin/workspaces/custom_dashboards/${fixture.dashboardId}`);
@@ -188,10 +207,10 @@ const filter = (key: string, values: string[]): Filter => ({
   values,
 });
 
-/** Admin totals once every run is indexed: S1 and S2 hit three assets, S3 one. */
+/** Admin totals once every run is indexed: S1 and S2 hit three assets, S3 one, plus the group inject of S1. */
 const INDEXED_TOTALS: Partial<Record<EntityKey, number>> = {
-  'inject': 9,
-  'expectation-inject': 13,
+  'inject': 10,
+  'expectation-inject': 17,
   'finding': 7,
   'vulnerable-endpoint': 7,
 };
@@ -228,6 +247,7 @@ export const buildFixture = async (
   const simulationApi = new SimulationApiHelpers(admin);
   const injectApi = new InjectApiHelpers(admin);
   const dashboards = new CustomDashboardApiHelpers(admin);
+  const assetGroupApi = new AssetGroupApiHelpers(admin);
 
   log('creating the assets, readers and runs');
   // Assets. Registered one after the other: concurrent registrations race on the agent source tag.
@@ -248,6 +268,14 @@ export const buildFixture = async (
       await endpoints.replaceMarkings([agent.assetId], [getMarkingDefinitionId(marking)]);
     }
   }
+
+  const assetGroupName = `dash-group-${suffix}`;
+  const createdGroup = await assetGroupApi.createAssetGroup(assetGroupName, ASSET_KEYS.map(key => assets[key].id));
+  track('assetGroups', createdGroup.asset_group_id);
+  const assetGroup = {
+    id: createdGroup.asset_group_id,
+    name: assetGroupName,
+  };
 
   // Readers: one role and one group each, so a reader holds exactly its profile.
   const readers = {} as DashboardMatrixFixture['readers'];
@@ -286,7 +314,9 @@ export const buildFixture = async (
     await Promise.all(SCENARIOS[key].map(inject => scenarioApi.createInject(scenario.scenario_id, {
       inject_title: `Dash ${key} ${inject} ${suffix}`,
       inject_injector_contract: payload.contractId,
-      inject_assets: INJECT_TARGETS[inject].map(asset => assets[asset].id),
+      ...(inject === GROUP_INJECT
+        ? { inject_asset_groups: [assetGroup.id] }
+        : { inject_assets: INJECT_TARGETS[inject].map(asset => assets[asset].id) }),
       inject_depends_duration: 0,
       inject_content: {},
     })));
@@ -335,7 +365,7 @@ export const buildFixture = async (
     for (const asset of INJECT_TARGETS[inject]) {
       const { agentId, name } = assets[asset];
       // eslint-disable-next-line no-await-in-loop
-      await fakeAgents.execute(agentId, injectId, `${cveOf(scenario, asset)} ${name} high`);
+      await fakeAgents.execute(agentId, injectId, reportsCve(inject, asset) ? `${cveOf(scenario, asset)} ${name} high` : 'no vulnerability found');
       // eslint-disable-next-line no-await-in-loop
       await fakeAgents.complete(agentId, injectId, 'EXECUTED');
     }
@@ -386,7 +416,15 @@ export const buildFixture = async (
         ...common,
         widget_configuration_type: 'list',
         title: `${entity} list`,
-        perspective: { filter: scope },
+        // Name and sort set as the UI sets them: the edit form refuses a list widget without them.
+        perspective: {
+          name: '',
+          filter: scope,
+        },
+        sorts: [{
+          fieldName: 'base_created_at',
+          direction: 'DESC',
+        }],
         columns: [...columns],
         limit: 100,
       },
@@ -440,6 +478,28 @@ export const buildFixture = async (
     },
   });
 
+  await add(GROUP_EXPECTATIONS_WIDGET, {
+    widget_type: 'list',
+    widget_config: {
+      ...common,
+      widget_configuration_type: 'list',
+      title: 'asset group expectations',
+      perspective: {
+        name: '',
+        filter: {
+          mode: 'and',
+          filters: [filter('base_entity', ['expectation-inject']), scopeOf['expectation-inject'], filter('base_asset_group_side', [assetGroup.id])],
+        },
+      },
+      sorts: [{
+        fieldName: 'base_created_at',
+        direction: 'DESC',
+      }],
+      columns: ['inject_title', 'inject_expectation_status', 'inject_expectation_score'],
+      limit: 100,
+    },
+  });
+
   log('waiting for the runs to be indexed (up to two minutes)');
   // Indexing is asynchronous: wait until the admin counts every document the runs produced.
   await expect.poll(
@@ -455,6 +515,7 @@ export const buildFixture = async (
     suffix,
     created,
     assets,
+    assetGroup,
     readers,
     scenarios,
     dashboardId: dashboard.custom_dashboard_id,
@@ -475,10 +536,12 @@ export const deleteFixture = async (admin: APIRequestContext, created: CreatedId
   const roles = new RoleApiHelpers(admin);
   const users = new UserApiHelpers(admin);
   const endpoints = new EndpointsApiHelpers(admin);
+  const assetGroups = new AssetGroupApiHelpers(admin);
   const steps: [string[], (id: string) => Promise<unknown>][] = [
     [created.dashboards, id => dashboards.deleteDashboard(id)],
     [created.simulations, id => simulations.deleteSimulation(id)],
     [created.scenarios, id => scenarios.deleteScenario(id)],
+    [created.assetGroups, id => assetGroups.deleteAssetGroup(id)],
     [created.payloads, id => payloads.deletePayload(id)],
     [created.groups, id => groups.deleteGroup(id)],
     [created.roles, id => roles.deleteRole(id)],
@@ -503,6 +566,7 @@ export const fixtureSummary = (fixture: DashboardMatrixFixture, appUrl: string) 
   }),
   'Assets:',
   ...ASSET_KEYS.map(key => `  ${key.padEnd(6)} ${fixture.assets[key].name} (${fixture.assets[key].id})`),
+  `  group  ${fixture.assetGroup.name} (${fixture.assetGroup.id}): the three assets`,
   'Runs (scenario / simulation, CVE per asset):',
   ...SCENARIO_KEYS.map(key => `  ${key} ${fixture.scenarios[key].id} / ${fixture.scenarios[key].simulationId} `
     + `(${ASSET_KEYS.filter(asset => SCENARIOS[key].some(inject => (INJECT_TARGETS[inject] as readonly AssetKey[]).includes(asset)))
