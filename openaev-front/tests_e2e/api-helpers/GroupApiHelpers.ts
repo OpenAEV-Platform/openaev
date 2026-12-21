@@ -1,6 +1,14 @@
 import { type APIRequestContext } from '@playwright/test';
 
-import { type GroupGrantInput, type TenantGroupGrantOutput, type TenantGroupOutput } from '../../src/utils/api-types';
+import {
+  type GroupGrantInput,
+  type GroupUpdateMarkingsInput,
+  type GroupUpdateRolesInput,
+  type GroupUpdateUsersInput,
+  type TenantGroupCreateInput,
+  type TenantGroupGrantOutput,
+  type TenantGroupOutput,
+} from '../../src/utils/api-types';
 import { tenantApiPath } from '../utils/url';
 
 interface GroupApiOutput {
@@ -48,21 +56,53 @@ class GroupApiHelpers {
   /** Returns the created grant, to delete it once the test is done. */
   async addGrant(groupName: string, input: GroupGrantInput): Promise<TenantGroupGrantOutput> {
     const group = await this.findGroupByName(groupName);
-    const uri = `${this.groupUri}/${group.group_id}/grants`;
-    const response = await this.request.post(uri, { data: input });
-    if (!response.ok()) {
-      throw new Error(`Failed to add grant to group ${groupName} (POST ${uri}): ${response.status()} - ${await response.text()}`);
-    }
-    const { group_grants: grants = [] } = (await response.json()) as TenantGroupOutput;
-    const grant = grants.find(g => g.grant_resource === input.grant_resource && g.grant_name === input.grant_name);
-    if (!grant) {
-      throw new Error(`Grant ${input.grant_name} on ${input.grant_resource} missing from group ${groupName}`);
-    }
-    return grant;
+    return this.addGrantToGroup(group.group_id, input);
   }
 
   async deleteGrant(grant: TenantGroupGrantOutput): Promise<void> {
     await this.request.delete(`${this.groupUri}/${grant.grant_group}/grants/${grant.grant_id}`);
+  }
+
+  /** A group of its own, with its roles, its marking clearance and its only member. */
+  async createGroup(name: string, roleIds: string[], markingIds: string[], userIds: string[]): Promise<TenantGroupOutput> {
+    const input: TenantGroupCreateInput = { group_name: name };
+    const response = await this.request.post(this.groupUri, { data: input });
+    if (!response.ok()) {
+      throw new Error(`Failed to create group ${name} (POST ${this.groupUri}): ${response.status()} - ${await response.text()}`);
+    }
+    const group: TenantGroupOutput = await response.json();
+    const roles: GroupUpdateRolesInput = { group_roles: roleIds };
+    const markings: GroupUpdateMarkingsInput = { group_markings: markingIds };
+    const users: GroupUpdateUsersInput = { group_users: userIds };
+    for (const [path, data] of [['roles', roles], ['markings', markings], ['users', users]] as const) {
+      const uri = `${this.groupUri}/${group.group_id}/${path}`;
+      // eslint-disable-next-line no-await-in-loop -- each update reads the group the previous one wrote
+      const update = await this.request.put(uri, { data });
+      if (!update.ok()) {
+        // eslint-disable-next-line no-await-in-loop
+        throw new Error(`Failed to set the ${path} of group ${name} (PUT ${uri}): ${update.status()} - ${await update.text()}`);
+      }
+    }
+    return group;
+  }
+
+  /** Returns the created grant, to delete it once the test is done. */
+  async addGrantToGroup(groupId: string, input: GroupGrantInput): Promise<TenantGroupGrantOutput> {
+    const uri = `${this.groupUri}/${groupId}/grants`;
+    const response = await this.request.post(uri, { data: input });
+    if (!response.ok()) {
+      throw new Error(`Failed to add grant to group ${groupId} (POST ${uri}): ${response.status()} - ${await response.text()}`);
+    }
+    const { group_grants: grants = [] } = (await response.json()) as TenantGroupOutput;
+    const grant = grants.find(g => g.grant_resource === input.grant_resource && g.grant_name === input.grant_name);
+    if (!grant) {
+      throw new Error(`Grant ${input.grant_name} on ${input.grant_resource} missing from group ${groupId}`);
+    }
+    return grant;
+  }
+
+  async deleteGroup(id: string) {
+    await this.request.delete(`${this.groupUri}/${id}`);
   }
 }
 

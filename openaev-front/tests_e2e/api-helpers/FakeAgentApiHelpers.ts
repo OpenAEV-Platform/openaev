@@ -55,18 +55,34 @@ class FakeAgentApiHelpers {
     };
   }
 
+  /**
+   * Sends a successful command trace printing `stdout`: the payload's output parsers read it, so a matching line
+   * becomes a finding on the agent's endpoint. They only run on such a trace, never on the final one.
+   */
+  async execute(agentId: string, injectId: string, stdout: string) {
+    await this.callback(agentId, injectId, {
+      execution_message: JSON.stringify({ stdout }),
+      execution_status: 'SUCCESS',
+      execution_action: 'command_execution',
+      execution_duration: 1000,
+    });
+  }
+
   /** Sends the agent's final trace. The inject must be PENDING, otherwise the platform answers 409. */
   async complete(agentId: string, injectId: string, status: string) {
-    const uri = `${this.injectUri}/execution/${agentId}/callback/${injectId}`;
-    const input: InjectExecutionInput = {
+    await this.callback(agentId, injectId, {
       execution_message: `fake agent: ${status}`,
       execution_status: status,
       execution_action: 'complete',
       execution_duration: 1000,
-    };
+    });
+  }
+
+  private async callback(agentId: string, injectId: string, input: InjectExecutionInput) {
+    const uri = `${this.injectUri}/execution/${agentId}/callback/${injectId}`;
     const response = await this.request.post(uri, { data: input });
     if (!response.ok()) {
-      throw new Error(`Failed to complete inject (POST ${uri}): ${response.status()} ${response.statusText()} - ${await response.text()}`);
+      throw new Error(`Failed to send the ${input.execution_action} trace (POST ${uri}): ${response.status()} ${response.statusText()} - ${await response.text()}`);
     }
   }
 

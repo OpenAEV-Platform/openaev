@@ -42,6 +42,15 @@ class SimulationApiHelpers {
     return response.json();
   }
 
+  async getInjects(id: string): Promise<InjectOutput[]> {
+    const uri = `${this.simulationUri}/${id}/injects`;
+    const response = await this.request.get(uri);
+    if (!response.ok()) {
+      throw new Error(`Failed to get simulation injects (GET ${uri}): ${response.status()} ${response.statusText()} - ${await response.text()}`);
+    }
+    return response.json();
+  }
+
   async getExpectations(id: string): Promise<InjectExpectationOutput[]> {
     const uri = `${this.simulationUri}/${id}/expectations`;
     const response = await this.request.get(uri);

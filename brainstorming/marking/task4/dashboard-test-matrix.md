@@ -1,0 +1,376 @@
+# Task 4 — Dashboards: marking, RBAC and grant test matrix (step 12)
+
+**Goal.** Check, through the real pipeline (agent → findings → indexing → dashboard), that a dashboard
+shows each reader what the REST API and the UI show them: no more, no less. Three dimensions:
+
+- **Marking**: a reader never sees an asset above their clearance, nor anything held only through it.
+- **RBAC**: a reader without the capability of an indexed type sees none of its documents.
+- **Grant**: a reader without `ACCESS_ASSESSMENT` sees only the scenarios and simulations granted to
+  them, and what their runs produced.
+
+The rules are already covered by API integration tests (plan §3). This matrix adds what they cannot
+see: real runs, real findings and vulnerable endpoints, the custom dashboard and its widgets, and the
+Statistics tab.
+
+## 1) Fixture
+
+### Assets
+
+Three endpoints, each a fake agent (`FakeAgentApiHelpers.register`), so injects dispatch to them and
+their callbacks produce findings.
+
+| Asset | Marking |
+|---|---|
+| `A-RED` | `TLP:RED` |
+| `A-GREEN` | `TLP:GREEN` |
+| `A-NONE` | none |
+
+### Readers
+
+Two clearances, `TLP:RED` and `TLP:GREEN`. RBAC and grants are per group, so each rights profile is its
+own user. Groups and roles are created by the test, not taken from the seeded `Manager` / `Observer`,
+so the result does not depend on the seed.
+
+| User (login / password) | Clearance | Capabilities | Grants | Used in |
+|---|---|---|---|---|
+| `red`<br>`e2e-dash-red@openaev.io` / `e2e-dash-red` | `TLP:RED` | full read: `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, `ACCESS_ASSESSMENT` | none (bypass) | Marking |
+| `green`<br>`e2e-dash-green@openaev.io` / `e2e-dash-green` | `TLP:GREEN` | full read | none (bypass) | Marking |
+| `green-no-findings`<br>`e2e-dash-green-no-findings@openaev.io` / `e2e-dash-green-no-findings` | `TLP:GREEN` | full read minus `ACCESS_FINDINGS` | none | RBAC |
+| `green-no-assets`<br>`e2e-dash-green-no-assets@openaev.io` / `e2e-dash-green-no-assets` | `TLP:GREEN` | full read minus `ACCESS_ASSETS` | none | RBAC |
+| `green-granted`<br>`e2e-dash-green-granted@openaev.io` / `e2e-dash-green-granted` | `TLP:GREEN` | `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, no `ACCESS_ASSESSMENT` | OBSERVER on `S1` (before launch), on `S2` (after launch) | Grant |
+| `red-granted`<br>`e2e-dash-red-granted@openaev.io` / `e2e-dash-red-granted` | `TLP:RED` | same as `green-granted` | same | Grant × Marking |
+
+### Runs
+
+| Scenario | Targets | Grant to the `*-granted` group | Simulation |
+|---|---|---|---|
+| `S1` | `A-RED`, `A-GREEN`, `A-NONE` | on `S1`, **before** launch | `SIM1`: gets a copy of the grant |
+| `S2` | `A-RED`, `A-GREEN`, `A-NONE` | on `S2`, **after** launch | `SIM2`: not granted (7a) |
+| `S3` | `A-GREEN` | none | `SIM3`: not granted |
+
+`S1` and `S2` have four injects, `S3` only `I-GREEN`, all on a CVE payload (§3.2):
+
+| Inject | Targets | Expectation rows |
+|---|---|---|
+| `I-ALL` | `A-RED`, `A-GREEN`, `A-NONE` | one per asset |
+| `I-RED` | `A-RED` | one |
+| `I-GREEN` | `A-GREEN` | one |
+| `I-NONE` | `A-NONE` | one |
+
+Each agent reports one CVE **per run and asset** (`cveOf` in `utils/dashboardMatrix.ts`, e.g. `S1` /
+`A-RED` → `CVE-2026-1010`). A finding exists per type, value and location (#7848): with one CVE per asset
+for every run, `CVE-RED` would be one finding with occurrences in `SIM1`, `SIM2` and `SIM3`, and the
+grant rows would depend on the open question of step 19. With one CVE per run, each finding belongs to
+one simulation. Admin totals once indexed: 9 injects, 13 expectations, 7 findings, 7 vulnerable
+endpoints.
+
+### Dashboard "Matrix &lt;suffix&gt;"
+
+One custom dashboard, filtered on the test's own ids, so data from other suites never counts. For each
+entity: a **list** widget (which documents), a **number** widget (how many), and, when the entity
+references assets, a **breakdown** (structural histogram) by its asset field.
+
+| Entity (index) | List / number filter | Breakdown field |
+|---|---|---|
+| Asset (`asset`) | `base_id` in the three asset ids | — |
+| Scenario (`scenario`) | `base_id` in `S1`, `S2`, `S3` | `base_assets_side` |
+| Simulation (`simulation`) | `base_id` in `SIM1`, `SIM2`, `SIM3` | `base_assets_side` |
+| Inject (`inject`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_assets_side` |
+| Inject expectation (`expectation-inject`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_asset_side` |
+| Finding (`finding`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `base_endpoint_side` |
+| Vulnerable endpoint (`vulnerable-endpoint`) | `base_simulation_side` in `SIM1`, `SIM2`, `SIM3` | `vulnerable_endpoint_id` |
+
+The run documents are scoped by simulation, not scenario: the scenarios' own template injects stay out,
+so every count is about the runs.
+
+Plus one **filter-on-hidden-asset** number widget: scenarios whose `base_assets_side` eq `A-RED` (7b).
+
+## 2) Matrix
+
+**Every cell is the expected result**: what the reader should see if the product is right, not what it
+does today. `✅` = the reader sees it, `❌` = the reader must not see it (not listed, not counted, no
+bar). Where today differs on purpose (a known gap), the cell says "today … / expected …".
+
+The manual pass (§3.6 step 5) records what it saw in the **Seen** column of each table: `OK` when it
+matches, otherwise what showed instead. An empty cell is not checked yet.
+
+Values cover **the whole fixture** (`S1`, `S2`, `S3`), as the widgets do. Asset names are short for
+`dash-<red|green|none>-manual`; CVEs are `CVE-2026-1` + run + asset (`S1` red = `1010`, green = `1011`,
+none = `1012`; `S2` = `102x`; `S3` green = `1031`). A breakdown is written `asset: bar height`. A list widget shows names only (no asset column: the
+list has no renderer for asset ids); the targets a reader gets are checked on the breakdowns (names on the
+bars) and, for M4 and M9, in the widget's API response (asset ids, compare with §1's ids printed by the seed).
+
+What the fixture holds (admin view): 3 scenarios, 3 simulations, 9 injects (4 in `SIM1`, 4 in `SIM2`, 1 in
+`SIM3`), 13 expectations, 7 findings, 7 vulnerable endpoints, 3 assets.
+
+### 2.1 Marking (`red` vs `green`, full read)
+
+| # | Entity / widget | `red` | `green` | Rule | Seen |
+|---|---|---|---|---|---|
+| M1 | Asset list | `red`, `green`, `none` | `green`, `none` | An asset is hidden above the clearance; unmarked is visible to all | ✅ ok |
+| M2 | Asset number | 3 | 2 | Same | ✅ ok |
+| M3 | Scenario list | `S1`, `S2`, `S3` | `S1`, `S2`, `S3` | A scenario is not hidden by its targets | ✅ ok |
+| M4 | Scenario targets in the returned documents (`base_assets_side`): DevTools, response of `POST …/dashboards/entities/<scenario list widget>` | `S1`, `S2`: 3 assets; `S3`: `green` | `S1`, `S2`: `green`, `none`; `S3`: `green` | Hidden ids stripped (step 5) |  |
+| M5 | Scenario breakdown by asset | `red`: 2, `green`: 3, `none`: 2 | `green`: 3, `none`: 2; no `red` bar | Bucket `exclude` (step 5) |  |
+| M6 | Scenarios targeting `red` (filter widget) | 2 (`S1`, `S2`) | 0 | Filter sees visible targets only (7b) |  |
+| M7 | Simulation list / breakdown by asset | `SIM1`, `SIM2`, `SIM3`; `red`: 2, `green`: 3, `none`: 2 | `SIM1`, `SIM2`, `SIM3`; `green`: 3, `none`: 2 | As M3–M5 |  |
+| M8 | Inject list / number | 9: `all`, `red`, `green`, `none` of `S1` and `S2`, `green` of `S3` | 9, same injects | An inject is not hidden by its targets (as the REST list) ⚠️ |  |
+| M9 | Inject targets in the returned documents: DevTools, response of `POST …/dashboards/entities/<inject list widget>` | `all`: 3 assets; `red`: `red` | `all`: `green`, `none`; `red`: none | Stripped; the `red` inject listed with no target (as `S3` in 7b) |  |
+| M10 | Inject breakdown by asset | `red`: 4, `green`: 5, `none`: 4 | `green`: 5, `none`: 4 | Bucket `exclude` |  |
+| M11 | Expectation list / number | 13 | 9: none on `red` | A row is hidden with its asset (`base_asset_side`) |  |
+| M12 | Expectation breakdown by asset | `red`: 4, `green`: 5, `none`: 4 | `green`: 5, `none`: 4 | Same |  |
+| M13 | Finding list | `1010`, `1011`, `1012`, `1020`, `1021`, `1022`, `1031` | `1011`, `1012`, `1021`, `1022`, `1031` | A finding is hidden with its endpoint |  |
+| M14 | Finding number / breakdown by asset | 7; `red`: 2, `green`: 3, `none`: 2 | 5; `green`: 3, `none`: 2 | Same |  |
+| M15 | Vulnerable endpoint list (hostname) | `red` ×2, `green` ×3, `none` ×2 | `green` ×3, `none` ×2 | Hidden with `vulnerable_endpoint_id`; one row per endpoint and run |  |
+| M16 | Vulnerable endpoint number | 7 | 5 | Same |  |
+| M17 | `SIM1` Statistics tab, with the matrix dashboard selected | as on the custom dashboard | as on the custom dashboard | One rule for every dashboard (§4.5): the tab does not widen it |  |
+| M18 | Re-marking: admin marks `none` `TLP:RED`, readers refresh | unchanged | assets 1, expectations 5, findings 3, vulnerable endpoints 3: `none` and its data gone | The scope is resolved on every call, no cache |  |
+
+⚠️ M8: the `red` inject has only a hidden target. The REST list shows such an inject (status `NOT_VISIBLE`,
+ADR-024), so the dashboard does too. To confirm with Soumaya if the product wants it hidden instead.
+
+**Known gaps** (assert the current behaviour, linked to the step, so the test flips when the step lands):
+- Execution status of the `all` inject for `green` (step 17): the stored status, not the visible one.
+- Expectation scores of an asset group row (step 16): no asset group in this fixture; add one when the
+  step is done.
+
+### 2.2 RBAC (one capability removed, `green` clearance)
+
+| # | Entity / widget | `green-no-findings` | `green-no-assets` | Seen |
+|---|---|---|---|---|
+| R1 | Asset list / number | as M1, M2 (`green`, `none`) | ❌ empty / 0 |  |
+| R2 | Scenario / simulation / inject list | as M3, M7, M8 | as M3, M7, M8 |  |
+| R3 | Scenario breakdown by asset | as M5 | `green`: 3, `none`: 2, labelled "deleted" (step 14, known gap) |  |
+| R4 | Expectation list / number | as M11 (9) | as M11 (9) |  |
+| R5 | Finding list / number | ❌ empty / 0 | as M13, M14 (5) |  |
+| R6 | Vulnerable endpoint list / number | ❌ empty / 0 (needs `ACCESS_FINDINGS`) | ❌ empty / 0 (needs `ACCESS_ASSETS`) |  |
+
+### 2.3 Grants (no `ACCESS_ASSESSMENT`)
+
+| # | Entity / widget | `green-granted` | `red-granted` | Rule | Seen |
+|---|---|---|---|---|---|
+| G1 | Scenario list | `S1`, `S2` (not `S3`) | `S1`, `S2` | A scenario is read through its own grant |  |
+| G2 | Simulation list | `SIM1` only | `SIM1` only | `SIM1` got a copy of the `S1` grant at launch; `SIM2` was launched before `S2` was granted (7a) |  |
+| G3 | Inject list / number | the 4 of `SIM1`; none of `SIM2`, `SIM3` | same | A document follows its simulation, never its scenario |  |
+| G4 | Expectation number | 4 (`SIM1`, no `red`) | 6 (`SIM1`) | Grant **and** marking |  |
+| G5 | Finding list | `1011`, `1012` | `1010`, `1011`, `1012` | Grant **and** marking |  |
+| G6 | Vulnerable endpoint list | `green`, `none` (of `SIM1`) | `red`, `green`, `none` (of `SIM1`) | Same |  |
+| G7 | Asset list | `green`, `none` | `red`, `green`, `none` | Assets are not grant-managed |  |
+| G8 | Admin revokes the `SIM1` grant, `S1` still granted; reader refreshes | `S1`, `S2` listed; `SIM1` and its injects, expectations, findings, vulnerable endpoints gone | same | The scenario grant never opens the simulation (7a) |  |
+
+### 2.4 Chained run (`red` vs `green`, full read)
+
+The dashboard filter does not know how a run was scheduled: a chained inject is indexed with the same
+fields as a time-based one, so §2.1 to §2.3 hold for both and stay time-based (deterministic, one
+scheduler tick). Two things only a chained run has:
+
+- the **attack-path** widget, served by its own code (`EsAttackPathService`);
+- **lineage** (ADR-026): a step on a GREEN asset that exists only through RED data is hidden from a GREEN
+  reader by the REST API and the UI, not yet by the dashboard (step 18).
+
+**Fixture.** Chained scenario `SC` (`ScenarioApiHelpers.createScenario(name, true)`), scope `A-RED`,
+`A-GREEN`, launched by `red`, run `SIMC`:
+- step 1, CVE scan on the scope: `A-RED` reports `CVE-RED`, `A-GREEN` reports `CVE-GREEN`;
+- step 2, triggered by an event matching `CVE-RED`, runs on `A-GREEN` and reports `CVE-CHAIN`.
+
+Dashboard: one **attack-path** widget on `SIMC`, plus the inject, expectation and finding lists of §1
+filtered on `SC`.
+
+| # | Entity / widget | `red` | `green` | Rule | Seen |
+|---|---|---|---|---|---|
+| CH1 | Attack-path widget | step 1 on `A-RED` and `A-GREEN`, step 2 | no `A-RED` node or bar | The widget goes through the reader filter |  |
+| CH2 | Step 1 injects, expectations, findings | on both assets | on `A-GREEN` only | Asset marking, as §2.1 |  |
+| CH3 | Step 2 inject, its expectation, `CVE-CHAIN` | ✅ | ✅ today, ❌ expected | Lineage, **known gap** (step 18): assert today's behaviour, naming the step |  |
+| CH4 | `SIMC` in the REST API (inject list) as `green` | — | step 2 hidden | Reference value the dashboard must reach in step 18 |  |
+
+## 3) Playwright implementation plan
+
+Where: `openaev-front/tests_e2e/`, which CI already runs with Elasticsearch 9 and every preview feature
+on (`MARKING` included). Template: `tests/simulation/simulation-marking-execution.spec.ts` (fake agents,
+markings, launch, polling) and `tests/assets/assets-listing.spec.ts` (clearance cases).
+
+### 3.1 New and changed files
+
+| File | Change |
+|---|---|
+| `api-helpers/CustomDashboardApiHelpers.ts` | **New**: `createDashboard`, `addWidget` (`POST /api/custom-dashboards`, `…/{id}/widgets`), `count` / `series` / `entities` as the persona (`POST /api/dashboards/{count,series,entities}/{widgetId}`), `deleteDashboard` |
+| `api-helpers/RoleApiHelpers.ts` | **New**: create a role with a given capability set, delete it |
+| `api-helpers/GroupApiHelpers.ts` | Add `createGroup`, `setRoles` (`PUT /api/groups/{id}/roles`), `setMarkings` (`PUT /api/groups/{id}/markings`), `deleteGroup`; `addGrant` / `deleteGrant` exist |
+| `api-helpers/PayloadApiHelpers.ts` | Add `createCvePayload`: a command payload with an output parser (§3.2) |
+| `api-helpers/FakeAgentApiHelpers.ts` | `complete(agentId, injectId, status, message?)`: the message carries the CVE line |
+| `api-helpers/ScenarioApiHelpers.ts` | Add `launch` (`POST /api/scenarios/{id}/exercise/running`), returns the simulation |
+| `utils/dashboardMatrix.ts` | **New**: the fixture builder (§1), `buildFixture(request, suffix)` and `deleteFixture(request, suffix)`, and the expected values of §2 as data, so the spec loops over them |
+| `tests/dashboards/dashboard-marking-matrix.spec.ts` | **New**: the spec (§3.3) |
+| `tests/dashboards/dashboard-matrix.seed.spec.ts` | **New**: seeds the fixture for manual checks, kept in the database (§3.5) |
+
+Every helper takes the `APIRequestContext` of the persona it acts as, as the existing ones do. Users
+and groups are created by the spec, not by `auth.setup.ts`: they only serve this suite.
+
+### 3.2 Producing findings without a real scanner
+
+The agent callback runs the payload's output parsers on the trace message
+(`AgentExecutionProcessingHandler` → `computeStructuredOutputFromOutputParsers`). So:
+
+- the payload declares one parser: mode `STDOUT`, type `REGEX`, one element of type `cve`,
+  `is_finding: true`, rule `(CVE-\d{4}-\d+) (\S+) (\S+)`, regex groups `id` → `$1`, `host` → `$2`,
+  `severity` → `$3` (the fields `CVEOutputProcessor.validate` requires);
+- each fake agent sends **two** traces:
+  1. `execution_action: "command_execution"`, `execution_status: "SUCCESS"`, `execution_message:
+     '{"stdout":"CVE-2026-<n> <hostname> high"}'`: the parsers only run on an execution trace with a
+     success status, and read the `stdout` key of a JSON message;
+  2. `execution_action: "complete"`, `execution_status: "EXECUTED"`: closes the inject.
+- the CVE processor writes the finding on the agent's endpoint (no `asset_id` needed), and the
+  vulnerable endpoint index follows.
+
+**Spike result (2026-12-17, local, es9).** One fake agent, one inject in a simulation:
+- finding `CVE` indexed with `base_endpoint_side` = the agent's endpoint, `base_inject_side`,
+  `base_simulation_side` (sets, #7848 model);
+- one vulnerable endpoint document **per endpoint and simulation** (`base_id` =
+  `<asset id>_<simulation id>`), so the counts of §2 are per run;
+- the payload's `VULNERABILITY` expectation is created on the asset and indexed (`FAILED`: the CVE was
+  found);
+- the finding is indexed about a minute after the callback: poll up to 120 s.
+
+Script: `spike-cve.sh` (curl and jq, local token from `openaev-dev/.env`), to port into the helpers.
+
+### 3.3 Spec structure
+
+```
+test.describe('Dashboards - marking, RBAC and grant matrix', () => {
+  // serial: one fixture, built once, read by every persona
+  beforeAll (as admin, ~3 min):
+    1. markings ids; roles; groups with clearance + roles; users (§1 Readers)
+    2. three fake agents, marked (replaceMarkings)
+    3. CVE payload; S1, S2, S3 with their injects (§1 Runs)
+    4. grant S1 → launch S1, S2, S3 → grant S2
+    5. poll statuses until PENDING (InjectsExecutionJob, one tick per minute)
+    6. each agent completes with its CVE line
+    7. poll the admin count widgets until the indexed totals are reached
+       (findings 3 per run, vulnerable endpoints 3 per run, expectations 6 per run), timeout ~120 s
+    8. dashboard + widgets
+  afterAll: delete dashboard, scenarios (cascade simulations), payload, agents' endpoints,
+            grants, users, groups, roles
+
+  describe('marking')  → for each row of §2.1, for red and green: API asserts on the widget
+  describe('rbac')     → §2.2, for green-no-findings and green-no-assets
+  describe('grant')    → §2.3, for green-granted and red-granted; G8 last (it revokes)
+  describe('ui')       → per user: open the dashboard, the list widgets show the expected names,
+                         the hidden ones have count 0; SIM1 Statistics tab gives the same (M17)
+  describe('re-marking') → M18 last (it changes the fixture)
+})
+
+test.describe('Dashboards - chained run', () => {
+  // its own fixture (§2.4): a chained run is slower and can fail on its own
+  beforeAll: SC with its two steps, launch as red, drive the fake agents step by step,
+             poll until step 2 is EXECUTED and CVE-CHAIN is indexed
+  tests: CH1 to CH4
+})
+```
+
+**API first, UI for a smoke.** Every cell of §2 is asserted through the dashboard endpoints, called with
+the persona's own request context (`newRequestContextAs`): exact counts and bucket keys, fast, and no
+locator to maintain. The UI part only opens the dashboard and the Statistics tab once per user and
+checks the list widgets, like `assets-listing.spec.ts`: it proves the page goes through the same
+filter, not every cell again.
+
+**Waits.** Indexing is asynchronous (every 15 s): poll the admin's counts, never sleep. Absence checks
+run after the presence checks of the same widget, so an empty answer means hidden, not "not indexed
+yet".
+
+**Run time.** About 4 to 5 minutes, dominated by the scheduler tick and indexing; within the 300 s test
+budget only if the setup is in `beforeAll` (its own timeout: `test.setTimeout` in the hook, 240 s).
+
+### 3.5 Seeding the fixture for manual checks
+
+The manual checks and the spec read the same fixture, built by the same code: a second copy (a shell
+script) would drift from what the spec checks. `fake-agent.sh` stays for driving one agent by hand.
+
+`tests_e2e/tests/dashboards/dashboard-matrix.seed.spec.ts`, one test:
+- skipped unless `SEED_DASHBOARD_MATRIX` is set, so the CI run (`yarn test:e2e` matches every spec)
+  never seeds;
+- `tests_e2e/.fixtures/dashboard-matrix-manual.json` (git-ignored) lists every id the last seed created,
+  users included, saved after **each** creation, so a seed that failed or was stopped halfway is
+  cleaned up too. A seed
+  first deletes what the file lists (one object at a time: in parallel, a simulation was once left
+  behind), then builds again: the database never holds two fixtures;
+- the users keep the same emails and passwords from one seed to the next; only their ids change;
+- no cleanup at the end, and none of the tests that change the data (G8, M18): the database holds the
+  fixture of §1, and §2 reads as written;
+- prints the user emails and passwords, the dashboard URL and the scenario and simulation ids.
+
+```bash
+cd openaev-front
+# build (or rebuild) the fixture
+SEED_DASHBOARD_MATRIX=1 yarn playwright test --project=setup --project=chromium tests_e2e/tests/dashboards/dashboard-matrix.seed.spec.ts
+# delete it, users included, and build nothing
+SEED_DASHBOARD_MATRIX=clean yarn playwright test --project=setup --project=chromium tests_e2e/tests/dashboards/dashboard-matrix.seed.spec.ts
+```
+
+In IntelliJ: the run configurations **Seed marking test data** and **Clean marking test data**
+(`openaev-dev/*.run.xml`, next to *Frontend start*). They run the npm script `test:e2e` (which passes
+`--project=setup --project=chromium`) on the seed spec, with `SEED_DASHBOARD_MATRIX=1` or `clean`. Not the
+gutter icon on the spec: IntelliJ runs it with Vitest, which finds no test.
+
+Then log in on `http://localhost:3001` as each user of §1 and go through §2 by hand. G8 and M18 are done
+by hand last, as admin, since they change the fixture; run the seed again to reset it.
+
+No wait for indexing once the seed has printed its summary: it polls until every run is indexed. A
+marking or grant change (M18, G8) shows on the reader's next refresh: the reader filter is resolved from
+Postgres on every call. To look at the raw documents (unfiltered, as admin sees them): Kibana Dev Tools
+at `http://localhost:5601/app/dev_tools#/console`, or `http://localhost:9200/openaev_<entity>-000001/_search`.
+
+The data stays in Postgres and Elasticsearch until the next seed. Locally:
+- the backend runs with `application-dev.properties` (`openaev.enabled-dev-features=*`, so `MARKING`),
+  with Elasticsearch, and the front on port 3001 (or set `APP_URL`);
+- the `setup` project also creates the `manager`, `observer` and `noright` personas: harmless;
+- a fake agent unseen for 1 h goes inactive: finished runs and their findings stay, but launching new
+  injects needs the seed again (it registers the agents again).
+
+### 3.6 Implementation plan
+
+Fixture first, so the manual checks can start; then one Playwright block per section of §2, each written
+from what the manual pass found.
+
+**Phase 1 — Fixture and manual checks**
+
+1. ✅ **Spike** (2026-12-17): one fake agent, the CVE payload, one finding and one vulnerable endpoint
+   indexed. Result in §3.2. Not done: seeing it in a list widget (comes with the helpers).
+2. ✅ **Helpers** (2026-12-17): the API helpers of §3.1 (dashboard, role, group, payload, fake agent, scenario
+   launch), typed with `api-types` (no hand-written types).
+3. ✅ **Fixture builder** (2026-12-17): `buildFixture` / `deleteFixture` in `utils/dashboardMatrix.ts`, §1 without
+   the chained run: assets, readers, `S1` to `S3`, grants, launch, agents' CVE lines, dashboard and
+   widgets, polling until indexed.
+4. ✅ **Seed** (2026-12-17, 51 s locally): `dashboard-matrix.seed.spec.ts` (§3.5).
+5. **Manual pass** (½ day): §2.1 to §2.3 by hand, on es9. Record the result of each row here (✅ as
+   expected, ❌ with what was seen). A ❌ is either a bug (fix or issue) or a wrong expectation (fix the
+   row, e.g. M8): the spec is then written against the corrected matrix.
+
+**Phase 2 — Playwright, one block per section**
+
+6. **Marking** (½ day): §2.1 for `red` and `green`, the UI smoke, M17.
+7. **RBAC** (¼ day): §2.2.
+8. **Grant** (¼ day): §2.3, G8 last.
+9. **Known gaps** (steps 14, 16, 17): asserted as today's behaviour with a comment naming the step, so
+   they fail and get updated when the step lands.
+10. **CI**: the spec runs in the existing e2e job on es9 (default); once by hand on OpenSearch and es8.
+
+**Phase 3 — Chained run**
+
+11. **Chained spike** (½ day): the only chaining e2e today (`infra-chaining.spec.ts`) runs a real agent
+    and is skipped on ARM. Check that fake agents can drive a chained run: step 1 dispatched to them,
+    their CVE output matched by the step 2 event, step 2 dispatched.
+12. **Chained fixture, manual pass, block** (½ day): `SC` added to the builder and the seed, CH1 to CH4
+    checked by hand, then §2.4 in Playwright. If fake agents cannot drive it, CH1 to CH4 stay manual
+    checks in the plan's §3, said so here.
+
+**DoD**: every row of §2 checked by hand with its result recorded here, then asserted in Playwright,
+green in CI; the plan's step 12 points here.
+
+## 4) Out of scope
+
+- Atomic testings (grant key `base_inject_side`): already in `EngineReadScopeGrantIntegrationTest`.
+- Security platforms on an expectation (7d): needs a collector; covered by
+  `EngineReadScopeResolverIntegrationTest`.
+- `MARKING` off: CI runs with every preview feature on; covered by `DashboardMarkingFeatureOffTest`.
+- Observations (snapshot export) and the deleted-simulation case (step 15): no screen, API tests.
+- The global search: no screen calls `/api/dashboards/search`.

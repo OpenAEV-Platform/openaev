@@ -51,6 +51,38 @@ export const fetchCsrfCookie = async (request: APIRequestContext) => {
 };
 
 /**
+ * API context logged in as a user that is not a persona (a user a suite creates for itself), with the
+ * X-XSRF-TOKEN header the double-submit check needs.
+ */
+export const newRequestContextForUser = async (
+  playwright: PlaywrightWorkerArgs['playwright'],
+  email: string,
+  password: string,
+) => {
+  const login = await playwright.request.newContext();
+  try {
+    const response = await login.post('/api/login', {
+      data: {
+        login: email,
+        password,
+      },
+    });
+    if (!response.ok()) {
+      throw new Error(`Failed to log in as ${email}: ${response.status()} - ${await response.text()}`);
+    }
+    await fetchCsrfCookie(login);
+    const storageState = await login.storageState();
+    const token = storageState.cookies.find(c => c.name === 'XSRF-TOKEN')?.value;
+    return await playwright.request.newContext({
+      storageState,
+      extraHTTPHeaders: token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {},
+    });
+  } finally {
+    await login.dispose();
+  }
+};
+
+/**
  * Logs `persona` in through the API and saves its session to its auth file.
  * An API context has no page, but it keeps the origins of its initial storage
  * state and writes them back: `localStorage` entries land in the auth file as
