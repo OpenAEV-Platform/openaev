@@ -42,7 +42,7 @@
         <opensaml.version>5.3.0</opensaml.version>
         <logback.version>1.6.10</logback.version>
         <log4j2.version>2.26.1</log4j2.version>
-        <httpclient5.version>5.6.5</httpclient5.version>
+        <httpclient5.version>5.7</httpclient5.version>
         <parsson.version>1.1.9</parsson.version>
         <kotlin.version>2.5.0</kotlin.version>
         <hikaricp.version>7.1.0</hikaricp.version>
