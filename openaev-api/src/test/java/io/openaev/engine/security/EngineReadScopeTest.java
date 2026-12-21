@@ -33,6 +33,21 @@ class EngineReadScopeTest {
       EngineReadScope.forTenant(Tenant.DEFAULT_TENANT_UUID, Set.of(), Map.of(), Set.of(HIDDEN));
 
   @Nested
+  @DisplayName("Hidden ids to drop from the buckets of an aggregation")
+  class BucketExclusion {
+
+    @Test
+    @DisplayName("given an asset-id field, should return the hidden ids, else none")
+    void given_assetIdField_should_returnHiddenIds() {
+      // -- ACT / ASSERT --
+      assertThat(HIDING.hiddenAssetIdsHeldBy("base_assets_side")).containsExactly(HIDDEN);
+      assertThat(HIDING.hiddenAssetIdsHeldBy("base_entity")).isEmpty();
+      assertThat(EngineReadScope.unrestricted(null).hiddenAssetIdsHeldBy("base_assets_side"))
+          .isEmpty();
+    }
+  }
+
+  @Nested
   @DisplayName("Security platforms")
   class SecurityPlatforms {
 

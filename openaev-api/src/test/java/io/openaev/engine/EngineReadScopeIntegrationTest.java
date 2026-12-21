@@ -16,15 +16,19 @@ import io.openaev.engine.api.StructuralHistogramWidget;
 import io.openaev.engine.api.WidgetConfigurationWithSeries;
 import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.model.EsBase;
+import io.openaev.engine.model.inject.EsInject;
 import io.openaev.engine.model.scenario.EsScenario;
+import io.openaev.engine.model.simulation.EsSimulation;
 import io.openaev.engine.query.EsSeries;
 import io.openaev.engine.query.EsSeriesData;
 import io.openaev.engine.security.EngineReadScope;
 import io.openaev.utils.CustomDashboardTimeRange;
 import io.openaev.utils.fixtures.EndpointFixture;
+import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
+import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -67,7 +71,9 @@ class EngineReadScopeIntegrationTest extends IntegrationTest {
   private static final String ASSET = "asset";
   private static final String SCENARIO = "scenario";
   private static final String INJECT = "inject";
+  private static final String SIMULATION = "simulation";
 
+  @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private EngineService engineService;
   @Autowired private EngineContext engineContext;
   @Autowired private IndexingStatusRepository indexingStatusRepository;
@@ -75,8 +81,12 @@ class EngineReadScopeIntegrationTest extends IntegrationTest {
   @Autowired private InjectComposer injectComposer;
   @Autowired private ScenarioComposer scenarioComposer;
 
+  private EndpointComposer.Composer greenEndpoint;
+  private EndpointComposer.Composer redEndpoint;
   private String green;
   private String red;
+  private String greenName;
+  private String redName;
   private String other;
   private String scenario1;
   private String scenario2;
@@ -92,10 +102,8 @@ class EngineReadScopeIntegrationTest extends IntegrationTest {
     for (EsModel<?> model : engineContext.getModels()) {
       engineService.cleanUpIndex(model.getName());
     }
-    EndpointComposer.Composer greenEndpoint =
-        endpointComposer.forEndpoint(EndpointFixture.createEndpoint("scope-green"));
-    EndpointComposer.Composer redEndpoint =
-        endpointComposer.forEndpoint(EndpointFixture.createEndpoint("scope-red"));
+    greenEndpoint = endpointComposer.forEndpoint(EndpointFixture.createEndpoint("scope-green"));
+    redEndpoint = endpointComposer.forEndpoint(EndpointFixture.createEndpoint("scope-red"));
     EndpointComposer.Composer otherEndpoint =
         endpointComposer.forEndpoint(EndpointFixture.createEndpoint("scope-other"));
     InjectComposer.Composer greenRedInject =
@@ -128,6 +136,8 @@ class EngineReadScopeIntegrationTest extends IntegrationTest {
     injectRedOnly = redOnlyInject.get().getId();
     green = greenEndpoint.get().getId();
     red = redEndpoint.get().getId();
+    greenName = greenEndpoint.get().getName();
+    redName = redEndpoint.get().getName();
     other = otherEndpoint.get().getId();
     scenario1 = s1.getId();
     scenario2 = s2.getId();
@@ -153,6 +163,10 @@ class EngineReadScopeIntegrationTest extends IntegrationTest {
   }
 
   private List<String> injectsByAsset(EngineReadScope scope) {
+    return injectsByAssetData(scope).stream().map(EsSeriesData::getKey).toList();
+  }
+
+  private List<EsSeriesData> injectsByAssetData(EngineReadScope scope) {
     Filters.Filter injects =
         Filters.Filter.getNewDefaultEqualFilter("base_entity", List.of(INJECT));
     Filters.FilterGroup filter = Filters.FilterGroup.defaultFilterGroup();
@@ -169,7 +183,7 @@ class EngineReadScopeIntegrationTest extends IntegrationTest {
     List<EsSeries> result =
         engineService.multiTermHistogram(
             TxCtx.allTenants(), scope, new StructuralHistogramRuntime(widget, Map.of(), Map.of()));
-    return result.getFirst().getData().stream().map(EsSeriesData::getKey).toList();
+    return result.getFirst().getData();
   }
 
   // The fixtures land in the default tenant: the reader's rules are those of that tenant.
@@ -245,6 +259,71 @@ class EngineReadScopeIntegrationTest extends IntegrationTest {
 
       // -- ASSERT --
       assertThat(buckets).contains(green, other).doesNotContain(red);
+    }
+
+    @Test
+    @DisplayName("given a hidden asset, should label the visible buckets and show no hidden name")
+    void given_hiddenAsset_should_labelOnlyVisibleBuckets() {
+      // -- ACT --
+      List<EsSeriesData> data = injectsByAssetData(hiding(Set.of(red), INJECT, ASSET));
+
+      // -- ASSERT --
+      assertThat(data)
+          .filteredOn(d -> d.getKey().equals(green))
+          .extracting(EsSeriesData::getLabel)
+          .containsExactly(greenName);
+      assertThat(data).extracting(EsSeriesData::getLabel).doesNotContain(redName);
+    }
+
+    @Test
+    @DisplayName("given a hidden asset, should keep its inject but strip it from the targets")
+    void given_hiddenAsset_should_stripItFromInjectTargets() {
+      // -- ACT --
+      List<EsBase> injects = list(hiding(Set.of(red), INJECT), INJECT);
+
+      // -- ASSERT --
+      EsInject greenRed =
+          (EsInject)
+              injects.stream().filter(i -> i.getBase_id().equals(injectGreenRed)).findFirst().get();
+      assertThat(greenRed.getBase_assets_side()).containsExactly(green);
+      // An inject is a parent, not about an asset: it stays visible, with the hidden target gone.
+      EsInject redOnlyInject =
+          (EsInject)
+              injects.stream().filter(i -> i.getBase_id().equals(injectRedOnly)).findFirst().get();
+      assertThat(redOnlyInject.getBase_assets_side()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given a hidden asset, should keep its simulation but strip it from the targets")
+    void given_hiddenAsset_should_stripItFromSimulationTargets() throws InterruptedException {
+      // -- ARRANGE --
+      exerciseComposer.reset();
+      InjectComposer.Composer simulationInject =
+          injectComposer
+              .forInject(InjectFixture.getDefaultInject())
+              .withEndpoint(greenEndpoint)
+              .withEndpoint(redEndpoint);
+      String simulation =
+          exerciseComposer
+              .forExercise(ExerciseFixture.createDefaultIncidentResponseExercise())
+              .withInject(simulationInject)
+              .persist()
+              .get()
+              .getId();
+      entityManager.flush();
+      entityManager.clear();
+      indexingStatusRepository.deleteAll();
+      engineService.bulkProcessing(engineContext.getModels().stream());
+      Thread.sleep(1_000);
+
+      // -- ACT --
+      List<EsBase> simulations = list(hiding(Set.of(red), SIMULATION), SIMULATION);
+
+      // -- ASSERT --
+      EsSimulation indexed =
+          (EsSimulation)
+              simulations.stream().filter(s -> s.getBase_id().equals(simulation)).findFirst().get();
+      assertThat(indexed.getBase_assets_side()).contains(green).doesNotContain(red);
     }
   }
 
