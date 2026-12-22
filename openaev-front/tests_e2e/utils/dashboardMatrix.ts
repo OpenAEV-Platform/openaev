@@ -289,9 +289,10 @@ export const buildFixture = async (
     name: assetGroupName,
   };
 
-  // Readers: one role and one group each, so a reader holds exactly its profile.
+  // Readers: one role and one group each, so a reader holds exactly its profile. Settled, not Promise.all: when one
+  // fails, the others still creating would otherwise run on after the cleanup, which would miss what they create.
   const readers = {} as DashboardMatrixFixture['readers'];
-  await Promise.all(READER_KEYS.map(async (key) => {
+  const readerResults = await Promise.allSettled(READER_KEYS.map(async (key) => {
     const { email, password } = readerLogin(key, suffix);
     const { clearance, capabilities } = READERS[key];
     const user = await users.createOrAttachUser(email, password, `E2E dash ${key}`);
@@ -311,6 +312,10 @@ export const buildFixture = async (
       roleId: role.role_id,
     };
   }));
+  const failedReader = readerResults.find(result => result.status === 'rejected');
+  if (failedReader?.status === 'rejected') {
+    throw new Error('Failed to build dashboard readers', { cause: failedReader.reason });
+  }
   const grantedGroups = READER_KEYS.filter(key => READERS[key].granted).map(key => readers[key].groupId);
   const grantScenario = (scenarioId: string) => Promise.all(grantedGroups.map(groupId => groups.addGrantToGroup(groupId, {
     grant_name: 'OBSERVER',
