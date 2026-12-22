@@ -19,7 +19,6 @@ import useArgumentRowStyles from './useArgumentRowStyles';
 
 const FIELD = 'action_remediation';
 const CONTENT = `${FIELD}.threat_arsenal_remediation_content`;
-const STEPS = `${CONTENT}.guidance_steps`;
 const PREREQUISITES = `${CONTENT}.guidance_prerequisites`;
 const REFERENCES = `${CONTENT}.guidance_references`;
 
@@ -46,39 +45,10 @@ const ActionRemediationFormTab = ({ actionId, savedRemediation, onDeleted }: Pro
     control,
     name: PREREQUISITES,
   }) ?? [];
-  const { fields: stepFields, append: appendStep, remove: removeStep } = useFieldArray({
-    control,
-    name: STEPS,
-  });
   const { fields: referenceFields, append: appendReference, remove: removeReference } = useFieldArray({
     control,
     name: REFERENCES,
   });
-
-  const patchStatusItems = [
-    {
-      value: 'PATCH',
-      label: t('Patch'),
-    },
-    {
-      value: 'NO_PATCH',
-      label: t('No patch'),
-    },
-  ];
-  const changeRiskItems = [
-    {
-      value: 'LOW',
-      label: t('Low'),
-    },
-    {
-      value: 'MEDIUM',
-      label: t('Medium'),
-    },
-    {
-      value: 'HIGH',
-      label: t('High'),
-    },
-  ];
 
   const addButtonStyle = {
     width: '100%',
@@ -125,7 +95,7 @@ const ActionRemediationFormTab = ({ actionId, savedRemediation, onDeleted }: Pro
           onClick={() => setValue(FIELD, EMPTY_REMEDIATION, { shouldDirty: true })}
         >
           <Add fontSize="small" />
-          {t('Write a remediation')}
+          {t('Add a remediation')}
         </Button>
       </div>
     );
@@ -162,69 +132,16 @@ const ActionRemediationFormTab = ({ actionId, savedRemediation, onDeleted }: Pro
 
       <div style={{
         display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
+        gridTemplateColumns: '2fr 1fr',
         gap: theme.spacing(2),
       }}
       >
-        <SelectFieldController name={`${FIELD}.threat_arsenal_remediation_patch_status`} label={t('Patch')} items={patchStatusItems} required />
+        <TextFieldController name={`${FIELD}.threat_arsenal_remediation_title`} label={t('Title')} required />
         <SelectFieldController name={`${FIELD}.threat_arsenal_remediation_base_criticality`} label={t('Criticality')} items={criticalityItems(t)} required />
       </div>
-      <TextFieldController name={`${FIELD}.threat_arsenal_remediation_title`} label={t('Title')} required />
-      {remediation.threat_arsenal_remediation_patch_status === 'NO_PATCH' && (
-        <TextFieldController
-          name={`${FIELD}.threat_arsenal_remediation_no_patch_reason`}
-          label={t('Why there is no patch')}
-          multiline
-          rows={2}
-          required
-        />
-      )}
       <TextFieldController name={`${CONTENT}.guidance_summary`} label={t('Summary')} multiline rows={3} />
 
-      <InjectFormSection title={t('Steps')} helper={t('What to do to fix the weakness, in order.')}>
-        {stepFields.map((stepField, index) => (
-          <div
-            key={stepField.id}
-            style={{
-              ...column,
-              border: `1px solid ${theme.palette.divider}`,
-              borderRadius: theme.shape.borderRadius,
-              padding: theme.spacing(2),
-            }}
-          >
-            <div className={classes.alignedRow} style={{ display: 'flex' }}>
-              <TextFieldController name={`${STEPS}.${index}.step_title`} label={t('Step {number}', { number: String(index + 1) })} required />
-              {deleteCell(t('Delete'), () => removeStep(index))}
-            </div>
-            <TextFieldController name={`${STEPS}.${index}.step_description`} label={t('Description')} multiline rows={2} />
-            <TextFieldController name={`${STEPS}.${index}.step_command`} label={t('Command')} multiline rows={2} />
-            <div style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 2fr',
-              gap: theme.spacing(2),
-            }}
-            >
-              <SelectFieldController name={`${STEPS}.${index}.step_change_risk`} label={t('Change risk')} items={changeRiskItems} />
-              <TextFieldController name={`${STEPS}.${index}.step_change_risk_reason`} label={t('Why')} />
-            </div>
-          </div>
-        ))}
-        <Button
-          type="button"
-          priority="secondary"
-          style={addButtonStyle}
-          onClick={() => appendStep({
-            step_title: '',
-            step_description: '',
-            step_command: '',
-          })}
-        >
-          <Add fontSize="small" />
-          {t('New step')}
-        </Button>
-      </InjectFormSection>
-
-      <InjectFormSection title={t('Prerequisites')} helper={t('What must be true before applying the steps.')}>
+      <InjectFormSection title={t('Prerequisites')} helper={t('What must be true before applying the remediation.')}>
         {/* Plain strings: useFieldArray only handles objects, so the list is edited by index. */}
         {prerequisites.map((_prerequisite, index) => (
           <div key={index} className={classes.alignedRow} style={{ display: 'flex' }}>

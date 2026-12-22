@@ -164,41 +164,39 @@ describe('actionFormValues', () => {
       const data = withRemediation({ threat_arsenal_remediation_title: 'Disable RC4 for Kerberos' });
 
       // Act
-      const input = withRemediationIf(data, false);
+      const input = withRemediationIf(data, {
+        changed: false,
+        reviewed: false,
+      });
 
       // Assert
       expect('action_remediation' in input).toBe(false);
     });
 
-    it('given a changed remediation with a patch should drop the no patch reason', () => {
-      // Arrange
-      const data = withRemediation({
-        threat_arsenal_remediation_patch_status: 'PATCH',
-        threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
-        threat_arsenal_remediation_no_patch_reason: 'Typed before switching back to a patch',
+    // "No patch" is an answer of XTM One: it stays only while the user changes nothing.
+    describe.each([
+      [true, false, 'PATCH', undefined],
+      [true, true, 'PATCH', undefined],
+      [false, true, 'NO_PATCH', 'Kerberos works this way by design'],
+    ])('given a no patch remediation, changed %s and reviewed %s', (changed, reviewed, status, reason) => {
+      it(`should send it as ${status}`, () => {
+        // Arrange
+        const data = withRemediation({
+          threat_arsenal_remediation_patch_status: 'NO_PATCH',
+          threat_arsenal_remediation_title: 'Kerberoasting',
+          threat_arsenal_remediation_no_patch_reason: 'Kerberos works this way by design',
+        });
+
+        // Act
+        const input = withRemediationIf(data, {
+          changed,
+          reviewed,
+        });
+
+        // Assert
+        expect(input.action_remediation?.threat_arsenal_remediation_patch_status).toBe(status);
+        expect(input.action_remediation?.threat_arsenal_remediation_no_patch_reason).toBe(reason);
       });
-
-      // Act
-      const input = withRemediationIf(data, true);
-
-      // Assert
-      expect(input.action_remediation?.threat_arsenal_remediation_title).toBe('Disable RC4 for Kerberos');
-      expect(input.action_remediation?.threat_arsenal_remediation_no_patch_reason).toBeUndefined();
-    });
-
-    it('given a changed remediation without patch should send the reason', () => {
-      // Arrange
-      const data = withRemediation({
-        threat_arsenal_remediation_patch_status: 'NO_PATCH',
-        threat_arsenal_remediation_title: 'Kerberoasting',
-        threat_arsenal_remediation_no_patch_reason: 'Kerberos works this way by design',
-      });
-
-      // Act
-      const input = withRemediationIf(data, true);
-
-      // Assert
-      expect(input.action_remediation?.threat_arsenal_remediation_no_patch_reason).toBe('Kerberos works this way by design');
     });
 
     describe.each([

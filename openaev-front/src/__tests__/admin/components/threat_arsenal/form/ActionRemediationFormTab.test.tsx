@@ -42,27 +42,17 @@ describe('ActionRemediationFormTab', () => {
   beforeEach(() => vi.mocked(deleteThreatArsenalActionRemediation).mockClear());
   afterEach(cleanup);
 
-  it('given no remediation should offer to write one', () => {
+  it('given no remediation should offer to add one without a patch choice', () => {
     // Arrange
     renderTab();
 
     // Act
-    fireEvent.click(screen.getByRole('button', { name: 'Write a remediation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add a remediation' }));
 
     // Assert
     expect(screen.getByRole('textbox', { name: /Title/ })).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: /Why there is no patch/ })).toBeNull();
-  });
-
-  it('given no patch should ask why', () => {
-    // Act
-    renderTab({
-      ...EMPTY_REMEDIATION,
-      threat_arsenal_remediation_patch_status: 'NO_PATCH',
-    });
-
-    // Assert
-    expect(screen.getByRole('textbox', { name: /Why there is no patch/ })).toBeTruthy();
+    expect(screen.queryByText('Patch')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New step' })).toBeNull();
   });
 
   it('given a saved remediation should delete it after confirmation', async () => {
@@ -80,6 +70,6 @@ describe('ActionRemediationFormTab', () => {
     // Assert
     await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
     expect(deleteThreatArsenalActionRemediation).toHaveBeenCalledWith('action-1');
-    expect(screen.getByRole('button', { name: 'Write a remediation' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add a remediation' })).toBeTruthy();
   });
 });
