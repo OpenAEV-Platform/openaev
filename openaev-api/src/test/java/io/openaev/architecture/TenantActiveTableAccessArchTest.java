@@ -239,7 +239,6 @@ import io.openaev.rest.lessons.ExerciseLessonsApi;
 import io.openaev.rest.lessons.ScenarioLessonsApi;
 import io.openaev.rest.lessons_template.LessonsTemplateApi;
 import io.openaev.rest.mapper.MapperApi;
-import io.openaev.rest.mitigation.MitigationApi;
 import io.openaev.rest.payload.PayloadApi;
 import io.openaev.rest.payload.service.PayloadCreationService;
 import io.openaev.rest.payload.service.PayloadService;
@@ -311,6 +310,7 @@ import io.openaev.service.finding.FindingValueDisplayBackfill;
 import io.openaev.service.inject.BatchingInjectStatusService;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.service.marking_definition.MarkingDefinitionStixService;
+import io.openaev.service.mitigation.MitigationService;
 import io.openaev.service.notification.NotificationService;
 import io.openaev.service.notification.NotificationTriggerService;
 import io.openaev.service.notification.NotifierService;
@@ -790,8 +790,9 @@ class TenantActiveTableAccessArchTest {
       noClasses()
           .that()
           .doNotBelongToAnyOf(
-              // TxCtx-carrying entrypoint, pinned by TenantScopedEntrypointsTxCtxArchTest:
-              MitigationApi.class)
+              // Called only by MitigationApi, ActionMitigationApi and InjectMitigationApi, whose
+              // entrypoints carry TxCtx (TenantScopedEntrypointsTxCtxArchTest):
+              MitigationService.class)
           .should()
           .dependOnClassesThat()
           .areAssignableTo(MitigationRepository.class)
@@ -1978,7 +1979,6 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               // TxCtx-carrying entrypoints, pinned by TenantScopedEntrypointsTxCtxArchTest:
               AttackPatternApi.class,
-              MitigationApi.class,
               // Services behind wired handlers; every lookup names the tenant it writes to, or
               // relies on the handler's scope:
               AttackPatternService.class,
@@ -2031,6 +2031,7 @@ class TenantActiveTableAccessArchTest {
               InjectorContractFullOutput.class,
               InjectorContractService.class,
               MapperService.class,
+              MitigationService.class,
               io.openaev.service.payload.PayloadCustomizationService.class,
               PayloadMapper.class,
               PayloadService.class,

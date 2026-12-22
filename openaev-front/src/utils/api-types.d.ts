@@ -3028,6 +3028,41 @@ export interface CollectorCreateInput {
   collector_type: string;
 }
 
+export interface CollectorMitigation {
+  listened?: boolean;
+  mitigation_architecture?: "x86_64" | "arm64" | "Unknown";
+  mitigation_attack_patterns?: string[];
+  mitigation_content?: GuidanceContent;
+  mitigation_control_type?: "DETECTION" | "PREVENTION" | "HARDENING";
+  /** @format date-time */
+  mitigation_created_at: string;
+  mitigation_description?: string;
+  mitigation_details?: MitigationDetails;
+  /** @minLength 1 */
+  mitigation_external_id: string;
+  /** @minLength 1 */
+  mitigation_id: string;
+  /** @minLength 1 */
+  mitigation_name: string;
+  mitigation_os_version?: string;
+  mitigation_platform?:
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown";
+  mitigation_privilege?: "admin" | "standard";
+  mitigation_security_platform?: string;
+  mitigation_source?: string;
+  /** @format date-time */
+  mitigation_updated_at: string;
+}
+
 /** Collector output */
 export interface CollectorOutput {
   /** Catalog simple output */
@@ -7298,6 +7333,7 @@ export interface GuidanceContent {
   guidance_prerequisites?: string[];
   guidance_references?: GuidanceReference[];
   guidance_rollback?: string;
+  guidance_rules?: GuidanceRule[];
   guidance_steps?: GuidanceStep[];
   guidance_summary?: string;
 }
@@ -7309,6 +7345,11 @@ export interface GuidanceReference {
    * @pattern (?i)^https?://\S+$
    */
   reference_url: string;
+}
+
+export interface GuidanceRule {
+  rule_content?: string;
+  rule_language?: string;
 }
 
 export interface GuidanceStep {
@@ -9499,49 +9540,113 @@ export interface MissingImportedAction {
   type?: string;
 }
 
-export interface Mitigation {
-  listened?: boolean;
-  mitigation_attack_patterns?: string[];
-  /** @format date-time */
-  mitigation_created_at: string;
-  mitigation_description?: string;
-  /** @minLength 1 */
-  mitigation_external_id: string;
-  /** @minLength 1 */
-  mitigation_id: string;
+export interface MitigationDetails {
+  mitigation_content_hash?: string;
+  mitigation_generation_id?: string;
   mitigation_log_sources?: string[];
-  /** @minLength 1 */
-  mitigation_name: string;
-  /** @minLength 1 */
-  mitigation_stix_id: string;
-  mitigation_threat_hunting_techniques?: string;
-  /** @format date-time */
-  mitigation_updated_at: string;
-}
-
-export interface MitigationCreateInput {
-  mitigation_attack_patterns?: string[];
-  mitigation_description?: string;
-  /** @minLength 1 */
-  mitigation_external_id: string;
-  mitigation_log_sources?: string[];
-  /** @minLength 1 */
-  mitigation_name: string;
+  mitigation_logsource_category?: string;
+  mitigation_logsource_product?: string;
+  mitigation_logsource_service?: string;
+  mitigation_rule_level?: string;
+  mitigation_rule_modified_at?: string;
+  mitigation_rule_status?: string;
+  mitigation_source_author?: string;
+  mitigation_source_license?: string;
+  mitigation_source_url?: string;
+  mitigation_source_version?: string;
   mitigation_stix_id?: string;
   mitigation_threat_hunting_techniques?: string;
 }
 
-export interface MitigationUpdateInput {
+export interface MitigationInput {
+  mitigation_architecture?: "x86_64" | "arm64" | "Unknown";
+  /** Id of the asset the mitigation is about; inject mitigations only */
+  mitigation_asset_id?: string;
+  /** Required for collector mitigations, even when empty */
   mitigation_attack_patterns?: string[];
+  mitigation_content?: GuidanceContent;
+  /** Control Types like: Prevention, Detection or Hardening */
+  mitigation_control_type?: "DETECTION" | "PREVENTION" | "HARDENING";
   mitigation_description?: string;
-  /** @minLength 1 */
-  mitigation_external_id: string;
+  mitigation_details?: MitigationDetails;
+  /** Id of the mitigation in its collector; collector mitigations only */
+  mitigation_external_id?: string;
   /** @minLength 1 */
   mitigation_name: string;
+  mitigation_os_version?: string;
+  mitigation_platform?:
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown";
+  mitigation_privilege?: "admin" | "standard";
+  /** Id of the vendor's security platform; empty when generic */
+  mitigation_security_platform?: string;
+  /** The collector that imported it, by name or id; collector mitigations only */
+  mitigation_source?: string;
+}
+
+export interface MitigationOutput {
+  mitigation_architecture?: "x86_64" | "arm64" | "Unknown";
+  /** The asset it is about; inject mitigations only */
+  mitigation_asset_id?: string;
+  mitigation_attack_patterns?: string[];
+  /** Who wrote it: a person, the AI or a collector */
+  mitigation_author?: "HUMAN" | "AI" | "COLLECTOR";
+  /** Rating of the weakness given by XTM One */
+  mitigation_base_criticality?:
+    | "VERY_HIGH"
+    | "HIGH"
+    | "MEDIUM"
+    | "LOW"
+    | "UNKNOWN";
+  mitigation_content: GuidanceContent;
+  mitigation_control_type?: "DETECTION" | "PREVENTION" | "HARDENING";
+  /** The base rating combined with the most critical asset */
+  mitigation_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+  mitigation_description?: string;
+  mitigation_details?: MitigationDetails;
+  /** Id of the mitigation in its collector; absent on other kinds */
+  mitigation_external_id?: string;
+  /** @minLength 1 */
+  mitigation_id: string;
+  /** @minLength 1 */
+  mitigation_name: string;
+  mitigation_os_version?: string;
+  /** Written for an earlier version of the action: it needs a check */
+  mitigation_outdated?: boolean;
+  mitigation_platform?:
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown";
+  mitigation_privilege?: "admin" | "standard";
+  mitigation_security_platform?: string;
+  /** The collector that imported it, by name or id; absent on other kinds */
+  mitigation_source?: string;
+  /**
+   * COLLECTOR, ACTION or INJECT
+   * @minLength 1
+   */
+  mitigation_type: string;
+  /** @format date-time */
+  mitigation_updated_at: string;
 }
 
 export interface MitigationUpsertInput {
-  mitigations?: MitigationCreateInput[];
+  mitigations?: MitigationInput[];
 }
 
 export interface NetworkTraffic {
@@ -10242,6 +10347,25 @@ export interface PageCatalogScenarioOutput {
   totalPages?: number;
 }
 
+export interface PageCollectorMitigation {
+  content?: CollectorMitigation[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
 export interface PageConnectorInstanceLog {
   content?: ConnectorInstanceLog[];
   empty?: boolean;
@@ -10548,25 +10672,6 @@ export interface PageLessonsTemplate {
 
 export interface PageMarkingDefinitionOutput {
   content?: MarkingDefinitionOutput[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
-export interface PageMitigation {
-  content?: Mitigation[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
