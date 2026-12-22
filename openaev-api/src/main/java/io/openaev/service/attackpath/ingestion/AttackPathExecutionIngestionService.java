@@ -25,13 +25,13 @@ import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.dto.AttackPathAlertDTO;
 import io.openaev.service.chaining.ChainingMarkings;
 import io.openaev.utils.InjectContentUtils;
+import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.tuple.Pair;
@@ -176,15 +176,15 @@ public class AttackPathExecutionIngestionService {
       if (injectorContract == null || inject.getContent() == null) {
         return null;
       }
-      JsonNode fieldsNode =
-          injectorContract.getConvertedContent().get(InjectorContract.CONTRACT_CONTENT_FIELDS);
-      if (fieldsNode == null || !fieldsNode.isArray()) {
-        return null;
-      }
       List<ObjectNode> fields =
-          StreamSupport.stream(fieldsNode.spliterator(), false)
+          InjectorContractContentUtils.fields(injectorContract.getConvertedContent())
+              .values()
+              .stream()
               .map(ObjectNode.class::cast)
               .toList();
+      if (fields.isEmpty()) {
+        return null;
+      }
       Map<String, Endpoint> destinations =
           injectService.retrieveValuesOfTargetedAssetFromInject(
               fields, inject.getContent(), argumentKey);
@@ -377,10 +377,10 @@ public class AttackPathExecutionIngestionService {
           if (rows.isEmpty()) {
             return; // nothing written, so nothing to version: never bump on an empty write
           }
-          // Frozen now; only ever lowered later (replaceStepMarking), never raised.
-          String[] levels =
+          // Frozen now; only ever opened wider later (replaceStepMarking), never raised.
+          List<List<String>> levels =
               markingLevels.levelsOf(ChainingMarkings.fromJson(step.getData()), tenantId);
-          if (levels.length > 0) {
+          if (!levels.isEmpty()) {
             rows.forEach(row -> row.setMarkingLevels(levels));
           }
           // Bump and stamp inside this transaction, so the version a client can observe is never

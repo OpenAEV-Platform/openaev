@@ -37,7 +37,8 @@ public class CredentialSecretReference extends SecretReference {
               CREDENTIAL_TYPE.CLOUD_GCP,
                   EnumSet.of(
                       CREDENTIAL_AUTH_METHOD.GCP_SERVICE_ACCOUNT,
-                      CREDENTIAL_AUTH_METHOD.GCP_OAUTH2));
+                      CREDENTIAL_AUTH_METHOD.GCP_OAUTH2),
+              CREDENTIAL_TYPE.API, EnumSet.of(CREDENTIAL_AUTH_METHOD.API_TOKEN));
 
   public enum CREDENTIAL_AUTH_METHOD {
     USERNAME_PASSWORD,
@@ -47,14 +48,16 @@ public class CredentialSecretReference extends SecretReference {
     AZURE_SERVICE_PRINCIPAL,
     AZURE_MANAGED_IDENTITY,
     GCP_SERVICE_ACCOUNT,
-    GCP_OAUTH2
+    GCP_OAUTH2,
+    API_TOKEN
   }
 
   public enum CREDENTIAL_TYPE {
     IDENTITY("identity"),
     CLOUD_AWS("AWS"),
     CLOUD_AZURE("Azure"),
-    CLOUD_GCP("GCP");
+    CLOUD_GCP("GCP"),
+    API("API");
 
     private final String label;
 

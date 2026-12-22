@@ -16,6 +16,6 @@ public interface RawWorkflowStateEntry {
   /** Non-null only for CORRELATED rows. */
   String getCorrelationType();
 
-  /** The marking ids joined by a comma, or null when the field is unmarked. */
-  String getMarkingIds();
+  /** The marking paths as a JSON list of lists of marking ids, or null when unmarked. */
+  String getMarkingPaths();
 }

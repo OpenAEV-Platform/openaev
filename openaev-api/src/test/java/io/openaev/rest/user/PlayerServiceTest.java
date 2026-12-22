@@ -8,13 +8,16 @@ import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tag;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.repository.TenantRepository;
 import io.openaev.rest.user.form.player.PlayerInput;
+import io.openaev.service.UserService;
 import io.openaev.utils.fixtures.OrganizationFixture;
 import io.openaev.utils.fixtures.TagFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.composers.OrganizationComposer;
 import io.openaev.utils.fixtures.composers.TagComposer;
 import io.openaev.utils.fixtures.composers.UserComposer;
+import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -24,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
+@WithMockUser
 class PlayerServiceTest extends IntegrationTest {
 
   /** The write scope of a request addressed to the default tenant. */
@@ -32,6 +36,8 @@ class PlayerServiceTest extends IntegrationTest {
   }
 
   @Autowired private PlayerService playerService;
+  @Autowired private UserService userService;
+  @Autowired private TenantRepository tenantRepository;
   @Autowired private UserComposer userComposer;
   @Autowired private TagComposer tagComposer;
   @Autowired private OrganizationComposer organizationComposer;
@@ -54,13 +60,14 @@ class PlayerServiceTest extends IntegrationTest {
       User existingUser = UserFixture.getUserWithDefaultEmail();
       existingUser.setFirstname("newUser");
       userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setFirstname("newUser");
       playerInput.setEmail(existingUser.getEmail());
 
       // Act
-      User result = playerService.upsertPlayer(ctx(), playerInput);
+      User result = playerService.upsertPlayer(ctx(), userService.currentUser(), playerInput);
 
       // Assert
       assertThat(result.getId()).isEqualTo(existingUser.getId());
@@ -74,13 +81,14 @@ class PlayerServiceTest extends IntegrationTest {
       User existingUser = UserFixture.getUserWithDefaultEmail();
       existingUser.setFirstname("oldName");
       userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setFirstname("newName");
       playerInput.setEmail(existingUser.getEmail());
 
       // Act
-      User result = playerService.upsertPlayer(ctx(), playerInput);
+      User result = playerService.upsertPlayer(ctx(), userService.currentUser(), playerInput);
 
       // Assert
       assertThat(result.getFirstname()).isEqualTo("newName");
@@ -95,13 +103,14 @@ class PlayerServiceTest extends IntegrationTest {
 
       User existingUser = UserFixture.getUserWithDefaultEmail();
       userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setEmail(existingUser.getEmail());
       playerInput.setTagIds(List.of(tag.getId()));
 
       // Act
-      User result = playerService.upsertPlayer(ctx(), playerInput);
+      User result = playerService.upsertPlayer(ctx(), userService.currentUser(), playerInput);
 
       // Assert
       assertThat(result.getTags()).extracting(Tag::getId).contains(tag.getId());
@@ -116,13 +125,14 @@ class PlayerServiceTest extends IntegrationTest {
 
       User existingUser = UserFixture.getUserWithDefaultEmail();
       userComposer.forUser(existingUser).withTag(tagComposer.forTag(tag)).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setEmail(existingUser.getEmail());
       playerInput.setTagIds(List.of(tag.getId()));
 
       // Act
-      User result = playerService.upsertPlayer(ctx(), playerInput);
+      User result = playerService.upsertPlayer(ctx(), userService.currentUser(), playerInput);
 
       // Assert
       assertThat(result.getId()).isEqualTo(existingUser.getId());
@@ -140,13 +150,14 @@ class PlayerServiceTest extends IntegrationTest {
 
       User existingUser = UserFixture.getUserWithDefaultEmail();
       userComposer.forUser(existingUser).withOrganization(oldOrg).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setEmail(existingUser.getEmail());
       playerInput.setOrganizationId(newOrg.getId());
 
       // Act
-      User result = playerService.upsertPlayer(ctx(), playerInput);
+      User result = playerService.upsertPlayer(ctx(), userService.currentUser(), playerInput);
 
       // Assert
       assertThat(result.getOrganization().getId()).isEqualTo(newOrg.getId());
@@ -164,13 +175,14 @@ class PlayerServiceTest extends IntegrationTest {
       User existingUser = UserFixture.getUserWithDefaultEmail();
       existingUser.setFirstname("ExistingPlayer");
       userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), Tenant.DEFAULT_TENANT_UUID);
 
       PlayerInput playerInput = new PlayerInput();
       playerInput.setEmail(existingUser.getEmail());
       playerInput.setFirstname("ExistingPlayer");
 
       // Act
-      User result = playerService.createPlayer(ctx(), playerInput);
+      User result = playerService.createPlayer(ctx(), userService.currentUser(), playerInput);
 
       // Assert
       assertThat(result.getId()).isEqualTo(existingUser.getId());
@@ -187,7 +199,7 @@ class PlayerServiceTest extends IntegrationTest {
       playerInput.setLastname("Test");
 
       // Act
-      User result = playerService.createPlayer(ctx(), playerInput);
+      User result = playerService.createPlayer(ctx(), userService.currentUser(), playerInput);
 
       // Assert
       assertThat(result).isNotNull();

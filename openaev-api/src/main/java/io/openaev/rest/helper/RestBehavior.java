@@ -21,6 +21,7 @@ import io.openaev.ratelimit.aop.RateLimitAspect;
 import io.openaev.ratelimit.exception.RateLimitedException;
 import io.openaev.rest.exception.*;
 import io.openaev.security.error.AuthenticationError;
+import io.openaev.service.account.AccountNotAddableException;
 import io.openaev.service.exception.TooManyStreamsException;
 import io.openaev.stix.parsing.ParsingException;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -726,6 +727,15 @@ public class RestBehavior {
   @ExceptionHandler(MarkingAboveClearanceException.class)
   public ResponseEntity<ErrorMessage> handleMarkingAboveClearanceException(
       MarkingAboveClearanceException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.FORBIDDEN);
+  }
+
+  // The explanation the caller reads: the default 403 body drops the message of a
+  // ForbiddenException.
+  @ResponseStatus(HttpStatus.FORBIDDEN)
+  @ExceptionHandler(AccountNotAddableException.class)
+  public ResponseEntity<ErrorMessage> handleAccountNotAddableException(
+      AccountNotAddableException ex) {
     return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.FORBIDDEN);
   }
 

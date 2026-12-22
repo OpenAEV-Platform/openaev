@@ -54,9 +54,34 @@ public final class PrivilegeEscalationValidator {
    */
   public static void assertCanWriteUser(
       final boolean targetIsPlatformAdmin, @NotNull final BooleanSupplier callerIsPlatformAdmin) {
-    if (targetIsPlatformAdmin && !callerIsPlatformAdmin.getAsBoolean()) {
+    if (!mayWriteUser(targetIsPlatformAdmin, callerIsPlatformAdmin)) {
       throw new ForbiddenException("This user can only be written by a platform administrator");
     }
+  }
+
+  /**
+   * Whether an existing account found by e-mail may be written, or attached to the tenant, by this
+   * caller: a platform administrator caller is not restricted; any other caller needs the account
+   * to be a member of that tenant and not a platform administrator. The account is read only when
+   * it is a member, and the caller only when the account is not a plain member.
+   *
+   * @param targetIsPlatformAdmin whether the account is a platform administrator
+   * @param targetIsMember whether the account is a member of the tenant the request writes in
+   * @param callerIsPlatformAdmin whether the caller is a platform administrator
+   */
+  public static boolean mayWriteExistingAccount(
+      @NotNull final BooleanSupplier targetIsPlatformAdmin,
+      @NotNull final BooleanSupplier targetIsMember,
+      @NotNull final BooleanSupplier callerIsPlatformAdmin) {
+    if (!targetIsMember.getAsBoolean()) {
+      return callerIsPlatformAdmin.getAsBoolean();
+    }
+    return mayWriteUser(targetIsPlatformAdmin.getAsBoolean(), callerIsPlatformAdmin);
+  }
+
+  private static boolean mayWriteUser(
+      final boolean targetIsPlatformAdmin, final BooleanSupplier callerIsPlatformAdmin) {
+    return !targetIsPlatformAdmin || callerIsPlatformAdmin.getAsBoolean();
   }
 
   // -- CAPABILITIES --

@@ -38,14 +38,15 @@ class ChainedRunInheritedMarkingFlagOffTest extends ChainedRunMarkingScenario {
 
     // Assert
     for (Step step : List.of(chain.discovery(), chain.consumer(), chain.control())) {
-      assertThat(ChainingMarkings.fromJson(step.getData())).as("a step").isEmpty();
+      assertThat(ChainingMarkings.fromJson(step.getData()).paths()).as("a step").isEmpty();
     }
     assertThat(
             inTenant(
                 () ->
                     workflowStateService
                         .loadGlobalEntries(workflow(), List.of("Port"), false)
-                        .markingOf("Port", PORT)))
+                        .markingOf("Port", PORT)
+                        .paths()))
         .as("the value the RED step discovered")
         .isEmpty();
     assertThat(
@@ -81,7 +82,8 @@ class ChainedRunInheritedMarkingFlagOffTest extends ChainedRunMarkingScenario {
             });
     int marked =
         jdbc.update(
-            "UPDATE workflow_state_entries e SET chaining_marking_ids = ARRAY[?]"
+            "UPDATE workflow_state_entries e"
+                + " SET chaining_marking_ids = jsonb_build_array(jsonb_build_array(?::text))"
                 + " FROM workflow_states s WHERE s.workflow_state_id = e.workflow_state_id"
                 + " AND s.workflow_execution_id = ? AND e.entry_value = ?",
             tlpRed,
@@ -103,7 +105,7 @@ class ChainedRunInheritedMarkingFlagOffTest extends ChainedRunMarkingScenario {
     inTenant(() -> record(chain));
 
     // Assert
-    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()))
+    assertThat(ChainingMarkings.fromJson(chain.consumer().getData()).paths())
         .as("the step consuming the RED port")
         .isEmpty();
     assertThat(

@@ -65,7 +65,9 @@ import io.openaev.database.model.WidgetLayout;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowScopeRule;
 import io.openaev.database.model.WorkflowStatus;
+import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.model.attackpath.AttackPathExecutionCollector;
+import io.openaev.database.model.attackpath.AttackPathFinding;
 import io.openaev.database.model.autonomous.AutonomousEvent;
 import io.openaev.database.model.autonomous.AutonomousEventType;
 import io.openaev.database.model.autonomous.AutonomousRun;
@@ -160,7 +162,9 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
           "SecurityCoverage.artifactsRefs",
           "Widget.widgetConfiguration",
           "Widget.layout",
+          "AttackPathExecution.markingLevels",
           "AttackPathExecutionCollector.alerts",
+          "AttackPathFinding.markingLevels",
           "AutonomousRun.scope",
           "AutonomousRun.agentIds",
           "AutonomousRun.agentModes",
@@ -383,6 +387,37 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
 
     assertNoUpdateOnLoad(
         "attackpath_execution_collector", collector, AttackPathExecutionCollector.class);
+  }
+
+  @Test
+  @DisplayName("given an attack path execution with marking levels, when loaded, then no update")
+  void given_an_attackpath_execution_with_marking_levels_should_not_update_on_load() {
+    AttackPathExecution execution = new AttackPathExecution();
+    execution.setId(UUID.randomUUID().toString());
+    execution.setTenant(defaultTenant());
+    execution.setSimulationId(UUID.randomUUID().toString());
+    execution.setSourceKind("INJECT");
+    execution.setTargetKind("ASSET");
+    execution.setTargetKey("probe-target");
+    execution.setExecutedAt(Instant.now());
+    execution.setMarkingLevels(markingLevels());
+
+    assertNoUpdateOnLoad("attackpath_execution", execution, AttackPathExecution.class);
+  }
+
+  @Test
+  @DisplayName("given an attack path finding with marking levels, when loaded, then no update")
+  void given_an_attackpath_finding_with_marking_levels_should_not_update_on_load() {
+    AttackPathFinding finding = new AttackPathFinding();
+    finding.setId(UUID.randomUUID().toString());
+    finding.setTenant(defaultTenant());
+    finding.setSimulationId(UUID.randomUUID().toString());
+    finding.setType("probe-type");
+    finding.setValue("probe-value");
+    finding.setEndpointKey("probe-endpoint");
+    finding.setMarkingLevels(markingLevels());
+
+    assertNoUpdateOnLoad("attackpath_finding", finding, AttackPathFinding.class);
   }
 
   @Test
@@ -633,6 +668,11 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
 
   private Tenant defaultTenant() {
     return entityManager.getReference(Tenant.class, Tenant.DEFAULT_TENANT_UUID);
+  }
+
+  private List<List<String>> markingLevels() {
+    return new ArrayList<>(
+        List.of(new ArrayList<>(List.of("TLP:4", "PAP:2")), new ArrayList<>(List.of("TLP:1"))));
   }
 
   private User currentUser() {

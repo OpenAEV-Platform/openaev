@@ -1,6 +1,7 @@
 package io.openaev.database.repository.attackpath;
 
 import io.openaev.database.model.attackpath.AttackPathExecutionRemediation;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -12,6 +13,8 @@ public interface AttackPathExecutionRemediationRepository
     extends CrudRepository<AttackPathExecutionRemediation, String> {
 
   List<AttackPathExecutionRemediation> findByStepId(String stepId);
+
+  List<AttackPathExecutionRemediation> findByStepIdIn(Collection<String> stepIds);
 
   @Modifying(clearAutomatically = true, flushAutomatically = true)
   @Transactional

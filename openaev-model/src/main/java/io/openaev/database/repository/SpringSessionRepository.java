@@ -11,8 +11,9 @@ import org.springframework.data.repository.query.Param;
 
 /**
  * The reads of the table Spring Session writes for each HTTP session, and the delete of its expired
- * rows. A session is live while its expiry time lies in the future, as for the session repository.
- * The rules on who may read which session live in {@code SessionService}.
+ * rows and of its rows older than a given creation time. A session is live while its expiry time
+ * lies in the future, as for the session repository. The rules on who may read which session live
+ * in {@code SessionService}.
  */
 public interface SpringSessionRepository extends Repository<SpringSession, String> {
 
@@ -28,6 +29,14 @@ public interface SpringSessionRepository extends Repository<SpringSession, Strin
 
     byte[] getAuthContextBytes();
   }
+
+  /** The select of an expired session row, shared by the queries that end sessions. */
+  String SELECT_WITH_ATTRIBUTE =
+      "select s.sessionId as sessionId, s.principalName as principalName,"
+          + " s.creationTime as creationTime, s.lastAccessTime as lastAccessTime,"
+          + " a.bytes as authContextBytes"
+          + " from SpringSession s left join SpringSessionAttribute a"
+          + " on a.id.sessionPrimaryId = s.primaryId and a.id.attributeName = :attributeName";
 
   Optional<SpringSession> findBySessionId(String sessionId);
 
@@ -52,15 +61,14 @@ public interface SpringSessionRepository extends Repository<SpringSession, Strin
       @Param("reference") String reference, @Param("now") long now);
 
   /** The sessions expired before the instant, with the stored attribute of the given name. */
-  @Query(
-      "select s.sessionId as sessionId, s.principalName as principalName,"
-          + " s.creationTime as creationTime, s.lastAccessTime as lastAccessTime,"
-          + " a.bytes as authContextBytes"
-          + " from SpringSession s left join SpringSessionAttribute a"
-          + " on a.id.sessionPrimaryId = s.primaryId and a.id.attributeName = :attributeName"
-          + " where s.expiryTime < :before")
+  @Query(SELECT_WITH_ATTRIBUTE + " where s.expiryTime < :before")
   List<ExpiredSession> findExpired(
       @Param("attributeName") String attributeName, @Param("before") long before);
+
+  /** The sessions created before the instant, with the stored attribute of the given name. */
+  @Query(SELECT_WITH_ATTRIBUTE + " where s.creationTime < :createdBefore")
+  List<ExpiredSession> findOverAge(
+      @Param("attributeName") String attributeName, @Param("createdBefore") long createdBefore);
 
   // Bulk JPQL delete, run in the transaction of the caller: the rows are neither indexed nor
   // streamed (the entity has no listener), so no session side effect is lost; the attributes go
@@ -68,4 +76,9 @@ public interface SpringSessionRepository extends Repository<SpringSession, Strin
   @Modifying
   @Query("delete from SpringSession s where s.expiryTime < :before")
   int deleteExpired(@Param("before") long before);
+
+  // Same bulk delete as above, by creation time: no session side effect is lost.
+  @Modifying
+  @Query("delete from SpringSession s where s.creationTime < :createdBefore")
+  int deleteOverAge(@Param("createdBefore") long createdBefore);
 }

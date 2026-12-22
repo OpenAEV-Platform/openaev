@@ -24,6 +24,12 @@ public class EndpointTarget extends InjectTarget {
   @Queryable(filterable = true, searchable = true, sortable = true)
   private String name;
 
+  @JsonProperty("target_hostname")
+  private String hostname;
+
+  @JsonProperty("target_external_reference")
+  private String externalReference;
+
   @JsonIgnore private final String subType;
 
   @JsonIgnore

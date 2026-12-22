@@ -1,7 +1,6 @@
 package io.openaev.database.model.attackpath;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import io.hypersistence.utils.hibernate.type.array.StringArrayType;
 import io.openaev.annotation.ControlledUuidGeneration;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
@@ -12,9 +11,11 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.Type;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * One row = one (endpoint, type, value) finding for a simulation (issue 6647). {@code simulationId}
@@ -80,12 +81,13 @@ public class AttackPathFinding implements TenantBase {
   private long rowVersion;
 
   /**
-   * The marking the step inherited from the data it consumed, frozen as {@code TYPE:ORDER} levels
-   * (e.g. {@code TLP:4}) when the step runs, so deleting a marking definition never rewrites the
-   * row. The statement inspector filters the table by these levels once it is on {@code
-   * openaev.marking.active-tables}. Null = unmarked = visible.
+   * The marking the step inherited from the data it consumed, frozen as paths of {@code TYPE:ORDER}
+   * levels (e.g. {@code [["TLP:4"],["PAP:2"]]}) when the step runs, so deleting a marking
+   * definition never rewrites the row. A reader sees the row when it holds every level of at least
+   * one path (ADR-027). The statement inspector filters the table by these paths once it is on
+   * {@code openaev.marking.active-tables}. Null = unmarked = visible.
    */
-  @Type(StringArrayType.class)
-  @Column(name = "marking_levels", columnDefinition = "text[]")
-  private String[] markingLevels;
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "marking_levels", columnDefinition = "jsonb")
+  private List<List<String>> markingLevels;
 }

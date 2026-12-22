@@ -22,12 +22,12 @@ public class WorkflowStateEntries {
   Set<String> hashExecution;
 
   /**
-   * The marking ids of the input entries of this view, by (key, value). Only marked entries are
+   * The marking of the input entries of this view, by (key, value). Only marked entries are
    * present. A side map, so that a marking never enters the equality or the hash of a {@link Pair}.
-   * A correlated tuple keeps its own ({@link Correlated#getMarkingIds()}): lowering a value found
-   * again by a less restricted producer lowers its input entry, not the tuples it is part of.
+   * A correlated tuple keeps its own ({@link Correlated#getMarking()}): a value found again by a
+   * less restricted producer changes its input entry, not the tuples it is part of.
    */
-  private final Map<Pair, Set<String>> markings = new HashMap<>();
+  private final Map<Pair, MarkingPaths> markings = new HashMap<>();
 
   @Builder
   @Getter
@@ -40,18 +40,22 @@ public class WorkflowStateEntries {
 
   public record Pair(String key, String value) {}
 
-  @Builder
   @Getter
   @Setter
-  @AllArgsConstructor
   public static class Correlated {
     public Set<Pair> values;
 
     /** Business type name = ContractOutputType.name(), e.g. "PortsScan", "Credentials". */
     public String type;
 
-    /** The marking ids of the tuple's rows: what its producer held. Empty when unmarked. */
-    private final Set<String> markingIds = new TreeSet<>();
+    /** The marking of the tuple's rows: what its producers held. */
+    private MarkingPaths marking = MarkingPaths.UNMARKED;
+
+    @Builder
+    public Correlated(Set<Pair> values, String type) {
+      this.values = values;
+      this.type = type;
+    }
   }
 
   /** Creates an empty view. */
@@ -60,48 +64,50 @@ public class WorkflowStateEntries {
   }
 
   /** Records the marking of an entry of this view; an unmarked entry records nothing. */
-  public void putMarking(String key, String value, Collection<String> markingIds) {
-    if (markingIds == null || markingIds.isEmpty()) {
+  public void putMarking(String key, String value, MarkingPaths marking) {
+    if (marking == null || marking.isUnmarked()) {
       return;
     }
-    markings.computeIfAbsent(new Pair(key, value), pair -> new TreeSet<>()).addAll(markingIds);
+    markings.merge(new Pair(key, value), marking, MarkingPaths::or);
   }
 
-  /** The marking of an entry of this view; empty when it is unmarked or not in the view. */
-  public Set<String> markingOf(String key, String value) {
-    return markings.getOrDefault(new Pair(key, value), Set.of());
+  /** The marking of an entry of this view; unmarked when it is unmarked or not in the view. */
+  public MarkingPaths markingOf(String key, String value) {
+    return markings.getOrDefault(new Pair(key, value), MarkingPaths.UNMARKED);
   }
 
   /**
    * The marking of a value a mapper reads from this view: the one of its input entry when the view
-   * holds one, else the union of the tuples holding it. Empty when it is unmarked or not in the
-   * view.
+   * holds one, else the paths of the tuples holding it (any of their producers is enough). Unmarked
+   * when it is unmarked or not in the view.
    */
-  public Set<String> markingOfValue(String key, String value) {
+  public MarkingPaths markingOfValue(String key, String value) {
     boolean isInput =
         inputs.stream()
             .anyMatch(input -> input.getKey().equals(key) && input.getValues().contains(value));
     if (isInput) {
       return markingOf(key, value);
     }
-    Set<String> fromTuples = new TreeSet<>();
-    correlated.stream()
+    return correlated.stream()
         .filter(tuple -> tuple.getValues().contains(new Pair(key, value)))
-        .forEach(tuple -> fromTuples.addAll(tuple.getMarkingIds()));
-    return fromTuples;
+        .map(Correlated::getMarking)
+        .reduce(MarkingPaths::or)
+        .orElse(MarkingPaths.UNMARKED);
   }
 
-  /** The union of the markings of every entry of this view. */
+  /** Every marking id of every entry of this view. */
   public Set<String> allMarkings() {
     Set<String> all = new TreeSet<>();
-    markings.values().forEach(all::addAll);
+    markings.values().forEach(marking -> all.addAll(marking.ids()));
     return all;
   }
 
-  /** The distinct markings of the entries of this view; unmarked entries add none. */
+  /** The distinct paths of the entries of this view; unmarked entries add none. */
   public Set<Set<String>> markingSets() {
     Set<Set<String>> sets = new HashSet<>();
-    markings.values().forEach(ids -> sets.add(Set.copyOf(ids)));
+    markings
+        .values()
+        .forEach(marking -> marking.paths().forEach(path -> sets.add(Set.copyOf(path))));
     return sets;
   }
 

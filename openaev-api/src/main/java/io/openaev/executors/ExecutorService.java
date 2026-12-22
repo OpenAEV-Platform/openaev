@@ -35,11 +35,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
 public class ExecutorService extends AbstractConnectorService<Executor, ExecutorOutput> {
 
@@ -226,14 +228,22 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
       throw new IllegalArgumentException("Executor ID must not be null or empty.");
     }
 
-    // Save imgs
+    // Save imgs, best-effort: an unreachable storage must not abort the executor's registration
     if (iconData != null) {
-      fileService.uploadStream(
-          tenantId, EXECUTORS_IMAGES_ICONS_BASE_PATH, type + EXT_PNG, iconData);
+      try {
+        fileService.uploadStream(
+            tenantId, EXECUTORS_IMAGES_ICONS_BASE_PATH, type + EXT_PNG, iconData);
+      } catch (Exception e) {
+        log.warn("Failed to upload icon for executor '{}': {}", type, e.getMessage());
+      }
     }
     if (bannerData != null) {
-      fileService.uploadStream(
-          tenantId, EXECUTORS_IMAGES_BANNERS_BASE_PATH, type + EXT_PNG, bannerData);
+      try {
+        fileService.uploadStream(
+            tenantId, EXECUTORS_IMAGES_BANNERS_BASE_PATH, type + EXT_PNG, bannerData);
+      } catch (Exception e) {
+        log.warn("Failed to upload banner for executor '{}': {}", type, e.getMessage());
+      }
     }
 
     Executor executor = executorRepository.findByExecutorId(id).orElse(null);

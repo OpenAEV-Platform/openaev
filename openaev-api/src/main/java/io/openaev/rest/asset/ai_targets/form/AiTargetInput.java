@@ -8,6 +8,7 @@ import io.openaev.database.model.AssetCriticality;
 import io.openaev.rest.asset.form.AssetInput;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Null;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -43,8 +44,15 @@ public class AiTargetInput extends AssetInput {
   @JsonProperty("ai_target_configuration")
   private Map<String, Object> aiTargetConfiguration = new HashMap<>();
 
+  @JsonProperty("ai_target_credential")
+  @Schema(
+      types = {"string", "null"},
+      description = "API token credential used to reach the target")
+  private String aiTargetCredentialId;
+
+  @Null(message = "ai_target_token was removed: use ai_target_credential")
   @JsonProperty("ai_target_token")
-  @Schema(types = {"string", "null"})
+  @Schema(hidden = true)
   private String aiTargetToken;
 
   // Criticality lives on the base Asset entity; AI targets are Assets so they support it too.

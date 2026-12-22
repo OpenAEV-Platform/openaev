@@ -1601,7 +1601,8 @@ class InjectServiceTest {
       Injection injection = mock(Injection.class);
       when(injection.getInject()).thenReturn(inject);
       when(executableInject.getInjection()).thenReturn(injection);
-      when(executableInject.getSecretReferenceIds()).thenReturn(secretReferenceIds);
+      when(executableInject.getAssetsToExecute()).thenReturn(List.of());
+      when(executableInject.credentialReferenceIds(List.of())).thenReturn(secretReferenceIds);
       return executableInject;
     }
 

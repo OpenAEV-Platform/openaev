@@ -284,7 +284,11 @@ public class CollectorService extends AbstractConnectorService<Collector, Collec
       throws Exception {
 
     if (iconStream != null) {
-      fileService.uploadStream(tenantId, COLLECTORS_IMAGES_BASE_PATH, type + ".png", iconStream);
+      try {
+        fileService.uploadStream(tenantId, COLLECTORS_IMAGES_BASE_PATH, type + ".png", iconStream);
+      } catch (Exception e) {
+        log.warn("Failed to upload icon for collector '{}': {}", type, e.getMessage());
+      }
     }
 
     CollectorType collectorType = ensureCollectorTypeExists(tenantId, type);

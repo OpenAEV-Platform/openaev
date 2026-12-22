@@ -670,28 +670,48 @@ only have ANDed two predicates that test the same clearance.
 
 A chained run's attack path is not derived through an asset: its visibility depends on its lineage, and it must
 not move when an asset is re-marked later (ADR-026, section "Chaining and attack path" below). The engine
-freezes the step's marking on the rows it produces, in a `marking_levels text[]` column
-(`MarkedTable.LEVEL_COLUMN`). It holds levels, not ids: `TYPE:ORDER` (e.g. `{TLP:4}`), so a row keeps its
+freezes the step's marking on the rows it produces, in a `marking_levels jsonb` column
+(`MarkedTable.LEVEL_COLUMN`). It holds levels, not ids: `TYPE:ORDER` (e.g. `TLP:4`), so a row keeps its
 meaning when a definition is deleted.
 
+The levels are grouped in **paths** (ADR-027): a JSON list of paths, each path a list of levels.
+Levels within a path are required together (AND), paths are alternatives (OR):
+
+| `marking_levels` | Visible to a reader cleared for |
+|---|---|
+| `NULL` | everyone (unmarked; an empty list is never written) |
+| `[["TLP:4"]]` | `TLP:RED` (a single path: the ADR-026 case) |
+| `[["TLP:4"], ["PAP:4"]]` | `TLP:RED` or `PAP:PURPLE` |
+| `[["PAP:4", "TLP:4"]]` | `TLP:RED` and `PAP:PURPLE` |
+
 It is a fourth shape of the same `MarkingDimension`: the same clearance, the same rule for reads and writes.
-Only the comparison changes, from ids to levels by type and order:
+Only the comparison changes, from ids to levels by type and order, path by path:
 
 ```sql
-( COALESCE(cardinality(t.marking_levels), 0) = 0                                     -- (a) unmarked
-  OR arraycontained(t.marking_levels, (SELECT marking_allowed_levels()))             -- (b) all covered
-  OR ( NOT arrayoverlap(t.marking_levels, (SELECT marking_denied_levels()))          -- (c) none denied,
-       AND is_marking_level_set_allowed(t.marking_levels, t.tenant_id) ) )           --     decide per row
+( t.marking_levels IS NULL                                                            -- (a) unmarked
+  OR marking_level_paths_allowed(t.marking_levels,
+       (SELECT marking_allowed_levels()), (SELECT marking_denied_levels()), t.tenant_id) )
 ```
 
-- **(a) Unmarked.** `NULL` and `{}` are visible to every reader. `COALESCE` is required: `cardinality(NULL)` is
-  `NULL`, and the other branches turn a `NULL` row into `NULL`, which would hide every unmarked row.
+`marking_level_paths_allowed` keeps the row when one of its paths is covered:
+
+```sql
+l.levels <@ allowed                                                     -- (b) all covered
+OR ( NOT l.levels && denied                                             -- (c) none denied,
+     AND is_marking_level_set_allowed(l.levels, row_tenant_id) )        --     decide per path
+```
+
+- **(a) Unmarked.** `NULL` is visible to every reader, and decided before the function is called: most rows
+  are unmarked. A path with no level is never written; read, it opens nothing, like a malformed value.
 - **(b), (c) Once per statement.** `marking_allowed_levels()` and `marking_denied_levels()` list the levels
   defined in the scope's tenants that the clearance (`app.current_markings`) covers, and those it does not. They
-  are uncorrelated sub-selects, so Postgres runs them once per statement, and most rows are decided by an
-  array comparison (`arraycontained` / `arrayoverlap` are the functions behind `<@` / `&&`: JSqlParser, which
-  re-reads the predicate, takes `&&` for a logical AND).
-- **Reference rule.** `is_marking_level_set_allowed(levels, row_tenant_id)` decides the rest: a row holding a
+  are uncorrelated sub-selects passed as arguments, so Postgres runs them once per statement, and most paths
+  are decided by an array comparison inside the function (JSqlParser, which re-reads the predicate, never sees
+  the `&&` operator).
+- **Cost.** Measured on 100 000 rows with 1 to 27 paths: reading one simulation went from about 3 ms with
+  `text[]` to 9 to 15 ms with jsonb paths, against about 165 ms with a child table of one row per path
+  (ADR-027).
+- **Reference rule.** `is_marking_level_set_allowed(levels, row_tenant_id)` decides the rest: a path holding a
   level in neither list (its definition was deleted, or the tenants of the scope disagree). For each type in the
   row, the reader must hold a definition of that type, in the row's tenant, whose order is greater than or
   equal to the row's. A level above every remaining definition of its type is covered by the highest. A type
@@ -700,16 +720,18 @@ Only the comparison changes, from ids to levels by type and order:
 - **Tenant.** Only the definitions held in the row's tenant count. A level names no tenant, unlike an id: a
   `TLP:RED` held in tenant A must not cover the `TLP:4` rows of tenant B.
 
-**Which tables.** `MarkingFilteringConfig` detects every `marking_levels text[]` column from the schema. These
+**Which tables.** `MarkingFilteringConfig` detects every `marking_levels jsonb` column from the schema. These
 tables are always filtered while `MARKING` is on. They cannot be listed in `openaev.marking.active-tables`,
 which stays `assets`. Engine state (`workflow_state_entries.chaining_marking_ids`, `step_data._chaining_markings`)
 uses other names on purpose: the engine must see every value, so it is never filtered.
 
-**Writes.** The same predicate guards updates. The rows are stamped by the attack path writers and only ever
-lowered (`marking_level_set_covers`), never raised (section "Chaining and attack path").
+**Writes.** The same predicate guards updates. The rows are stamped by the attack path writers, then merged
+with `marking_level_paths_merge` (section "Chaining and attack path"): a lower path replaces a higher one, an
+incomparable path is added, a higher one changes nothing. A row is never raised.
 
 **Tests.** `MarkingDimensionTest` (emitted SQL), `MarkingLevelFunctionsTest` (`NULL` levels, deleted
-definition, two tenants, the two lists against the reference function).
+definition, two tenants, the two lists against the reference function, several paths with one covered, an
+empty path refused, `marking_level_paths_merge`).
 
 ### Which tables: a registry in code, not a property
 
@@ -1309,35 +1331,58 @@ scan found: a GREEN reader must not see them, although every asset they touch is
 the step's **lineage**, not on one asset.
 
 **Why a copy, not a derived table.** The derived tables above follow one foreign key to one asset. Lineage is
-transitive (every value consumed by every ancestor step), and a value found by several steps is as visible as
-its least restricted producer. Deriving it at read would walk the run's history on every graph read. A chained
+transitive (every value consumed by every ancestor step), and a value found by several steps is visible to
+the reader of any of its producers. Deriving it at read would walk the run's history on every graph read. A chained
 run is also a snapshot (ADR-006): its visibility must not move when an asset is re-marked later. So the engine
 computes the marking once, when it creates the step, and freezes it on the rows the run produces.
 
-**The rule.**
+**The rule.** A marking is a list of **paths** (ADR-027, `MarkingPaths`): each path is a set of markings
+required together (AND), and a reader sees the row when they cover at least one path (OR). Unmarked is no
+path. A single path is the ADR-026 case.
 
 ```
-marking(step)  = ∪ marking(each value it consumed)          mappers (ConditionService.tryAddBatch)
-               ∪ marking(its target)                        launch photo of the asset, or the markings of a discovered IP,
-                                                            or, with no scope target, its configured assets and groups (live)
-               ∪ lowest level of values that opens its filters
-marking(value) = least restrictive marking among the steps that produced it (lowered, never raised)
+paths(step)  = AND paths(each value it consumed)           mappers (ConditionService.tryAddBatch)
+               AND paths(its target)                       launch photo of the asset, or the markings of a discovered IP,
+                                                           or, with no scope target, its configured assets and groups (live)
+               AND paths of the filters that open it       each lowest level whose values satisfy every filter on its own
+paths(value) = OR paths(each step that produced it), reduced
 ```
+
+- **AND** (`MarkingPaths.and`): every combination of one path of each side, joined. `[{TLP:RED}, {PAP:PURPLE}]`
+  AND `[{TLP:AMBER}]` gives `[{TLP:RED, TLP:AMBER}, {PAP:PURPLE, TLP:AMBER}]`.
+- **OR** (`MarkingPaths.or`): the paths of both sides; unmarked when one side is.
+- **Reduced** (`ChainingMarkings.reduce`): a path is removed when another one is lower or equal on every type,
+  since whoever covers it also covers the other one. `[{TLP:GREEN}, {TLP:RED}]` gives `[{TLP:GREEN}]`;
+  `[{TLP:RED}, {PAP:PURPLE}]` stays as it is. No cap: removing any other path would hide a row from an entitled
+  reader.
+- **Frozen** (`ChainingMarkings.levelPathsOf`): each path becomes its `TYPE:ORDER` levels, the highest of each
+  type. `{TLP:RED, TLP:AMBER}` becomes `["TLP:4"]`.
+
+Example: a step uses port 443 (`[{TLP:RED}, {PAP:PURPLE}]`, found by two scans) and a credential
+(`[{TLP:AMBER}]`) on a `TLP:GREEN` target. Its paths are `{TLP:RED}` and `{PAP:PURPLE, TLP:AMBER}`: a reader
+cleared for `TLP:RED`, or for both `PAP:PURPLE` and `TLP:AMBER`, sees it.
 
 A consumed value takes the marking of where its mapper read it. A value from a correlated tuple takes the
-tuple's own marking, which is kept apart from the input entries (`WorkflowStateEntries.Correlated.markingIds`).
+tuple's own marking, which is kept apart from the input entries (`WorkflowStateEntries.Correlated.getMarking`).
 A value from a pool takes the marking of its input entry in that pool (GLOBAL, else LOCAL). When there is no
-input entry, it takes the union of the tuples that hold it (`WorkflowStateEntries.markingOfValue`). A pool no
-mapper reads adds nothing: a RED 445 in the local pool does not raise a GREEN 445 read from the global pool.
+input entry, it takes the paths of the tuples that hold it, any of them being enough
+(`WorkflowStateEntries.markingOfValue`). A pool no mapper reads adds nothing: a RED 445 in the local pool does
+not raise a GREEN 445 read from the global pool.
+
+A step that a GREEN value opens is visible to a GREEN reader even when RED values match its filters too; a
+step that only a RED value opens keeps RED. When no single level is enough (the filters need values of
+unrelated markings together), every value read counts (`ConditionService.lowestFilterMarkings`).
 
 **Where the marking lives.**
 
 | Where | Holds | Filtered | Scrubbed on definition delete |
 |---|---|---|---|
 | Launch photo, `ScopeRuleSnapshot.AssetSnapshot.markingIds` | Each scope asset's marking at launch | No | No |
-| `workflow_state_entries.chaining_marking_ids` | Marking of each value (global and local pools) | **Never**: the engine must see every value | No (not named `marking_ids`) |
-| `step_data._chaining_markings`, `_chaining_hash` | The step's marking; the hash to find an executed step again | No | No |
-| `attackpath_execution.marking_levels`, `attackpath_finding.marking_levels` | The step's marking frozen as `TYPE:ORDER` levels (e.g. `TLP:4`); a finding keeps the least restrictive of the steps that found it | **Always** while `MARKING` is on (`is_marking_level_set_allowed`), not in `active-tables` | No: a level outlives its definition |
+| `workflow_state_entries.chaining_marking_ids` (`jsonb`) | Marking of each value (global and local pools), as paths of ids | **Never**: the engine must see every value | No (not named `marking_ids`) |
+| `step_data._chaining_markings`, `_chaining_hash` | The step's marking as paths of ids (a flat list, written before ADR-027, is read as one path); the hash to find an executed step again | No | No |
+| `attackpath_execution.marking_levels`, `attackpath_finding.marking_levels` (`jsonb`) | The step's marking frozen as paths of `TYPE:ORDER` levels (e.g. `[["TLP:4"], ["PAP:4"]]`); a finding merges the paths of the steps that found it | **Always** while `MARKING` is on (`marking_level_paths_allowed`), not in `active-tables` | No: a level outlives its definition |
+
+In every column, `NULL` is unmarked and an empty list is never written.
 
 `openaev.marking.active-tables` stays `assets`: `MarkingFilteringConfig` detects `marking_levels` columns and
 always filters them while the flag is on.
@@ -1360,18 +1405,23 @@ sequenceDiagram
     SS->>IES: expandTargetBatches
     IES-->>SS: + target marking (asset: launch photo, else live, or discovered IP: its value marking)
     SS->>SS: READY step, step_data += _chaining_markings, _chaining_hash
-    IES->>AP: onRun: execution rows, marking_levels = levelsOf(step marking)
-    IES->>ST: syncState(outputs, step marking): insert new values, lower stored ones if strictly lower
-    IES->>AP: copy findings: stamped, lowered on conflict (marking_level_set_covers)
+    IES->>AP: onRun: execution rows, marking_levels = levelPathsOf(step marking)
+    IES->>ST: syncState(outputs, step marking): insert new values, merge the paths of stored ones
+    IES->>AP: copy findings: stamped, merged on conflict (marking_level_paths_merge)
 ```
 
-**Lowering: the same value found again by a less restricted producer.** No step runs again: the marking is
+**Merging: the same value found again by another producer.** The stored marking and the new one are merged
+(`ChainingMarkings.merge`, `marking_paths_merge` / `marking_level_paths_merge` in SQL): both lists of paths,
+reduced. So a lower path replaces a higher one (ADR-026's lowering: RED then GREEN ends GREEN), an incomparable
+path is added (RED then PURPLE ends `[{TLP:RED}, {PAP:PURPLE}]`, in either order), and a higher one changes
+nothing. A row only ever becomes more visible. No step runs again: the marking is
 out of the execution hash, and a step with no mapper hashes a marking-only input as no input (`fallbackHash`).
 While markings are tracked, `ConditionService.tryAddBatch` keeps the combinations already executed.
 `StepService` sets them aside before the target expansion, so a target found since does not run them. It
 compares their marking, then drops them before the rate limit counts them. This holds for every action,
 including audience-centric steps that commit the combination hash itself. With the flag off, the combination
-dedup is unchanged.
+dedup is unchanged. A combination found again in the same evaluation, from another tuple or pool, adds its
+marking as one more path to the pending batch.
 
 ```mermaid
 sequenceDiagram
@@ -1380,22 +1430,22 @@ sequenceDiagram
     participant SS as StepService
     participant IES as InjectExecutionStep
     participant AP as Attack path ingestion
-    Note over ST: GREEN step finds V, stored RED: V lowered to GREEN
+    Note over ST: PURPLE step finds V, stored RED: V gets [{TLP:RED}, {PAP:PURPLE}]
     WS->>SS: readySteps(consumer template)
     SS->>SS: hash already committed: no new step
-    SS->>SS: executed step found by _chaining_hash, new marking strictly lower?
-    SS->>IES: replaceMarking (one transaction per step, step row locked, marking checked again)
-    IES->>IES: step data: _chaining_markings replaced
-    IES->>ST: lowerMarkingOfState: stored values lowered, nothing inserted, no local state created
-    IES->>AP: last: execution levels replaced, linked findings lowered and all re-stamped, graph version bumped
-    SS-->>WS: markingLowered
+    SS->>SS: executed step found by _chaining_hash, does the merge change its marking?
+    SS->>IES: replaceMarking (one transaction per step, step row locked, merge computed again)
+    IES->>IES: step data: _chaining_markings replaced by the merge
+    IES->>ST: mergeMarkingOfState: stored values merged, nothing inserted, no local state created
+    IES->>AP: last: execution levels replaced, linked findings merged and all re-stamped, graph version bumped
+    SS-->>WS: markingChanged
     WS->>WS: evaluate the templates again, at most one pass each
 ```
 
 **Engine changes.**
 
-- `ConditionService`: unions the consumed values' markings and the filter contribution; the hash excludes the
-  marking.
+- `ConditionService`: joins (AND) the paths of the consumed values and of the filters, reduces them; the hash
+  excludes the marking.
 - `ConditionService`: reads each mapper value's marking from its source (tuple, or the pool it reads); computes
   nothing while the flag is off.
 - `InjectExecutionStep.expandTargetBatches`: adds the target's marking, read from the launch photo
@@ -1403,31 +1453,43 @@ sequenceDiagram
   (`ScopeSnapshotService.markingIdsOf`, system clearance). It bakes `_chaining_markings` into the step data,
   and refuses to create a step whose marking cannot be baked (fail closed). `ChainingMarkings.fromJson` throws
   on a marking it cannot read, instead of reading it as unmarked.
-- `WorkflowStateEntryRepository`: inserts with `ON CONFLICT DO NOTHING`, then lowers the stored rows with
-  `lowerMarkingOfInputs` / `lowerMarkingOfCorrelated` (`marking_set_covers`). Only the rewritten rows are
-  locked, in id order, so concurrent lowerings cannot deadlock. A lowering (`lowerMarkingOfState`) runs only
-  the update.
-- `StepService` / `WorkflowService`: find executed steps by `_chaining_hash`, replace their marking in one
-  transaction per step, re-evaluate.
-- Attack path writers: stamp `AttackPathMarkingLevels.levelsOf` (ids with no definition left add no level, and
-  nothing is frozen while the flag is off). `AttackPathFindingWriter` lowers with `marking_level_set_covers` and
-  re-stamps every linked finding, so the link to an execution that becomes visible reaches the delta.
+- `WorkflowStateEntryRepository`: inserts with `ON CONFLICT DO NOTHING`, then merges the stored rows with
+  `mergeMarkingOfInputs` / `mergeMarkingOfCorrelated` (`marking_paths_merge`). A row already holding the new
+  marking, the usual case, is skipped before the merge is computed. Only the rewritten rows are locked, in id
+  order, so concurrent merges cannot deadlock. A merge of an output already synced (`mergeMarkingOfState`) runs
+  only the update.
+- `StepService` / `WorkflowService`: find executed steps by `_chaining_hash`, merge their marking in one
+  transaction per step when the merge changes it, re-evaluate.
+- Attack path writers: stamp `AttackPathMarkingLevels.levelsOf`, one list of levels per path
+  (`ChainingMarkings.levelPathsOf`; ids with no definition left add no level, and nothing is frozen while the
+  flag is off). `AttackPathFindingWriter` merges with `marking_level_paths_merge` and re-stamps every linked
+  finding, so the link to an execution that becomes visible reaches the delta.
   `replaceStepMarking` runs in the caller's transaction: the graph commits or rolls back with the step and its
   state, and the version event is sent after the commit.
-- Reads: `MarkingDimension.levelsPredicate`. `NULL` levels are unmarked. Held definitions count only in the
+- Reads: `MarkingDimension.levelsPredicate`, `marking_level_paths_allowed` per path. `NULL` levels are
+  unmarked. Held definitions count only in the
   row's tenant. The allowed and denied levels are computed once per statement. The delta counter cache key
   includes the reader's clearance.
 - Migration: the three `ADD COLUMN` locks are taken together with `NOWAIT` and a bounded retry
   (`MigrationTableLocks.runLocked`).
+- Migration to paths (ADR-027, `V6_20261218100100000__Convert_chained_run_markings_to_paths`): the three
+  columns go from `text[]` to `jsonb`, a stored marking becoming its only path (`{TLP:4}` → `[["TLP:4"]]`, empty
+  → `NULL`). Paced per ADR-023: a `jsonb` column added next to the old one, a trigger filling it from what a node
+  of the previous release writes, a walk by page ranges with `WalLagPacer`, then the three swaps together under
+  a short lock. After the swap, a node of the previous release fails on these columns (an error, never a wrong
+  marking) until it is upgraded. `step_data._chaining_markings` is not migrated: a flat list is read as one
+  path. The SQL functions are in `V6_20261218100000000__Add_marking_paths_functions`.
 
 **Behaviour.**
 
 | Case | Result |
 |---|---|
 | RED producer first or GREEN first | Same end state: the value and its consumers end GREEN; no step runs twice |
+| `TLP:RED` producer first or `PAP:PURPLE` first | Same end state: the value and its consumers keep both paths, visible to a reader cleared for either; no step runs twice |
 | GREEN → RED → GREEN | The last stage is RED (transitive) |
 | Asset re-marked during or after the run | No change for a scope asset: its marking comes from the launch photo. A configured target (empty scope) is read live when the step is created |
 | RED tuple holding a port a GREEN producer lowered | The port read alone stays GREEN; a consumer of the tuple stays RED |
+| Step consuming two values found under two types each | Up to four paths (one per combination), minus the redundant ones |
 | Marking definition deleted | Rows keep their level; a level above every remaining definition of its type is covered by the highest; a type with no definition left hides nothing |
 | `MARKING` off | Nothing computed, stamped or filtered, even for steps readied while it was on |
 | Rows written before the change | Unmarked: reset and relaunch the simulation |
@@ -1438,8 +1500,10 @@ sequenceDiagram
   chain is visible there.
 - Authored IPs and domains of the scope contribute no marking.
 - The filter contribution is pool-wide per key: over-restrictive, fail-closed.
-- Two markings of unrelated types: the stored one is kept (order-dependent, fail-closed).
-- Lowering is re-propagated at most one pass per template: beyond, the higher marking stays (fail-closed).
+- A marking change is re-propagated at most one pass per template: beyond, the previous marking stays
+  (fail-closed).
+- The paths of a step multiply with the values it consumes (no cap, ADR-027): most rows keep one path, the
+  worst case grows with the chain.
 - Elasticsearch reads (dashboards) are not filtered by marking (issue #3768).
 
 ### Findings: propagating `marking_levels` (issue #9978)

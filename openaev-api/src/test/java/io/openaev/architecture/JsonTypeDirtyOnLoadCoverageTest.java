@@ -53,7 +53,8 @@ class JsonTypeDirtyOnLoadCoverageTest {
           "ConnectorInstanceConfiguration.value",
           "InjectDependency.injectDependencyCondition",
           "InjectStatus.payloadOutput",
-          "UserEvent.payload");
+          "UserEvent.payload",
+          "WorkflowStateEntry.markingPaths");
 
   @Nested
   @DisplayName("the inventory it is built on")

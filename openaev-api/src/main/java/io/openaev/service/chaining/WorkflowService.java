@@ -1832,21 +1832,21 @@ public class WorkflowService {
 
     // At least one template generated one or more ready execution steps.
     boolean hasActiveSteps = stepService.countActiveSteps(workflowRun.getId()) > 0;
-    // A lowered marking reaches what consumed the lowered step only when its template is evaluated
-    // after it: evaluate again while a pass lowered one, at most once per template (path depth).
-    boolean markingLowered;
+    // A changed marking reaches what consumed the changed step only when its template is evaluated
+    // after it: evaluate again while a pass changed one, at most once per template (path depth).
+    boolean markingChanged;
     int pass = 0;
     do {
-      markingLowered = false;
+      markingChanged = false;
       for (Step step : stepsTemplate) {
         StepService.ReadySteps readySteps = stepService.readySteps(step, workflowRun, null);
-        markingLowered |= readySteps.markingLowered();
+        markingChanged |= readySteps.markingChanged();
         if (!readySteps.steps().isEmpty()) {
           hasActiveSteps = true;
           stepService.enqueueReadySteps(readySteps.steps(), workflowRun);
         }
       }
-    } while (markingLowered && ++pass <= stepsTemplate.size());
+    } while (markingChanged && ++pass <= stepsTemplate.size());
 
     // If none step TEMPLATE with valid conditions && no step template delayed update workflow with
     // status END - unless this is an autonomous keep-alive workflow, which must stay parked in RUN
