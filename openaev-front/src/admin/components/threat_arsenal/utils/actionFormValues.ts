@@ -137,21 +137,28 @@ interface RemediationReview {
 // Saving an outdated remediation the user opened marks it as reviewed, even unchanged.
 export const isRemediationReviewed = ({ enabled, outdated, opened }: RemediationReview) => enabled && outdated && opened;
 
+interface RemediationChange {
+  changed: boolean;
+  reviewed: boolean;
+}
+
 // A write needs Enterprise Edition, and a change of content makes the remediation the user's:
 // it is sent only when the user changed or reviewed it.
 export const withRemediationIf = (
   data: ThreatArsenalActionCreateCustomInput,
-  send: boolean,
+  { changed, reviewed }: RemediationChange,
 ): ThreatArsenalActionCreateCustomInput => {
   const { action_remediation: remediation, ...rest } = data;
-  if (!send || !remediation) {
+  if ((!changed && !reviewed) || !remediation) {
     return rest as ThreatArsenalActionCreateCustomInput;
   }
-  const noPatch = remediation.threat_arsenal_remediation_patch_status === 'NO_PATCH';
+  // "No patch" is an answer of XTM One only: a remediation the user changes becomes a patch.
+  const noPatch = !changed && remediation.threat_arsenal_remediation_patch_status === 'NO_PATCH';
   return {
     ...data,
     action_remediation: {
       ...remediation,
+      threat_arsenal_remediation_patch_status: noPatch ? 'NO_PATCH' : 'PATCH',
       // The backend refuses a reason when a patch exists.
       threat_arsenal_remediation_no_patch_reason: noPatch ? remediation.threat_arsenal_remediation_no_patch_reason : undefined,
     },

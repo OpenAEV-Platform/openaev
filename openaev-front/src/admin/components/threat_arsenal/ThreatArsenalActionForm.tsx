@@ -153,13 +153,7 @@ const ThreatArsenalActionForm = ({
         }),
       })).optional(),
     }).optional(),
-  }).refine(
-    data => data.threat_arsenal_remediation_patch_status !== 'NO_PATCH' || !!data.threat_arsenal_remediation_no_patch_reason?.trim(),
-    {
-      error: t('Should not be empty'),
-      path: ['threat_arsenal_remediation_no_patch_reason'],
-    },
-  );
+  });
 
   const baseSchema = {
     action_name: z.string().min(1, { error: t('Should not be empty') }).describe('General-tab'),
@@ -335,7 +329,10 @@ const ThreatArsenalActionForm = ({
       return;
     }
     const submitChanged: SubmitHandler<ThreatArsenalActionCreateCustomInput> = data => onSubmit(
-      withRemediationIf(data, (isRemediationEnabled && !!dirtyFields.action_remediation) || reviewsRemediation),
+      withRemediationIf(data, {
+        changed: isRemediationEnabled && !!dirtyFields.action_remediation,
+        reviewed: reviewsRemediation,
+      }),
     );
     await handleSubmit(submitChanged as SubmitHandler<FieldValues>)(e);
   };
