@@ -59,6 +59,21 @@ class GroupApiHelpers {
     return this.addGrantToGroup(group.group_id, input);
   }
 
+  /** The grant the group holds on `resourceId`, including one copied at launch from a scenario to its simulation. */
+  async findGrant(groupId: string, resourceId: string): Promise<TenantGroupGrantOutput> {
+    const uri = `${this.groupUri}/${groupId}`;
+    const response = await this.request.get(uri);
+    if (!response.ok()) {
+      throw new Error(`Failed to get group ${groupId} (GET ${uri}): ${response.status()} - ${await response.text()}`);
+    }
+    const { group_grants: grants = [] } = (await response.json()) as TenantGroupOutput;
+    const grant = grants.find(g => g.grant_resource === resourceId);
+    if (!grant) {
+      throw new Error(`No grant on ${resourceId} in group ${groupId}`);
+    }
+    return grant;
+  }
+
   async deleteGrant(grant: TenantGroupGrantOutput): Promise<void> {
     await this.request.delete(`${this.groupUri}/${grant.grant_group}/grants/${grant.grant_id}`);
   }

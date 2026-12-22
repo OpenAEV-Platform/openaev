@@ -3,6 +3,7 @@ import { type APIRequestContext, expect } from '@playwright/test';
 import { type EsBase } from '../../../src/utils/api-types';
 import CustomDashboardApiHelpers from '../../api-helpers/CustomDashboardApiHelpers';
 import EndpointsApiHelpers from '../../api-helpers/EndpointsApiHelpers';
+import GroupApiHelpers from '../../api-helpers/GroupApiHelpers';
 import { test } from '../../fixtures';
 import { newRequestContextAs, newRequestContextForUser } from '../../utils/auth';
 import {
@@ -23,8 +24,8 @@ import {
 } from '../../utils/dashboardMatrix';
 import { MARKINGS } from '../../utils/markedAssets';
 
-// Sections 2.1 (marking) and 2.2 (RBAC) of brainstorming/marking/task4/dashboard-test-matrix.md: one test per row
-// and column. The widgets are read through the endpoints the dashboard page calls, as each reader.
+// Sections 2.1 (marking), 2.2 (RBAC) and 2.3 (grants) of brainstorming/marking/task4/dashboard-test-matrix.md: one
+// test per row and column. The widgets are read through the endpoints the dashboard page calls, as each reader.
 
 const READERS = ['red', 'green'] as const;
 type Reader = typeof READERS[number];
@@ -32,7 +33,22 @@ type Reader = typeof READERS[number];
 /** `green` minus one capability (section 2.2). */
 const RBAC_READERS = ['green-no-findings', 'green-no-assets'] as const;
 type RbacReader = typeof RBAC_READERS[number];
-type Viewer = Reader | RbacReader;
+
+/** No ACCESS_ASSESSMENT: S1 and S2 granted, SIM1 through the copy of the S1 grant at its launch (section 2.3). */
+const GRANT_READERS = ['green-granted', 'red-granted'] as const;
+type GrantReader = typeof GRANT_READERS[number];
+const CLEARANCE_OF: Record<GrantReader, Reader> = {
+  'green-granted': 'green',
+  'red-granted': 'red',
+};
+
+type Viewer = Reader | RbacReader | GrantReader;
+
+/** The expectations of SIM1 a granted reader gets: 10, less the 3 rows of the red asset for green. */
+const GRANTED_EXPECTATIONS: Record<GrantReader, number> = {
+  'green-granted': 7,
+  'red-granted': 10,
+};
 
 /**
  * The assets each RBAC reader gets as asset documents (`ACCESS_ASSETS`), and those whose findings it gets
@@ -135,7 +151,7 @@ test.describe('Dashboard matrix', () => {
     test.setTimeout(600_000);
     admin = await newRequestContextAs(playwright, 'admin');
     fixture = await buildFixture(admin, getMarkingDefinitionId, `${Date.now()}`, { created });
-    for (const reader of [...READERS, ...RBAC_READERS]) {
+    for (const reader of [...READERS, ...RBAC_READERS, ...GRANT_READERS]) {
       const { email, password } = readerLogin(reader, fixture.suffix);
       // eslint-disable-next-line no-await-in-loop
       requests[reader] = await newRequestContextForUser(playwright, email, password);
@@ -394,6 +410,93 @@ test.describe('Dashboard matrix', () => {
   // Unskip with step 14 (#10685): today both bars are labelled "deleted" for a reader without ACCESS_ASSETS.
   test.fixme('R3 scenario breakdown by asset: labelled with the asset names, as green-no-assets', async () => {
     expect(await labelsOf('green-no-assets', widget('scenario', 'breakdown'))).toEqual(assetNameLabels());
+  });
+
+  const grantedScenarioIds = () => [fixture.scenarios.S1.id, fixture.scenarios.S2.id].toSorted();
+  /** The S1 run's assets a granted reader sees: SIM1 is the only granted simulation. */
+  const sim1AssetsOf = (reader: GrantReader) => targetsOf('S1').filter(key => VISIBLE[CLEARANCE_OF[reader]].includes(key));
+
+  for (const reader of GRANT_READERS) {
+    test.describe(`as ${reader}`, () => {
+      test('G1 scenario list and number: a scenario is read through its own grant', async () => {
+        expect(await idsOf(reader, widget('scenario', 'list'))).toEqual(grantedScenarioIds());
+        expect(await numberOf(reader, widget('scenario', 'number'))).toBe(2);
+      });
+
+      test('G2 simulation list and number: SIM1 only, granted at its launch', async () => {
+        expect(await idsOf(reader, widget('simulation', 'list'))).toEqual([fixture.scenarios.S1.simulationId]);
+        expect(await numberOf(reader, widget('simulation', 'number'))).toBe(1);
+      });
+
+      test('G3 inject list and number: the injects of SIM1, never those of its scenario', async () => {
+        const sim1Injects = Object.values(fixture.scenarios.S1.injects);
+        expect(await idsOf(reader, widget('inject', 'list'))).toEqual(sim1Injects.toSorted());
+        expect(await numberOf(reader, widget('inject', 'number'))).toBe(sim1Injects.length);
+      });
+
+      test('G4 expectation number: grant and marking', async () => {
+        expect(await numberOf(reader, widget('expectation-inject', 'number'))).toBe(GRANTED_EXPECTATIONS[reader]);
+      });
+
+      test('G5 finding list: grant and marking', async () => {
+        const docs = await docsOf(reader, widget('finding', 'list'));
+        expect(docs.map(doc => doc.finding_value).toSorted())
+          .toEqual(sim1AssetsOf(reader).map(key => cveOf('S1', key)).toSorted());
+      });
+
+      test('G6 vulnerable endpoint list: grant and marking', async () => {
+        const docs = await docsOf(reader, widget('vulnerable-endpoint', 'list'));
+        expect(docs.map(doc => doc.vulnerable_endpoint_hostname).toSorted())
+          .toEqual(sim1AssetsOf(reader).map(key => fixture.assets[key].name).toSorted());
+      });
+
+      test('G7 asset list: assets are not grant-managed', async () => {
+        expect(await idsOf(reader, widget('asset', 'list')))
+          .toEqual(VISIBLE[CLEARANCE_OF[reader]].map(assetId).toSorted());
+      });
+
+      // Unskip with step 13 (#10684): today an asset carries the ids of every run it took part in.
+      test.fixme('G9 asset list: an asset carries only the ids the reader can open', async () => {
+        const findingIds = await idsOf(reader, widget('finding', 'list'));
+        const docs = await docsOf(reader, widget('asset', 'list'));
+        for (const doc of docs) {
+          const name = String(doc.base_representative);
+          expect(((doc.base_simulation_side ?? []) as string[]).filter(id => id !== fixture.scenarios.S1.simulationId), name)
+            .toEqual([]);
+          expect(((doc.base_scenario_side ?? []) as string[]).filter(id => !grantedScenarioIds().includes(id)), name)
+            .toEqual([]);
+          expect(((doc.base_findings_side ?? []) as string[]).filter(id => !findingIds.includes(id)), name).toEqual([]);
+        }
+      });
+    });
+  }
+
+  test('G8 revoking the SIM1 grant: S1 still granted, SIM1 and its documents gone', async () => {
+    // Arrange
+    const groups = new GroupApiHelpers(admin);
+    for (const reader of GRANT_READERS) {
+      const { groupId } = fixture.readers[reader];
+      // eslint-disable-next-line no-await-in-loop
+      await groups.deleteGrant(await groups.findGrant(groupId, fixture.scenarios.S1.simulationId));
+    }
+
+    for (const reader of GRANT_READERS) {
+      // Act
+      // eslint-disable-next-line no-await-in-loop
+      const [scenarios, simulations, injects, expectations, findings, vulnerableEndpoints] = await Promise.all([
+        idsOf(reader, widget('scenario', 'list')),
+        idsOf(reader, widget('simulation', 'list')),
+        idsOf(reader, widget('inject', 'list')),
+        numberOf(reader, widget('expectation-inject', 'number')),
+        idsOf(reader, widget('finding', 'list')),
+        idsOf(reader, widget('vulnerable-endpoint', 'list')),
+      ]);
+
+      // Assert
+      // No poll: the grants are read on every call. A scenario grant never opens its simulation.
+      expect(scenarios, reader).toEqual(grantedScenarioIds());
+      expect([simulations, injects, expectations, findings, vulnerableEndpoints], reader).toEqual([[], [], 0, [], []]);
+    }
   });
 
   // Last: it changes a marking of the fixture.

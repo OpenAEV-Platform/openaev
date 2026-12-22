@@ -251,14 +251,14 @@ ADR-024), so the dashboard does too. To confirm with Soumaya if the product want
 
 | # | Entity / widget | `green-granted` | `red-granted` | Rule | Seen |
 |---|---|---|---|---|---|
-| G1 | Scenario list / number | `S1`, `S2` (not `S3`); 2 | `S1`, `S2`; 2 | A scenario is read through its own grant |  |
-| G2 | Simulation list / number | `SIM1` only; 1 | `SIM1` only; 1 | `SIM1` got a copy of the `S1` grant at launch; `SIM2` was launched before `S2` was granted (7a) |  |
-| G3 | Inject list / number | the 5 of `SIM1` (`I-GROUP` included); none of `SIM2`, `SIM3` | same | A document follows its simulation, never its scenario |  |
-| G4 | Expectation number | 7 (`SIM1`, no `red` row) | 10 (`SIM1`) | Grant **and** marking |  |
-| G5 | Finding list | `1011`, `1012` | `1010`, `1011`, `1012` | Grant **and** marking |  |
-| G6 | Vulnerable endpoint list | `green`, `none` (of `SIM1`) | `red`, `green`, `none` (of `SIM1`) | Same |  |
-| G7 | Asset list | `green`, `none` | `red`, `green`, `none` | Assets are not grant-managed |  |
-| G8 | Admin revokes the `SIM1` grant, `S1` still granted; reader refreshes | `S1`, `S2` listed; `SIM1` and its injects, expectations, findings, vulnerable endpoints gone | same | The scenario grant never opens the simulation (7a) |  |
+| G1 | Scenario list / number | `S1`, `S2` (not `S3`); 2 | `S1`, `S2`; 2 | A scenario is read through its own grant | ✅ ok |
+| G2 | Simulation list / number | `SIM1` only; 1 | `SIM1` only; 1 | `SIM1` got a copy of the `S1` grant at launch; `SIM2` was launched before `S2` was granted (7a) | ✅ ok |
+| G3 | Inject list / number | the 5 of `SIM1` (`I-GROUP` included); none of `SIM2`, `SIM3` | same | A document follows its simulation, never its scenario | ✅ ok |
+| G4 | Expectation number | 7 (`SIM1`, no `red` row) | 10 (`SIM1`) | Grant **and** marking | ✅ ok |
+| G5 | Finding list | `1011`, `1012` | `1010`, `1011`, `1012` | Grant **and** marking | ✅ ok |
+| G6 | Vulnerable endpoint list | `green`, `none` (of `SIM1`) | `red`, `green`, `none` (of `SIM1`) | Same | ✅ ok |
+| G7 | Asset list | `green`, `none` | `red`, `green`, `none` | Assets are not grant-managed | ✅ ok |
+| G8 | Admin revokes the `SIM1` grant, `S1` still granted; reader refreshes | `S1`, `S2` listed; `SIM1` and its injects, expectations, findings, vulnerable endpoints gone | same | The scenario grant never opens the simulation (7a) | ✅ ok |
 | G9 | Asset list: ids carried by each asset (DevTools, `entities` call of "asset list": `base_simulation_side`, `base_scenario_side`, `base_findings_side`) | `SIM1` only; `S1`, `S2`; only the findings of G5 | same, with `red` | An asset does not reveal the simulations, scenarios and findings the reader cannot open (step 13) | ❌ [#10684](https://github.com/OpenAEV-Platform/openaev/issues/10684): today `green` carries `SIM1`, `SIM2`, `SIM3`, `S3` and 3 finding ids; `none` carries `SIM2` (measured 2026-12-21) |
 
 ### 2.4 Chained run (`red` vs `green`, full read)
