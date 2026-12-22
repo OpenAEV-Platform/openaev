@@ -36,9 +36,10 @@ import lombok.extern.slf4j.Slf4j;
  * string closes and reopens that string around the reference, so it still expands, as in {@code
  * echo 'a = "#{x}"'}; heredoc bodies are not tracked, and a single-quoted string the template never
  * closes renders as it would without the tracker. Under {@code cmd}, a placeholder between a pair
- * of apostrophes is written without double quotes, which {@code echo} would print. PowerShell does
- * not track the surrounding quotes: there the reference lands inside quotes the binder does not
- * control.
+ * of apostrophes is written without double quotes, which {@code echo} would print. Under
+ * PowerShell, a single-quoted string holding a placeholder is rewritten as a parenthesised
+ * concatenation, as in {@code Write-Output 'a #{x}'}; here-string bodies and comments are not read
+ * as strings.
  *
  * <p>Not thread-safe: create one instance per rendered command.
  */
@@ -67,7 +68,7 @@ public class CommandArgumentBinder {
    * 2.3.5.2). Any of them opens or closes a single-quoted string, whichever one opened it.
    */
   private static final Pattern POWERSHELL_SINGLE_QUOTES =
-      Pattern.compile("['\\u2018\\u2019\\u201A\\u201B]");
+      Pattern.compile("[" + PwshQuoteTracker.SINGLE_QUOTES + "]");
 
   private final ExecutorShell shell;
 
@@ -211,6 +212,52 @@ public class CommandArgumentBinder {
     if (variablesByKey.isEmpty()) {
       return template;
     }
+    return shell == ExecutorShell.POWERSHELL
+        ? substitutePowerShellPlaceholders(template)
+        : substituteIn(template);
+  }
+
+  /**
+   * PowerShell is read in two steps. A single-quoted string holding a placeholder is rewritten
+   * whole, since its reference needs the string cut open (see {@link #concatenation}); the text
+   * around those strings goes through the same substitution as before, so a placeholder outside a
+   * single-quoted string, or in one the template never closes, renders as it did.
+   */
+  private String substitutePowerShellPlaceholders(String template) {
+    Pattern placeholder = plainPlaceholderPattern();
+    StringBuilder result = new StringBuilder();
+    int copied = 0;
+    for (PwshQuoteTracker.Range string : new PwshQuoteTracker(template).singleQuotedStrings()) {
+      String content = template.substring(string.start() + 1, string.end());
+      if (placeholder.matcher(content).find()) {
+        result.append(substituteIn(template.substring(copied, string.start())));
+        result.append(concatenation(content, placeholder));
+        copied = string.end() + 1;
+      }
+    }
+    return result.append(substituteIn(template.substring(copied))).toString();
+  }
+
+  /**
+   * Rewrites the content of a single-quoted string as one parenthesised concatenation, a reference
+   * per placeholder, so that each value expands whether PowerShell parses the command in argument
+   * or in expression mode (RFC-OAEV-0020, EXP-001). The literal text between placeholders stays
+   * single-quoted, doubled quotes included.
+   */
+  private String concatenation(String content, Pattern placeholder) {
+    StringJoiner parts = new StringJoiner(" + ", "(", ")");
+    Matcher matcher = placeholder.matcher(content);
+    int literalStart = 0;
+    while (matcher.find()) {
+      parts.add("'" + content.substring(literalStart, matcher.start()) + "'");
+      parts.add(reference(variablesByKey.get(matcher.group("key"))));
+      literalStart = matcher.end();
+    }
+    parts.add("'" + content.substring(literalStart) + "'");
+    return parts.toString();
+  }
+
+  private String substituteIn(String template) {
     Matcher matcher = placeholderPattern().matcher(template);
     StringBuilder result = new StringBuilder();
     ShQuoteTracker shQuotes = shell == ExecutorShell.SH ? new ShQuoteTracker(template) : null;
@@ -236,11 +283,17 @@ public class CommandArgumentBinder {
    * that only lined up by accident would break silently the day one of them changes.
    */
   private Pattern placeholderPattern() {
-    String keys =
-        variablesByKey.keySet().stream().map(Pattern::quote).collect(Collectors.joining("|"));
     return shell.supportsBinding()
-        ? Pattern.compile("(?<quote>['\"])?#\\{(?<key>" + keys + ")}\\k<quote>?")
-        : Pattern.compile("#\\{(?<key>" + keys + ")}");
+        ? Pattern.compile("(?<quote>['\"])?#\\{(?<key>" + boundKeys() + ")}\\k<quote>?")
+        : plainPlaceholderPattern();
+  }
+
+  private Pattern plainPlaceholderPattern() {
+    return Pattern.compile("#\\{(?<key>" + boundKeys() + ")}");
+  }
+
+  private String boundKeys() {
+    return variablesByKey.keySet().stream().map(Pattern::quote).collect(Collectors.joining("|"));
   }
 
   private String substitutionFor(Matcher matcher) {
