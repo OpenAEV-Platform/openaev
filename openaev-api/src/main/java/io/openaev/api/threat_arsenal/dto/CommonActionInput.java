@@ -65,4 +65,7 @@ public sealed interface CommonActionInput
   Set<OutputParserInput> outputParsers();
 
   List<String> domainIds();
+
+  /** The remediation of the action; null leaves the stored one unchanged. */
+  ThreatArsenalRemediationInput remediation();
 }
