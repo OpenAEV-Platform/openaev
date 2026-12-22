@@ -727,7 +727,7 @@ is not done: until option 4 lands, a `TLP:GREEN` reader still gets the stored gr
 
 **DoD**: a `TLP:GREEN` reader never gets a score that counts a RED asset; a check added to §3. The test
 matrix expects for that reader (M20) the group `SUCCESS` 100, as on the inject page; the e2e test
-"M20 asset group expectations" (`dashboard-matrix-marking.spec.ts`) is unskipped and passes.
+"M20 asset group expectations" (`dashboard-matrix.spec.ts`) is unskipped and passes.
 
 #### 🔴 Step 17 — Execution status per reader
 

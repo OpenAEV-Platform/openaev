@@ -23,11 +23,34 @@ import {
 } from '../../utils/dashboardMatrix';
 import { MARKINGS } from '../../utils/markedAssets';
 
-// Section 2.1 of brainstorming/marking/task4/dashboard-test-matrix.md: one test per row, the `red` and `green` columns.
-// The widgets are read through the endpoints the dashboard page calls, as each reader.
+// Sections 2.1 (marking) and 2.2 (RBAC) of brainstorming/marking/task4/dashboard-test-matrix.md: one test per row
+// and column. The widgets are read through the endpoints the dashboard page calls, as each reader.
 
 const READERS = ['red', 'green'] as const;
 type Reader = typeof READERS[number];
+
+/** `green` minus one capability (section 2.2). */
+const RBAC_READERS = ['green-no-findings', 'green-no-assets'] as const;
+type RbacReader = typeof RBAC_READERS[number];
+type Viewer = Reader | RbacReader;
+
+/**
+ * The assets each RBAC reader gets as asset documents (`ACCESS_ASSETS`), and those whose findings it gets
+ * (`ACCESS_FINDINGS`). Scenarios, simulations, injects and expectations need neither: as for `green`.
+ */
+const RBAC: Record<RbacReader, {
+  assets: AssetKey[];
+  findingsOf: AssetKey[];
+}> = {
+  'green-no-findings': {
+    assets: ['green', 'none'],
+    findingsOf: [],
+  },
+  'green-no-assets': {
+    assets: [],
+    findingsOf: ['green', 'none'],
+  },
+};
 
 const VISIBLE: Record<Reader, AssetKey[]> = {
   red: ['red', 'green', 'none'],
@@ -100,19 +123,19 @@ const readWidget = async (helpers: CustomDashboardApiHelpers, key: string, widge
   return (await helpers.entities(widgetId)).es_datas.map(doc => doc.base_id).toSorted();
 };
 
-test.describe('Dashboard matrix - Marking', () => {
+test.describe('Dashboard matrix', () => {
   let admin: APIRequestContext;
   let fixture: DashboardMatrixFixture;
   const created = noneCreated();
-  const requests = {} as Record<Reader, APIRequestContext>;
-  const dashboards = {} as Record<Reader, CustomDashboardApiHelpers>;
+  const requests = {} as Record<Viewer, APIRequestContext>;
+  const dashboards = {} as Record<Viewer, CustomDashboardApiHelpers>;
 
   test.beforeAll(async ({ playwright, getMarkingDefinitionId }) => {
     // One to three minutes: the scheduler tick, then the indexing of what the agents report.
     test.setTimeout(600_000);
     admin = await newRequestContextAs(playwright, 'admin');
     fixture = await buildFixture(admin, getMarkingDefinitionId, `${Date.now()}`, { created });
-    for (const reader of READERS) {
+    for (const reader of [...READERS, ...RBAC_READERS]) {
       const { email, password } = readerLogin(reader, fixture.suffix);
       // eslint-disable-next-line no-await-in-loop
       requests[reader] = await newRequestContextForUser(playwright, email, password);
@@ -133,15 +156,20 @@ test.describe('Dashboard matrix - Marking', () => {
   const assetKeyOf = (id: unknown) => (Object.keys(fixture.assets) as AssetKey[]).find(key => assetId(key) === id);
 
   // Named apart from the locator `count()` that playwright/prefer-to-have-count looks for.
-  const numberOf = (reader: Reader, widgetId: string) => dashboards[reader].count(widgetId);
-  const docsOf = async (reader: Reader, widgetId: string) =>
+  const numberOf = (reader: Viewer, widgetId: string) => dashboards[reader].count(widgetId);
+  const docsOf = async (reader: Viewer, widgetId: string) =>
     (await dashboards[reader].entities(widgetId)).es_datas as Doc[];
-  const idsOf = async (reader: Reader, widgetId: string) =>
+  const idsOf = async (reader: Viewer, widgetId: string) =>
     (await docsOf(reader, widgetId)).map(doc => doc.base_id).toSorted();
   /** The bars of a breakdown: grouped value → height. */
-  const barsOf = async (reader: Reader, widgetId: string) => {
+  const barsOf = async (reader: Viewer, widgetId: string) => {
     const [series] = await dashboards[reader].series(widgetId);
     return Object.fromEntries((series?.data ?? []).map(bar => [bar.key, bar.value]));
+  };
+  /** The labels of a breakdown: grouped value → label. */
+  const labelsOf = async (reader: Viewer, widgetId: string) => {
+    const [series] = await dashboards[reader].series(widgetId);
+    return Object.fromEntries((series?.data ?? []).map(bar => [bar.key, bar.label]));
   };
   /** The bars a reader should get: one per visible asset, keyed by asset id unless `keyOf` says otherwise. */
   const expectedBars = (reader: Reader, heights: Record<AssetKey, number>, keyOf: (key: AssetKey) => string = assetId) =>
@@ -311,6 +339,62 @@ test.describe('Dashboard matrix - Marking', () => {
       });
     });
   }
+
+  for (const reader of RBAC_READERS) {
+    test.describe(`as ${reader}`, () => {
+      test('R1 asset list and number: needs ACCESS_ASSETS', async () => {
+        expect(await idsOf(reader, widget('asset', 'list'))).toEqual(RBAC[reader].assets.map(assetId).toSorted());
+        expect(await numberOf(reader, widget('asset', 'number'))).toBe(RBAC[reader].assets.length);
+      });
+
+      test('R2 scenario, simulation and inject lists: as green', async () => {
+        expect(await idsOf(reader, widget('scenario', 'list')))
+          .toEqual(SCENARIO_KEYS.map(scenario => fixture.scenarios[scenario].id).toSorted());
+        expect(await idsOf(reader, widget('simulation', 'list')))
+          .toEqual(SCENARIO_KEYS.map(scenario => fixture.scenarios[scenario].simulationId).toSorted());
+        expect(await idsOf(reader, widget('inject', 'list'))).toEqual(allInjectIds());
+      });
+
+      test('R3 scenario breakdown by asset: the bars of green', async () => {
+        expect(await barsOf(reader, widget('scenario', 'breakdown'))).toEqual(expectedBars('green', {
+          red: 2,
+          green: 3,
+          none: 2,
+        }));
+      });
+
+      test('R4 expectation list and number: as green', async () => {
+        expect(await docsOf(reader, widget('expectation-inject', 'list'))).toHaveLength(TOTALS.green.expectations);
+        expect(await numberOf(reader, widget('expectation-inject', 'number'))).toBe(TOTALS.green.expectations);
+      });
+
+      test('R5 finding list and number: needs ACCESS_FINDINGS', async () => {
+        const expected = SCENARIO_KEYS.flatMap(scenario => targetsOf(scenario)
+          .filter(key => RBAC[reader].findingsOf.includes(key))
+          .map(key => cveOf(scenario, key)));
+        const docs = await docsOf(reader, widget('finding', 'list'));
+        expect(docs.map(doc => doc.finding_value).toSorted()).toEqual(expected.toSorted());
+        expect(await numberOf(reader, widget('finding', 'number'))).toBe(expected.length);
+      });
+
+      test('R6 vulnerable endpoint list and number: needs ACCESS_ASSETS and ACCESS_FINDINGS', async () => {
+        expect(await docsOf(reader, widget('vulnerable-endpoint', 'list'))).toEqual([]);
+        expect(await numberOf(reader, widget('vulnerable-endpoint', 'number'))).toBe(0);
+      });
+    });
+  }
+
+  /** The asset names, keyed by asset id: the labels R3 expects on the bars of green. */
+  const assetNameLabels = () => Object.fromEntries(VISIBLE.green.map(key => [assetId(key), fixture.assets[key].name]));
+
+  test('R3 scenario breakdown by asset: labelled with the asset names, as green-no-findings', async () => {
+    expect(await labelsOf('green-no-findings', widget('scenario', 'breakdown'))).toEqual(assetNameLabels());
+  });
+
+  // Unskip with step 14 (#10685): today both bars are labelled "deleted" for a reader without ACCESS_ASSETS.
+  test.fixme('R3 scenario breakdown by asset: labelled with the asset names, as green-no-assets', async () => {
+    expect(await labelsOf('green-no-assets', widget('scenario', 'breakdown'))).toEqual(assetNameLabels());
+  });
 
   // Last: it changes a marking of the fixture.
   test('M18 re-marking: once none is marked TLP:RED, green loses it at once, red does not', async ({ getMarkingDefinitionId }) => {
