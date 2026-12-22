@@ -215,13 +215,13 @@ public class FindingMapper {
    *
    * @param included the deprecated attributes to fill, null for all of them. What is not named is
    *     not computed: no asset group lookup, no load of the assets, occurrences, teams or players.
-   * @param cvssScoresByCveId the CVSS score of each known CVE, keyed by its upper-cased id
+   * @param cvssScores the CVSS score of each known CVE, keyed by tenant id then by upper-cased id
    */
   public Page<FindingSimple> toFindingSimplePage(
       Page<Finding> findings,
       Set<FindingSimpleDeprecatedAttribute> included,
       Map<String, List<RawFindingSource>> sourcesMap,
-      Map<String, BigDecimal> cvssScoresByCveId) {
+      Map<String, Map<String, BigDecimal>> cvssScores) {
     Set<FindingSimpleDeprecatedAttribute> attributes =
         included == null ? EnumSet.allOf(FindingSimpleDeprecatedAttribute.class) : included;
     Map<String, List<AssetGroup>> assetGroupsByAssetId =
@@ -232,7 +232,7 @@ public class FindingMapper {
     return findings.map(
         finding ->
             toFindingSimple(
-                finding, attributes, assetGroupsByAssetId, sourcesByFindingId, cvssScoresByCveId));
+                finding, attributes, assetGroupsByAssetId, sourcesByFindingId, cvssScores));
   }
 
   private FindingSimple toFindingSimple(
@@ -240,7 +240,7 @@ public class FindingMapper {
       Set<FindingSimpleDeprecatedAttribute> attributes,
       Map<String, List<AssetGroup>> assetGroupsByAssetId,
       Map<String, List<InjectorSimple>> sourcesByFindingId,
-      Map<String, BigDecimal> cvssScoresByCveId) {
+      Map<String, Map<String, BigDecimal>> cvssScores) {
     return FindingSimple.builder()
         .id(finding.getId())
         .type(finding.getType())
@@ -250,10 +250,7 @@ public class FindingMapper {
                 .map(endpointMapper::toEndpointSimple)
                 .orElse(null))
         .sources(sourcesByFindingId.getOrDefault(finding.getId(), List.of()))
-        .cvssScore(
-            finding.getType() == ContractOutputType.CVE
-                ? cvssScoresByCveId.get(finding.getValue().toUpperCase(Locale.ROOT))
-                : null)
+        .cvssScore(cvssScoreOf(finding, cvssScores))
         .firstSeen(firstSeenOf(finding))
         .lastSeen(lastSeenOf(finding))
         .observation(finding.getObservation())
@@ -332,6 +329,17 @@ public class FindingMapper {
                     .collect(Collectors.toSet())
                 : null)
         .build();
+  }
+
+  /** The score of a CVE finding in its own tenant, null for any other finding. */
+  private static BigDecimal cvssScoreOf(
+      Finding finding, Map<String, Map<String, BigDecimal>> cvssScores) {
+    if (finding.getType() != ContractOutputType.CVE) {
+      return null;
+    }
+    return cvssScores
+        .getOrDefault(finding.getTenant().getId(), Map.of())
+        .get(finding.getValue().toUpperCase(Locale.ROOT));
   }
 
   private ScenarioSimple scenarioOf(Optional<Exercise> simulation) {

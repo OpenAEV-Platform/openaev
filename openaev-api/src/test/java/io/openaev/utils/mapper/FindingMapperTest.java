@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.api.injector.dto.InjectorSimple;
 import io.openaev.database.model.Finding;
+import io.openaev.database.model.Tenant;
 import io.openaev.database.raw.RawFindingSource;
 import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.service.AssetGroupService;
@@ -109,8 +110,7 @@ class FindingMapperTest {
   class CvssScore {
 
     @Test
-    @DisplayName(
-        "Should expose the score of a CVE, whatever the case of its id, and none elsewhere")
+    @DisplayName("Should expose the score of a CVE in its own tenant, whatever its id case")
     void given_aPageOfFindings_should_exposeTheScoreOfTheCveOnly() {
       // Arrange
       Finding cve = FindingFixture.createDefaultCveFindingWithRandomTitle();
@@ -118,19 +118,27 @@ class FindingMapperTest {
       Finding unknownCve = FindingFixture.createDefaultCveFindingWithRandomTitle();
       unknownCve.setValue("CVE-2000-0001");
       Finding text = FindingFixture.createDefaultTextFinding();
-      PageImpl<Finding> page = new PageImpl<>(List.of(cve, unknownCve, text));
+      Finding otherTenantCve = FindingFixture.createDefaultCveFindingWithRandomTitle();
+      otherTenantCve.setValue("CVE-2024-3094");
+      otherTenantCve.setTenant(new Tenant("other-tenant"));
+      PageImpl<Finding> page = new PageImpl<>(List.of(cve, unknownCve, text, otherTenantCve));
 
       // Act
       List<FindingSimple> rows =
           buildMapper()
               .toFindingSimplePage(
-                  page, Set.of(), Map.of(), Map.of("CVE-2024-3094", new BigDecimal("9.8")))
+                  page,
+                  Set.of(),
+                  Map.of(),
+                  Map.of(
+                      Tenant.DEFAULT_TENANT_UUID, Map.of("CVE-2024-3094", new BigDecimal("9.8"))))
               .getContent();
 
       // Assert
       assertThat(rows.get(0).cvssScore()).isEqualByComparingTo("9.8");
       assertThat(rows.get(1).cvssScore()).isNull();
       assertThat(rows.get(2).cvssScore()).isNull();
+      assertThat(rows.get(3).cvssScore()).isNull();
     }
   }
 }
