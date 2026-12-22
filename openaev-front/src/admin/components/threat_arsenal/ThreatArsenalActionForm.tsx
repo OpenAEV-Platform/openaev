@@ -25,7 +25,7 @@ import CommandsFormTab from './form/CommandsFormTab';
 import GeneralFormTab from './form/GeneralFormTab';
 import OutputFormTab from './form/OutputFormTab';
 import RemediationFormTabs from './form/RemediationFormTabs';
-import { type ActionFormValues, withRemediationIfChanged } from './utils/actionFormValues';
+import { type ActionFormValues, isRemediationReviewed, withRemediationIf } from './utils/actionFormValues';
 import { useSnapshotRemediation } from './utils/useSnapshotRemediation';
 
 interface Props {
@@ -81,6 +81,7 @@ const ThreatArsenalActionForm = ({
   const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const isRemediationEnabled = useIsFeatureEnabled('MITIGATION_REMEDIATION');
   const [savedRemediation, setSavedRemediation] = useState(initialSavedRemediation);
+  const [remediationOpened, setRemediationOpened] = useState(false);
   type ThreatArsenalActionCreateInput = z.infer<typeof schema>;
 
   const regexGroupObject = z.object({
@@ -299,6 +300,16 @@ const ThreatArsenalActionForm = ({
     label: enterpriseTabLabel(label),
   }))];
   const { currentTab, handleChangeTab } = useTabs(tabEntries[0].key);
+  useEffect(() => {
+    if (currentTab === 'Remediation' && isValidatedEnterpriseEdition) {
+      setRemediationOpened(true);
+    }
+  }, [currentTab, isValidatedEnterpriseEdition]);
+  const reviewsRemediation = isRemediationReviewed({
+    enabled: isRemediationEnabled,
+    outdated: !!savedRemediation?.threat_arsenal_remediation_outdated,
+    opened: remediationOpened,
+  });
 
   const focusFirstErrorTab = () => {
     const fields = Object.keys(
@@ -324,7 +335,7 @@ const ThreatArsenalActionForm = ({
       return;
     }
     const submitChanged: SubmitHandler<ThreatArsenalActionCreateCustomInput> = data => onSubmit(
-      withRemediationIfChanged(data, isRemediationEnabled && !!dirtyFields.action_remediation),
+      withRemediationIf(data, (isRemediationEnabled && !!dirtyFields.action_remediation) || reviewsRemediation),
     );
     await handleSubmit(submitChanged as SubmitHandler<FieldValues>)(e);
   };
@@ -419,7 +430,7 @@ const ThreatArsenalActionForm = ({
               <Button type="button" priority="secondary" onClick={handleClose} disabled={isSubmitting}>
                 {t('Cancel')}
               </Button>
-              <Button type="submit" disabled={isSubmitting || !isDirty}>
+              <Button type="submit" disabled={isSubmitting || (!isDirty && !reviewsRemediation)}>
                 {editing ? t('Update') : t('Create')}
               </Button>
             </div>
