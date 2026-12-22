@@ -186,8 +186,9 @@ What the fixture holds (admin view): 3 scenarios, 3 simulations, 10 injects (5 i
 | M12 | Expectation breakdown by asset | `red`: 5, `green`: 6, `none`: 5 | `green`: 6, `none`: 5 | Same; the group row has no asset, so no bar | ✅ ok |
 | M13 | Finding list | `1010`, `1011`, `1012`, `1020`, `1021`, `1022`, `1031` | `1011`, `1012`, `1021`, `1022`, `1031` | A finding is hidden with its endpoint | ✅ ok |
 | M14 | Finding number / breakdown by asset | 7; `red`: 2, `green`: 3, `none`: 2 | 5; `green`: 3, `none`: 2 | Same | ✅ ok |
-| M15 | Vulnerable endpoint list (hostname) | `red` ×2, `green` ×3, `none` ×2 | `green` ×3, `none` ×2 | Hidden with `vulnerable_endpoint_id`; one row per endpoint and run |  |
-| M16 | Vulnerable endpoint number | 7 | 5 | Same |  |
+| M15 | Vulnerable endpoint list (hostname) | `red` ×2, `green` ×3, `none` ×2 | `green` ×3, `none` ×2 | Hidden with `vulnerable_endpoint_id`; one row per endpoint and run | ✅ ok |
+| M15b | Vulnerable endpoint breakdown by asset ("vulnerable-endpoint by asset", grouped on `vulnerable_endpoint_hostname`) | `red`: 2, `green`: 3, `none`: 2 | `green`: 3, `none`: 2; no `red` bar | Same: the `red` rows are excluded before the grouping | ✅ ok |
+| M16 | Vulnerable endpoint number | 7 | 5 | Same | ✅ ok |
 | M17 | `SIM1` Statistics tab, with the matrix dashboard selected | as on the custom dashboard | as on the custom dashboard | One rule for every dashboard (§4.5): the tab does not widen it |  |
 | M18 | Re-marking: admin marks `none` `TLP:RED`, readers refresh | unchanged | assets 1, expectations 7, findings 3, vulnerable endpoints 3: `none` and its data gone | The scope is resolved on every call, no cache |  |
 | M19 | "asset group expectations" list, read on the dashboard (no click: a row opens the inject page, the same for every row): count the rows, read the asset column; see [M19 and M20 in detail](#m19-and-m20-in-detail) | 4 rows: red `FAILED` 0, green `SUCCESS` 100, none `SUCCESS` 100, group `FAILED` 0 | 3 rows: green `SUCCESS` 100, none `SUCCESS` 100, group; no red row | A row is hidden with its asset, also under a group | ✅ ok |
@@ -236,10 +237,6 @@ ADR-024), so the dashboard does too. To confirm with Soumaya if the product want
   "deleted" instead of the asset name.
 - Ids carried by an asset (step 13, [#10684](https://github.com/OpenAEV-Platform/openaev/issues/10684)): G9, a granted reader gets
   the ids of simulations, scenarios and findings it cannot open.
-- "vulnerable-endpoint by asset" draws no bar for any reader, admin included (measured 2026-12-21): the
-  breakdown on `vulnerable_endpoint_id` returns no bucket. No row relies on it (M15, M16 use the list and the
-  number); to investigate before a Playwright test uses it.
-
 ### 2.2 RBAC (one capability removed, `green` clearance)
 
 | # | Entity / widget | `green-no-findings` | `green-no-assets` | Seen |

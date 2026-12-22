@@ -131,7 +131,8 @@ const ENTITIES = {
     columns: ['finding_value', 'finding_type'],
   },
   'vulnerable-endpoint': {
-    breakdown: 'vulnerable_endpoint_id',
+    // vulnerable_endpoint_id is not in the engine schema: the UI offers the hostname instead.
+    breakdown: 'vulnerable_endpoint_hostname',
     columns: ['vulnerable_endpoint_hostname', 'vulnerable_endpoint_findings_summary'],
   },
 } as const;
