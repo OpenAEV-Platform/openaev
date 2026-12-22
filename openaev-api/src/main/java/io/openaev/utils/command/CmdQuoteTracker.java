@@ -43,7 +43,11 @@ final class CmdQuoteTracker {
       } else if (c == '"') {
         doubleQuoted = true;
       } else if (c == '\'') {
-        pairEnd = pairEnd < 0 ? closingApostropheOf(position) : closeWhenAt(position);
+        if (pairEnd < 0) {
+          pairEnd = closingApostropheOf(position);
+        } else if (position == pairEnd) {
+          pairEnd = -1;
+        }
       }
       position++;
     }
@@ -59,10 +63,6 @@ final class CmdQuoteTracker {
       return State.DOUBLE;
     }
     return pairEnd >= 0 ? State.APOSTROPHES : State.OUTSIDE;
-  }
-
-  private int closeWhenAt(int index) {
-    return index == pairEnd ? -1 : pairEnd;
   }
 
   private int closingApostropheOf(int opening) {

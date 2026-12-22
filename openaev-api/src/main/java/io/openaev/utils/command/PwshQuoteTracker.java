@@ -31,10 +31,11 @@ final class PwshQuoteTracker {
     this.template = template;
   }
 
-  /** The strings the template opens and closes, in order; one never closed is left out. */
+  /**
+   * The strings the template opens and closes, in order; one never closed is left out. Reads the
+   * template once: call it once per tracker.
+   */
   List<Range> singleQuotedStrings() {
-    position = 0;
-    strings.clear();
     readCode(false);
     return List.copyOf(strings);
   }

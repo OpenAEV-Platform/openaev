@@ -29,17 +29,22 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>cmd — {@code set "OAEV_ARG_TARGET=a; whoami" & echo "!OAEV_ARG_TARGET!"}
  * </ul>
  *
- * <p><b>Template authoring rule</b>: do not quote a placeholder yourself ({@code "#{arg}"}), and do
- * not put one inside a wider quoted string. The binder owns the quoting. Quotes directly wrapping a
- * placeholder are detected and removed, except under {@code sh}, where an apostrophe is read like
- * any other quote of the template. Under {@code sh}, a placeholder inside a wider single-quoted
- * string closes and reopens that string around the reference, so it still expands, as in {@code
- * echo 'a = "#{x}"'}; heredoc bodies are not tracked, and a single-quoted string the template never
- * closes renders as it would without the tracker. Under {@code cmd}, a placeholder between a pair
- * of apostrophes is written without double quotes, which {@code echo} would print. Under
- * PowerShell, a single-quoted string holding a placeholder is rewritten as a parenthesised
- * concatenation, as in {@code Write-Output 'a #{x}'}; here-string bodies and comments are not read
- * as strings.
+ * <p><b>Template authoring rule</b>: do not quote a placeholder yourself ({@code "#{arg}"}). The
+ * binder owns the quoting, and removes the double quotes directly wrapping a placeholder. A
+ * placeholder may sit inside a single-quoted string: the binder reads the quotes of the template up
+ * to it, as each engine does.
+ *
+ * <ul>
+ *   <li>sh/bash/zsh — the string is closed and reopened around the reference, so it still expands,
+ *       as in {@code echo 'a = "#{x}"'}. Heredoc bodies are not tracked.
+ *   <li>cmd — between a pair of apostrophes the reference is written without double quotes, which
+ *       {@code echo} would print.
+ *   <li>powershell — a single-quoted string holding a placeholder is rewritten as a parenthesised
+ *       concatenation, as in {@code Write-Output 'a #{x}'}. Comments and here-string bodies are not
+ *       read as strings.
+ * </ul>
+ *
+ * <p>A single-quoted string the template never closes renders as it would without the tracker.
  *
  * <p>Not thread-safe: create one instance per rendered command.
  */
@@ -263,14 +268,12 @@ public class CommandArgumentBinder {
     ShQuoteTracker shQuotes = shell == ExecutorShell.SH ? new ShQuoteTracker(template) : null;
     CmdQuoteTracker cmdQuotes = shell == ExecutorShell.CMD ? new CmdQuoteTracker(template) : null;
     while (matcher.find()) {
-      String substitution;
-      if (shQuotes != null) {
-        substitution = shSubstitutionFor(matcher, shQuotes);
-      } else if (cmdQuotes != null) {
-        substitution = cmdSubstitutionFor(matcher, cmdQuotes);
-      } else {
-        substitution = substitutionFor(matcher);
-      }
+      String substitution =
+          switch (shell) {
+            case SH -> shSubstitutionFor(matcher, shQuotes);
+            case CMD -> cmdSubstitutionFor(matcher, cmdQuotes);
+            default -> substitutionFor(matcher);
+          };
       matcher.appendReplacement(result, Matcher.quoteReplacement(substitution));
     }
     matcher.appendTail(result);
