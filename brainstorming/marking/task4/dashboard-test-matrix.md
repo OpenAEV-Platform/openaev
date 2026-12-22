@@ -38,12 +38,12 @@ so the result does not depend on the seed.
 
 | User (login / password) | Clearance | Capabilities | Grants | Used in |
 |---|---|---|---|---|
-| `red`<br>`e2e-dash-red@openaev.io` / `e2e-dash-red` | `TLP:RED` | full read: `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, `ACCESS_ASSESSMENT` | none (bypass) | Marking |
-| `green`<br>`e2e-dash-green@openaev.io` / `e2e-dash-green` | `TLP:GREEN` | full read | none (bypass) | Marking |
-| `green-no-findings`<br>`e2e-dash-green-no-findings@openaev.io` / `e2e-dash-green-no-findings` | `TLP:GREEN` | full read minus `ACCESS_FINDINGS` | none | RBAC |
-| `green-no-assets`<br>`e2e-dash-green-no-assets@openaev.io` / `e2e-dash-green-no-assets` | `TLP:GREEN` | full read minus `ACCESS_ASSETS` | none | RBAC |
-| `green-granted`<br>`e2e-dash-green-granted@openaev.io` / `e2e-dash-green-granted` | `TLP:GREEN` | `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, no `ACCESS_ASSESSMENT` | OBSERVER on `S1` (before launch), on `S2` (after launch) | Grant |
-| `red-granted`<br>`e2e-dash-red-granted@openaev.io` / `e2e-dash-red-granted` | `TLP:RED` | same as `green-granted` | same | Grant × Marking |
+| `red`<br>`red@openaev.io` / `p` | `TLP:RED` | full read: `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, `ACCESS_ASSESSMENT` | none (bypass) | Marking |
+| `green`<br>`green@openaev.io` / `p` | `TLP:GREEN` | full read | none (bypass) | Marking |
+| `green-no-findings`<br>`green-no-findings@openaev.io` / `p` | `TLP:GREEN` | full read minus `ACCESS_FINDINGS` | none | RBAC |
+| `green-no-assets`<br>`green-no-assets@openaev.io` / `p` | `TLP:GREEN` | full read minus `ACCESS_ASSETS` | none | RBAC |
+| `green-granted`<br>`green-granted@openaev.io` / `p` | `TLP:GREEN` | `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, no `ACCESS_ASSESSMENT` | OBSERVER on `S1` (before launch), on `S2` (after launch) | Grant |
+| `red-granted`<br>`red-granted@openaev.io` / `p` | `TLP:RED` | same as `green-granted` | same | Grant × Marking |
 
 ### Runs
 
@@ -189,7 +189,7 @@ What the fixture holds (admin view): 3 scenarios, 3 simulations, 10 injects (5 i
 | M15 | Vulnerable endpoint list (hostname) | `red` ×2, `green` ×3, `none` ×2 | `green` ×3, `none` ×2 | Hidden with `vulnerable_endpoint_id`; one row per endpoint and run | ✅ ok |
 | M15b | Vulnerable endpoint breakdown by asset ("vulnerable-endpoint by asset", grouped on `vulnerable_endpoint_hostname`) | `red`: 2, `green`: 3, `none`: 2 | `green`: 3, `none`: 2; no `red` bar | Same: the `red` rows are excluded before the grouping | ✅ ok |
 | M16 | Vulnerable endpoint number | 7 | 5 | Same | ✅ ok |
-| M17 | `SIM1` Statistics tab, with the matrix dashboard selected | as on the custom dashboard | as on the custom dashboard | One rule for every dashboard (§4.5): the tab does not widen it |  |
+| M17 | `SIM1` Statistics tab (the seed selects the matrix dashboard on it) | as on the custom dashboard | as on the custom dashboard | One rule for every dashboard (§4.5): the tab does not widen it | ✅ ok |
 | M18 | Re-marking: admin marks `none` `TLP:RED`, readers refresh | unchanged | assets 1, expectations 7, findings 3, vulnerable endpoints 3: `none` and its data gone | The scope is resolved on every call, no cache |  |
 | M19 | "asset group expectations" list, read on the dashboard (no click: a row opens the inject page, the same for every row): count the rows, read the asset column; see [M19 and M20 in detail](#m19-and-m20-in-detail) | 4 rows: red `FAILED` 0, green `SUCCESS` 100, none `SUCCESS` 100, group `FAILED` 0 | 3 rows: green `SUCCESS` 100, none `SUCCESS` 100, group; no red row | A row is hidden with its asset, also under a group | ✅ ok |
 | M20 | Same list: the **group** row's status and score | `FAILED`, 0 | expected: depends on the option of step 16, no group row (option 1) or `SUCCESS` 100 recomputed from the visible assets, as on the inject page (option 4); today the stored `FAILED` 0 | The group verdict follows what the reader sees (step 16) | ❌ [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687): today `FAILED` 0 for `green`, while the inject page shows this reader the group "Not vulnerable", 100 (both seen on screen 2026-12-21) |

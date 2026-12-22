@@ -7,6 +7,7 @@ import {
   type InjectExpectationOutput,
   type InjectInput,
   type InjectOutput,
+  type UpdateExerciseInput,
 } from '../../src/utils/api-types';
 import { tenantApiPath } from '../utils/url';
 
@@ -38,6 +39,24 @@ class SimulationApiHelpers {
     const response = await this.request.put(uri, { data: input });
     if (!response.ok()) {
       throw new Error(`Failed to start simulation (PUT ${uri}): ${response.status()} ${response.statusText()} - ${await response.text()}`);
+    }
+    return response.json();
+  }
+
+  /** The update replaces every field: sends the simulation back as read, as the Statistics tab does. */
+  async setCustomDashboard(id: string, dashboardId: string): Promise<Exercise> {
+    const uri = `${this.simulationUri}/${id}`;
+    const read = await this.request.get(uri);
+    if (!read.ok()) {
+      throw new Error(`Failed to get simulation (GET ${uri}): ${read.status()} ${read.statusText()} - ${await read.text()}`);
+    }
+    const input: UpdateExerciseInput = {
+      ...(await read.json()),
+      exercise_custom_dashboard: dashboardId,
+    };
+    const response = await this.request.put(uri, { data: input });
+    if (!response.ok()) {
+      throw new Error(`Failed to set the simulation dashboard (PUT ${uri}): ${response.status()} ${response.statusText()} - ${await response.text()}`);
     }
     return response.json();
   }

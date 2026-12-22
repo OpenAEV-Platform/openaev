@@ -452,25 +452,18 @@ of `S2` and `S3`, which he cannot open. He learns they exist and which assets th
 
 **How to reproduce** (test matrix G9, fixture `dashboard-matrix-manual`). The "asset list" widget does
 not show these fields: read them in the API response.
-1. Log in as `e2e-dash-green-granted@openaev.io` (then `e2e-dash-red-granted@openaev.io` for the
-   second column).
+1. Log in as `green-granted@openaev.io` / `p` (then `red-granted@openaev.io` / `p` for the second
+   column).
 2. DevTools, **Network** tab, filter on `entities`.
-3. Open the matrix dashboard (`/dashboards/901612e8-238b-4fed-966b-b1232e8cf892`).
+3. Open the matrix dashboard (its URL is the first line of the seed summary).
 4. Pick the `entities/<widget id>` call whose response lists the assets (`dash-green-manual`,
    `dash-none-manual`, and `dash-red-manual` for `red-granted`).
 5. For each asset in `es_datas`, read `base_simulation_side`, `base_scenario_side` and
    `base_findings_side`.
 
-Ids of the fixture (simulations and scenarios share their names, tell them apart by id):
-
-| Id | Name | Matrix |
-|---|---|---|
-| `5a23d90e…` | simulation "Dash S1 manual" | `SIM1` |
-| `547c8753…` | simulation "Dash S2 manual" | `SIM2` |
-| `961e8a25…` | simulation "Dash S3 manual" | `SIM3` |
-| `69ebe8fd…` | scenario "Dash S1 manual" | `S1` |
-| `423a6431…` | scenario "Dash S2 manual" | `S2` |
-| `4d5c44c8…` | scenario "Dash S3 manual" | `S3` |
+The ids change with each seed: match them with the "Runs" lines of the seed summary, which give per
+run its scenario id then its simulation id (`S1 <scenario id> / <simulation id>`). A scenario and its
+simulation share the name "Dash S1 manual", so tell them apart by id, not by name.
 
 Expected for each asset: simulations `SIM1` only; scenarios `S1`, `S2` at most, never `S3`; findings
 only those of the reader's finding list (G5: 2 for `green-granted`, 3 for `red-granted`; compare with

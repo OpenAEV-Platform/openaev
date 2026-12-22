@@ -70,8 +70,8 @@ const READER_KEYS = Object.keys(READERS) as ReaderKey[];
 
 /** The same login whatever the suffix, so a person checking by hand keeps it from one seed to the next. */
 export const readerLogin = (reader: ReaderKey) => ({
-  email: `e2e-dash-${reader}@openaev.io`,
-  password: `e2e-dash-${reader}`,
+  email: `${reader}@openaev.io`,
+  password: 'p',
 });
 
 /** The assets whose agents run each inject. `group` targets the asset group holding the three assets. */
@@ -501,6 +501,9 @@ export const buildFixture = async (
       limit: 100,
     },
   });
+
+  // The Statistics tab of SIM1 shows the matrix dashboard (M17).
+  await simulationApi.setCustomDashboard(scenarios.S1.simulationId, dashboard.custom_dashboard_id);
 
   log('waiting for the runs to be indexed (up to two minutes)');
   // Indexing is asynchronous: wait until the admin counts every document the runs produced.
