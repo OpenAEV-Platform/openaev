@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
  * traces of collectors that do not send it. NOWAIT lock, as the platform reads traces meanwhile.
  */
 @Component
-public class V6_20261214160000000__Add_metadata_to_expectation_traces extends BaseJavaMigration {
+public class V6_20261222160000000__Add_metadata_to_expectation_traces extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
