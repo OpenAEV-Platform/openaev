@@ -35,8 +35,10 @@ import lombok.extern.slf4j.Slf4j;
  * any other quote of the template. Under {@code sh}, a placeholder inside a wider single-quoted
  * string closes and reopens that string around the reference, so it still expands, as in {@code
  * echo 'a = "#{x}"'}; heredoc bodies are not tracked, and a single-quoted string the template never
- * closes renders as it would without the tracker. Other engines do not track the surrounding
- * quotes: there the reference lands inside quotes the binder does not control.
+ * closes renders as it would without the tracker. Under {@code cmd}, a placeholder between a pair
+ * of apostrophes is written without double quotes, which {@code echo} would print. PowerShell does
+ * not track the surrounding quotes: there the reference lands inside quotes the binder does not
+ * control.
  *
  * <p>Not thread-safe: create one instance per rendered command.
  */
@@ -212,9 +214,16 @@ public class CommandArgumentBinder {
     Matcher matcher = placeholderPattern().matcher(template);
     StringBuilder result = new StringBuilder();
     ShQuoteTracker shQuotes = shell == ExecutorShell.SH ? new ShQuoteTracker(template) : null;
+    CmdQuoteTracker cmdQuotes = shell == ExecutorShell.CMD ? new CmdQuoteTracker(template) : null;
     while (matcher.find()) {
-      String substitution =
-          shQuotes == null ? substitutionFor(matcher) : shSubstitutionFor(matcher, shQuotes);
+      String substitution;
+      if (shQuotes != null) {
+        substitution = shSubstitutionFor(matcher, shQuotes);
+      } else if (cmdQuotes != null) {
+        substitution = cmdSubstitutionFor(matcher, cmdQuotes);
+      } else {
+        substitution = substitutionFor(matcher);
+      }
       matcher.appendReplacement(result, Matcher.quoteReplacement(substitution));
     }
     matcher.appendTail(result);
@@ -247,6 +256,46 @@ public class CommandArgumentBinder {
     }
     // Only drop the quotes when they actually form a pair around the placeholder.
     return matcher.group().endsWith(openingQuote) ? replacement : openingQuote + replacement;
+  }
+
+  /**
+   * Same as {@link #substitutionFor(Matcher)}, but aware of the pair of apostrophes the template
+   * opened before the placeholder: {@code echo} prints the double quotes of a reference written
+   * between them, so there the reference is written without. Everywhere else, including inside a
+   * double-quoted string and after an apostrophe that closes no pair, the reference is the one
+   * written before this change. Delayed expansion does not re-parse the value, so an operator in it
+   * stays text (RFC-OAEV-0020, EXP-002).
+   */
+  private String cmdSubstitutionFor(Matcher matcher, CmdQuoteTracker quotes) {
+    CmdQuoteTracker.State before = quotes.advanceTo(matcher.start());
+    String openingQuote = matcher.group("quote");
+    String variable = variablesByKey.get(matcher.group("key"));
+    if (openingQuote == null) {
+      String substitution =
+          before == CmdQuoteTracker.State.APOSTROPHES
+              ? delayedExpansion(variable)
+              : substitutionFor(matcher);
+      quotes.skipTo(matcher.end());
+      return substitution;
+    }
+    boolean paired = matcher.group().endsWith(openingQuote);
+    // The tracker reads the quote the pattern captured, which tells whether it opens a pair.
+    CmdQuoteTracker.State after = quotes.advanceTo(matcher.start() + 1);
+    boolean opensPair =
+        "'".equals(openingQuote)
+            && before == CmdQuoteTracker.State.OUTSIDE
+            && after == CmdQuoteTracker.State.APOSTROPHES;
+    String substitution =
+        opensPair
+            ? "'" + delayedExpansion(variable) + (paired ? "'" : "")
+            : substitutionFor(matcher);
+    if (paired) {
+      quotes.skipTo(matcher.end() - 1);
+      quotes.advanceTo(matcher.end());
+    } else {
+      quotes.skipTo(matcher.end());
+    }
+    return substitution;
   }
 
   /**
@@ -353,9 +402,13 @@ public class CommandArgumentBinder {
       // PowerShell never word-splits a variable, so a bare reference is both safe and composable.
       case POWERSHELL -> "${" + variable + "}";
       // Delayed expansion: the content of !VAR! is not re-parsed for metacharacters.
-      case CMD -> "\"!" + variable + "!\"";
+      case CMD -> "\"" + delayedExpansion(variable) + "\"";
       case NONE -> "";
     };
+  }
+
+  private static String delayedExpansion(String variable) {
+    return "!" + variable + "!";
   }
 
   /** Statement separator: cmd is collapsed to a single line downstream, others stay multiline. */

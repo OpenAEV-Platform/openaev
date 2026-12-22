@@ -202,12 +202,15 @@ class CommandArgumentBinderTest {
    * for the same reason: both would let the value name something outside itself.
    */
   private static boolean assertCmdContainment(String value) {
+    return assertCmdContainment(value, "echo #{target}", "echo \"!OAEV_ARG_TARGET!\"");
+  }
+
+  private static boolean assertCmdContainment(String value, String template, String expectedTail) {
     CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
     if (isRefused(binder, value)) {
       return false;
     }
-    String rendered = binder.render("echo #{target}");
-    String expectedTail = "echo \"!OAEV_ARG_TARGET!\"";
+    String rendered = binder.render(template);
     String context = "value " + readable(value);
 
     assertThat(rendered).as("%s must not alter the command", context).endsWith(expectedTail);
@@ -740,6 +743,115 @@ class CommandArgumentBinderTest {
       assertThat(accepted)
           .as("refusing everything would trivially satisfy the containment property")
           .isGreaterThan(GENERATED_SAMPLES / 2);
+    }
+
+    @Test
+    @DisplayName("property: a value between apostrophes never reaches the command line")
+    void rfc_oaev_0020_tst_007_property_value_between_apostrophes_stays_in_its_declaration() {
+      Random random = new Random(20261222L);
+      int accepted = 0;
+
+      for (int i = 0; i < GENERATED_SAMPLES; i++) {
+        if (assertCmdContainment(
+            hostileValue(random), "echo 'x #{target}'", "echo 'x !OAEV_ARG_TARGET!'")) {
+          accepted++;
+        }
+      }
+
+      assertThat(accepted)
+          .as("refusing everything would trivially satisfy the containment property")
+          .isGreaterThan(GENERATED_SAMPLES / 2);
+    }
+
+    @Test
+    @DisplayName(
+        "given a placeholder between apostrophes should write the reference without quotes")
+    void rfc_oaev_0020_tst_005_given_placeholder_between_apostrophes_should_drop_quotes() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("msg", "hello");
+
+      // Act
+      String rendered = binder.render("echo 'blabla #{msg}'");
+
+      // Assert
+      assertThat(rendered).endsWith("echo 'blabla !OAEV_ARG_MSG!'");
+    }
+
+    @Test
+    @DisplayName("given a double-quoted placeholder inside an apostrophe run should keep them")
+    void rfc_oaev_0020_tst_005_given_double_quotes_inside_apostrophes_should_keep_them() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("msg", "hello");
+
+      // Act
+      String rendered = binder.render("echo 'x \"#{msg}\"' 'a \"b\" #{msg}'");
+
+      // Assert
+      assertThat(rendered).endsWith("echo 'x \"!OAEV_ARG_MSG!\"' 'a \"b\" !OAEV_ARG_MSG!'");
+    }
+
+    @Test
+    @DisplayName("given unquoted and double-quoted placeholders should render them as before")
+    void rfc_oaev_0020_tst_005_given_no_apostrophes_should_render_as_before() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("msg", "hello");
+
+      // Act
+      String rendered = binder.render("echo #{msg} \"it's #{msg}\"");
+
+      // Assert
+      assertThat(rendered).endsWith("echo \"!OAEV_ARG_MSG!\" \"it's \"!OAEV_ARG_MSG!\"\"");
+    }
+
+    @Test
+    @DisplayName("given an apostrophe that opens no pair should render the placeholder as before")
+    void rfc_oaev_0020_tst_010_given_apostrophe_opening_no_pair_should_render_as_before() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("msg", "hello");
+
+      // Act: inside double quotes, after a caret, closing no pair, or paired only on the next line
+      String rendered =
+          binder.render("echo \"it's\" #{msg}\necho ^'x #{msg}'\necho 'a #{msg}\necho 'b' #{msg}");
+
+      // Assert
+      assertThat(rendered)
+          .endsWith(
+              "echo \"it's\" \"!OAEV_ARG_MSG!\"\n"
+                  + "echo ^'x \"!OAEV_ARG_MSG!\"'\n"
+                  + "echo 'a \"!OAEV_ARG_MSG!\"\n"
+                  + "echo 'b' \"!OAEV_ARG_MSG!\"");
+    }
+
+    @Test
+    @DisplayName("given apostrophes written against the placeholder should keep them")
+    void rfc_oaev_0020_tst_011_given_apostrophes_against_placeholder_should_keep_them() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("msg", "hello");
+
+      // Act
+      String rendered = binder.render("echo '#{msg}'");
+
+      // Assert
+      assertThat(rendered).endsWith("echo '!OAEV_ARG_MSG!'");
+    }
+
+    @Test
+    @DisplayName("given an apostrophe never closed should render the placeholder as before")
+    void rfc_oaev_0020_tst_011_given_unclosed_apostrophe_should_render_as_before() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("msg", "hello");
+
+      // Act
+      String rendered = binder.render("echo '#{msg} tail");
+
+      // Assert
+      assertThat(rendered).endsWith("echo '\"!OAEV_ARG_MSG!\" tail");
     }
 
     @Test
