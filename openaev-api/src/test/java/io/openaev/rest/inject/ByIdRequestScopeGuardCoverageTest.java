@@ -1,10 +1,13 @@
 package io.openaev.rest.inject;
 
+import static io.openaev.api.mitigation.InjectMitigationApi.INJECT_MITIGATIONS_URL;
 import static io.openaev.rest.finding.FindingApi.FINDING_URI;
 import static io.openaev.rest.finding.FindingApi.TENANT_FINDING_URI;
 import static io.openaev.rest.inject.InjectApi.TENANT_INJECT_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationWriteInput;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -12,8 +15,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.google.common.collect.Sets;
 import io.openaev.aop.AccessControl;
 import io.openaev.api.expectations.dto.ExpectationsDriftDismissInput;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.ResourceType;
+import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.atomic_testing.form.AtomicTestingInput;
 import io.openaev.rest.atomic_testing.form.InjectRecurrenceInput;
 import io.openaev.rest.inject.form.InjectAttachmentInput;
@@ -22,6 +27,7 @@ import io.openaev.rest.inject.form.InjectExecutionInput;
 import io.openaev.rest.inject.form.InjectHostnameMatchInput;
 import io.openaev.rest.inject.form.InjectIndividualExportRequestInput;
 import io.openaev.rest.inject.form.InjectReceptionInput;
+import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import java.util.List;
@@ -30,6 +36,8 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,7 +45,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -53,6 +64,38 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 @WithMockUser(isAdmin = true)
 @DisplayName("The by-id scope guard covers every endpoint an admin reaches with no parent load")
 class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
+
+  // The inject mitigation endpoints are EE-gated; the mock's license checks default to "active".
+  @MockitoBean private EnterpriseEditionService enterpriseEditionService;
+
+  @Autowired private OpenAEVConfig openAEVConfig;
+  @Autowired private CacheManager cacheManager;
+  private String originalDevFeatures;
+
+  // The inject mitigation endpoints answer 404 while their preview feature is off, before the
+  // guard runs: the feature is on so that the 404 comes from the guard.
+  @BeforeEach
+  void enableMitigationFeature() {
+    originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
+    setDevFeatures(
+        originalDevFeatures == null || originalDevFeatures.isBlank()
+            ? PreviewFeature.MITIGATION_REMEDIATION.name()
+            : originalDevFeatures + "," + PreviewFeature.MITIGATION_REMEDIATION.name());
+  }
+
+  @AfterEach
+  void restoreDevFeatures() {
+    setDevFeatures(originalDevFeatures);
+  }
+
+  // Clears the cache in front of isFeatureEnabled, so the change is seen.
+  private void setDevFeatures(String value) {
+    openAEVConfig.setEnabledDevFeatures(value);
+    Cache global = cacheManager.getCache("global");
+    if (global != null) {
+      global.clear();
+    }
+  }
 
   private interface Call {
     int status(ByIdRequestScopeGuardCoverageTest test, Route route, String injectId)
@@ -157,7 +200,19 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
             (Call) ByIdRequestScopeGuardCoverageTest::findTargetResultMerged),
         Arguments.of(
             "GET /atomic-testings/{injectId}/security-platforms",
-            (Call) ByIdRequestScopeGuardCoverageTest::getSecurityPlatforms));
+            (Call) ByIdRequestScopeGuardCoverageTest::getSecurityPlatforms),
+        Arguments.of(
+            "GET /injects/{injectId}/mitigations",
+            (Call) ByIdRequestScopeGuardCoverageTest::getInjectMitigations),
+        Arguments.of(
+            "POST /injects/{injectId}/mitigations",
+            (Call) ByIdRequestScopeGuardCoverageTest::createInjectMitigation),
+        Arguments.of(
+            "PUT /injects/{injectId}/mitigations/{mitigationId}",
+            (Call) ByIdRequestScopeGuardCoverageTest::updateInjectMitigation),
+        Arguments.of(
+            "DELETE /injects/{injectId}/mitigations/{mitigationId}",
+            (Call) ByIdRequestScopeGuardCoverageTest::deleteInjectMitigation));
   }
 
   @ParameterizedTest(name = "{0}")
@@ -593,5 +648,37 @@ class ByIdRequestScopeGuardCoverageTest extends ByIdRequestScopeTestBase {
 
   private int getSecurityPlatforms(Route route, String injectId) throws Exception {
     return status(route.with(get(route.atomicTesting(injectId) + "/security-platforms")));
+  }
+
+  // The mitigation routes exist on the tenant path only: the caller's own tenant names it, the
+  // inject lies in another tenant.
+  private static String injectMitigationsUri(Route route, String injectId) {
+    String tenantId = route.pathTenant() != null ? route.pathTenant() : route.headerTenant();
+    return INJECT_MITIGATIONS_URL.replace("{tenantId}", tenantId).replace("{injectId}", injectId);
+  }
+
+  private int getInjectMitigations(Route route, String injectId) throws Exception {
+    return status(route.with(get(injectMitigationsUri(route, injectId))));
+  }
+
+  private int createInjectMitigation(Route route, String injectId) throws Exception {
+    return status(
+        route.with(
+            post(injectMitigationsUri(route, injectId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(asJsonString(createMitigationWriteInput("guard coverage", null)))));
+  }
+
+  private int updateInjectMitigation(Route route, String injectId) throws Exception {
+    return status(
+        route.with(
+            put(injectMitigationsUri(route, injectId) + "/nonexistent-mitigation")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(asJsonString(createMitigationWriteInput("guard coverage", null)))));
+  }
+
+  private int deleteInjectMitigation(Route route, String injectId) throws Exception {
+    return status(
+        route.with(delete(injectMitigationsUri(route, injectId) + "/nonexistent-mitigation")));
   }
 }

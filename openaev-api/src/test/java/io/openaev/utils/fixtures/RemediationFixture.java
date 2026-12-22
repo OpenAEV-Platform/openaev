@@ -29,6 +29,7 @@ public class RemediationFixture {
                     "apt-get install --only-upgrade openssl",
                     GuidanceStep.ChangeRisk.LOW,
                     "Patch release only")),
+            null,
             List.of("Admin rights"),
             "One reboot",
             "Uninstall the update",

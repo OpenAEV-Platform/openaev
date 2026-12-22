@@ -13,6 +13,7 @@ import java.util.List;
 public record GuidanceContent(
     @JsonProperty("guidance_summary") String summary,
     @JsonProperty("guidance_steps") List<@NotNull @Valid GuidanceStep> steps,
+    @JsonProperty("guidance_rules") List<GuidanceRule> rules,
     @JsonProperty("guidance_prerequisites") List<@NotBlank String> prerequisites,
     @JsonProperty("guidance_impact") String impact,
     @JsonProperty("guidance_rollback") String rollback,
@@ -21,11 +22,12 @@ public record GuidanceContent(
 
   public GuidanceContent {
     steps = requireNonNullElse(steps, List.of());
+    rules = requireNonNullElse(rules, List.of());
     prerequisites = requireNonNullElse(prerequisites, List.of());
     references = requireNonNullElse(references, List.of());
   }
 
   public static GuidanceContent empty() {
-    return new GuidanceContent(null, null, null, null, null, null);
+    return new GuidanceContent(null, null, null, null, null, null, null);
   }
 }

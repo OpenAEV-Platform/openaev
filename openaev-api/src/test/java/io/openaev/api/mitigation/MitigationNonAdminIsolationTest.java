@@ -1,5 +1,6 @@
-package io.openaev.rest.mitigation;
+package io.openaev.api.mitigation;
 
+import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationInput;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -9,7 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
-import io.openaev.database.model.Mitigation;
+import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.MitigationRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -74,8 +75,8 @@ class MitigationNonAdminIsolationTest extends IntegrationTest {
   }
 
   private String seedMitigation(String tenantId, String name, String externalId) {
-    Mitigation mitigation = new Mitigation();
-    mitigation.setUpdateAttributes(createMitigationInput(name, externalId));
+    CollectorMitigation mitigation = new CollectorMitigation();
+    copyContent(createMitigationInput(name, externalId), mitigation);
     mitigation.setTenant(new Tenant(tenantId));
     rowTenantScope.write(tenantId, () -> mitigationRepository.save(mitigation));
     return mitigation.getId();
