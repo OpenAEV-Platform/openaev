@@ -30,7 +30,7 @@ class AssetGroupApiHelpers {
   }
 
   async deleteAssetGroup(id: string) {
-    await this.request.delete(`${this.assetGroupUri}/${id}`);
+    return this.request.delete(`${this.assetGroupUri}/${id}`);
   }
 }
 

@@ -26,7 +26,7 @@ class UserApiHelpers {
 
   /** Deletes the user from the platform, not only from the tenant: needs a platform admin. */
   async deletePlatformUser(id: string) {
-    await this.request.delete(`/api/platform-users/${id}`);
+    return this.request.delete(`/api/platform-users/${id}`);
   }
 }
 

@@ -43,7 +43,7 @@ class CustomDashboardApiHelpers {
   }
 
   async deleteDashboard(id: string) {
-    await this.request.delete(`${this.customDashboardUri}/${id}`);
+    return this.request.delete(`${this.customDashboardUri}/${id}`);
   }
 
   /** The value of a number widget. */

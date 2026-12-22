@@ -23,7 +23,7 @@ class RoleApiHelpers {
   }
 
   async deleteRole(id: string) {
-    await this.request.delete(`${this.roleUri}/${id}`);
+    return this.request.delete(`${this.roleUri}/${id}`);
   }
 }
 

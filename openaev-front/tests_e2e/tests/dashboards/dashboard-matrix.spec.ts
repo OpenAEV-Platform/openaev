@@ -161,8 +161,13 @@ test.describe('Dashboard matrix', () => {
 
   test.afterAll(async () => {
     await Promise.all(Object.values(requests).map(request => request.dispose()));
-    if (admin) {
-      await deleteFixture(admin, created);
+    if (!admin) {
+      return;
+    }
+    try {
+      const { failures } = await deleteFixture(admin, created);
+      expect(failures, 'every object of the fixture should be deleted').toEqual([]);
+    } finally {
       await admin.dispose();
     }
   });

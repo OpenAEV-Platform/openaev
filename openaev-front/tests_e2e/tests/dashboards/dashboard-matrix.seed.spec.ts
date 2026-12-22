@@ -40,8 +40,13 @@ test.describe('Dashboard matrix - seed', () => {
           ...noneCreated(),
           ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf-8')),
         };
-        await deleteFixture(admin, previous);
-        save(noneCreated());
+        const { left, failures } = await deleteFixture(admin, previous);
+        // What could not be deleted stays in the state file, for the next clean.
+        save(left);
+        // eslint-disable-next-line playwright/no-conditional-in-test
+        if (failures.length > 0) {
+          throw new Error(`The previous fixture is not fully deleted, its ids stay in ${STATE_FILE}:\n${failures.join('\n')}`);
+        }
       }
       // eslint-disable-next-line playwright/no-conditional-in-test
       if (MODE === 'clean') {

@@ -80,7 +80,7 @@ class SimulationApiHelpers {
   }
 
   async deleteSimulation(id: string) {
-    await this.request.delete(`${this.simulationUri}/${id}`);
+    return this.request.delete(`${this.simulationUri}/${id}`);
   }
 }
 

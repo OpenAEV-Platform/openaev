@@ -48,7 +48,7 @@ class ScenarioApiHelpers {
   }
 
   async deleteScenario(id: string) {
-    await this.request.delete(`${this.scenarioUri}/${id}`);
+    return this.request.delete(`${this.scenarioUri}/${id}`);
   }
 }
 

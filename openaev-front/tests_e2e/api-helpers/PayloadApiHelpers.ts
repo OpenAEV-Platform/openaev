@@ -89,7 +89,7 @@ class PayloadApiHelpers {
   }
 
   async deletePayload(id: string) {
-    await this.request.delete(`${this.payloadUri}/${id}`);
+    return this.request.delete(`${this.payloadUri}/${id}`);
   }
 
   // The payload output does not carry its contract: the contract is labelled with the payload name.

@@ -127,7 +127,7 @@ class GroupApiHelpers {
   }
 
   async deleteGroup(id: string) {
-    await this.request.delete(`${this.groupUri}/${id}`);
+    return this.request.delete(`${this.groupUri}/${id}`);
   }
 }
 

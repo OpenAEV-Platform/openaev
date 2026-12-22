@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect } from '@playwright/test';
+import { type APIRequestContext, type APIResponse, expect } from '@playwright/test';
 
 import { type Filter, type FilterGroup, type WidgetInput } from '../../src/utils/api-types';
 import AssetGroupApiHelpers from '../api-helpers/AssetGroupApiHelpers';
@@ -552,8 +552,14 @@ export const buildFixture = async (
 /**
  * Deletes what a build created, users included. One object at a time, in dependency order: in parallel, a
  * simulation was once left behind, and its injects kept the payload in use.
+ *
+ * @returns the ids it could not delete and why: a deletion answered neither OK nor 404 (already gone) keeps its
+ * id, for the caller to save for the next clean rather than lose it
  */
-export const deleteFixture = async (admin: APIRequestContext, created: CreatedIds) => {
+export const deleteFixture = async (admin: APIRequestContext, created: CreatedIds): Promise<{
+  left: CreatedIds;
+  failures: string[];
+}> => {
   const dashboards = new CustomDashboardApiHelpers(admin);
   const simulations = new SimulationApiHelpers(admin);
   const scenarios = new ScenarioApiHelpers(admin);
@@ -563,23 +569,34 @@ export const deleteFixture = async (admin: APIRequestContext, created: CreatedId
   const users = new UserApiHelpers(admin);
   const endpoints = new EndpointsApiHelpers(admin);
   const assetGroups = new AssetGroupApiHelpers(admin);
-  const steps: [string[], (id: string) => Promise<unknown>][] = [
-    [created.dashboards, id => dashboards.deleteDashboard(id)],
-    [created.simulations, id => simulations.deleteSimulation(id)],
-    [created.scenarios, id => scenarios.deleteScenario(id)],
-    [created.assetGroups, id => assetGroups.deleteAssetGroup(id)],
-    [created.payloads, id => payloads.deletePayload(id)],
-    [created.groups, id => groups.deleteGroup(id)],
-    [created.roles, id => roles.deleteRole(id)],
-    [created.users, id => users.deletePlatformUser(id)],
-    [created.assets, id => endpoints.deleteEndpoint(id)],
+  const steps: [keyof CreatedIds, (id: string) => Promise<APIResponse>][] = [
+    ['dashboards', id => dashboards.deleteDashboard(id)],
+    ['simulations', id => simulations.deleteSimulation(id)],
+    ['scenarios', id => scenarios.deleteScenario(id)],
+    ['assetGroups', id => assetGroups.deleteAssetGroup(id)],
+    ['payloads', id => payloads.deletePayload(id)],
+    ['groups', id => groups.deleteGroup(id)],
+    ['roles', id => roles.deleteRole(id)],
+    ['users', id => users.deletePlatformUser(id)],
+    ['assets', id => endpoints.deleteEndpoint(id)],
   ];
-  for (const [ids, remove] of steps) {
-    for (const id of ids) {
+  const left = noneCreated();
+  const failures: string[] = [];
+  for (const [kind, remove] of steps) {
+    for (const id of created[kind]) {
       // eslint-disable-next-line no-await-in-loop
-      await remove(id);
+      const response = await remove(id);
+      if (!response.ok() && response.status() !== 404) {
+        left[kind].push(id);
+        // eslint-disable-next-line no-await-in-loop
+        failures.push(`${kind} ${id}: ${response.status()} ${(await response.text()).slice(0, 200)}`);
+      }
     }
   }
+  return {
+    left,
+    failures,
+  };
 };
 
 /** What a person needs to check the matrix by hand. */
