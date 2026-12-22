@@ -7304,7 +7304,11 @@ export interface GuidanceContent {
 
 export interface GuidanceReference {
   reference_label?: string;
-  reference_url?: string;
+  /**
+   * @minLength 1
+   * @pattern (?i)^https?://\S+$
+   */
+  reference_url: string;
 }
 
 export interface GuidanceStep {
@@ -7312,7 +7316,8 @@ export interface GuidanceStep {
   step_change_risk_reason?: string;
   step_command?: string;
   step_description?: string;
-  step_title?: string;
+  /** @minLength 1 */
+  step_title: string;
 }
 
 export type Hash = Value & {
