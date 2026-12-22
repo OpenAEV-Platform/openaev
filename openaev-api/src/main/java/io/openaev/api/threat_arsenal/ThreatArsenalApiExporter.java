@@ -10,6 +10,7 @@ import io.openaev.jsonapi.ZipJsonApi;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.service.MapperService;
+import io.openaev.service.UserService;
 import io.openaev.utils.CsvType;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,16 +33,18 @@ public class ThreatArsenalApiExporter {
   private final ZipJsonApi<InjectorContract> zipJsonApi;
   private final MapperService mapperService;
   private final InjectorContractService injectorContractService;
+  private final UserService userService;
 
   @Operation(summary = "Export threat arsenal actions as CSV")
   @PostMapping("/export/csv")
-  @Transactional
+  @Transactional(readOnly = true)
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.THREAT_ARSENAL)
   public void exportCsv(
       TxCtx ctx,
       @RequestBody @Valid final SearchPaginationInput input,
       HttpServletResponse response) {
-    mapperService.exportMappersCsv(CsvType.INJECTOR_CONTRACTS, input, ctx, response);
+    mapperService.exportMappersCsv(
+        ctx, CsvType.INJECTOR_CONTRACTS, input, userService.currentUser(), response);
   }
 
   @Operation(

@@ -5483,6 +5483,12 @@ export interface EntitiesPaginationInput {
   parameters?: Record<string, string>;
 }
 
+export interface ErrorMessage {
+  /** @format uuid */
+  id?: string;
+  message?: string;
+}
+
 export interface EsAsset {
   asset_category?: string;
   asset_criticality?: string;
