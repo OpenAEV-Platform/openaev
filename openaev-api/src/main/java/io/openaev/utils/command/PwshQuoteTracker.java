@@ -8,7 +8,7 @@ import java.util.List;
  * a string in code counts: an apostrophe inside a double-quoted string, a comment or a here-string
  * body opens nothing, and one after a backtick is plain text. The {@code $(...)} subexpression of a
  * double-quoted string is code again, restored to the string when it closes. A doubled quote inside
- * a single-quoted string is one literal quote, not its end.
+ * a string is one literal quote, not its end.
  */
 final class PwshQuoteTracker {
 
@@ -17,6 +17,9 @@ final class PwshQuoteTracker {
    * (PowerShell language specification, section 2.3.5.2).
    */
   static final String SINGLE_QUOTES = "'\u2018\u2019\u201A\u201B";
+
+  /** The characters PowerShell reads as a double-quote delimiter (same section). */
+  private static final String DOUBLE_QUOTES = "\"\u201C\u201D\u201E";
 
   /** A single-quoted string that closes: the indexes of its opening and closing quote. */
   record Range(int start, int end) {}
@@ -49,7 +52,7 @@ final class PwshQuoteTracker {
         position += 2;
       } else if (isSingleQuote(c)) {
         readSingleQuoted();
-      } else if (c == '"') {
+      } else if (isDoubleQuote(c)) {
         position++;
         readDoubleQuoted();
       } else if (template.startsWith("<#", position)) {
@@ -95,8 +98,9 @@ final class PwshQuoteTracker {
       char c = template.charAt(position);
       if (c == '`') {
         position += 2;
-      } else if (c == '"') {
-        boolean doubled = template.startsWith("\"\"", position);
+      } else if (isDoubleQuote(c)) {
+        boolean doubled =
+            position + 1 < template.length() && isDoubleQuote(template.charAt(position + 1));
         position += doubled ? 2 : 1;
         if (!doubled) {
           return;
@@ -158,6 +162,10 @@ final class PwshQuoteTracker {
 
   private static boolean isSingleQuote(char c) {
     return SINGLE_QUOTES.indexOf(c) >= 0;
+  }
+
+  private static boolean isDoubleQuote(char c) {
+    return DOUBLE_QUOTES.indexOf(c) >= 0;
   }
 
   private static boolean isLineBreak(char c) {

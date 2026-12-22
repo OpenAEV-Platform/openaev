@@ -742,6 +742,25 @@ class CommandArgumentBinderTest {
     }
 
     @Test
+    @DisplayName("given typographic double quotes delimiting a string should read them as quotes")
+    void rfc_oaev_0020_tst_010_given_typographic_double_quotes_should_read_them_as_quotes() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("psh");
+      binder.bind("msg", "hello");
+
+      // Act: the apostrophe sits inside a string opened and closed by typographic double quotes,
+      // where a doubled pair is one literal quote
+      String rendered =
+          binder.render("Write-Output \u201Cit's #{msg}\u201D\u201D\u201D 'b #{msg}'");
+
+      // Assert: it opens nothing, so the string after it is still found
+      assertThat(rendered)
+          .endsWith(
+              "Write-Output \u201Cit's ${OAEV_ARG_MSG}\u201D\u201D\u201D"
+                  + " ('b ' + ${OAEV_ARG_MSG} + '')");
+    }
+
+    @Test
     @DisplayName("given a here-string with Windows line ends should skip its body")
     void rfc_oaev_0020_tst_010_given_here_string_with_crlf_should_skip_its_body() {
       // Arrange
