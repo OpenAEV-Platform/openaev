@@ -452,7 +452,7 @@ of `S2` and `S3`, which he cannot open. He learns they exist and which assets th
 
 **How to reproduce** (test matrix G9, fixture `dashboard-matrix-manual`). The "asset list" widget does
 not show these fields: read them in the API response.
-1. Log in as `green-granted@openaev.io` / `p` (then `red-granted@openaev.io` / `p` for the second
+1. Log in as `green-granted@e2e.test` / `p` (then `red-granted@e2e.test` / `p` for the second
    column).
 2. DevTools, **Network** tab, filter on `entities`.
 3. Open the matrix dashboard (its URL is the first line of the seed summary).

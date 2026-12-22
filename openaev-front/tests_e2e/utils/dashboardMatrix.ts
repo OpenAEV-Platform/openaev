@@ -72,11 +72,13 @@ const READER_KEYS = Object.keys(READERS) as ReaderKey[];
 export const MANUAL_SUFFIX = 'manual';
 
 /**
+ * On a domain no other account uses (reserved `.test`, never resolves): the user creation attaches an account whose
+ * e-mail already exists, and the cleanup deletes it from the platform, so it must only ever find one the matrix made.
  * Short for the manual seed, so a person keeps the same login from one seed to the next; suffixed for a test run,
  * whose cleanup would otherwise delete the manual readers.
  */
 export const readerLogin = (reader: ReaderKey, suffix: string) => ({
-  email: suffix === MANUAL_SUFFIX ? `${reader}@openaev.io` : `${reader}-${suffix}@openaev.io`,
+  email: suffix === MANUAL_SUFFIX ? `${reader}@e2e.test` : `${reader}-${suffix}@e2e.test`,
   password: 'p',
 });
 

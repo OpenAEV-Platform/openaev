@@ -38,12 +38,12 @@ so the result does not depend on the seed.
 
 | User (login / password) | Clearance | Capabilities | Grants | Used in |
 |---|---|---|---|---|
-| `red`<br>`red@openaev.io` / `p` | `TLP:RED` | full read: `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, `ACCESS_ASSESSMENT` | none (bypass) | Marking |
-| `green`<br>`green@openaev.io` / `p` | `TLP:GREEN` | full read | none (bypass) | Marking |
-| `green-no-findings`<br>`green-no-findings@openaev.io` / `p` | `TLP:GREEN` | full read minus `ACCESS_FINDINGS` | none | RBAC |
-| `green-no-assets`<br>`green-no-assets@openaev.io` / `p` | `TLP:GREEN` | full read minus `ACCESS_ASSETS` | none | RBAC |
-| `green-granted`<br>`green-granted@openaev.io` / `p` | `TLP:GREEN` | `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, no `ACCESS_ASSESSMENT` | OBSERVER on `S1` (before launch), on `S2` (after launch) | Grant |
-| `red-granted`<br>`red-granted@openaev.io` / `p` | `TLP:RED` | same as `green-granted` | same | Grant × Marking |
+| `red`<br>`red@e2e.test` / `p` | `TLP:RED` | full read: `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, `ACCESS_ASSESSMENT` | none (bypass) | Marking |
+| `green`<br>`green@e2e.test` / `p` | `TLP:GREEN` | full read | none (bypass) | Marking |
+| `green-no-findings`<br>`green-no-findings@e2e.test` / `p` | `TLP:GREEN` | full read minus `ACCESS_FINDINGS` | none | RBAC |
+| `green-no-assets`<br>`green-no-assets@e2e.test` / `p` | `TLP:GREEN` | full read minus `ACCESS_ASSETS` | none | RBAC |
+| `green-granted`<br>`green-granted@e2e.test` / `p` | `TLP:GREEN` | `ACCESS_DASHBOARDS`, `ACCESS_ASSETS`, `ACCESS_FINDINGS`, no `ACCESS_ASSESSMENT` | OBSERVER on `S1` (before launch), on `S2` (after launch) | Grant |
+| `red-granted`<br>`red-granted@e2e.test` / `p` | `TLP:RED` | same as `green-granted` | same | Grant × Marking |
 
 ### Runs
 
