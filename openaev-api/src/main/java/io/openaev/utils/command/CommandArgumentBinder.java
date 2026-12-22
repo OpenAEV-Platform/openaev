@@ -1,5 +1,7 @@
 package io.openaev.utils.command;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -31,11 +33,10 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p><b>Template authoring rule</b>: do not quote a placeholder yourself ({@code "#{arg}"}), and do
  * not put one inside a wider quoted string. The binder owns the quoting. Quotes directly wrapping a
- * placeholder are detected and removed, but a placeholder sitting inside a wider quoted string is
- * still substituted, and the reference then lands inside quotes the binder does not control. The
- * command stays structurally safe, yet it does not do what the template says: under {@code sh} the
- * reference is single-quoted and never expands, so the command handles the variable name instead of
- * the value.
+ * placeholder are detected and removed. Under {@code sh}, a placeholder inside a wider
+ * single-quoted string closes and reopens that string around the reference, so it still expands, as
+ * in {@code echo 'a = "#{x}"'}; heredoc bodies are not tracked. Other engines do not track the
+ * surrounding quotes: there the reference lands inside quotes the binder does not control.
  *
  * <p>Not thread-safe: create one instance per rendered command.
  */
@@ -210,8 +211,11 @@ public class CommandArgumentBinder {
     }
     Matcher matcher = placeholderPattern().matcher(template);
     StringBuilder result = new StringBuilder();
+    ShQuoteTracker shQuotes = shell == ExecutorShell.SH ? new ShQuoteTracker(template) : null;
     while (matcher.find()) {
-      matcher.appendReplacement(result, Matcher.quoteReplacement(substitutionFor(matcher)));
+      String substitution =
+          shQuotes == null ? substitutionFor(matcher) : shSubstitutionFor(matcher, shQuotes);
+      matcher.appendReplacement(result, Matcher.quoteReplacement(substitution));
     }
     matcher.appendTail(result);
     return result.toString();
@@ -243,6 +247,159 @@ public class CommandArgumentBinder {
     }
     // Only drop the quotes when they actually form a pair around the placeholder.
     return matcher.group().endsWith(openingQuote) ? replacement : openingQuote + replacement;
+  }
+
+  /**
+   * Same as {@link #substitutionFor(Matcher)}, but aware of the quotes the template opened before
+   * the placeholder: a single-quoted reference would never expand, so the string is closed around
+   * it.
+   */
+  private String shSubstitutionFor(Matcher matcher, ShQuoteTracker quotes) {
+    ShQuoteTracker.State before = quotes.advanceTo(matcher.start());
+    // A backslash before the opening quote already consumed it: the quote is plain data.
+    boolean escapedQuote = quotes.position() > matcher.start();
+    String openingQuote = matcher.group("quote");
+    String reference = reference(variablesByKey.get(matcher.group("key")));
+    boolean paired = openingQuote != null && matcher.group().endsWith(openingQuote);
+    if (paired && !escapedQuote && before == ShQuoteTracker.State.UNQUOTED) {
+      quotes.skipTo(matcher.end());
+      return reference;
+    }
+    StringBuilder substitution = new StringBuilder();
+    if (openingQuote != null) {
+      substitution.append(openingQuote);
+      quotes.advanceTo(matcher.start() + 1);
+    }
+    substitution.append(
+        quotes.state() == ShQuoteTracker.State.SINGLE ? "'" + reference + "'" : reference);
+    if (paired) {
+      substitution.append(openingQuote);
+      quotes.skipTo(matcher.end() - 1);
+      quotes.advanceTo(matcher.end());
+    } else {
+      quotes.skipTo(matcher.end());
+    }
+    return substitution.toString();
+  }
+
+  /**
+   * Follows the POSIX quoting state of a template, from left to right. A command substitution opens
+   * a fresh quoting context, restored when it closes.
+   */
+  private static final class ShQuoteTracker {
+
+    enum State {
+      UNQUOTED,
+      SINGLE,
+      DOUBLE,
+      COMMENT
+    }
+
+    /** An open command substitution: the state to restore and what closes it. */
+    private static final class Substitution {
+      private final State resume;
+      private final char closer;
+      private int parentheses;
+
+      private Substitution(State resume, char closer) {
+        this.resume = resume;
+        this.closer = closer;
+      }
+    }
+
+    private final String template;
+    private final Deque<Substitution> substitutions = new ArrayDeque<>();
+    private int position;
+    private State state = State.UNQUOTED;
+
+    private ShQuoteTracker(String template) {
+      this.template = template;
+    }
+
+    private State state() {
+      return state;
+    }
+
+    private int position() {
+      return position;
+    }
+
+    private State advanceTo(int end) {
+      while (position < end) {
+        char c = template.charAt(position);
+        switch (state) {
+          case UNQUOTED -> {
+            if (c == '\\') {
+              position++;
+            } else if (c == '#' && startsWord(position) && !template.startsWith("#{", position)) {
+              state = State.COMMENT;
+            } else if (!openOrCloseSubstitution(c)) {
+              toggle(c);
+            }
+          }
+          case DOUBLE -> {
+            if (c == '\\') {
+              position++;
+            } else if (!openOrCloseSubstitution(c)) {
+              toggle(c);
+            }
+          }
+          case SINGLE -> toggle(c);
+          case COMMENT -> {
+            if (c == '\n') {
+              state = State.UNQUOTED;
+            }
+          }
+        }
+        position++;
+      }
+      return state;
+    }
+
+    private boolean openOrCloseSubstitution(char c) {
+      Substitution open = substitutions.peek();
+      if (state == State.UNQUOTED && open != null && c == open.closer && open.parentheses == 0) {
+        state = substitutions.pop().resume;
+        return true;
+      }
+      if (c == '$' && template.startsWith("(", position + 1)) {
+        substitutions.push(new Substitution(state, ')'));
+        state = State.UNQUOTED;
+        position++;
+        return true;
+      }
+      if (c == '`') {
+        substitutions.push(new Substitution(state, '`'));
+        state = State.UNQUOTED;
+        return true;
+      }
+      if (state == State.UNQUOTED && open != null && open.closer == ')') {
+        if (c == '(') {
+          open.parentheses++;
+        } else if (c == ')') {
+          open.parentheses--;
+        }
+      }
+      return false;
+    }
+
+    private void toggle(char c) {
+      state =
+          switch (state) {
+            case UNQUOTED -> c == '\'' ? State.SINGLE : c == '"' ? State.DOUBLE : state;
+            case SINGLE -> c == '\'' ? State.UNQUOTED : state;
+            case DOUBLE -> c == '"' ? State.UNQUOTED : state;
+            case COMMENT -> state;
+          };
+    }
+
+    private void skipTo(int end) {
+      position = Math.max(position, end);
+    }
+
+    private boolean startsWord(int index) {
+      return index == 0 || " \t\n;&|()<>".indexOf(template.charAt(index - 1)) >= 0;
+    }
   }
 
   // -- DECLARATIONS --
