@@ -782,6 +782,16 @@ public interface InjectRepository
   List<Inject> findAllOutsideSimulationsByTenantIdAndInjectorContractId(
       @Param("tenantId") String tenantId, @Param("injectorContractId") String injectorContractId);
 
+  /** Ids of the injects of these contracts, except those of finished or canceled simulations. */
+  @Query(
+      "SELECT i.id FROM Inject i LEFT JOIN i.exercise e WHERE i.tenant.id = :tenantId"
+          + " AND i.injectorContract.compositeId.id IN :contractIds"
+          + " AND (e IS NULL OR e.status NOT IN ("
+          + "io.openaev.database.model.ExerciseStatus.FINISHED,"
+          + " io.openaev.database.model.ExerciseStatus.CANCELED))")
+  List<String> findInjectIdsByTenantIdAndInjectorContractIdsOutsideEndedSimulations(
+      @Param("tenantId") String tenantId, @Param("contractIds") Collection<String> contractIds);
+
   /** The scenario injects, atomic testings and chained scenario steps running these actions. */
   String USAGES_OF_ACTIONS =
       "(SELECT i.inject_injector_contract AS action_id, i.inject_scenario AS scenario_id"
