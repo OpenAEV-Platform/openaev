@@ -1,6 +1,7 @@
 package io.openaev.api.stix_process;
 
 import static io.openaev.config.SessionHelper.currentUser;
+import static io.openaev.database.model.Scenario.AWAITING_APPROVAL;
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAsset;
 import static io.openaev.injector_contract.InjectorContractContentUtilsTest.createContentWithFieldAssetGroup;
 import static io.openaev.rest.scenario.ScenarioApi.SCENARIO_URI;
@@ -1445,7 +1446,7 @@ class StixApiTest extends IntegrationTest {
       Scenario waiting = importScenario(stixSecurityCoverage);
       ObjectNode input = mapper.createObjectNode();
       input.put("scenario_name", waiting.getName());
-      input.put("scenario_awaiting_approval", false);
+      input.put(AWAITING_APPROVAL, false);
 
       // Act
       mvc.perform(

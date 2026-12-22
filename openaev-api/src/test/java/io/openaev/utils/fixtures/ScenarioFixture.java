@@ -24,6 +24,14 @@ public class ScenarioFixture {
     return scenario;
   }
 
+  public static Scenario getRecurringScenario(
+      String cronExpression, Instant recurrenceStart, Instant recurrenceEnd) {
+    Scenario scenario = getScenarioWithRecurrence(cronExpression);
+    scenario.setRecurrenceStart(recurrenceStart);
+    scenario.setRecurrenceEnd(recurrenceEnd);
+    return scenario;
+  }
+
   public static Scenario getScheduledScenario() {
     Scenario scenario = getScenario(null, null);
     scenario.setRecurrenceStart(Instant.now().plus(1, ChronoUnit.DAYS));
