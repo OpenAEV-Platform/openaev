@@ -110,7 +110,7 @@ class FindingMapperTest {
   class CvssScore {
 
     @Test
-    @DisplayName("Should expose the score of a CVE in its own tenant, whatever its id case")
+    @DisplayName("Should give each CVE the score of its own tenant, whatever its id case")
     void given_aPageOfFindings_should_exposeTheScoreOfTheCveOnly() {
       // Arrange
       Finding cve = FindingFixture.createDefaultCveFindingWithRandomTitle();
@@ -121,7 +121,11 @@ class FindingMapperTest {
       Finding otherTenantCve = FindingFixture.createDefaultCveFindingWithRandomTitle();
       otherTenantCve.setValue("CVE-2024-3094");
       otherTenantCve.setTenant(new Tenant("other-tenant"));
-      PageImpl<Finding> page = new PageImpl<>(List.of(cve, unknownCve, text, otherTenantCve));
+      Finding tenantWithoutScoreCve = FindingFixture.createDefaultCveFindingWithRandomTitle();
+      tenantWithoutScoreCve.setValue("CVE-2024-3094");
+      tenantWithoutScoreCve.setTenant(new Tenant("tenant-without-score"));
+      PageImpl<Finding> page =
+          new PageImpl<>(List.of(cve, unknownCve, text, otherTenantCve, tenantWithoutScoreCve));
 
       // Act
       List<FindingSimple> rows =
@@ -131,14 +135,18 @@ class FindingMapperTest {
                   Set.of(),
                   Map.of(),
                   Map.of(
-                      Tenant.DEFAULT_TENANT_UUID, Map.of("CVE-2024-3094", new BigDecimal("9.8"))))
+                      Tenant.DEFAULT_TENANT_UUID,
+                      Map.of("CVE-2024-3094", new BigDecimal("9.8")),
+                      "other-tenant",
+                      Map.of("CVE-2024-3094", new BigDecimal("3.1"))))
               .getContent();
 
       // Assert
       assertThat(rows.get(0).cvssScore()).isEqualByComparingTo("9.8");
       assertThat(rows.get(1).cvssScore()).isNull();
       assertThat(rows.get(2).cvssScore()).isNull();
-      assertThat(rows.get(3).cvssScore()).isNull();
+      assertThat(rows.get(3).cvssScore()).isEqualByComparingTo("3.1");
+      assertThat(rows.get(4).cvssScore()).isNull();
     }
   }
 }

@@ -55,16 +55,15 @@ describe('FindingCard', () => {
     );
 
     // Assert
-    expect(screen.getByText('CVSS:')).toBeInTheDocument();
     expect(screen.getByText(expected)).toBeInTheDocument();
   });
 
-  it('should not show a CVSS line on a finding that is not a CVE', () => {
+  it('should not show a CVSS score on a finding that is not a CVE', () => {
     // Arrange + Act
     renderInApp(<FindingCard finding={aFinding({ finding_cvss_score: 9.8 })} />);
 
     // Assert
-    expect(screen.queryByText('CVSS:')).not.toBeInTheDocument();
+    expect(screen.queryByText('9.8 Critical')).not.toBeInTheDocument();
   });
 
   it('should fall back to the raw type of a finding whose type has no label', () => {
