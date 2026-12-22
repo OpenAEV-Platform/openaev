@@ -128,14 +128,23 @@ export const toActionInput = (data: ThreatArsenalActionCreateCustomInput): Actio
   action_detection_remediations: remediationsInput(data.remediations),
 } as ActionInput);
 
-// Any write marks the remediation as written by a person and needs Enterprise Edition:
-// it is sent only when the user changed it.
-export const withRemediationIfChanged = (
+interface RemediationReview {
+  enabled: boolean;
+  outdated: boolean;
+  opened: boolean;
+}
+
+// Saving an outdated remediation the user opened marks it as reviewed, even unchanged.
+export const isRemediationReviewed = ({ enabled, outdated, opened }: RemediationReview) => enabled && outdated && opened;
+
+// A write needs Enterprise Edition, and a change of content makes the remediation the user's:
+// it is sent only when the user changed or reviewed it.
+export const withRemediationIf = (
   data: ThreatArsenalActionCreateCustomInput,
-  changed: boolean,
+  send: boolean,
 ): ThreatArsenalActionCreateCustomInput => {
   const { action_remediation: remediation, ...rest } = data;
-  if (!changed || !remediation) {
+  if (!send || !remediation) {
     return rest as ThreatArsenalActionCreateCustomInput;
   }
   const noPatch = remediation.threat_arsenal_remediation_patch_status === 'NO_PATCH';

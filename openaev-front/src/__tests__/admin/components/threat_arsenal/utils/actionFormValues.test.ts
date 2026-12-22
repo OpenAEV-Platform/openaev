@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildInitialValues,
+  isRemediationReviewed,
   remediationsInput,
   toActionInput,
-  withRemediationIfChanged,
+  withRemediationIf,
 } from '../../../../../admin/components/threat_arsenal/utils/actionFormValues';
 import {
   type DetectionRemediation,
@@ -158,12 +159,12 @@ describe('actionFormValues', () => {
       expect(values.action_remediation).toBeUndefined();
     });
 
-    it('given an unchanged remediation should not send it', () => {
+    it('given a remediation not to send should drop it', () => {
       // Arrange
       const data = withRemediation({ threat_arsenal_remediation_title: 'Disable RC4 for Kerberos' });
 
       // Act
-      const input = withRemediationIfChanged(data, false);
+      const input = withRemediationIf(data, false);
 
       // Assert
       expect('action_remediation' in input).toBe(false);
@@ -178,7 +179,7 @@ describe('actionFormValues', () => {
       });
 
       // Act
-      const input = withRemediationIfChanged(data, true);
+      const input = withRemediationIf(data, true);
 
       // Assert
       expect(input.action_remediation?.threat_arsenal_remediation_title).toBe('Disable RC4 for Kerberos');
@@ -194,10 +195,26 @@ describe('actionFormValues', () => {
       });
 
       // Act
-      const input = withRemediationIfChanged(data, true);
+      const input = withRemediationIf(data, true);
 
       // Assert
       expect(input.action_remediation?.threat_arsenal_remediation_no_patch_reason).toBe('Kerberos works this way by design');
+    });
+
+    describe.each([
+      [true, true, true, true],
+      [true, true, false, false],
+      [true, false, true, false],
+      [false, true, true, false],
+    ])('given enabled %s, outdated %s and opened %s', (enabled, outdated, opened, reviewed) => {
+      it(`should count as reviewed: ${reviewed}`, () => {
+        // Act & Assert
+        expect(isRemediationReviewed({
+          enabled,
+          outdated,
+          opened,
+        })).toBe(reviewed);
+      });
     });
   });
 });
