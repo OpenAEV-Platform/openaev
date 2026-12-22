@@ -10,6 +10,7 @@ import io.openaev.rest.finding.form.*;
 import io.openaev.rest.scenario.form.ScenarioSimple;
 import io.openaev.service.AssetGroupService;
 import io.openaev.utils.TargetType;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
@@ -204,7 +205,8 @@ public class FindingMapper {
         finding,
         EnumSet.allOf(FindingSimpleDeprecatedAttribute.class),
         assetGroupsByAssetId(List.of(finding)),
-        sourcesByFindingId(sourcesMap));
+        sourcesByFindingId(sourcesMap),
+        Map.of());
   }
 
   /**
@@ -213,11 +215,13 @@ public class FindingMapper {
    *
    * @param included the deprecated attributes to fill, null for all of them. What is not named is
    *     not computed: no asset group lookup, no load of the assets, occurrences, teams or players.
+   * @param cvssScoresByCveId the CVSS score of each known CVE, keyed by its upper-cased id
    */
   public Page<FindingSimple> toFindingSimplePage(
       Page<Finding> findings,
       Set<FindingSimpleDeprecatedAttribute> included,
-      Map<String, List<RawFindingSource>> sourcesMap) {
+      Map<String, List<RawFindingSource>> sourcesMap,
+      Map<String, BigDecimal> cvssScoresByCveId) {
     Set<FindingSimpleDeprecatedAttribute> attributes =
         included == null ? EnumSet.allOf(FindingSimpleDeprecatedAttribute.class) : included;
     Map<String, List<AssetGroup>> assetGroupsByAssetId =
@@ -226,14 +230,17 @@ public class FindingMapper {
             : Map.of();
     Map<String, List<InjectorSimple>> sourcesByFindingId = sourcesByFindingId(sourcesMap);
     return findings.map(
-        finding -> toFindingSimple(finding, attributes, assetGroupsByAssetId, sourcesByFindingId));
+        finding ->
+            toFindingSimple(
+                finding, attributes, assetGroupsByAssetId, sourcesByFindingId, cvssScoresByCveId));
   }
 
   private FindingSimple toFindingSimple(
       Finding finding,
       Set<FindingSimpleDeprecatedAttribute> attributes,
       Map<String, List<AssetGroup>> assetGroupsByAssetId,
-      Map<String, List<InjectorSimple>> sourcesByFindingId) {
+      Map<String, List<InjectorSimple>> sourcesByFindingId,
+      Map<String, BigDecimal> cvssScoresByCveId) {
     return FindingSimple.builder()
         .id(finding.getId())
         .type(finding.getType())
@@ -243,6 +250,10 @@ public class FindingMapper {
                 .map(endpointMapper::toEndpointSimple)
                 .orElse(null))
         .sources(sourcesByFindingId.getOrDefault(finding.getId(), List.of()))
+        .cvssScore(
+            finding.getType() == ContractOutputType.CVE
+                ? cvssScoresByCveId.get(finding.getValue().toUpperCase(Locale.ROOT))
+                : null)
         .firstSeen(firstSeenOf(finding))
         .lastSeen(lastSeenOf(finding))
         .observation(finding.getObservation())
