@@ -18,6 +18,7 @@ import Empty from '../../../components/Empty';
 import ExpandableMarkdown from '../../../components/ExpandableMarkdown';
 import { useFormatter } from '../../../components/i18n';
 import Loader from '../../../components/Loader';
+import SimpleError from '../../../components/SimpleError';
 import { useHelper } from '../../../store';
 import {
   type ChallengeInformation,
@@ -37,14 +38,18 @@ interface ValidateChallengeResult {
 
 const NO_CATEGORY = 'null';
 
-const ChallengesPlayer = () => {
+interface Props {
+  exerciseId: Exercise['exercise_id'];
+  userId: string | null;
+}
+
+const ChallengesPlayerContent = ({ exerciseId, userId }: Props) => {
   const theme = useTheme();
   const dispatch = useAppDispatch();
   const { t } = useFormatter();
   const [currentChallengeEntry, setCurrentChallengeEntry] = useState<ChallengeInformation | null>(null);
   const [submissionOutcome, setSubmissionOutcome] = useState<'success' | 'failure' | null>(null);
-  const [userId] = useQueryParameter(['user']);
-  const { exerciseId } = useParams() as { exerciseId: Exercise['exercise_id'] };
+  const [loadStatus, setLoadStatus] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const { challengesReader }: { challengesReader: SimulationChallengesReader } = useHelper(
     (helper: SimulationChallengesReaderHelper) => ({ challengesReader: helper.getSimulationChallengesReader(exerciseId) }),
   );
@@ -64,9 +69,20 @@ const ChallengesPlayer = () => {
   };
 
   useEffect(() => {
+    let active = true;
     dispatch(fetchMe());
-    dispatch(fetchSimulationPlayerChallenges(exerciseId, userId));
+    dispatch(fetchSimulationPlayerChallenges(exerciseId, userId)).then(
+      () => {
+        if (active) setLoadStatus('loaded');
+      },
+      () => {
+        if (active) setLoadStatus('failed');
+      },
+    );
     dispatch(fetchSimulationPlayerDocuments(exerciseId, userId));
+    return () => {
+      active = false;
+    };
   }, [dispatch, exerciseId, userId]);
 
   const submit = (challengeId: string | undefined, data: ChallengeTryInput) => {
@@ -95,7 +111,14 @@ const ChallengesPlayer = () => {
   const invalidResult = () => answeredResults.some(r => r.result === FAILED) || submissionOutcome === 'failure';
   const maxAttemptsExceeded = () => !!currentChallenge?.challenge_max_attempts && (currentAttempt ?? 0) >= currentChallenge.challenge_max_attempts;
 
-  if (!exercise) {
+  if (loadStatus === 'failed') {
+    return (
+      <div style={{ padding: theme.spacing(2) }}>
+        <SimpleError />
+      </div>
+    );
+  }
+  if (loadStatus === 'loading' || !exercise) {
     return <Loader />;
   }
 
@@ -316,6 +339,12 @@ const ChallengesPlayer = () => {
       </Dialog>
     </div>
   );
+};
+
+const ChallengesPlayer = () => {
+  const [userId] = useQueryParameter(['user']);
+  const { exerciseId } = useParams() as { exerciseId: Exercise['exercise_id'] };
+  return <ChallengesPlayerContent key={`${exerciseId}:${userId}`} exerciseId={exerciseId} userId={userId} />;
 };
 
 export default ChallengesPlayer;

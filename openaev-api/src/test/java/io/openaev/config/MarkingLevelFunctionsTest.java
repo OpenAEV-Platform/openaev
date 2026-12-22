@@ -2,6 +2,7 @@ package io.openaev.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.gson.Gson;
 import io.openaev.utilstest.RabbitMQTestListener;
 import jakarta.persistence.EntityManager;
 import java.util.Arrays;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestExecutionListeners;
@@ -186,14 +188,18 @@ class MarkingLevelFunctionsTest {
     }
 
     private boolean visible(String... levels) {
+      return visibleWithPaths(List.of(List.of(levels)));
+    }
+
+    private boolean visibleWithPaths(List<List<String>> paths) {
       return Boolean.TRUE.equals(
           entityManager
               .createNativeQuery(
                   "SELECT "
                       + predicate
-                      + " FROM (SELECT CAST(:levels AS text[]) AS marking_levels,"
+                      + " FROM (SELECT CAST(:levels AS jsonb) AS marking_levels,"
                       + " CAST(:t AS text) AS tenant_id) r")
-              .setParameter("levels", levels)
+              .setParameter("levels", new Gson().toJson(paths))
               .setParameter("t", TENANT)
               .getSingleResult());
     }
@@ -244,7 +250,7 @@ class MarkingLevelFunctionsTest {
               .createNativeQuery(
                   "SELECT "
                       + predicate
-                      + " FROM (SELECT CAST(NULL AS text[]) AS marking_levels,"
+                      + " FROM (SELECT CAST(NULL AS jsonb) AS marking_levels,"
                       + " CAST(:t AS text) AS tenant_id) r")
               .setParameter("t", TENANT)
               .getSingleResult();
@@ -255,7 +261,6 @@ class MarkingLevelFunctionsTest {
 
     @ParameterizedTest(name = "{0} holding {1}")
     @CsvSource({
-      "'', ''",
       "LVL:X:1, lvl-mid",
       "LVL:X:2, lvl-mid",
       "LVL:X:3, lvl-mid",
@@ -281,6 +286,103 @@ class MarkingLevelFunctionsTest {
 
       // Assert
       assertThat(visible).isEqualTo(allowed(TENANT, rowLevels));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"[]", "[[]]"})
+    @DisplayName("hides a row whose marking holds no path or an empty one, never written")
+    void given_emptyPathOrList_should_hideTheRow(String levels) {
+      // Arrange
+      inScope(TENANT);
+      holding("lvl-top");
+
+      // Act
+      Object visible =
+          entityManager
+              .createNativeQuery(
+                  "SELECT "
+                      + predicate
+                      + " FROM (SELECT CAST(:levels AS jsonb) AS marking_levels,"
+                      + " CAST(:t AS text) AS tenant_id) r")
+              .setParameter("levels", levels)
+              .setParameter("t", TENANT)
+              .getSingleResult();
+
+      // Assert
+      assertThat(visible).isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName("hides a row whose path contains blank elements, never written")
+    void given_pathWithBlankElements_should_hideTheRow() {
+      // Arrange
+      inScope(TENANT);
+      holding("lvl-top");
+
+      // Act: a path with one level and one blank element
+      Object visible =
+          entityManager
+              .createNativeQuery(
+                  "SELECT "
+                      + predicate
+                      + " FROM (SELECT CAST(:levels AS jsonb) AS marking_levels,"
+                      + " CAST(:t AS text) AS tenant_id) r")
+              .setParameter("levels", "[[\"LVL:X:1\", \"\"]]")
+              .setParameter("t", TENANT)
+              .getSingleResult();
+
+      // Assert
+      assertThat(visible).isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName("keeps a row with several paths when the clearance covers one of them")
+    void given_severalPaths_should_beVisibleWhenOneIsCovered() {
+      // Arrange
+      inScope(TENANT);
+      holding("lvl-mid");
+
+      // Act / Assert
+      assertThat(visibleWithPaths(List.of(List.of("LVL:X:3"), List.of("LVL:X:1")))).isTrue();
+      assertThat(visibleWithPaths(List.of(List.of("LVL:X:3"), List.of("OTHER:1")))).isFalse();
+    }
+  }
+
+  @Nested
+  @DisplayName("marking_level_paths_merge")
+  class PathsMerge {
+
+    @ParameterizedTest(name = "{0} + {1} = {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = {
+          "[[\"TLP:4\"]] | [[\"TLP:2\"]] | [[\"TLP:2\"]]",
+          "[[\"TLP:2\"]] | [[\"TLP:4\"]] | [[\"TLP:2\"]]",
+          "[[\"TLP:4\"]] | [[\"PAP:1\"]] | [[\"PAP:1\"], [\"TLP:4\"]]",
+          "[[\"TLP:4\"]] | [[\"PAP:1\", \"TLP:4\"]] | [[\"TLP:4\"]]",
+          "[[\"PAP:1\"], [\"TLP:4\"]] | [[\"TLP:2\"]] | [[\"PAP:1\"], [\"TLP:2\"]]",
+        })
+    @DisplayName("replaces by a lower path, adds one of another type, ignores a higher one")
+    void given_storedAndAddedPaths_should_mergeThem(String stored, String added, String merged) {
+      assertThat(merge(stored, added)).isEqualTo(merged);
+    }
+
+    @Test
+    @DisplayName("is unmarked when either side is")
+    void given_unmarkedSide_should_beUnmarked() {
+      assertThat(merge("[[\"TLP:4\"]]", null)).isNull();
+      assertThat(merge(null, "[[\"TLP:4\"]]")).isNull();
+    }
+
+    private String merge(String stored, String added) {
+      return (String)
+          entityManager
+              .createNativeQuery(
+                  "SELECT CAST(marking_level_paths_merge(CAST(:stored AS jsonb),"
+                      + " CAST(:added AS jsonb)) AS text)")
+              .setParameter("stored", stored)
+              .setParameter("added", added)
+              .getSingleResult();
     }
   }
 

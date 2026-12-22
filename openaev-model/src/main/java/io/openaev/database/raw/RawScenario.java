@@ -148,6 +148,8 @@ public interface RawScenario {
    */
   Instant getScenario_recurrence_end();
 
+  boolean getScenario_awaiting_approval();
+
   /**
    * Returns the subtitle of the scenario.
    *

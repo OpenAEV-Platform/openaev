@@ -23,7 +23,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -88,10 +87,6 @@ public class EsBase {
           indexOf(EsAttackObservation.class),
           indexOf(EsVulnerabilityObservation.class),
           indexOf(EsVulnerableEndpoint.class));
-
-  /** Index names of every entity whose documents the global search scopes by the user's grants. */
-  public static final List<String> GRANT_SCOPED_ENTITIES =
-      Stream.concat(Stream.of(SCENARIO_ENTITY, SIMULATION_ENTITY), TIED_ENTITIES.stream()).toList();
 
   private static String indexOf(Class<? extends EsBase> model) {
     return model.getAnnotation(Indexable.class).index();

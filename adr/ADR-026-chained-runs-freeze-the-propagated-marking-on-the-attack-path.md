@@ -7,6 +7,7 @@
 | Design docs | [`brainstorming/marking/task4/tech-design.md`](../brainstorming/marking/task4/tech-design.md) (section "Chaining and attack path") |
 | Builds on | [ADR-006 — Workflow scope rule execution snapshot](./ADR-006-workflow-scope-rule-execution-snapshot.md), [ADR-009 — Marking-based access control](./ADR-009-marking-based-access-control.md), [ADR-016 — Marking side effects on related entities](./ADR-016-marking-side-effects-on-related-entities.md), [ADR-025 — Marking on chaining's stored asset references](./ADR-025-marking-on-chaining-stored-asset-references.md) |
 | Amends | ADR-016 (Variant A, copy, rejected) and ADR-025 (Option C, copy, rejected), for the attack path of a chained run only |
+| Amended by | [ADR-027 — Chained runs keep every incomparable marking path on the attack path](./ADR-027-chained-runs-keep-every-incomparable-marking-path-on-the-attack-path.md): incomparable markings are all kept, as paths |
 
 ## 1. Context
 

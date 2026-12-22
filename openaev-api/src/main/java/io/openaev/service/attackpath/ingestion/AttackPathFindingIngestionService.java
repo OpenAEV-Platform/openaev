@@ -5,6 +5,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.FindingOccurrence;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.MarkingPaths;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.attackpath.AttackPathExecution;
@@ -64,51 +65,51 @@ public class AttackPathFindingIngestionService {
     }
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
-    List<String> markingIds = markingIdsOf(step);
+    MarkingPaths marking = markingOf(step);
     tenantTx.executeNew(
         TxCtx.forTenant(tenantId),
-        () -> copy(inject.getId(), step.getId(), simulationId, tenantId, markingIds));
+        () -> copy(inject.getId(), step.getId(), simulationId, tenantId, marking));
   }
 
   /**
    * Gives the attack-path rows of a step the marking it now holds: its execution rows take it, and
-   * the findings linked to them take it when it is strictly less restrictive than theirs. Bumps the
-   * graph version so the change reaches the delta read.
+   * the findings linked to them merge it with theirs (ADR-027). Bumps the graph version so the
+   * change reaches the delta read.
    *
    * <p>Runs in the caller's transaction, the one that replaces the step's marking and lowers its
    * outputs: the graph, the step and the state commit or roll back together, and the version event
    * is only sent once they are committed.
    *
-   * @param markingIds the new marking of the step; empty = unmarked
+   * @param marking the new marking of the step
    */
-  public void replaceStepMarking(String stepId, String tenantId, List<String> markingIds) {
+  public void replaceStepMarking(String stepId, String tenantId, MarkingPaths marking) {
     List<AttackPathExecution> rows = executionRepository.findByStepIdAndTenantId(stepId, tenantId);
     if (rows.isEmpty()) {
       return; // the step has not run yet: its rows will be stamped from its new marking
     }
-    String[] levels = markingLevels.levelsOf(markingIds, tenantId);
+    List<List<String>> levels = markingLevels.levelsOf(marking, tenantId);
     String simulationId = rows.getFirst().getSimulationId();
     long version = versionService.bump(simulationId, tenantId);
     rows.forEach(
         row -> {
-          row.setMarkingLevels(levels.length > 0 ? levels : null);
+          row.setMarkingLevels(levels.isEmpty() ? null : levels);
           row.setRowVersion(version);
         });
     executionRepository.saveAll(rows);
-    attackPathFindingRepository.lowerMarkingOfLinkedFindings(
+    attackPathFindingRepository.mergeMarkingOfLinkedFindings(
         tenantId,
         rows.stream().map(AttackPathExecution::getId).toArray(String[]::new),
-        levels,
+        ChainingMarkings.levelsToJsonArray(levels),
         version);
     versionService.publishChanged(simulationId, tenantId, version);
   }
 
   /**
-   * The marking the step inherited, stamped on every finding row it copies: empty when unmarked
-   * (which lowers a finding a restricted path stored first), {@code null} when the MARKING feature
-   * is off (the stored marking is left alone).
+   * The marking the step inherited, stamped on every finding row it copies: unmarked opens a
+   * finding a restricted path stored first, {@code null} when the MARKING feature is off (the
+   * stored marking is left alone).
    */
-  private List<String> markingIdsOf(Step step) {
+  private MarkingPaths markingOf(Step step) {
     if (!previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)) {
       return null;
     }
@@ -116,8 +117,8 @@ public class AttackPathFindingIngestionService {
   }
 
   /** The step's marking frozen into levels, in the copy's transaction; null when not tracked. */
-  private String[] levelsOf(List<String> markingIds, String tenantId) {
-    return markingIds == null ? null : markingLevels.levelsOf(markingIds, tenantId);
+  private List<List<String>> levelsOf(MarkingPaths marking, String tenantId) {
+    return marking == null ? null : markingLevels.levelsOf(marking, tenantId);
   }
 
   /**
@@ -139,7 +140,7 @@ public class AttackPathFindingIngestionService {
     String stepId = step.getId();
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
-    List<String> markingIds = markingIdsOf(step);
+    MarkingPaths marking = markingOf(step);
     Supplier<List<Finding>> findingLoader =
         () ->
             findingRepository
@@ -153,11 +154,11 @@ public class AttackPathFindingIngestionService {
             if (TransactionSynchronizationManager.isActualTransactionActive()) {
               tenantTx.executeNew(
                   TxCtx.forTenant(tenantId),
-                  () -> copy(injectId, stepId, simulationId, tenantId, markingIds, findingLoader));
+                  () -> copy(injectId, stepId, simulationId, tenantId, marking, findingLoader));
             } else {
               tenantTx.execute(
                   TxCtx.forTenant(tenantId),
-                  () -> copy(injectId, stepId, simulationId, tenantId, markingIds, findingLoader));
+                  () -> copy(injectId, stepId, simulationId, tenantId, marking, findingLoader));
             }
           } catch (Exception e) {
             log.warn(
@@ -200,23 +201,23 @@ public class AttackPathFindingIngestionService {
     }
     String simulationId = inject.getExercise().getId();
     String tenantId = inject.getTenant().getId();
-    List<String> markingIds = markingIdsOf(step);
+    MarkingPaths marking = markingOf(step);
     tenantTx.executeNew(
         TxCtx.forTenant(tenantId),
-        () -> copyOutputsTx(step.getId(), simulationId, tenantId, markingIds, outputs));
+        () -> copyOutputsTx(step.getId(), simulationId, tenantId, marking, outputs));
   }
 
   private void copyOutputsTx(
       String stepId,
       String simulationId,
       String tenantId,
-      List<String> markingIds,
+      MarkingPaths marking,
       List<OutputValue> outputs) {
     List<AttackPathExecution> rows = executionRepository.findByStepIdAndTenantId(stepId, tenantId);
     if (rows.isEmpty()) {
       return; // no frozen endpoint to attribute an output to yet
     }
-    String[] levels = levelsOf(markingIds, tenantId);
+    List<List<String>> levels = levelsOf(marking, tenantId);
     // An output value carries no per-value asset, so attribute it only when the step targets a
     // single endpoint - otherwise there is no signal to pick the right one (as the finding copy's
     // no-match fallback does).
@@ -270,17 +271,13 @@ public class AttackPathFindingIngestionService {
   }
 
   private void copy(
-      String injectId,
-      String stepId,
-      String simulationId,
-      String tenantId,
-      List<String> markingIds) {
+      String injectId, String stepId, String simulationId, String tenantId, MarkingPaths marking) {
     copy(
         injectId,
         stepId,
         simulationId,
         tenantId,
-        markingIds,
+        marking,
         () -> findingRepository.findAllByInjectIdAndTenantId(injectId, tenantId));
   }
 
@@ -294,7 +291,7 @@ public class AttackPathFindingIngestionService {
       String stepId,
       String simulationId,
       String tenantId,
-      List<String> markingIds,
+      MarkingPaths marking,
       Supplier<List<Finding>> findingsLoader) {
     List<AttackPathExecution> rows = executionRepository.findByStepIdAndTenantId(stepId, tenantId);
     if (rows.isEmpty()) {
@@ -304,7 +301,7 @@ public class AttackPathFindingIngestionService {
     if (findings.isEmpty()) {
       return;
     }
-    String[] levels = levelsOf(markingIds, tenantId);
+    List<List<String>> levels = levelsOf(marking, tenantId);
 
     // Index the run's endpoints by target asset, and a human-in-the-loop step's recipients and
     // teams by their target key (user / team id); keep every row for the no-match fallback.

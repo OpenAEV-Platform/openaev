@@ -88,10 +88,15 @@ public class EmailService {
 
   /**
    * Sends an already-rendered email, bypassing FreeMarker interpolation of the subject and body.
-   * Used by the phishing injector, whose lure content is operator-authored (and deliberately
-   * attacker-shaped) and must never be evaluated as a template - the per-recipient tracking link is
-   * substituted upstream via a literal placeholder. Skipping interpolation removes the server-side
-   * template-injection sink for this untrusted content.
+   * Used for content that must never be evaluated as a template:
+   *
+   * <ul>
+   *   <li>the phishing injector, whose lure content is operator-authored (and deliberately
+   *       attacker-shaped); the per-recipient tracking link is substituted upstream via a literal
+   *       placeholder;
+   *   <li>platform emails ({@code ExecutableInject#isPreRendered()}), composed by the platform and
+   *       sent as composed.
+   * </ul>
    */
   public void sendPreRenderedEmail(
       Execution execution,
@@ -104,7 +109,7 @@ public class EmailService {
       String message,
       List<DataAttachment> attachments)
       throws Exception {
-    sendEmailInternal(
+    sendPreRenderedEmail(
         execution,
         usersContext,
         from,
@@ -112,6 +117,32 @@ public class EmailService {
         replyTos,
         inReplyTo,
         false,
+        subject,
+        message,
+        attachments);
+  }
+
+  /** Same as above, PGP-encrypted when {@code mustBeEncrypted} is set. */
+  public void sendPreRenderedEmail(
+      Execution execution,
+      List<ExecutionContext> usersContext,
+      String from,
+      String fromName,
+      List<String> replyTos,
+      String inReplyTo,
+      boolean mustBeEncrypted,
+      String subject,
+      String message,
+      List<DataAttachment> attachments)
+      throws Exception {
+    sendEmailInternal(
+        execution,
+        usersContext,
+        from,
+        fromName,
+        replyTos,
+        inReplyTo,
+        mustBeEncrypted,
         false,
         subject,
         message,

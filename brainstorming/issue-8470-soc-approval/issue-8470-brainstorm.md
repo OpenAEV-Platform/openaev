@@ -88,7 +88,7 @@ Items marked *new* do not exist yet: the chunk named next to them adds them.
 | Feature flag | `PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS` (*new*, chunk 2) |
 | Setting key | `TenantSettingKeys.SECURITY_COVERAGE_REQUIRE_SOC_APPROVAL` (*new*, chunk 2) |
 | Effective value of the rule | `TenantSettingsService.isSocApprovalRequired` (*new*, chunk 2) |
-| Endpoints | `GET` and `PUT` `TENANT_PREFIX/tenant-settings/security-coverage` in `TenantSettingsApi` (*new*, chunk 2) |
+| Endpoints | `GET` and `PUT` `TENANT_PREFIX/tenant-settings/security-coverage` in `io.openaev.api.tenant_settings.SecurityCoverageSettingsApi` (*new*, chunk 2), not in the legacy `io.openaev.rest.settings.TenantSettingsApi` |
 | Column and entity field | `scenarios.scenario_awaiting_approval`, `Scenario.awaitingApproval` (*new*, chunk 3) |
 | Scheduler filter | `ScenarioSpecification.notAwaitingApproval` (*new*, chunk 3), used by `ScenarioService.recurringScenarios` |
 | Creation hook | `SecurityCoverageService.createAndInitializeScenario` |
@@ -110,6 +110,7 @@ Items marked *new* do not exist yet: the chunk named next to them adds them.
 - After Stop or the end of the duration, an approved scenario is re-armed by the next OpenCTI update.
 - Dashboards, the status filter and the Elasticsearch-backed widgets still show Scheduled or Not planned for a
   waiting scenario.
+- The schedule dates are those of the import, so a recurrence may already be over at Launch time.
 
 ## Glossary
 

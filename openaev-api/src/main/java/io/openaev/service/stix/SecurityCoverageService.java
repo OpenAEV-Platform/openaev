@@ -30,6 +30,7 @@ import io.openaev.rest.tag.TagService;
 import io.openaev.rest.vulnerability.service.VulnerabilityService;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.scenario.ScenarioService;
+import io.openaev.service.settings.TenantSettingsService;
 import io.openaev.service.stix.error.BundleValidationError;
 import io.openaev.stix.objects.Bundle;
 import io.openaev.stix.objects.DomainObject;
@@ -87,6 +88,7 @@ public class SecurityCoverageService {
   private final VulnerabilityService vulnerabilityService;
   private final OpenCTIConnectorService openCTIConnectorService;
   private final PreviewFeatureService previewFeatureService;
+  private final TenantSettingsService tenantSettingsService;
 
   private final SecurityCoverageUtils securityCoverageUtils;
   private final ResultsMetricCollector resultsMetricCollector;
@@ -147,7 +149,9 @@ public class SecurityCoverageService {
     SecurityCoverage securityCoverage =
         buildSecurityCoverageFromStix(
             securityCoverageObj, bundle, securityCoverageStixId, bundleHash, tenantId);
-    Scenario scenario = buildScenarioFromSecurityCoverage(ctx, securityCoverage, caller);
+    Scenario scenario =
+        buildScenarioFromSecurityCoverage(
+            ctx, securityCoverage, isAutomatic(securityCoverageObj), caller);
     // Telemetry: a scenario was generated from the coverage.
     resultsMetricCollector.recordCoverageScenarioGenerated();
 
@@ -389,12 +393,15 @@ public class SecurityCoverageService {
    * delegating to the {@code securityCoverageInjectService}.
    *
    * @param securityCoverage the source coverage
+   * @param automatic whether OpenCTI sends updates of the coverage on its own: only a scenario
+   *     created from such a coverage can wait for a SOC approval
    * @param caller the user who submitted the bundle: author of a new scenario, and its scheduler
    * @return the created or updated {@link Scenario}
    */
   public Scenario buildScenarioFromSecurityCoverage(
-      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
-    Scenario scenario = updateOrCreateScenarioFromSecurityCoverage(ctx, securityCoverage, caller);
+      TxCtx ctx, SecurityCoverage securityCoverage, boolean automatic, User caller) {
+    Scenario scenario =
+        updateOrCreateScenarioFromSecurityCoverage(ctx, securityCoverage, automatic, caller);
     securityCoverage.setScenario(scenario);
     Set<Inject> injects =
         securityCoverageInjectService.createdInjectsForScenarioAndSecurityCoverage(
@@ -456,38 +463,50 @@ public class SecurityCoverageService {
    * associated with the coverage.
    *
    * @param securityCoverage the {@link SecurityCoverage}
+   * @param automatic whether OpenCTI sends updates of the coverage on its own
    * @param caller the user who submitted the bundle: author of a new scenario, and its scheduler
    * @return the updated or newly created {@link Scenario}
    */
   public Scenario updateOrCreateScenarioFromSecurityCoverage(
-      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
+      TxCtx ctx, SecurityCoverage securityCoverage, boolean automatic, User caller) {
     if (securityCoverage.getScenario() != null) {
       return scenarioRepository
           .findById(securityCoverage.getScenario().getId())
           .map(
               existing ->
                   updateScenarioFromSecurityCoverage(ctx, existing, securityCoverage, caller))
-          .orElseGet(() -> createAndInitializeScenario(ctx, securityCoverage, caller));
+          .orElseGet(() -> createAndInitializeScenario(ctx, securityCoverage, automatic, caller));
     }
-    return createAndInitializeScenario(ctx, securityCoverage, caller);
+    return createAndInitializeScenario(ctx, securityCoverage, automatic, caller);
   }
 
   private Scenario createAndInitializeScenario(
-      TxCtx ctx, SecurityCoverage securityCoverage, User caller) {
+      TxCtx ctx, SecurityCoverage securityCoverage, boolean automatic, User caller) {
     Scenario scenario = new Scenario();
     scenario.setTenant(securityCoverage.getTenant());
-    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
+    scenario.setAwaitingApproval(
+        automatic
+            && previewFeatureService.isFeatureEnabled(PreviewFeature.OCTI_APPROVAL_SCENARIO_PROCESS)
+            && tenantSettingsService.isSocApprovalRequired(
+                ctx, securityCoverage.getTenant().getId()));
+    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, true, caller);
     return scenarioService.createScenario(scenario, caller);
   }
 
+  /** A waiting scenario is not scheduled by an update: its schedule is the one of its import. */
   private Scenario updateScenarioFromSecurityCoverage(
       TxCtx ctx, Scenario scenario, SecurityCoverage securityCoverage, User caller) {
-    updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, caller);
+    updatePropertiesFromSecurityCoverage(
+        ctx, scenario, securityCoverage, !scenario.isAwaitingApproval(), caller);
     return scenarioService.updateScenario(scenario);
   }
 
   private void updatePropertiesFromSecurityCoverage(
-      TxCtx ctx, Scenario scenario, SecurityCoverage sa, User caller) {
+      TxCtx ctx,
+      Scenario scenario,
+      SecurityCoverage sa,
+      boolean scheduleIfUnscheduled,
+      User caller) {
     scenario.setSecurityCoverage(sa);
     scenario.setName(sa.getName());
     scenario.setDescription(sa.getDescription());
@@ -496,7 +515,7 @@ public class SecurityCoverageService {
     scenario.setMainFocus(Scenario.MAIN_FOCUS_INCIDENT_RESPONSE);
     scenario.setExternalUrl(sa.getExternalUrl());
     scenario.setCategory(ATTACK_SCENARIO);
-    setRecurrence(scenario, sa, caller);
+    setRecurrence(scenario, sa, scheduleIfUnscheduled, caller);
     scenario.setTags(
         tagService.findOrCreateTagsFromNames(
             ctx,
@@ -506,13 +525,28 @@ public class SecurityCoverageService {
   }
 
   /**
+   * A coverage is automatic unless OpenCTI marks it as a one-shot coverage with {@code
+   * auto_enrichment_disable} set to true.
+   */
+  private static boolean isAutomatic(ObjectBase stixCoverageObj) {
+    BaseType<?> autoEnrichmentDisable =
+        stixCoverageObj.getProperty(CommonProperties.AUTO_ENRICHMENT_DISABLE);
+    return autoEnrichmentDisable == null || !Objects.equals(true, autoEnrichmentDisable.getValue());
+  }
+
+  /**
    * Set recurrence for the scenario coming from OpenCTI. The scenario will start immediately after
    * the save. {@code caller}, the OpenCTI connector's service account, is recorded as scheduler of
    * a scheduled scenario that has none: its clearance is the one the scheduled simulations run
    * with. A scheduler already recorded is kept, so a manual reschedule is not overwritten.
    */
-  private void setRecurrence(Scenario scenario, SecurityCoverage securityCoverage, User caller) {
-    if (scenario.getRecurrence() == null
+  private void setRecurrence(
+      Scenario scenario,
+      SecurityCoverage securityCoverage,
+      boolean scheduleIfUnscheduled,
+      User caller) {
+    if (scheduleIfUnscheduled
+        && scenario.getRecurrence() == null
         && !StringUtils.isBlank(securityCoverage.getScheduling())) {
       // schedule first start in 2 minutes
       // so that it is picked up soon after setting it up
