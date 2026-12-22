@@ -33,10 +33,12 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p><b>Template authoring rule</b>: do not quote a placeholder yourself ({@code "#{arg}"}), and do
  * not put one inside a wider quoted string. The binder owns the quoting. Quotes directly wrapping a
- * placeholder are detected and removed. Under {@code sh}, a placeholder inside a wider
- * single-quoted string closes and reopens that string around the reference, so it still expands, as
- * in {@code echo 'a = "#{x}"'}; heredoc bodies are not tracked. Other engines do not track the
- * surrounding quotes: there the reference lands inside quotes the binder does not control.
+ * placeholder are detected and removed, except under {@code sh}, where an apostrophe is read like
+ * any other quote of the template. Under {@code sh}, a placeholder inside a wider single-quoted
+ * string closes and reopens that string around the reference, so it still expands, as in {@code
+ * echo 'a = "#{x}"'}; heredoc bodies are not tracked, and a single-quoted string the template never
+ * closes renders as it would without the tracker. Other engines do not track the surrounding
+ * quotes: there the reference lands inside quotes the binder does not control.
  *
  * <p>Not thread-safe: create one instance per rendered command.
  */
@@ -252,16 +254,21 @@ public class CommandArgumentBinder {
   /**
    * Same as {@link #substitutionFor(Matcher)}, but aware of the quotes the template opened before
    * the placeholder: a single-quoted reference would never expand, so the string is closed around
-   * it.
+   * it. Apostrophes written directly against the placeholder are read through the tracker like any
+   * other character, so {@code '#{a}'} renders {@code ''"$VAR"''}. A single-quoted string that the
+   * template never closes is left to {@link #substitutionFor(Matcher)}: closing it here would
+   * quietly repair a command the author wrote wrongly.
    */
   private String shSubstitutionFor(Matcher matcher, ShQuoteTracker quotes) {
     ShQuoteTracker.State before = quotes.advanceTo(matcher.start());
-    // A backslash before the opening quote already consumed it: the quote is plain data.
-    boolean escapedQuote = quotes.position() > matcher.start();
     String openingQuote = matcher.group("quote");
     String reference = reference(variablesByKey.get(matcher.group("key")));
     boolean paired = openingQuote != null && matcher.group().endsWith(openingQuote);
-    if (paired && !escapedQuote && before == ShQuoteTracker.State.UNQUOTED) {
+    // Only a double quote can be dropped: an apostrophe is a delimiter the tracker must read.
+    boolean droppableQuotes = paired && "\"".equals(openingQuote);
+    // A backslash before the opening quote already consumed it: the quote is plain data.
+    boolean escapedQuote = quotes.position() > matcher.start();
+    if (droppableQuotes && !escapedQuote && before == ShQuoteTracker.State.UNQUOTED) {
       quotes.skipTo(matcher.end());
       return reference;
     }
@@ -269,6 +276,13 @@ public class CommandArgumentBinder {
     if (openingQuote != null) {
       substitution.append(openingQuote);
       quotes.advanceTo(matcher.start() + 1);
+    }
+    boolean closesInsideTemplate = paired && "'".equals(openingQuote);
+    if (quotes.state() == ShQuoteTracker.State.SINGLE
+        && !closesInsideTemplate
+        && !quotes.closesSingleQuoteFrom(matcher.end())) {
+      quotes.skipTo(matcher.end());
+      return substitutionFor(matcher);
     }
     substitution.append(
         quotes.state() == ShQuoteTracker.State.SINGLE ? "'" + reference + "'" : reference);
@@ -395,6 +409,11 @@ public class CommandArgumentBinder {
 
     private void skipTo(int end) {
       position = Math.max(position, end);
+    }
+
+    /** Whether an apostrophe at or after {@code from} ends the single-quoted string being read. */
+    private boolean closesSingleQuoteFrom(int from) {
+      return template.indexOf('\'', from) >= 0;
     }
 
     private boolean startsWord(int index) {
