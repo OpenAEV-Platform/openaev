@@ -1,9 +1,9 @@
 package io.openaev.rest.attack_pattern;
 
+import static io.openaev.api.mitigation.MitigationApi.MITIGATION_URI;
+import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.rest.attack_pattern.AttackPatternApi.ATTACK_PATTERN_URI;
-import static io.openaev.rest.mitigation.MitigationApi.MITIGATION_URI;
-import static io.openaev.rest.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -177,8 +177,8 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given an attack pattern of each tenant when updating through the header then only the owner's is linked")
-    void given_attackPatternsOfTwoTenants_should_linkOnlyOwnerPatternThroughHeader()
+        "given an attack pattern of each tenant when updating through the header then it is refused and nothing is linked")
+    void given_attackPatternsOfTwoTenants_should_refuseAndLinkNothingThroughHeader()
         throws Exception {
       // Arrange
       String mitigationId = seedMitigation(tenantB);
@@ -190,9 +190,9 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
       ResultActions result =
           updateMitigation(mitigationId, List.of(ownPattern, foreignPattern), false);
 
-      // Assert
-      result.andExpect(status().isOk());
-      assertThat(patternsOf(mitigationId)).containsExactly(ownPattern);
+      // Assert: an id of another tenant is an unknown id, refused rather than dropped
+      result.andExpect(status().isNotFound());
+      assertThat(patternsOf(mitigationId)).isEmpty();
     }
 
     @Test
@@ -390,11 +390,11 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
     String id = UUID.randomUUID().toString();
     jdbc.update(
         "INSERT INTO mitigations (mitigation_id, mitigation_name, mitigation_external_id,"
-            + " mitigation_stix_id, tenant_id) VALUES (?, ?, ?, ?, ?)",
+            + " mitigation_author, tenant_id)"
+            + " VALUES (?, ?, ?, CAST('COLLECTOR' AS guidance_author_enum), ?)",
         id,
         "attack-pattern-links-" + id,
         "M-" + id,
-        "course-of-action--" + id,
         tenantId);
     trackDelete("DELETE FROM mitigations WHERE mitigation_id = ?", id);
     trackFirst("DELETE FROM mitigations_attack_patterns WHERE mitigation_id = ?", id);

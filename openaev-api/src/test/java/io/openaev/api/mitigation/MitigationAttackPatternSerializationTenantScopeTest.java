@@ -1,4 +1,4 @@
-package io.openaev.rest.mitigation;
+package io.openaev.api.mitigation;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -27,8 +27,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * With {@code attack_patterns} on v2 isolation, the mitigation read endpoints return the raw {@code
- * Mitigation} entity and serialize its {@code mitigations_attack_patterns} lazy {@code @ManyToMany}
- * open-in-view, AFTER the controller transaction has committed. {@code
+ * CollectorMitigation} entity and serialize its {@code mitigations_attack_patterns} lazy
+ * {@code @ManyToMany} open-in-view, AFTER the controller transaction has committed. {@code
  * TenantScopeTransactionAspect} sets {@code app.current_tenants} only for the duration of that
  * transaction, so a post-commit lazy load runs unscoped and fails closed to an empty array, and an
  * in-scope link disappears from the response. {@code AttackPatternInitializer} force-initializes
@@ -125,11 +125,11 @@ class MitigationAttackPatternSerializationTenantScopeTest extends IntegrationTes
     String id = UUID.randomUUID().toString();
     jdbc.update(
         "INSERT INTO mitigations (mitigation_id, mitigation_name, mitigation_external_id,"
-            + " mitigation_stix_id, tenant_id) VALUES (?, ?, ?, ?, ?)",
+            + " mitigation_author, tenant_id)"
+            + " VALUES (?, ?, ?, CAST('COLLECTOR' AS guidance_author_enum), ?)",
         id,
         "mitigation-" + id,
         "M" + id.substring(0, 8),
-        "course-of-action--" + UUID.randomUUID(),
         tenantId);
     seededMitigations.add(id);
     return id;

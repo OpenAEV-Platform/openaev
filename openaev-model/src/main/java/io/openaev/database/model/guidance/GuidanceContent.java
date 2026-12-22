@@ -18,6 +18,7 @@ import java.util.List;
 public record GuidanceContent(
     @Size(max = MAX_TEXT) @JsonProperty("guidance_summary") String summary,
     @Size(max = MAX_ITEMS) @JsonProperty("guidance_steps") List<@NotNull @Valid GuidanceStep> steps,
+    @Size(max = MAX_ITEMS) @JsonProperty("guidance_rules") List<GuidanceRule> rules,
     @Size(max = MAX_ITEMS) @JsonProperty("guidance_prerequisites")
         List<@NotBlank @Size(max = MAX_LINE) String> prerequisites,
     @Size(max = MAX_TEXT) @JsonProperty("guidance_impact") String impact,
@@ -33,11 +34,12 @@ public record GuidanceContent(
 
   public GuidanceContent {
     steps = requireNonNullElse(steps, List.of());
+    rules = requireNonNullElse(rules, List.of());
     prerequisites = requireNonNullElse(prerequisites, List.of());
     references = requireNonNullElse(references, List.of());
   }
 
   public static GuidanceContent empty() {
-    return new GuidanceContent(null, null, null, null, null, null);
+    return new GuidanceContent(null, null, null, null, null, null, null);
   }
 }

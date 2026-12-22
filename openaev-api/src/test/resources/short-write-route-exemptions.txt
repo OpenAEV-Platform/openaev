@@ -381,11 +381,11 @@ io.openaev.rest.mapper.MapperApi#importEndpoints | not-reviewed: not checked for
 io.openaev.rest.mapper.MapperApi#importMappers | names-its-tenant: the handler body resolves one tenant for its write itself
 io.openaev.rest.mapper.MapperApi#importXLSFile | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.mapper.MapperApi#testImportXLSFile | names-its-tenant: the handler body resolves one tenant for its write itself
-io.openaev.rest.mitigation.MitigationApi#createMitigation | names-its-tenant: the handler body resolves one tenant for its write itself
-io.openaev.rest.mitigation.MitigationApi#deleteMitigation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
-io.openaev.rest.mitigation.MitigationApi#mitigations | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
-io.openaev.rest.mitigation.MitigationApi#updateMitigation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
-io.openaev.rest.mitigation.MitigationApi#upsertMitigation | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.mitigation.MitigationApi#createMitigation | names-its-tenant: the handler body resolves one tenant for its write itself
+io.openaev.api.mitigation.MitigationApi#deleteMitigation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.mitigation.MitigationApi#mitigations | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.mitigation.MitigationApi#updateMitigation | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
+io.openaev.api.mitigation.MitigationApi#upsertMitigation | names-its-tenant: the handler body resolves one tenant for its write itself
 io.openaev.rest.organization.OrganizationApi#bulkDeleteOrganizations | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
 io.openaev.rest.organization.OrganizationApi#createOrganization | names-its-tenant: the handler body resolves one tenant for its write itself
 io.openaev.rest.organization.OrganizationApi#deleteOrganization | not-reviewed: not checked for rows with no tenant column; a handler that writes one selects a tenant and leaves this list
