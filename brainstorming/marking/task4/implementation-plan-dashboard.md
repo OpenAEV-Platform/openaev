@@ -450,14 +450,87 @@ document.
 builds a widget "assets grouped by simulation": he gets a bar for `S1`, and also bars keyed by the ids
 of `S2` and `S3`, which he cannot open. He learns they exist and which assets they targeted.
 
-**Options**:
-- **(a)** Filter these three fields by the reader's grants, as hidden asset ids already are: buckets
-  and filters only see granted ids, and the ids are stripped from returned documents. Precise, more
-  code.
-- **(b)** Only readers who see every simulation, scenario and finding may filter or group on these
-  fields; the others get a refusal. Simple, but coarse.
+**How to reproduce** (test matrix G9, fixture `dashboard-matrix-manual`). The "asset list" widget does
+not show these fields: read them in the API response.
+1. Log in as `e2e-dash-green-granted@openaev.io` (then `e2e-dash-red-granted@openaev.io` for the
+   second column).
+2. DevTools, **Network** tab, filter on `entities`.
+3. Open the matrix dashboard (`/dashboards/901612e8-238b-4fed-966b-b1232e8cf892`).
+4. Pick the `entities/<widget id>` call whose response lists the assets (`dash-green-manual`,
+   `dash-none-manual`, and `dash-red-manual` for `red-granted`).
+5. For each asset in `es_datas`, read `base_simulation_side`, `base_scenario_side` and
+   `base_findings_side`.
 
-> ❓ **QUESTION** ❓ to PO: is option (b) ok?
+Ids of the fixture (simulations and scenarios share their names, tell them apart by id):
+
+| Id | Name | Matrix |
+|---|---|---|
+| `5a23d90e…` | simulation "Dash S1 manual" | `SIM1` |
+| `547c8753…` | simulation "Dash S2 manual" | `SIM2` |
+| `961e8a25…` | simulation "Dash S3 manual" | `SIM3` |
+| `69ebe8fd…` | scenario "Dash S1 manual" | `S1` |
+| `423a6431…` | scenario "Dash S2 manual" | `S2` |
+| `4d5c44c8…` | scenario "Dash S3 manual" | `S3` |
+
+Expected for each asset: simulations `SIM1` only; scenarios `S1`, `S2` at most, never `S3`; findings
+only those of the reader's finding list (G5: 2 for `green-granted`, 3 for `red-granted`; compare with
+the `entities` response of the finding list widget).
+
+Seen today (measured 2026-12-21): `dash-green-manual` carries `SIM1`, `SIM2`, `SIM3`, `S3` and 3 finding
+ids; `dash-none-manual` carries `SIM2`. The reader gets the ids of simulations and a scenario they
+cannot open.
+
+**Who is affected.** Only a reader whose assessments are grant-filtered (no `ACCESS_ASSESSMENT`:
+`green-granted`, `red-granted`), or who has no `ACCESS_FINDINGS` (for `base_findings_side`). A reader
+with the capabilities can open every simulation, scenario and finding: markings hide assets only, and
+a finding carried by a visible asset has a visible endpoint, so it stays readable. Only `EsAsset`
+leaks: the other types carrying these fields (inject, expectation, finding, vulnerable endpoint,
+observation) hold one simulation and one scenario, and the grant filter already drops a document whose
+simulation is not granted.
+
+**What leaks, three ways** (each needs its own fix):
+1. **Returned documents**: list widgets return the asset with all its ids (what G9 measures).
+2. **Buckets**: "assets grouped by simulation" has one bar per id, readable or not.
+3. **Filters**: "assets where simulation = X" answers yes or no for an X the reader cannot open.
+
+**Options**:
+- **(a) Keep only the readable ids**, the same mechanism as hidden assets, reversed: hidden assets are a
+  deny list (`hiddenAssetIds`), here it is an allow list (granted ids).
+  - Documents: `EngineReadScope.strip` gets an `EsAsset` case keeping only the granted simulation and
+    scenario ids (shared by the three engines).
+  - Buckets: `include` the granted ids on the terms aggregation, next to the `exclude` of hidden assets
+    (`ElasticService` es8, es9, `OpenSearchService`).
+  - Filters: `EngineReadFilter.visibleReferences` and `VISIBLE_REFERENCES_SCRIPT` take an allow set as
+    well as a hidden set.
+  - Granted simulation and scenario ids are already in the scope (`grantFilters`). Readable finding ids
+    are not: they follow the finding's simulation grant, so they need a query per read, unbounded on a
+    large tenant. Cheaper: drop `base_findings_side` for these readers, as in (b).
+  - Granted readers keep "assets by simulation" for their own simulations.
+- **(b) Hide the fields from restricted readers.**
+  - Documents: `strip` empties the three fields of an `EsAsset` for these readers.
+  - Buckets and filters: a widget on assets that groups or filters on these fields is refused (an
+    error shown in the widget). The check needs the widget's entity: the same field names on injects
+    or expectations are legitimate and must keep working ("injects of `SIM1`" for `green-granted`).
+  - Granted readers lose "assets by simulation" entirely, even for their own simulations.
+
+| | (a) Keep only the readable ids | (b) Hide the fields |
+|---|---|---|
+| Returned documents (G9) | granted ids only | fields emptied |
+| "Assets by simulation" for `green-granted` | bar for `SIM1` | refused |
+| Findings ids | dropped (or a per-read query: larger) | dropped |
+| Shared code | allow set in the scope, `strip`, `visibleReferences` and its script | `strip`, one refusal check |
+| Per engine (×3) | `include` on the terms aggregation, allow set passed to filters | entity check before the aggregation and the filter |
+| Tests | the three engines on documents, buckets, filters; `green-granted` sees `SIM1` only | documents and refusal on three engines; injects by simulation still work |
+| **Size** | **M: about 1 week** | **S: about 2 to 3 days** |
+| Risk | medium: a second, reversed id filter in every engine path | low; product cost: a widget refused for granted readers |
+
+**Cheaper: (b)**, about half the cost of (a). The documents fix (emptying or filtering in `strip`) is
+the same in both, a few hours, and alone closes G9; (a) and (b) differ on buckets and filters only.
+Possible order: ship the documents fix first, then (b), and move to (a) only if granted readers need
+asset breakdowns by simulation.
+
+> ❓ **QUESTION** ❓ to PO: is option (b) ok, knowing a granted reader can then no longer group or
+> filter assets by simulation, even on their own?
 
 #### 🔴 Step 14 — Asset labels in breakdowns
 
