@@ -54,5 +54,11 @@ public record ThreatArsenalActionUpdateInput(
     @NotNull(message = MANDATORY_MESSAGE)
         @JsonProperty("action_domains")
         @Schema(description = "Update list of domains")
-        List<String> domainIds)
+        List<String> domainIds,
+    @Valid
+        @JsonProperty("action_remediation")
+        @Schema(
+            description =
+                "Remediation of the action (Enterprise Edition); absent leaves it unchanged")
+        ThreatArsenalRemediationInput remediation)
     implements CommonActionInput {}
