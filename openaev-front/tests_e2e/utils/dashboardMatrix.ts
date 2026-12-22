@@ -279,8 +279,11 @@ export const buildFixture = async (
   }
 
   const assetGroupName = `dash-group-${suffix}`;
-  const createdGroup = await assetGroupApi.createAssetGroup(assetGroupName, ASSET_KEYS.map(key => assets[key].id));
-  track('assetGroups', createdGroup.asset_group_id);
+  const createdGroup = await assetGroupApi.createAssetGroup(
+    assetGroupName,
+    ASSET_KEYS.map(key => assets[key].id),
+    id => track('assetGroups', id),
+  );
   const assetGroup = {
     id: createdGroup.asset_group_id,
     name: assetGroupName,
@@ -295,8 +298,13 @@ export const buildFixture = async (
     track('users', user.user_id);
     const role = await roles.createRole(`E2E dash ${key} ${suffix}`, [...capabilities]);
     track('roles', role.role_id);
-    const group = await groups.createGroup(`E2E dash ${key} ${suffix}`, [role.role_id], [getMarkingDefinitionId(clearance)], [user.user_id]);
-    track('groups', group.group_id);
+    const group = await groups.createGroup(
+      `E2E dash ${key} ${suffix}`,
+      [role.role_id],
+      [getMarkingDefinitionId(clearance)],
+      [user.user_id],
+      id => track('groups', id),
+    );
     readers[key] = {
       userId: user.user_id,
       groupId: group.group_id,

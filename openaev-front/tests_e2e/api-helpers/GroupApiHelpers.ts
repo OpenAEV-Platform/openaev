@@ -78,14 +78,24 @@ class GroupApiHelpers {
     await this.request.delete(`${this.groupUri}/${grant.grant_group}/grants/${grant.grant_id}`);
   }
 
-  /** A group of its own, with its roles, its marking clearance and its only member. */
-  async createGroup(name: string, roleIds: string[], markingIds: string[], userIds: string[]): Promise<TenantGroupOutput> {
+  /**
+   * A group of its own, with its roles, its marking clearance and its only member. `onCreated` gets its id as soon as
+   * it exists, before those updates: a caller tracking what to delete keeps it even when one of them fails.
+   */
+  async createGroup(
+    name: string,
+    roleIds: string[],
+    markingIds: string[],
+    userIds: string[],
+    onCreated: (id: string) => void = () => {},
+  ): Promise<TenantGroupOutput> {
     const input: TenantGroupCreateInput = { group_name: name };
     const response = await this.request.post(this.groupUri, { data: input });
     if (!response.ok()) {
       throw new Error(`Failed to create group ${name} (POST ${this.groupUri}): ${response.status()} - ${await response.text()}`);
     }
     const group: TenantGroupOutput = await response.json();
+    onCreated(group.group_id);
     const roles: GroupUpdateRolesInput = { group_roles: roleIds };
     const markings: GroupUpdateMarkingsInput = { group_markings: markingIds };
     const users: GroupUpdateUsersInput = { group_users: userIds };
