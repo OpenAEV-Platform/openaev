@@ -1,3 +1,5 @@
+import { test as apiSetup } from '@playwright/test';
+
 import GroupApiHelpers from './api-helpers/GroupApiHelpers';
 import UserApiHelpers from './api-helpers/UserApiHelpers';
 import { test as setup } from './fixtures/baseFixtures';
@@ -51,9 +53,11 @@ setup('authenticate admin', async ({ page }) => {
   await page.context().storageState({ path: AUTH_ADMIN });
 });
 
+// API only: without the coverage auto fixture, whose browser context a step of a few hundred milliseconds could end
+// before it closes ("browserContext.close: Test ended").
 for (const persona of ['manager', 'observer', 'noright'] as const) {
   // eslint-disable-next-line playwright/expect-expect
-  setup(`authenticate ${persona}`, async ({ playwright }) => {
+  apiSetup(`authenticate ${persona}`, async ({ playwright }) => {
     const { email, password, firstname, groupName } = PERSONAS[persona];
     const admin = await newRequestContextAs(playwright, 'admin');
     try {
