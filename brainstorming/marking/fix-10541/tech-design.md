@@ -18,7 +18,9 @@ order ≤ 3 (`MarkingScopeResolver`). Two definitions of one type with the same 
 clearance level**, but they look like two different markings to users. The issue asks to refuse that. Task 1
 allowed it.
 
-**Behind the `MARKING` preview feature**, like the rest of markings: with the flag off nothing changes.
+**Behind the `MARKING` preview feature**, like the rest of markings. The flag is checked where markings are
+reached (the marking capabilities, the import and export endpoints, the asset CSV import), not again in
+`MarkingDefinitionService`: once a call gets there, the feature is on.
 
 What exists today and is kept as is:
 
@@ -46,8 +48,7 @@ The definition, the color and the STIX id play no part.
 
 * New repository query `existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId)`, the
   same JPQL shape as `existsByTypeAndDefinitionAndTenantIdExcludingId` (`lower(type)`, `tenant.id`, excluded id).
-* New private `isOrderTaken(type, order, tenantId, ignoredId)`: always false while the `MARKING` flag is off.
-  It takes the order lock of the type (section 4) before looking the order up.
+* New private `isOrderTaken(type, order, tenantId, ignoredId)`. It takes the order lock of the type (section 4) before looking the order up.
 * New private `validateUniqueOrderOrThrow(type, order, tenantId, ignoredId)`, called:
   * in `create`, right after the clearance check and next to `validateUniqueOrThrow`;
   * in `update`, **only when the order changes**. An admin can still recolor or rename one of two duplicates
@@ -58,8 +59,7 @@ The definition, the color and the STIX id play no part.
 
 ## 2. CSV import — `MarkingImportBatch`
 
-* Only while the `MARKING` flag is on (the service hands the batch the flag; the asset CSV import, which creates
-  markings through the same batch, follows it too).
+* The asset CSV import creates markings through the same batch, so it applies the rule too.
 * Keep a `(type, order)` index of the tenant's markings and of the rows already created by the file.
 * A row whose `(type, order)` is taken (and whose `(type, definition)` is new) is **skipped** with the existing
   reason `CONFLICT`, with a new param `known_definition` (the definition holding that order) and `earlier_row`
@@ -77,12 +77,11 @@ The definition, the color and the STIX id play no part.
 
 ## 4. Concurrency and database
 
-No migration: a unique index cannot depend on a feature flag, so the rule lives in the service only. Markings
+No migration: a unique index would apply with the flag off too, so the rule lives in the service only. Markings
 that already share a type and order stay as they are; an admin gives one of them another order (an update that
 keeps the order is still accepted).
 
-Without an index, two transactions could both find an order free and both write it. While the `MARKING` flag is
-on, every check-then-write of an order takes a PostgreSQL transaction-scoped advisory lock keyed on the tenant
+Without an index, two transactions could both find an order free and both write it. Every check-then-write of an order takes a PostgreSQL transaction-scoped advisory lock keyed on the tenant
 and the type (`pg_advisory_xact_lock`, `MarkingDefinitionRepository#lockTypeOrders`, the pattern of
 `DomainRepository` and `EndpointRepository`). The lock is held until the transaction commits, so the second
 transaction waits, then sees the first one's definition and is refused.
@@ -118,9 +117,9 @@ only makes two unrelated writes wait for each other.
 
 | Level | Test |
 |---|---|
-| Service (`MarkingDefinitionServiceTest`) | flag on and taken order → 400, nothing saved; flag off → saved without the check |
+| Service (`MarkingDefinitionServiceTest`) | taken order → 400, nothing saved; clearance checked before the lookup; CSV import locks each type once, in key order |
 | API (`MarkingDefinitionApiTest`, flag on) | create with an existing type and order → 400; same order, other type → 201; same type and order in another tenant → 201; type in another case (`tlp`) → 400; update to a taken order → 400 |
-| CSV import (`MarkingImportBatchTest`) | row clashing with an existing order → `SKIPPED/CONFLICT` with `known_definition`; two rows of the file with the same order → second one `CONFLICT` with `earlier_row`; same order in another type → created; flag off → created |
+| CSV import (`MarkingImportBatchTest`) | row clashing with an existing order → `SKIPPED/CONFLICT` with `known_definition`; two rows of the file with the same order → second one `CONFLICT` with `earlier_row`; same order in another type → created |
 | Service (`MarkingDefinitionStixServiceTest`) | bundle with a taken order → that line `CONFLICT`, the others `CREATED`; every type locked up front |
 | Service (`MarkingDefinitionServiceTest`) | order above the caller's clearance → not reported, not looked up; CSV import locks each type once, in key order, before reading |
 | Concurrency (`MarkingDefinitionOrderConcurrencyIntegrationTest`, real database) | two transactions creating one order: the second waits on the lock, then is refused; one row |

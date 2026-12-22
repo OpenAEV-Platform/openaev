@@ -71,26 +71,18 @@ final class MarkingImportBatch {
   // The STIX ids the tenant carries, or the file gave so far.
   private final Set<String> stixIds = new HashSet<>();
   private final Clearance clearance;
-  // Whether an order of a type may be held by one marking only (MARKING preview feature).
-  private final boolean uniqueOrder;
   private final List<MarkingDefinition> created = new ArrayList<>();
 
   /**
    * @param existing the markings of the tenant
    * @param clearance what the caller may place
    * @param validator checks a row against the rules of {@link MarkingDefinitionInput}
-   * @param uniqueOrder whether a row at an order its type already holds is a conflict
    */
   MarkingImportBatch(
-      String tenantId,
-      List<MarkingDefinition> existing,
-      Clearance clearance,
-      Validator validator,
-      boolean uniqueOrder) {
+      String tenantId, List<MarkingDefinition> existing, Clearance clearance, Validator validator) {
     this.tenantId = tenantId;
     this.clearance = clearance;
     this.validator = validator;
-    this.uniqueOrder = uniqueOrder;
     for (MarkingDefinition marking : existing) {
       String type = normalize(marking.getType());
       types.add(type);
@@ -140,7 +132,7 @@ final class MarkingImportBatch {
       return skipped(row, ImportRowReason.INSUFFICIENT_ACCESS, notClearedParams(type, order));
     }
     // After the clearance: an order the caller is cleared for only clashes with a marking they see.
-    KnownLevel level = uniqueOrder ? levels.get(new TypeOrder(type, order)) : null;
+    KnownLevel level = levels.get(new TypeOrder(type, order));
     if (level != null) {
       return skipped(row, ImportRowReason.CONFLICT, sameLevelParams(level, order));
     }

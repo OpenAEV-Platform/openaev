@@ -280,11 +280,10 @@ class MarkingDefinitionServiceTest {
     }
 
     @Test
-    @DisplayName("given_theMarkingFlagOnAndATakenOrder_should_throwAndSaveNothing")
-    void given_theMarkingFlagOnAndATakenOrder_should_throwAndSaveNothing() {
+    @DisplayName("given_aTakenOrder_should_throwAndSaveNothing")
+    void given_aTakenOrder_should_throwAndSaveNothing() {
       // Arrange
       MarkingDefinitionInput input = new MarkingDefinitionInput("PAP", "PAP:SAME", "#4CAF50", 3);
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
       when(repository.existsByTypeAndOrderAndTenantIdExcludingId("PAP", 3, TENANT_ID, null))
           .thenReturn(true);
 
@@ -327,7 +326,6 @@ class MarkingDefinitionServiceTest {
       // Arrange
       MarkingDefinition held = existingIn(TENANT_ID);
       held.setOrder(3);
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
       when(repository.exists(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
           .thenReturn(true);
       when(markingClearanceCacheManager.findClearance(USER_ID, TENANT_ID))
@@ -345,7 +343,6 @@ class MarkingDefinitionServiceTest {
     @DisplayName("given_aTypeNotInTenant_should_lookUpTheOrderWithoutResolvingClearance")
     void given_aTypeNotInTenant_should_lookUpTheOrderWithoutResolvingClearance() {
       // Arrange - repository.exists defaults to false: the tenant has no definition of this type.
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
 
       // Act
       boolean taken = service().isOrderTakenWithinClearance("NEWTYPE", 3, TENANT_ID, USER_ID);
@@ -356,21 +353,6 @@ class MarkingDefinitionServiceTest {
       verify(repository)
           .lockTypeOrders(MarkingDefinitionService.orderLockKey(TENANT_ID, "NEWTYPE"));
       verify(repository).existsByTypeAndOrderAndTenantIdExcludingId("NEWTYPE", 3, TENANT_ID, null);
-    }
-
-    @Test
-    @DisplayName("given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder")
-    void given_theMarkingFlagOff_should_saveWithoutCheckingTheOrder() {
-      // Arrange
-      MarkingDefinitionInput input = new MarkingDefinitionInput("PAP", "PAP:SAME", "#4CAF50", 3);
-
-      // Act
-      service().create(input, TENANT_ID, USER_ID);
-
-      // Assert
-      verify(repository, never())
-          .existsByTypeAndOrderAndTenantIdExcludingId(any(), anyInt(), any(), any());
-      verify(repository).saveAll(any());
     }
   }
 
@@ -866,10 +848,9 @@ class MarkingDefinitionServiceTest {
     }
 
     @Test
-    @DisplayName("given_theMarkingFlagOn_should_lockEachTypeOnceInKeyOrderBeforeReading")
-    void given_theMarkingFlagOn_should_lockEachTypeOnceInKeyOrderBeforeReading() {
+    @DisplayName("given_severalTypes_should_lockEachTypeOnceInKeyOrderBeforeReading")
+    void given_severalTypes_should_lockEachTypeOnceInKeyOrderBeforeReading() {
       // Arrange
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)).thenReturn(true);
       List<Long> keys =
           java.util.stream.Stream.of("PAP", "TLP")
               .map(type -> MarkingDefinitionService.orderLockKey(TENANT_ID, type))
@@ -912,14 +893,14 @@ class MarkingDefinitionServiceTest {
     @DisplayName("given_aCallerHoldingAmber_should_readItsClearanceOnceAndStopAtAmber")
     void given_aCallerHoldingAmber_should_readItsClearanceOnceAndStopAtAmber() {
       // Arrange
-      tenantHas(tlpClear, tlpGreen, tlpAmber, tlpRed);
-      callerHolds("clear", "green", "amber");
+      tenantHas(tlpClear, tlpAmber, tlpRed);
+      callerHolds("clear", "amber");
 
       // Act
       RowImportResult result =
           importAs(
               USER_ID,
-              row(1, "TLP", "TLP:CUSTOM3", "#ffffff", "3"),
+              row(1, "TLP", "TLP:CUSTOM2", "#ffffff", "2"),
               row(2, "TLP", "TLP:CUSTOM4", "#ffffff", "4"));
 
       // Assert
@@ -950,7 +931,7 @@ class MarkingDefinitionServiceTest {
     @DisplayName("given_aCallerClearedForEveryDefinition_should_stopAtTheCurrentTopLikeCreate")
     void given_aCallerClearedForEveryDefinition_should_stopAtTheCurrentTopLikeCreate() {
       // Arrange - not the first admin: no level above the current top of the type (TLP: 4)
-      tenantHas(tlpClear, tlpGreen, tlpAmber, tlpRed);
+      tenantHas(tlpClear, tlpGreen, tlpRed);
       when(markingClearanceCacheManager.findClearance(USER_ID, TENANT_ID))
           .thenReturn(MarkingCtx.all());
       when(repository.findAll(ArgumentMatchers.<Specification<MarkingDefinition>>any()))
@@ -960,7 +941,7 @@ class MarkingDefinitionServiceTest {
       RowImportResult result =
           importAs(
               USER_ID,
-              row(1, "TLP", "TLP:CUSTOM4", "#ffffff", "4"),
+              row(1, "TLP", "TLP:CUSTOM3", "#ffffff", "3"),
               row(2, "TLP", "TLP:CUSTOM5", "#ffffff", "5"));
 
       // Assert
