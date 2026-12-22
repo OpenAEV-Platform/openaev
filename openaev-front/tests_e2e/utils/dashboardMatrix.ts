@@ -68,9 +68,15 @@ export const READERS = {
 export type ReaderKey = keyof typeof READERS;
 const READER_KEYS = Object.keys(READERS) as ReaderKey[];
 
-/** The same login whatever the suffix, so a person checking by hand keeps it from one seed to the next. */
-export const readerLogin = (reader: ReaderKey) => ({
-  email: `${reader}@openaev.io`,
+/** The suffix of the seed kept for manual checks. */
+export const MANUAL_SUFFIX = 'manual';
+
+/**
+ * Short for the manual seed, so a person keeps the same login from one seed to the next; suffixed for a test run,
+ * whose cleanup would otherwise delete the manual readers.
+ */
+export const readerLogin = (reader: ReaderKey, suffix: string) => ({
+  email: suffix === MANUAL_SUFFIX ? `${reader}@openaev.io` : `${reader}-${suffix}@openaev.io`,
   password: 'p',
 });
 
@@ -193,7 +199,7 @@ export interface DashboardMatrixFixture {
   widgets: Record<string, string>;
 }
 
-const widgetKey = (entity: EntityKey, kind: WidgetKind) => `${entity}.${kind}`;
+export const widgetKey = (entity: EntityKey, kind: WidgetKind) => `${entity}.${kind}`;
 export const TARGETING_RED_WIDGET = 'scenario.targeting-red';
 export const GROUP_EXPECTATIONS_WIDGET = 'expectation-inject.group';
 
@@ -281,7 +287,7 @@ export const buildFixture = async (
   // Readers: one role and one group each, so a reader holds exactly its profile.
   const readers = {} as DashboardMatrixFixture['readers'];
   await Promise.all(READER_KEYS.map(async (key) => {
-    const { email, password } = readerLogin(key);
+    const { email, password } = readerLogin(key, suffix);
     const { clearance, capabilities } = READERS[key];
     const user = await users.createOrAttachUser(email, password, `E2E dash ${key}`);
     track('users', user.user_id);
@@ -566,7 +572,7 @@ export const fixtureSummary = (fixture: DashboardMatrixFixture, appUrl: string) 
   `Dashboard: ${appUrl}${dashboardUrl(fixture)}`,
   'Readers (email / password):',
   ...READER_KEYS.map((key) => {
-    const { email, password } = readerLogin(key);
+    const { email, password } = readerLogin(key, fixture.suffix);
     return `  ${key.padEnd(18)} ${email} / ${password}`;
   }),
   'Assets:',

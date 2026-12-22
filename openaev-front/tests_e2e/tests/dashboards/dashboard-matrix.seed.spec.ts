@@ -3,14 +3,14 @@ import path from 'node:path';
 
 import { test } from '../../fixtures';
 import { newRequestContextAs } from '../../utils/auth';
-import { buildFixture, type CreatedIds, deleteFixture, fixtureSummary, noneCreated } from '../../utils/dashboardMatrix';
+import { buildFixture, type CreatedIds, deleteFixture, fixtureSummary, MANUAL_SUFFIX, noneCreated } from '../../utils/dashboardMatrix';
 import appUrl from '../../utils/url';
 
 // Seeds the dashboard matrix fixture for manual checks and keeps it in the database. Never runs in CI:
 // SEED_DASHBOARD_MATRIX=1 yarn playwright test --project=setup --project=chromium tests_e2e/tests/dashboards/dashboard-matrix.seed.spec.ts
 // SEED_DASHBOARD_MATRIX=clean deletes the previous fixture and builds nothing.
 const MODE = process.env.SEED_DASHBOARD_MATRIX;
-const SUFFIX = 'manual';
+const SUFFIX = MANUAL_SUFFIX;
 // Every id the seeds created and did not delete yet, saved after each creation: the next seed deletes them first,
 // even after a seed stopped halfway.
 const STATE_FILE = path.join('tests_e2e', '.fixtures', `dashboard-matrix-${SUFFIX}.json`);

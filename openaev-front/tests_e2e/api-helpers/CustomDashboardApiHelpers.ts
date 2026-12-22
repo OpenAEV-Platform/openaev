@@ -13,13 +13,16 @@ import { tenantApiPath } from '../utils/url';
 
 /**
  * Builds custom dashboards, and reads their widgets as the user of the request context: what that user's
- * dashboard shows, through the same endpoints as the page.
+ * dashboard shows, through the same endpoints as the page. With `simulationId`, reads them as the Statistics tab of
+ * that simulation does.
  */
 class CustomDashboardApiHelpers {
   readonly customDashboardUri = tenantApiPath('/api/custom-dashboards');
-  readonly dashboardUri = tenantApiPath('/api/dashboards');
+  readonly dashboardUri: string;
 
-  constructor(private request: APIRequestContext) {}
+  constructor(private request: APIRequestContext, simulationId?: string) {
+    this.dashboardUri = tenantApiPath(simulationId ? `/api/exercises/${simulationId}/dashboard` : '/api/dashboards');
+  }
 
   async createDashboard(name: string): Promise<CustomDashboard> {
     const input: CustomDashboardInput = { custom_dashboard_name: name };

@@ -59,7 +59,13 @@ export const newRequestContextForUser = async (
   email: string,
   password: string,
 ) => {
-  const login = await playwright.request.newContext();
+  // Empty storage state: by default the context takes the test's, the admin session, and the login would end it.
+  const login = await playwright.request.newContext({
+    storageState: {
+      cookies: [],
+      origins: [],
+    },
+  });
   try {
     const response = await login.post('/api/login', {
       data: {

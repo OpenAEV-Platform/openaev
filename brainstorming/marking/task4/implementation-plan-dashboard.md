@@ -720,20 +720,14 @@ is RED's. A plain Elasticsearch aggregation cannot do that; a script can (option
 | Effort | about one week | about two to three weeks |
 | Risk | low | medium: three engines, script performance on large tenants |
 
-**Recommended**: option 1 first, as it closes the leak in production fastest: the dashboard code is
-merged (#8430), and a `TLP:GREEN` reader gets the RED-driven group verdict today. By the principle
-above, the group row is absent for a reader with a hidden member, rather than wrong; the per-asset rows
-stay. Option 4 then aligns the dashboard with the inject page, at two to three times the cost and with
-a duplicated rule: to schedule if the PO wants both screens to agree. Option 1 does not block it: option 4
-replaces its member ids with the child entries, and the cleanup on asset deletion carries over. Option 2
-would give a third rule; option 3 leaves the leak.
+**Decision** (PO, 2026-12-22): option 4. The dashboard shows the group verdict the inject page shows,
+recomputed from the assets the reader sees, at the cost of option 4 (about two to three weeks) and of
+the `AssetGroupScoreFormula` rule duplicated in Painless. Option 1, recommended first for being faster,
+is not done: until option 4 lands, a `TLP:GREEN` reader still gets the stored group verdict.
 
-**DoD**: a `TLP:GREEN` reader never gets a score that counts a RED asset; a check added to §3. What
-the test matrix expects for that reader (M20) depends on the option: no group row (option 1), or the
-group `SUCCESS` 100 as on the inject page (option 4).
-
-> ❓ **QUESTION** ❓ to PO: which way to go? Option 1 hides the group row where the inject page shows a
-> recomputed verdict: is that difference ok, or is option 4 worth its cost?
+**DoD**: a `TLP:GREEN` reader never gets a score that counts a RED asset; a check added to §3. The test
+matrix expects for that reader (M20) the group `SUCCESS` 100, as on the inject page; the e2e test
+"M20 asset group expectations" (`dashboard-matrix-marking.spec.ts`) is unskipped and passes.
 
 #### 🔴 Step 17 — Execution status per reader
 

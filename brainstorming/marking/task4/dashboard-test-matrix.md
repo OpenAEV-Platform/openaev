@@ -180,7 +180,7 @@ What the fixture holds (admin view): 3 scenarios, 3 simulations, 10 injects (5 i
 | M6 | Scenarios targeting `red` (filter widget) | 2 (`S1`, `S2`) | 0 | Filter sees visible targets only (7b) | ✅ ok |
 | M7 | Simulation list / number / breakdown by asset | `SIM1`, `SIM2`, `SIM3`; 3; `red`: 2, `green`: 3, `none`: 2 | `SIM1`, `SIM2`, `SIM3`; 3; `green`: 3, `none`: 2 | As M3–M5 | ✅ ok |
 | M8 | Inject list / number | 10: `all`, `red`, `green`, `none` of `S1` and `S2`, `group` of `S1`, `green` of `S3` | 10, same injects | An inject is not hidden by its targets (as the REST list) ⚠️ | ❌ [#10688](https://github.com/OpenAEV-Platform/openaev/issues/10688): 9 for both (before `I-GROUP`), but the status column shows the stored status (`EXECUTED` on `Dash S1 red manual` for `green`, `NOT_VISIBLE` on the inject page) |
-| M9 | Inject targets in the returned documents: DevTools, response of `POST …/dashboards/entities/<inject list widget>` | `all`: 3 assets; `red`: `red`; `group`: no asset, `base_asset_groups_side` = the group | `all`: `green`, `none`; `red`: none; `group`: same as `red` reader | Stripped; the `red` inject listed with no target (as `S3` in 7b) |  |
+| M9 | Inject targets in the returned documents: DevTools, response of `POST …/dashboards/entities/<inject list widget>` | `all`: 3 assets; `red`: `red`; `group`: no asset, `base_asset_groups_side` = the group | `all`: `green`, `none`; `red`: none; `group`: same as `red` reader | Stripped; the `red` inject listed with no target (as `S3` in 7b) | ✅ ok |
 | M10 | Inject breakdown by asset | `red`: 4, `green`: 5, `none`: 4 | `green`: 5, `none`: 4 | Bucket `exclude`; `I-GROUP` has no asset target, so no bar | ✅ ok |
 | M11 | Expectation list / number | 17 | 12: none on `red` (the group row stays) | A row is hidden with its asset (`base_asset_side`) | ✅ ok |
 | M12 | Expectation breakdown by asset | `red`: 5, `green`: 6, `none`: 5 | `green`: 6, `none`: 5 | Same; the group row has no asset, so no bar | ✅ ok |
@@ -190,9 +190,9 @@ What the fixture holds (admin view): 3 scenarios, 3 simulations, 10 injects (5 i
 | M15b | Vulnerable endpoint breakdown by asset ("vulnerable-endpoint by asset", grouped on `vulnerable_endpoint_hostname`) | `red`: 2, `green`: 3, `none`: 2 | `green`: 3, `none`: 2; no `red` bar | Same: the `red` rows are excluded before the grouping | ✅ ok |
 | M16 | Vulnerable endpoint number | 7 | 5 | Same | ✅ ok |
 | M17 | `SIM1` Statistics tab (the seed selects the matrix dashboard on it) | as on the custom dashboard | as on the custom dashboard | One rule for every dashboard (§4.5): the tab does not widen it | ✅ ok |
-| M18 | Re-marking: admin marks `none` `TLP:RED`, readers refresh | unchanged | assets 1, expectations 7, findings 3, vulnerable endpoints 3: `none` and its data gone | The scope is resolved on every call, no cache |  |
+| M18 | Re-marking: admin marks `none` `TLP:RED`, readers refresh | unchanged | assets 1, expectations 7, findings 3, vulnerable endpoints 3: `none` and its data gone | The scope is resolved on every call, no cache | ✅ ok |
 | M19 | "asset group expectations" list, read on the dashboard (no click: a row opens the inject page, the same for every row): count the rows, read the asset column; see [M19 and M20 in detail](#m19-and-m20-in-detail) | 4 rows: red `FAILED` 0, green `SUCCESS` 100, none `SUCCESS` 100, group `FAILED` 0 | 3 rows: green `SUCCESS` 100, none `SUCCESS` 100, group; no red row | A row is hidden with its asset, also under a group | ✅ ok |
-| M20 | Same list: the **group** row's status and score | `FAILED`, 0 | expected: depends on the option of step 16, no group row (option 1) or `SUCCESS` 100 recomputed from the visible assets, as on the inject page (option 4); today the stored `FAILED` 0 | The group verdict follows what the reader sees (step 16) | ❌ [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687): today `FAILED` 0 for `green`, while the inject page shows this reader the group "Not vulnerable", 100 (both seen on screen 2026-12-21) |
+| M20 | Same list: the **group** row's status and score | `FAILED`, 0 | expected: `SUCCESS` 100, recomputed from the visible assets as on the inject page (step 16, option 4); today the stored `FAILED` 0 | The group verdict follows what the reader sees (step 16) | ❌ [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687): today `FAILED` 0 for `green`, while the inject page shows this reader the group "Not vulnerable", 100 (both seen on screen 2026-12-21) |
 
 #### M19 and M20 in detail
 
@@ -211,9 +211,8 @@ summary); the group row is the one with an empty asset.
 - **M19**: `red` sees 4 rows, `green` sees 3, without the red asset's row.
 - **M20**: for `green`, the group row is still `FAILED` 0, although both assets it sees succeeded (step
   16, [#10687](https://github.com/OpenAEV-Platform/openaev/issues/10687)). The inject page already shows
-  this reader the group `SUCCESS` 100, recomputed from the visible assets (#10382). What the dashboard
-  should show depends on the option step 16 takes: no group row (option 1), or `SUCCESS` 100 like the
-  inject page (option 4).
+  this reader the group `SUCCESS` 100, recomputed from the visible assets (#10382). The dashboard
+  should show the same (step 16, option 4).
 
 Why four rows: a group-targeted inject creates its expectations on three levels, agent → asset → group
 (`AbstractTechnicalBehavior`). The database holds 7 rows for this inject: 3 agent rows (the leaves,
