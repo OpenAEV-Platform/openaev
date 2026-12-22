@@ -474,11 +474,44 @@ asset index through the same reader filter. The reader may not read the asset ty
 back, and every bar is labelled "deleted". Misleading: the assets exist, and the user sees them on the
 scenario.
 
+**Seen on screen** (2026-12-21, test matrix R3, `green-no-assets` on "scenario by asset"): worse than
+wrong labels. The API sends two buckets, `dash-green-manual` 3 and `dash-none-manual` 2, both labelled
+"deleted"; the chart groups bars by label, so the two assets land on a single "deleted" position and
+the reader cannot tell there are two. Any number of assets collapses the same way.
+
+This weighs on the options: whatever replaces "deleted" must differ from one bar to the next, or the
+bars still merge. Option 1 does (real names); option 2 needs a numbered label.
+
 **Options** (design §4.5):
 - **Option 1**: resolve the labels without the `ASSET` capability check, keeping the tenant filter and
   the hidden assets (markings). The user sees the real names, as on the scenario page.
-- **Option 2**: keep the capability check, and label those bars "restricted" instead of "deleted";
-  "deleted" stays for assets really deleted.
+- **Option 2**: keep the capability check, and give those bars a distinct label per asset ("restricted
+  asset 1", "restricted asset 2"…) instead of "deleted"; "deleted" stays for assets really deleted. A
+  single "restricted" label would merge the bars into one, as "deleted" does today (see above). The
+  user still does not learn the names, but sees how many assets there are and each one's count.
+
+**Option 1 against option 2.** Today the histogram resolves the bar names with
+`resolveIdsRepresentative`, through the same reader filter as the data (`buildQuery(ctx, scope, ...)`);
+without `ACCESS_ASSETS` no asset comes back, and a bar without a name falls back to `"deleted"`
+(`ElasticService`, es8, es9 and OpenSearch alike).
+
+| | Option 1: real names | Option 2: numbered "restricted asset N" |
+|---|---|---|
+| Backend lookup | resolve the names with a scope that drops the `ASSET` capability check and keeps the tenant filter and the markings (a RED asset is never named): one method per engine (×3), plus a way to derive that scope from `EngineReadScope` | must tell "not readable" from "really deleted": the same lookup without the capability check as option 1, used to test existence only |
+| API | no change: the label becomes the name | a `restricted` flag per bucket: `EsSeriesData`, `api-types.d.ts` regenerated |
+| Front end | none | number the restricted bars with `t('Restricted asset {n}')` in every chart showing a `*_side` breakdown (vertical and horizontal bars, donut, line); one English key, DeepL for the other eight languages |
+| Other caller (domains, security coverage) | fixed with the same method | its own handling |
+| Merged bars (seen above) | fixed: names differ | fixed by the numbering |
+| Same as the REST API (Option B, "the editor follows the parent") | yes: the scenario page already shows these names | no: names hidden on the dashboard only |
+| Names exposed | to a reader without `ACCESS_ASSETS`, for the ids already in its visible bars only | none |
+| Tests | the three engines build the same query; one integration test: `green-no-assets` gets the names, never a RED one | the same, plus the flag, the front-end numbering and the translations |
+| Security review | yes: names readable without `ACCESS_ASSETS` | lighter |
+| **Size** | **S: about 2 to 3 days** | **M: about 1 to 1.5 weeks** |
+| Risk | low: one method, three engines | medium: API change, every chart type, i18n |
+
+**Recommended**: option 1. Consistent with the REST API, it fixes both the wrong label and the merged
+bars, and it is the smallest change. Option 2 is worth its cost only if the PO wants asset names hidden
+from readers without `ACCESS_ASSETS`, which the REST API does not do today.
 
 > ❓ **QUESTION** ❓ to PO: is option 1 ok?
 

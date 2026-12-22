@@ -246,7 +246,7 @@ ADR-024), so the dashboard does too. To confirm with Soumaya if the product want
 |---|---|---|---|---|
 | R1 | Asset list / number | as M1, M2 (`green`, `none`) | ❌ empty / 0 |  |
 | R2 | Scenario / simulation / inject list | as M3, M7, M8 | as M3, M7, M8 |  |
-| R3 | Scenario breakdown by asset | as M5 | `green`: 3, `none`: 2, labelled with the asset names; today "deleted" (step 14, known gap) | ❌ [#10685](https://github.com/OpenAEV-Platform/openaev/issues/10685): bars labelled "deleted" for `green-no-assets` (measured 2026-12-21) |
+| R3 | Scenario breakdown by asset | as M5 | `green`: 3, `none`: 2, labelled with the asset names; today "deleted" (step 14, known gap) | ❌ [#10685](https://github.com/OpenAEV-Platform/openaev/issues/10685): seen on screen 2026-12-21 as `green-no-assets`: one "deleted" position for the two assets. The API sends two buckets (3 and 2), both labelled "deleted", and the chart merges them by label |
 | R4 | Expectation list / number | as M11 (12) | as M11 (12) |  |
 | R5 | Finding list / number | ❌ empty / 0 | as M13, M14 (5) |  |
 | R6 | Vulnerable endpoint list / number | ❌ empty / 0 (needs `ACCESS_FINDINGS`) | ❌ empty / 0 (needs `ACCESS_ASSETS`) |  |
