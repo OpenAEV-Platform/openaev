@@ -75,6 +75,9 @@ public class XtmOneChatApi extends RestBehavior {
 
   @GetMapping(XTM_ONE_URI + "/chat/agents")
   @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: chat data lives in XTM One and is scoped there to the per-user JWT minted by
+  // XtmOneClient. The EE gate matches the other chat endpoints.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<List<ChatbotAgentOutput>> listAgents(TxCtx ctx) {
     if (!config.isConfigured()) {
       return ResponseEntity.ok(List.of());
@@ -84,6 +87,9 @@ public class XtmOneChatApi extends RestBehavior {
 
   @PostMapping(XTM_ONE_URI + "/chat/sessions")
   @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: chat data lives in XTM One and is scoped there to the per-user JWT minted by
+  // XtmOneClient. The EE gate matches the other chat endpoints.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<Map<String, Object>> createSession(
       TxCtx ctx, @RequestBody Map<String, Object> body) {
     if (!config.isConfigured()) {
@@ -441,6 +447,9 @@ public class XtmOneChatApi extends RestBehavior {
 
   @PostMapping(path = XTM_ONE_URI + "/chat/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: chat data lives in XTM One and is scoped there to the per-user JWT minted by
+  // XtmOneClient. The EE gate matches the other chat endpoints.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<Map<String, Object>> uploadFiles(
       TxCtx ctx,
       @RequestParam("conversation_id") String conversationId,
@@ -484,6 +493,9 @@ public class XtmOneChatApi extends RestBehavior {
    */
   @GetMapping(XTM_ONE_URI + "/chat/files/{fileId}/download")
   @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: chat data lives in XTM One and is scoped there to the per-user JWT minted by
+  // XtmOneClient. The EE gate matches the other chat endpoints.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<byte[]> downloadFile(TxCtx ctx, @PathVariable String fileId) {
     if (!config.isConfigured()) {
       return ResponseEntity.badRequest().build();

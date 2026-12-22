@@ -1,6 +1,7 @@
 package io.openaev.rest.xtm_auth;
 
 import io.jsonwebtoken.security.Jwks;
+import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
 import io.openaev.api.jwks.JwkOutput;
 import io.openaev.api.jwks.JwksOutput;
@@ -39,6 +40,8 @@ public class XtmAuthApi extends RestBehavior {
   @Transactional
   @ApiResponse(responseCode = "200", description = "JWKS payload")
   @LogExecutionTime
+  // skipRBAC: public keys, public by design (the route is permitAll for the other XTM platforms).
+  @AccessControl(skipRBAC = true)
   public JwksOutput jwks(TxCtx ctx) {
     var jwk =
         Jwks.builder()
