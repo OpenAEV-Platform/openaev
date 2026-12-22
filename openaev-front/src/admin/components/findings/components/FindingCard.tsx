@@ -34,10 +34,10 @@ const FindingCard = ({ finding }: Props) => {
         <CardTitle>{finding.finding_value}</CardTitle>
       </CardHeader>
       <CardInfoGroup>
+        {/* Only a CVE has a score: a CVE the platform has no score for shows a dash. */}
         {finding.finding_type === 'cve' && <CardInfo value={<CVSSBadge score={finding.finding_cvss_score} />} />}
         {/* A finding is on one location: its asset, or none (a user, for phishing). */}
         <CardInfo label={`${t('Asset')}:`} value={finding.finding_asset?.asset_name ?? '-'} />
-        {/* Only a CVE has a score: a CVE the platform has no score for shows a dash. */}
         <CardInfo label={`${t('Last seen')}:`} value={fldt(finding.finding_last_seen)} />
       </CardInfoGroup>
     </Card>
