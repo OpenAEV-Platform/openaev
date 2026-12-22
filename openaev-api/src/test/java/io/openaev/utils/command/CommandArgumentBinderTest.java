@@ -709,6 +709,55 @@ class CommandArgumentBinderTest {
     }
 
     @Test
+    @DisplayName("given typographic apostrophes delimiting a string should rewrite it whole")
+    void rfc_oaev_0020_tst_006_given_typographic_apostrophes_should_concatenate() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("psh");
+      binder.bind("msg", "hello");
+
+      // Act: PowerShell opens and closes a string on any of its quotes, and reads two in a row as
+      // one literal quote
+      String rendered =
+          binder.render(
+              "Write-Output "
+                  + LEFT_SINGLE_QUOTE
+                  + "a #{msg}"
+                  + RIGHT_SINGLE_QUOTE
+                  + " "
+                  + LEFT_SINGLE_QUOTE
+                  + "it"
+                  + LEFT_SINGLE_QUOTE
+                  + RIGHT_SINGLE_QUOTE
+                  + "s #{msg}"
+                  + RIGHT_SINGLE_QUOTE);
+
+      // Assert: the delimiters become ASCII, the doubled pair stays as written
+      assertThat(rendered)
+          .endsWith(
+              "Write-Output ('a ' + ${OAEV_ARG_MSG} + '')"
+                  + " ('it"
+                  + LEFT_SINGLE_QUOTE
+                  + RIGHT_SINGLE_QUOTE
+                  + "s ' + ${OAEV_ARG_MSG} + '')");
+    }
+
+    @Test
+    @DisplayName("given a here-string with Windows line ends should skip its body")
+    void rfc_oaev_0020_tst_010_given_here_string_with_crlf_should_skip_its_body() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("psh");
+      binder.bind("msg", "hello");
+
+      // Act
+      String rendered = binder.render("@'\r\nit's #{msg}\r\n'@\r\nWrite-Output 'b #{msg}'");
+
+      // Assert: the apostrophe of the body opens nothing, so the string after it is still found
+      assertThat(rendered)
+          .endsWith(
+              "@'\r\nit's ${OAEV_ARG_MSG}\r\n'@\r\nWrite-Output ('b ' + ${OAEV_ARG_MSG} + '')");
+    }
+
+    @Test
     @DisplayName("given a value carrying a double quote should still be accepted")
     void given_double_quote_should_be_accepted() {
       CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("psh");
