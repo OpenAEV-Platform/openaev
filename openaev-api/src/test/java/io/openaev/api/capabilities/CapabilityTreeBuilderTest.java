@@ -221,11 +221,7 @@ class CapabilityTreeBuilderTest {
     // -- ASSERT --
     // MANAGE_FINDINGS, DELETE_FINDINGS and MANAGE_STIX_BUNDLE are hidden
     assertThat(flattenValues(tree))
-        .doesNotContain(
-            MANAGE_FINDINGS.name(),
-            DELETE_FINDINGS.name(),
-            MANAGE_STIX_BUNDLE.name(),
-            AGENT_DOCUMENT_ACCESS.name());
+        .doesNotContain(MANAGE_FINDINGS.name(), DELETE_FINDINGS.name(), MANAGE_STIX_BUNDLE.name());
     // ACCESS_FINDINGS should still be visible
     assertThat(flattenValues(tree)).contains(ACCESS_FINDINGS.name());
     // STIX category should not appear (no visible children)
@@ -287,13 +283,12 @@ class CapabilityTreeBuilderTest {
 
   @Test
   @DisplayName(
-      "Service role capabilities should contain AGENT_RUNTIME_ACCESS, INSTALL_AGENT, AGENT_DOCUMENT_ACCESS and RESOLVE_INJECT_DOCUMENT")
+      "Service role capabilities should contain AGENT_RUNTIME_ACCESS, INSTALL_AGENT and RESOLVE_INJECT_DOCUMENT")
   void given_serviceRoleCapabilities_should_containExpectedCapabilities() {
     // -- ASSERT --
     assertThat(AGENT.access().capabilities())
         .containsExactlyInAnyOrder(
             Capability.AGENT_RUNTIME_ACCESS,
-            Capability.AGENT_DOCUMENT_ACCESS,
             Capability.RESOLVE_INJECT_DOCUMENT,
             Capability.INSTALL_AGENT);
   }
