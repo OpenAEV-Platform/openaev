@@ -11773,6 +11773,7 @@ export interface PlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
+    | "OCTI_APPROVAL_SCENARIO_PROCESS"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -12186,6 +12187,7 @@ export interface PublicPlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
+    | "OCTI_APPROVAL_SCENARIO_PROCESS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;
@@ -12272,6 +12274,7 @@ export interface RawPaginationImportMapper {
 
 export interface RawPaginationScenario {
   scenario_author_name?: string;
+  scenario_awaiting_approval?: boolean;
   scenario_category?: string;
   scenario_description?: string;
   /** @uniqueItems true */
@@ -12633,7 +12636,6 @@ export interface RoleInput {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   role_description?: string;
   /** @minLength 1 */
@@ -12721,7 +12723,6 @@ export interface RoleOutput {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   role_description?: string;
   /** @minLength 1 */
@@ -12810,6 +12811,7 @@ export interface Scenario {
   scenario_all_users_number?: number;
   scenario_articles?: string[];
   scenario_autonomous?: boolean;
+  scenario_awaiting_approval?: boolean;
   scenario_category?: string;
   /** @format int64 */
   scenario_communications_number?: number;
@@ -12994,6 +12996,8 @@ export interface ScenarioOutput {
   scenario_all_users_number?: number;
   /** Whether the scenario is an autonomous (AI-driven) attack-path scenario */
   scenario_autonomous?: boolean;
+  /** Whether the scenario waits for a SOC approval: nothing starts it until a Launch */
+  scenario_awaiting_approval?: boolean;
   /** Category of the scenario */
   scenario_category?: string;
   /**
@@ -13444,6 +13448,16 @@ export interface SecretsProviderOutput {
   secrets_provider_name: string;
   /** @minLength 1 */
   secrets_provider_type: string;
+}
+
+export interface SecurityCoverageSettingsInput {
+  /** Whether the scenarios created from an automated OpenCTI Security Coverage wait for a Launch instead of starting on their own */
+  security_coverage_require_soc_approval: boolean;
+}
+
+export interface SecurityCoverageSettingsOutput {
+  /** Whether the rule applies: false without an Enterprise Edition license, even when the tenant turned it on */
+  security_coverage_require_soc_approval: boolean;
 }
 
 export interface SecurityPlatform {
@@ -15282,7 +15296,6 @@ export interface User {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   /** City of the user */
   user_city?: string;

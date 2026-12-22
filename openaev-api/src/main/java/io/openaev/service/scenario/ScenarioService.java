@@ -31,6 +31,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
+import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.model.scenario.ScenarioIdentity;
@@ -100,6 +101,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.Function;
@@ -435,7 +437,8 @@ public class ScenarioService {
             // One author per scenario: the aggregate only lets the grouped query read it.
             cb.greatest(author.name(cb)).alias("scenario_author_name"),
             scenarioRoot.get("catalogVersion").alias("scenario_version"),
-            buildLastRunSubquery(cq, cb, scenarioRoot).alias("scenario_last_run_at"))
+            buildLastRunSubquery(cq, cb, scenarioRoot).alias("scenario_last_run_at"),
+            scenarioRoot.get("awaitingApproval").alias("scenario_awaiting_approval"))
         .distinct(true);
     // Group By
     cq.groupBy(scenarioRoot.get("id"));
@@ -478,7 +481,8 @@ public class ScenarioService {
                         tuple.get("scenario_workflow_id", String.class),
                         tuple.get("scenario_author_name", String.class),
                         tuple.get("scenario_version", String.class),
-                        tuple.get("scenario_last_run_at", Instant.class)))
+                        tuple.get("scenario_last_run_at", Instant.class),
+                        tuple.get("scenario_awaiting_approval", Boolean.class)))
             .toList();
 
     // -- Count Query --
@@ -572,19 +576,68 @@ public class ScenarioService {
     scenario.getInjects().forEach(injectService::throwIfInjectNotLaunchable);
   }
 
+  /**
+   * The Launch approves a scenario awaiting approval: it no longer waits, and a kept schedule
+   * starts from the Launch, its end shifted by the same amount, so waiting does not consume its
+   * duration. A schedule saved without a start has none to shift: it starts from the Launch and
+   * keeps its end. A schedule whose start is still ahead has consumed nothing: it is left as it is.
+   * Adds the change of the flag to the audit event of the Launch request: {@code Scenario} is not
+   * diff-tracked, so the audit would miss it. The scenario is read under a row lock, so of two
+   * concurrent Launches only the first approves and audits; a scenario that was not waiting is left
+   * as it is.
+   */
+  public void releaseFromApproval(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String tenantId,
+      @NotBlank final String scenarioId,
+      @NotNull Instant launchedAt) {
+    Optional<Scenario> waiting =
+        scenarioRepository.findWaitingForUpdateByTenantIdAndId(tenantId, scenarioId);
+    if (waiting.isEmpty()) {
+      return;
+    }
+    Scenario scenario = waiting.get();
+    scenario.setAwaitingApproval(false);
+    if (scenario.getRecurrence() != null) {
+      Instant start = scenario.getRecurrenceStart();
+      if (start == null) {
+        scenario.setRecurrenceStart(launchedAt);
+      } else if (start.isBefore(launchedAt)) {
+        if (scenario.getRecurrenceEnd() != null) {
+          scenario.setRecurrenceEnd(
+              scenario.getRecurrenceEnd().plus(Duration.between(start, launchedAt)));
+        }
+        scenario.setRecurrenceStart(launchedAt);
+      }
+    }
+    scenarioRepository.save(scenario);
+    AuditLogContext.storeSnapshot(
+        scenarioId,
+        new AuditLogContext.EntitySnapshot(
+            Scenario.class.getSimpleName(),
+            "update",
+            Map.of(Scenario.AWAITING_APPROVAL, true),
+            Map.of(Scenario.AWAITING_APPROVAL, false)));
+  }
+
   // -- RECURRENCE --
 
-  /** Scenario is recurring AND end date is after now */
+  /** Scenario is recurring AND end date is after now AND not awaiting approval */
   public List<Scenario> recurringScenarios(@NotNull final Instant instant) {
     return this.scenarioRepository.findAll(
         ScenarioSpecification.isRecurring()
+            .and(ScenarioSpecification.notAwaitingApproval())
             .and(ScenarioSpecification.recurrenceStopDateAfter(instant)));
   }
 
-  /** Scenario is recurring AND start date is before now OR stop date is before now */
+  /**
+   * Scenario is recurring AND not awaiting approval AND start date is before now OR stop date is
+   * before now. A waiting scenario keeps its schedule until its Launch.
+   */
   public List<Scenario> potentialOutdatedRecurringScenario(@NotNull final Instant instant) {
     return this.scenarioRepository.findAll(
         ScenarioSpecification.isRecurring()
+            .and(ScenarioSpecification.notAwaitingApproval())
             .and(
                 ScenarioSpecification.recurrenceStartDateBefore(instant)
                     .or(ScenarioSpecification.recurrenceStopDateBefore(instant))));
