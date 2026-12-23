@@ -752,8 +752,12 @@ publishes as today.
 
 **Version number**: computed at publish from the diff between the **latest existing version** of the payload and
 the draft (`PayloadChangeKind.of(latest, draft)`), never from the diff against `payload_based_on`: the new number is
-`kind.next(latest)`, through `PayloadLocalVersioning.addVersion` under the identity lock. The review screen still
-diffs against `payload_based_on`, which shows what the author changed (§3.6).
+`kind.next(latest)`, through `PayloadLocalVersioning.addVersion` under the identity lock. When the draft has **no
+hashed change** against the latest version (`PayloadChange.kind()` is empty), for example a redraft of the newest
+rejected version published unchanged, or a draft that only changed metadata, publish still makes a new version
+numbered `PATCH`, as `PayloadCustomizationService.update` already does (`kind().orElse(Hashed.Change.PATCH)`):
+publish never updates an existing version in place, unlike `main`'s save path. The review screen still diffs
+against `payload_based_on`, which shows what the author changed (§3.6).
 
 **Out-of-date draft** (D12): a `NEW_VERSION` draft whose `payload_based_on` is no longer the identity's newest
 `APPROVED` version is **out of date**. Publishing it is allowed, with a warning. Nothing is stored for it: the
