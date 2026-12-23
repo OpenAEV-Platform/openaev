@@ -35,7 +35,8 @@ public final class NotificationTemplate {
 
   private static final Pattern PLACEHOLDER =
       Pattern.compile("\\$\\{(" + String.join("|", PLACEHOLDERS) + ")}");
-  private static final Pattern ANY_PLACEHOLDER = Pattern.compile("\\$\\{[^}]*}");
+  // Also matches an unterminated opening, so that validation reads a template only once
+  private static final Pattern ANY_PLACEHOLDER = Pattern.compile("\\$\\{[^}]*+(}|\\z)");
   private static final int MAX_ECHOED_LENGTH = 64;
   private static final Pattern DIRECTIVE = Pattern.compile("</?[#@]");
 
@@ -79,7 +80,8 @@ public final class NotificationTemplate {
     }
     Matcher placeholder = ANY_PLACEHOLDER.matcher(template);
     while (placeholder.find()) {
-      if (!PLACEHOLDER.matcher(placeholder.group()).matches()) {
+      boolean terminated = !placeholder.group(1).isEmpty();
+      if (terminated && !PLACEHOLDER.matcher(placeholder.group()).matches()) {
         throw new IllegalArgumentException(
             field
                 + " uses "

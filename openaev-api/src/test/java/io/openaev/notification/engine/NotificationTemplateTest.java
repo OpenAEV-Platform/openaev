@@ -5,10 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -187,6 +189,28 @@ class NotificationTemplateTest {
                     "Body template", template, NotificationTemplate.MAX_BODY_LENGTH),
             template);
       }
+    }
+
+    @Test
+    @DisplayName("accepts an opening with no closing brace as plain text")
+    void given_unterminatedPlaceholder_should_accept() {
+      assertDoesNotThrow(
+          () ->
+              NotificationTemplate.validate(
+                  "Body template", "cost: ${ each", NotificationTemplate.MAX_BODY_LENGTH));
+    }
+
+    @Test
+    @DisplayName("reads a template full of unterminated openings only once")
+    void given_manyUnterminatedOpenings_should_validateQuickly() {
+      // A rescan from each opening takes seconds at this length, a single read a few milliseconds
+      String template = "${".repeat(NotificationTemplate.MAX_BODY_LENGTH / 2);
+
+      assertTimeoutPreemptively(
+          Duration.ofSeconds(1),
+          () ->
+              NotificationTemplate.validate(
+                  "Body template", template, NotificationTemplate.MAX_BODY_LENGTH));
     }
 
     @Test
