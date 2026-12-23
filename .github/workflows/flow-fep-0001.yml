@@ -13,6 +13,7 @@
 # the repository's date, and for a fork's pull request opened before it, a missing label only warns, as for the team's
 # own pull requests; the date is read from the target branch, never from the fork's code (FEP-0001 3.1).
 #
+# Variable (optional): FLOW_RUNNER  the runner label this repository runs its Flow checkers on; without it, ubuntu-26.04.
 # Secret: FLOW_TOKEN  read-only access to the central repository, which distributed.json names as the checker's source.
 name: Flow - FEP-0001
 
@@ -30,7 +31,9 @@ jobs:
     name: FEP-0001
     # every pull request; on a push, the default branch only
     if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-26.04
+    # the repository's runner - its Actions variable FLOW_RUNNER, at the repository or its organization - or the pinned
+    # image: the file is the same everywhere, only where it runs changes
+    runs-on: ${{ vars.FLOW_RUNNER || 'ubuntu-26.04' }}
     env:
       SAME_REPO: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
       HAS_TOKEN: ${{ secrets.FLOW_TOKEN != '' }}
