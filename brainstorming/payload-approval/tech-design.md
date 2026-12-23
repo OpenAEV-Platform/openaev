@@ -615,9 +615,11 @@ and Jackson 2. Every approval migration references the branch's columns, so reus
 
 Decision: [ADR-028](../../adr/ADR-028-payload-drafts-are-payload-rows-with-an-approval-status.md).
 
-A draft is an ordinary `payloads` row carrying an approval status; **publish** numbers it under the identity's
-existing lock and gives it its injector contract, reusing `main`'s own save path. No second table, no mirrored
-model, no sync test to keep two schemas in step.
+A draft is an ordinary `payloads` row carrying an approval status. Like every payload row on `main`, it gets its own
+injector contract **when it is first saved**, kept in sync at each save: the Threat Arsenal routes address a draft
+by that contract (`actionId`, §3.4), and the readers that offer a contract to run skip it while it is not `APPROVED`
+(§3.3). **Publish** numbers the row under the identity's existing lock and keeps its contract, reusing `main`'s own
+save path. No second table, no mirrored model, no sync test to keep two schemas in step.
 
 | Principle | Consequence |
 |---|---|
@@ -658,7 +660,7 @@ Taken during the spike for every storage option, and kept for option A. The desi
 stateDiagram-v2
   [*] --> DRAFT : create, duplicate, edit (new version), redraft from a rejected one
   DRAFT --> DRAFT : edit, rename (records the editor)
-  DRAFT --> PENDING_APPROVAL : publish, an editor lacks APPROVE (D13) — numbers the row, gives it a contract
+  DRAFT --> PENDING_APPROVAL : publish, an editor lacks APPROVE (D13) — numbers the row, keeps its contract
   PENDING_APPROVAL --> APPROVED : approve
   PENDING_APPROVAL --> NOT_APPROVED : reject, with a reason
   DRAFT --> APPROVED : publish, every editor holds APPROVE, or direct save (approver) — self-approval
