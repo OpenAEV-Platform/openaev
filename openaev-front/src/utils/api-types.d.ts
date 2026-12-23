@@ -12294,6 +12294,10 @@ export interface RawPaginationScenario {
   /** @uniqueItems true */
   scenario_platforms?: string[];
   scenario_recurrence?: string;
+  /** @format date-time */
+  scenario_recurrence_end?: string;
+  /** @format date-time */
+  scenario_recurrence_start?: string;
   scenario_severity?: "low" | "medium" | "high" | "critical";
   /** @uniqueItems true */
   scenario_tags?: string[];

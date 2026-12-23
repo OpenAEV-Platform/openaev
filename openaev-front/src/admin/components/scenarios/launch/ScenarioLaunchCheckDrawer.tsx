@@ -11,8 +11,8 @@ import HealthcheckFixButton from '../../common/healthchecks/HealthcheckFixButton
 import isScopeLaunchBlocked from '../../common/healthchecks/scopeHealthcheck';
 import MissingRequirementAlert from '../catalog/MissingRequirementAlert';
 import { NO_TARGETS, type ScenarioTargets } from '../targets/scenarioTargets';
+import ApprovalNotice from './ApprovalNotice';
 import { type LaunchTarget } from './launchTarget';
-import recurrenceSentence from './recurrenceSentence';
 import RevokedInjectsFix from './RevokedInjectsFix';
 import ScenarioLaunchTargetsDrawer from './ScenarioLaunchTargetsDrawer';
 import useLaunchCheck, { type LaunchCheckState } from './useLaunchCheck';
@@ -30,7 +30,7 @@ const SHOWN_NAMES = 3;
 
 // One check before every launch: each thing that blocks it or makes injects fail, with its fix.
 const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunch, onClose, sharedCheck }) => {
-  const { t, locale, fld } = useFormatter();
+  const { t } = useFormatter();
   const theme = useTheme();
   const countLabel = useCountLabel();
   const { canManage } = useScenarioPermissions(scenario.scenarioId);
@@ -42,8 +42,7 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
   if (settingTargets && launchCheck) {
     return (
       <ScenarioLaunchTargetsDrawer
-        scenarioId={scenario.scenarioId}
-        name={scenario.name}
+        scenario={scenario}
         injects={launchCheck.check.launch_check_injects}
         onLaunch={onLaunch}
         onClose={() => setSettingTargets(false)}
@@ -68,20 +67,6 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
     onLaunch(NO_TARGETS)
       .catch(() => undefined)
       .finally(() => setLaunching(false));
-  };
-
-  const approvalDescription = () => {
-    if (!scenario.recurrence) {
-      return t('By launching, you approve this scenario. The simulation starts now.');
-    }
-    const recurrence = recurrenceSentence(scenario, {
-      t,
-      locale,
-      fld,
-    });
-    return recurrence
-      ? t('By launching, you approve this scenario. The first simulation starts now, then runs {recurrence}.', { recurrence })
-      : t('By launching, you approve this scenario. The first simulation starts now, then runs on its schedule.');
   };
 
   return (
@@ -164,17 +149,7 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
                       />
                     )}
                   </div>
-                  {scenario.isAwaitingApproval
-                    && (
-                      <div>
-                        <Alert
-                          elevation={1}
-                          severity="warning"
-                          title={t('Awaiting approval')}
-                          description={approvalDescription()}
-                        />
-                      </div>
-                    )}
+                  <ApprovalNotice scenario={scenario} />
                 </div>
               )}
           {launchCheck !== null && (
