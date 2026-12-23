@@ -173,13 +173,9 @@ describe('actionFormValues', () => {
       expect('action_remediation' in input).toBe(false);
     });
 
-    // "No patch" is an answer of XTM One: it stays only while the user changes nothing.
-    describe.each([
-      [true, false, 'PATCH', undefined],
-      [true, true, 'PATCH', undefined],
-      [false, true, 'NO_PATCH', 'Kerberos works this way by design'],
-    ])('given a no patch remediation, changed %s and reviewed %s', (changed, reviewed, status, reason) => {
-      it(`should send it as ${status}`, () => {
+    // "No patch" is an answer of XTM One: a remediation the user changes becomes a patch.
+    describe.each([false, true])('given a changed no patch remediation, reviewed %s', (reviewed) => {
+      it('should send it as a patch without reason', () => {
         // Arrange
         const data = withRemediation({
           threat_arsenal_remediation_patch_status: 'NO_PATCH',
@@ -189,13 +185,38 @@ describe('actionFormValues', () => {
 
         // Act
         const input = withRemediationIf(data, {
-          changed,
+          changed: true,
           reviewed,
         });
 
         // Assert
-        expect(input.action_remediation?.threat_arsenal_remediation_patch_status).toBe(status);
-        expect(input.action_remediation?.threat_arsenal_remediation_no_patch_reason).toBe(reason);
+        expect(input.action_remediation?.threat_arsenal_remediation_patch_status).toBe('PATCH');
+        expect(input.action_remediation?.threat_arsenal_remediation_no_patch_reason).toBeUndefined();
+      });
+    });
+
+    it('given a remediation only reviewed should send it as saved, so it keeps its author', () => {
+      // Arrange
+      const saved = aSavedRemediation({
+        threat_arsenal_remediation_patch_status: 'NO_PATCH',
+        threat_arsenal_remediation_no_patch_reason: 'Kerberos works this way by design',
+      });
+      const data = buildInitialValues(anAction({ action_remediation: saved }), 'An action') as ThreatArsenalActionCreateCustomInput;
+
+      // Act
+      const input = withRemediationIf(data, {
+        changed: false,
+        reviewed: true,
+        saved,
+      });
+
+      // Assert
+      expect(input.action_remediation).toEqual({
+        threat_arsenal_remediation_patch_status: 'NO_PATCH',
+        threat_arsenal_remediation_base_criticality: 'HIGH',
+        threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
+        threat_arsenal_remediation_no_patch_reason: 'Kerberos works this way by design',
+        threat_arsenal_remediation_content: saved.threat_arsenal_remediation_content,
       });
     });
 

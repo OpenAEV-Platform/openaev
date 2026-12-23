@@ -140,27 +140,43 @@ export const isRemediationReviewed = ({ enabled, outdated, opened }: Remediation
 interface RemediationChange {
   changed: boolean;
   reviewed: boolean;
+  saved?: ThreatArsenalRemediationOutput;
 }
+
+const toRemediationInput = (saved: ThreatArsenalRemediationOutput): ThreatArsenalRemediationInput => ({
+  threat_arsenal_remediation_patch_status: saved.threat_arsenal_remediation_patch_status,
+  threat_arsenal_remediation_base_criticality: saved.threat_arsenal_remediation_base_criticality,
+  threat_arsenal_remediation_title: saved.threat_arsenal_remediation_title,
+  threat_arsenal_remediation_no_patch_reason: saved.threat_arsenal_remediation_no_patch_reason,
+  threat_arsenal_remediation_content: saved.threat_arsenal_remediation_content,
+});
 
 // A write needs Enterprise Edition, and a change of content makes the remediation the user's:
 // it is sent only when the user changed or reviewed it.
 export const withRemediationIf = (
   data: ThreatArsenalActionCreateCustomInput,
-  { changed, reviewed }: RemediationChange,
+  { changed, reviewed, saved }: RemediationChange,
 ): ThreatArsenalActionCreateCustomInput => {
   const { action_remediation: remediation, ...rest } = data;
-  if ((!changed && !reviewed) || !remediation) {
-    return rest as ThreatArsenalActionCreateCustomInput;
+  if (changed && remediation) {
+    return {
+      ...data,
+      action_remediation: {
+        ...remediation,
+        // "No patch" is an answer of XTM One only: a remediation the user changes becomes a patch,
+        // and the backend refuses a reason when a patch exists.
+        threat_arsenal_remediation_patch_status: 'PATCH',
+        threat_arsenal_remediation_no_patch_reason: undefined,
+      },
+    };
   }
-  // "No patch" is an answer of XTM One only: a remediation the user changes becomes a patch.
-  const noPatch = !changed && remediation.threat_arsenal_remediation_patch_status === 'NO_PATCH';
-  return {
-    ...data,
-    action_remediation: {
-      ...remediation,
-      threat_arsenal_remediation_patch_status: noPatch ? 'NO_PATCH' : 'PATCH',
-      // The backend refuses a reason when a patch exists.
-      threat_arsenal_remediation_no_patch_reason: noPatch ? remediation.threat_arsenal_remediation_no_patch_reason : undefined,
-    },
-  };
+  if (reviewed && saved) {
+    // Sent as saved, not as the form fills it (empty strings for nulls): the backend sees no change
+    // and keeps the author.
+    return {
+      ...rest,
+      action_remediation: toRemediationInput(saved),
+    } as ThreatArsenalActionCreateCustomInput;
+  }
+  return rest as ThreatArsenalActionCreateCustomInput;
 };
