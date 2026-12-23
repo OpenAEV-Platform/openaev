@@ -31,6 +31,7 @@ import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.UploadedFileUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -81,6 +82,7 @@ public class MarkingDefinitionService {
   private final TenantGroupService tenantGroupService;
   private final PreviewFeatureService previewFeatureService;
   private final Validator validator;
+  private final EntityManager entityManager;
 
   // -- SEARCH --
 
@@ -290,6 +292,8 @@ public class MarkingDefinitionService {
       String stixId) {
     String type = normalize(input.type());
     String definition = normalize(input.definition());
+    // Before every read: clearance and the order are checked on the state after a concurrent write.
+    lockOrdersOf(tenantId, List.of(type));
     if (typeExists(tenantId, type)) {
       assertWithinOwnClearance(tenantId, type, input.order(), userId);
     }
@@ -359,22 +363,26 @@ public class MarkingDefinitionService {
    */
   public RowImportResult importAll(
       @NotBlank String tenantId, @NotBlank String userId, @NotNull List<MarkingRow> rows) {
-    // Before the batch reads the tenant's markings, so a concurrent write is seen or waits.
-    lockOrdersOf(tenantId, rows.stream().map(MarkingRow::type).filter(Objects::nonNull).toList());
     MarkingImportBatch.Outcome outcome = runBatch(tenantId, userId, rows);
     saveCreated(outcome.created());
     return outcome.result();
   }
 
-  /** What {@link #importAll} would report for these rows, without creating anything. */
+  /**
+   * What {@link #importAll} would report for these rows, without creating anything. Takes the same
+   * order locks: a caller that imports after previewing in one transaction (the asset CSV import)
+   * reads the orders once, after any concurrent write of the file's types.
+   */
   @Transactional(readOnly = true)
   public RowImportResult previewAll(
       @NotBlank String tenantId, @NotBlank String userId, @NotNull List<MarkingRow> rows) {
     return runBatch(tenantId, userId, rows).result();
   }
 
+  // Locked before the tenant's markings are read, so a concurrent write is seen or waits.
   private MarkingImportBatch.Outcome runBatch(
       String tenantId, String userId, List<MarkingRow> rows) {
+    lockOrdersOf(tenantId, rows.stream().map(MarkingRow::type).filter(Objects::nonNull).toList());
     List<MarkingDefinition> existing = repository.findAllByTenantId(tenantId);
     return new MarkingImportBatch(tenantId, existing, clearanceOf(tenantId, userId), validator)
         .importRows(rows);
@@ -438,6 +446,10 @@ public class MarkingDefinitionService {
       @NotBlank String userId) {
     MarkingDefinition existing = findByIdOrThrow(ctx, markingDefinitionId);
     String tenantId = existing.getTenant().getId();
+    // Every update writes the order back: locked and re-read first, so a recolor loaded before a
+    // concurrent order change neither restores the old order nor checks clearance on it.
+    lockOrdersOf(tenantId, List.of(existing.getType()));
+    entityManager.refresh(existing);
     assertClearedOrThrow(existing, markingClearanceCacheManager.findClearance(userId, tenantId));
     if (Boolean.TRUE.equals(existing.getProtectedDefinition())) {
       throw new BadRequestException("Protected marking definitions cannot be updated");
@@ -600,6 +612,7 @@ public class MarkingDefinitionService {
    */
   public boolean isOrderTakenWithinClearance(
       String type, int order, String tenantId, String userId) {
+    lockOrdersOf(tenantId, List.of(type));
     if (typeExists(tenantId, type) && !clearanceOf(tenantId, userId).allows(type, order)) {
       return false;
     }
@@ -607,9 +620,8 @@ public class MarkingDefinitionService {
   }
 
   // Two definitions of one type at one order would be the same clearance level under two names.
-  // Locked first, so the write that follows in the caller's transaction cannot race another one.
+  // The caller holds the order lock of the type, so its write cannot race another one.
   private boolean isOrderTaken(String type, int order, String tenantId, String ignoredId) {
-    lockOrdersOf(tenantId, List.of(type));
     return repository.existsByTypeAndOrderAndTenantIdExcludingId(type, order, tenantId, ignoredId);
   }
 

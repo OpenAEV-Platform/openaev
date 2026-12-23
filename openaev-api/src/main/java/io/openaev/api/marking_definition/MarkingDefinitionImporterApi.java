@@ -54,6 +54,7 @@ public class MarkingDefinitionImporterApi extends RestBehavior {
               + " INVALID.")
   public List<MarkingDefinitionStixService.ImportLine> importStix(
       TxCtx ctx, @RequestBody JsonNode stix) {
+    service.assertFeatureEnabled();
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     return stixService.importStix(stix, tenantId, userService.currentUser().getId());
   }

@@ -95,6 +95,7 @@ public class MarkingDefinitionApi extends RestBehavior {
   @Operation(summary = "Create a marking definition")
   public MarkingDefinitionOutput create(
       TxCtx ctx, @Valid @RequestBody MarkingDefinitionInput input) {
+    service.assertFeatureEnabled();
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     MarkingDefinition created = service.create(input, tenantId, userService.currentUser().getId());
     return MarkingDefinitionMapper.toOutput(created);
@@ -113,6 +114,7 @@ public class MarkingDefinitionApi extends RestBehavior {
       TxCtx ctx,
       @PathVariable String markingDefinitionId,
       @Valid @RequestBody MarkingDefinitionInput input) {
+    service.assertFeatureEnabled();
     return MarkingDefinitionMapper.toOutput(
         service.update(ctx, markingDefinitionId, input, userService.currentUser().getId()));
   }
@@ -128,6 +130,7 @@ public class MarkingDefinitionApi extends RestBehavior {
       resourceType = ResourceType.MARKING_DEFINITION)
   @Operation(summary = "Delete a marking definition")
   public void delete(TxCtx ctx, @PathVariable String markingDefinitionId) {
+    service.assertFeatureEnabled();
     service.delete(ctx, markingDefinitionId, userService.currentUser().getId());
   }
 }

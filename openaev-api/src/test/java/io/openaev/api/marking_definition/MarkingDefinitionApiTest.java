@@ -21,6 +21,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.opencsv.CSVReaderBuilder;
 import io.openaev.IntegrationTest;
 import io.openaev.api.marking_definition.form.MarkingDefinitionInput;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
@@ -49,6 +50,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -57,6 +59,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
@@ -1647,6 +1650,54 @@ class MarkingDefinitionApiTest extends IntegrationTest {
     private Tenant tenantWithManageAndAccess(String name) throws Exception {
       return tenantIsolationTestHelper.createTenantWithCapabilities(
           name, Set.of(Capability.MANAGE_MARKING_DEFINITION, Capability.ACCESS_MARKING_DEFINITION));
+    }
+  }
+
+  @Nested
+  @WithMockUser(withCapabilities = Capability.BYPASS, autoJoinDefaultTenant = true)
+  @DisplayName("Writes with the MARKING preview feature off")
+  class FeatureOff {
+
+    @Autowired private OpenAEVConfig openAEVConfig;
+    @Autowired private CacheManager cacheManager;
+
+    private String originalDevFeatures;
+
+    @BeforeEach
+    void turnTheFeatureOff() {
+      originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
+      setDevFeatures("");
+    }
+
+    @AfterEach
+    void restoreTheFeature() {
+      setDevFeatures(originalDevFeatures);
+    }
+
+    // A BYPASS caller passes every capability check: only the feature check refuses these writes.
+    // Update and delete already answer 404 to it with the feature off (it is cleared for no
+    // marking); only the root user reaches them, and no test signs in as the root user.
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "stix"})
+    @DisplayName("given_theFeatureOff_should_refuseEveryWriteAsNotFound")
+    void given_theFeatureOff_should_refuseEveryWriteAsNotFound(String write) throws Exception {
+      // Arrange
+      String body = asJsonString(new MarkingDefinitionInput("ZZOFF", "ZZOFF:TWO", "#222222", 2));
+      var request =
+          "create".equals(write)
+              ? post(URI, Tenant.DEFAULT_TENANT_UUID).content(body)
+              : post(URI + "/stix", Tenant.DEFAULT_TENANT_UUID).content("{\"objects\":[]}");
+
+      // Act & Assert
+      mvc.perform(request.contentType(MediaType.APPLICATION_JSON).with(csrf()))
+          .andExpect(status().isNotFound());
+    }
+
+    private void setDevFeatures(String value) {
+      openAEVConfig.setEnabledDevFeatures(value);
+      if (cacheManager.getCache("global") != null) {
+        cacheManager.getCache("global").clear();
+      }
     }
   }
 

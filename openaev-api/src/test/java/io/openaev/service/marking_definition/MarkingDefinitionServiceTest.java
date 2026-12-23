@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -44,6 +45,7 @@ import io.openaev.service.import_report.ImportRowStatus;
 import io.openaev.service.import_report.RowImportResult;
 import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import java.util.LinkedHashSet;
@@ -60,6 +62,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
@@ -90,6 +93,7 @@ class MarkingDefinitionServiceTest {
   @Mock private JdbcTemplate jdbcTemplate;
   @Mock private TenantGroupService tenantGroupService;
   @Mock private PreviewFeatureService previewFeatureService;
+  @Mock private EntityManager entityManager;
 
   private static final Validator VALIDATOR =
       Validation.buildDefaultValidatorFactory().getValidator();
@@ -104,7 +108,8 @@ class MarkingDefinitionServiceTest {
         jdbcTemplate,
         tenantGroupService,
         previewFeatureService,
-        VALIDATOR);
+        VALIDATOR,
+        entityManager);
   }
 
   @BeforeEach
@@ -146,6 +151,23 @@ class MarkingDefinitionServiceTest {
   @Nested
   @DisplayName("create")
   class Create {
+
+    @Test
+    @DisplayName("given_aDefinition_should_lockItsTypeBeforeReadingTheType")
+    void given_aDefinition_should_lockItsTypeBeforeReadingTheType() {
+      // Arrange
+      MarkingDefinitionInput input = new MarkingDefinitionInput("PAP", "PAP:NEW", "#4CAF50", 3);
+
+      // Act
+      service().create(input, TENANT_ID, USER_ID);
+
+      // Assert
+      InOrder order = inOrder(repository);
+      order
+          .verify(repository)
+          .lockTypeOrders(MarkingDefinitionService.orderLockKey(TENANT_ID, "PAP"));
+      order.verify(repository).exists(ArgumentMatchers.<Specification<MarkingDefinition>>any());
+    }
 
     @Test
     @DisplayName("given_validInput_should_evictEveryCachedClearance")
@@ -359,6 +381,30 @@ class MarkingDefinitionServiceTest {
   @Nested
   @DisplayName("update")
   class Update {
+
+    @Test
+    @DisplayName("given_aRecolor_should_lockAndReloadTheDefinitionBeforeCheckingClearance")
+    void given_aRecolor_should_lockAndReloadTheDefinitionBeforeCheckingClearance() {
+      // Arrange
+      MarkingDefinition existing = existingIn(TENANT_ID);
+      when(repository.findById(existing.getId())).thenReturn(Optional.of(existing));
+      firstAdminClearanceCovers(existing);
+      when(repository.save(existing)).thenReturn(existing);
+      MarkingDefinitionInput input =
+          new MarkingDefinitionInput(
+              existing.getType(), existing.getDefinition(), "#abcdef", existing.getOrder());
+
+      // Act
+      service().update(TxCtx.forTenant(TENANT_ID), existing.getId(), input, User.ADMIN_UUID);
+
+      // Assert
+      InOrder order = inOrder(repository, entityManager, markingClearanceCacheManager);
+      order
+          .verify(repository)
+          .lockTypeOrders(MarkingDefinitionService.orderLockKey(TENANT_ID, existing.getType()));
+      order.verify(entityManager).refresh(existing);
+      order.verify(markingClearanceCacheManager).findClearance(User.ADMIN_UUID, TENANT_ID);
+    }
 
     @Test
     @DisplayName("given_orderChanged_should_evictEveryCachedClearance")
@@ -956,6 +1002,22 @@ class MarkingDefinitionServiceTest {
   @Nested
   @DisplayName("previewAll")
   class Preview {
+
+    @Test
+    @DisplayName("given_aFile_should_lockItsTypesBeforeReadingTheTenantsMarkings")
+    void given_aFile_should_lockItsTypesBeforeReadingTheTenantsMarkings() {
+      // Act
+      service()
+          .previewAll(
+              TENANT_ID, User.ADMIN_UUID, List.of(row(1, "PAP", "PAP:RED", "#ff0000", "4")));
+
+      // Assert
+      InOrder order = inOrder(repository);
+      order
+          .verify(repository)
+          .lockTypeOrders(MarkingDefinitionService.orderLockKey(TENANT_ID, "PAP"));
+      order.verify(repository).findAllByTenantId(TENANT_ID);
+    }
 
     @Test
     @DisplayName("given_newMarking_should_reportCreatedAndSaveNothing")
