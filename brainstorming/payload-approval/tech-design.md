@@ -717,7 +717,7 @@ today.
 | Column | Holds | Existing? |
 |---|---|---|
 | `payload_identity_latest_version` | Unchanged: the semver-max of every **non-draft** row (so numbering keeps increasing across a rejection) | ✏️ Computation changed, excludes `DRAFT` rows |
-| `payload_identity_latest_approved_payload_id` | The newest **`APPROVED`** version: what pickers and the Threat Arsenal card show. Unlike `latest_version`, which is null for a local payload with one version (`PayloadIdentity.latestVersion`), it is set for every local identity with an approved row; it is null for a managed identity once uninstalled, as `latest_version` is | 🆕 |
+| `payload_identity_latest_approved_payload_id` | The newest **`APPROVED`** version: what pickers and the Threat Arsenal card show. Unlike `latest_version`, which is null for a local payload with one version (`PayloadIdentity.latestVersion`), it is set for every identity with an approved row. It says nothing about installation: an uninstalled catalogue payload keeps it, and readers check `latest_version != null` on a managed identity for that (§3.3) | 🆕 |
 
 **Index**: `UNIQUE (payload_identity, payload_version)` becomes a **partial** index,
 `WHERE payload_status != 'DRAFT'`. Several concurrent drafts can carry the same cosmetic version string; the
@@ -793,7 +793,7 @@ existing filter:
 
 | Reader on `main` | What it does today | Change for option A |
 |---|---|---|
-| `InjectorContractSpecification.withLatestInstalledPayload` | One row per identity, `identity.latestVersion`'s contract | Reads `identity.latestApprovedPayloadId` instead |
+| `InjectorContractSpecification.withLatestInstalledPayload` | One row per identity, `identity.latestVersion`'s contract | Reads `identity.latestApprovedPayloadId` instead; a managed identity must also have `identity.latestVersion != null`, so an uninstalled catalogue payload stays hidden (`CatalogPayloadService.uninstall` only clears `latestVersion`) |
 | `PayloadVersionService.versions()` | Every version row, newest first (inject form's version select, Versions tab) | Excludes `DRAFT` and `PENDING_APPROVAL`; a `NOT_APPROVED` row stays listed (grey, non-selectable), since it is still part of the payload's history |
 | `PayloadVersionService.refuseUnlessOtherVersion` | Refuses `VERSION_REVOKED` | Also refuses a new `VERSION_NOT_APPROVED` |
 | `PayloadLocalVersioning.addVersion`, numbering | `SemanticVersion.highest` of every version row | Excludes `DRAFT` rows (they carry a cosmetic number, not a real one) |
