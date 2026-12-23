@@ -690,7 +690,7 @@ draft has neither.
 | Column | Holds | Existing? |
 |---|---|---|
 | `payload_identity_latest_version` | Unchanged: the semver-max of every **non-draft** row (so numbering keeps increasing across a rejection) | ✏️ Computation changed, excludes `DRAFT` rows |
-| `payload_identity_latest_approved_payload_id` | The newest **`APPROVED`** version: what pickers and the Threat Arsenal card show | 🆕 |
+| `payload_identity_latest_approved_payload_id` | The newest **`APPROVED`** version: what pickers and the Threat Arsenal card show. Unlike `latest_version`, which is null for a local payload with one version (`PayloadIdentity.latestVersion`), it is set for every local identity with an approved row; it is null for a managed identity once uninstalled, as `latest_version` is | 🆕 |
 
 **Index**: `UNIQUE (payload_identity, payload_version)` becomes a **partial** index,
 `WHERE payload_status != 'DRAFT'`. Several concurrent drafts can carry the same cosmetic version string; the
