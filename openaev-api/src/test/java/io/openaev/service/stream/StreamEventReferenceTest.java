@@ -56,6 +56,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -68,6 +69,8 @@ import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 import reactor.core.publisher.FluxSink;
 
 /**
@@ -103,9 +106,19 @@ class StreamEventReferenceTest {
 
   private StreamService streamService;
 
+  // Request attributes an earlier test left on the thread would change the tenant of the events
+  private RequestAttributes previousRequestAttributes;
+
+  @AfterEach
+  void restoreRequestAttributes() {
+    RequestContextHolder.setRequestAttributes(previousRequestAttributes);
+  }
+
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() throws Exception {
+    previousRequestAttributes = RequestContextHolder.getRequestAttributes();
+    RequestContextHolder.resetRequestAttributes();
     StreamMarkingRules rules =
         new StreamMarkingRules(
             new MarkedTables(Map.of("assets", new MarkedTable("assets")))
