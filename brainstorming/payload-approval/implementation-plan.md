@@ -11,30 +11,31 @@
   is proved early rather than asserted.
 
 Each task in either plan is sized for one reviewable PR; a task is not started before the ones it depends on are
-merged. `payload_based_on` (the active link from a draft to the version it was created from, tech-design.md §3.1)
-ships with the first task that creates a draft and is read from then on.
+merged. In Plan 1, the column `payload_based_on` (the active link from a draft to the version it was created from,
+tech-design.md §3.1) is added by Task 1 and written from Task 2; in Plan 2 it ships with the first task that creates
+a draft.
 
 **Not planned here**: the product questions logged in tech-design.md §3.7 (A1–A7) are open; Task 2
-(`PayloadApprovalService`) takes the conservative answer for each (no draft from a `NOT_APPROVED` payload other
-than a redraft of that exact row; a duplicate of an `APPROVED` payload starts `DRAFT`, like every other create
-path) until product answers, and is adjusted in a follow-up task if the answer differs.
+(`PayloadApprovalService`) follows what the design proposes until product answers (no draft from a `NOT_APPROVED`
+payload other than a redraft of that exact row; a duplicate behaves like every other create path: `DRAFT` without
+`APPROVE`, straight to `APPROVED` with it, §3.3), and is adjusted in a follow-up task if the answer differs.
 
 | # | Task | Sizing  | Depends on | Touches | Done when |
 |---|---|---|---|---|---|
 | 0 | Capability `APPROVE_THREAT_ARSENALS` | S  | — | `Capability`, `ResourceType` (unchanged), migration granting `APPROVE_` to every role holding `MANAGE_` or `DELETE_THREAT_ARSENALS` | Migration idempotent, re-runnable; no behaviour change: every current writer already holds `APPROVE_` |
 | 1 | Schema: status, approval columns, the active link, the partial index | S | 0 | Flyway migration on `payloads` (`payload_status` new values, `payload_approved_by`, `payload_approved_at`, `payload_rejection_reason`, `payload_needs_review`, `payload_based_on`), on `payload_identities` (`latest_approved_payload_id`), the partial unique index, `content_changes.content_change_payload_id` | Existing rows backfilled `APPROVED` (`payload_approved_by` = a system marker, `payload_approved_at` = `payload_created_at`), `latest_approved_payload_id` backfilled from `latest_version`; migration follows ADR-023 if `payloads` is classed a growing table (`data-migration-table-sizes.txt`) |
-| 2 | `PayloadApprovalService`: publish, approve, reject, discard, redraft | L   | 1 | New service; the editor rule (D13): every draft save sets `payload_needs_review` when the user lacks `APPROVE`, publish reads it to choose `PENDING_APPROVAL` or `APPROVED`, a redraft copies it; out of date when `payload_based_on` differs from the identity's `latest_approved_payload_id`, no new field, publish still allowed (D12); `PayloadChangeGuard` (`DRAFT` rows become editable in place, non-`DRAFT` local rows refused), `PayloadLocalVersioning.addVersion` and `PayloadLatestVersionListener` (exclude `DRAFT` from "highest"/`latest_version`, maintain `latest_approved_payload_id`) | Unit + integration tests for every transition in tech-design.md §3.2; a direct save by an `APPROVE`+`MANAGE_` user still goes straight to `APPROVED`, unchanged behaviour; a draft edited by A then B, published by B, goes to `PENDING_APPROVAL` |
-| 3 | Enforcement at every reader | M | 2 | `InjectorContractSpecification.withLatestInstalledPayload` (reads `latest_approved_payload_id`), `PayloadVersionService.versions()` / `refuseUnlessOtherVersion` (new `VERSION_NOT_APPROVED`), launch check / executor / implant fetch (new `PayloadApprovalService.refusal`, mirroring `PayloadRevocationService`), Threat Arsenal search and catalogue matching | Architecture test from tech-design.md §3.3 green: every write path to `payloads` is reached only from an `APPROVE`-gated or system entrypoint, or produces a `DRAFT` row; a manual check confirms a `PENDING_APPROVAL` or `NOT_APPROVED` version cannot be launched, executed, or fetched by an implant |
-| 4 | API routes | S | 3 | New endpoints (`publish`, open to `MANAGE_` and `APPROVE`; `approve`, `reject`, `redraft`) under the existing tenant Threat Arsenal API; `APPROVE` added to existing create/update/duplicate/customize/import endpoints, gated by `PAYLOAD_APPROVAL` (off); search gains a `payload_status` facet | OpenAPI/Swagger documents the new routes; existing routes behave exactly as before while the flag is off |
+| 2 | `PayloadApprovalService`: publish, approve, reject, discard, redraft | L   | 1 | New service; the editor rule (D13): every draft save sets `payload_needs_review` when the user lacks `APPROVE`, publish reads it to choose `PENDING_APPROVAL` or `APPROVED`, a redraft copies it; a `NEW_VERSION` draft is out of date when `payload_based_on` differs from the identity's `latest_approved_payload_id`, no new field, publish still allowed (D12); `PayloadChangeGuard` (`DRAFT` rows become editable in place, non-`DRAFT` local rows refused), publish numbers the version from the diff between the latest existing version and the draft (§3.2); `PayloadLocalVersioning.addVersion` and `PayloadLatestVersionListener` (exclude `DRAFT` from "highest"/`latest_version`, maintain `latest_approved_payload_id`) | Unit + integration tests for every transition in tech-design.md §3.2; a direct save by an `APPROVE`+`MANAGE_` user still goes straight to `APPROVED`, unchanged behaviour; a draft edited by A then B, published by B, goes to `PENDING_APPROVAL` |
+| 3 | Enforcement at every reader | M | 2 | `InjectorContractSpecification.withLatestInstalledPayload` (reads `latest_approved_payload_id`), `PayloadVersionService.versions()` / `refuseUnlessOtherVersion` (new `VERSION_NOT_APPROVED`), launch check / executor / implant fetch (new `PayloadApprovalService.refusal`, mirroring `PayloadRevocationService`), Threat Arsenal search and catalogue matching | Tests per reader: a non-`APPROVED` version is not offered; a manual check confirms a `PENDING_APPROVAL` or `NOT_APPROVED` version cannot be launched, executed, or fetched by an implant |
+| 4 | API routes | S | 3 | New endpoints under the existing tenant Threat Arsenal API: `publish` and `redraft` (`MANAGE_` or `APPROVE`), `approve` and `reject` (`APPROVE`). The existing create/update/duplicate/customize/import endpoints stay open to `MANAGE_`; with `PAYLOAD_APPROVAL` (off) on, they save a `DRAFT` without `APPROVE` and publish with it (§3.3, §3.4). Scenario import without `APPROVE` is refused when a payload matches no installed version (D11). The draft output carries its base's version and the newest approved one (D12); search gains a `payload_status` facet | OpenAPI/Swagger documents the new routes; existing routes behave exactly as before while the flag is off; architecture test from tech-design.md §3.3 green: every write path to `payloads` is reached only from an `APPROVE`-gated or system entrypoint, or produces a `DRAFT` row (legacy `/api/payloads` routes a named exception, D3) |
 | 5 | Remove the customized-copy base update (D12) | S | — | Delete `PayloadCustomizationService.update`, `PayloadCustomizationMerge`, `MergeStatus`, `MergeChoice`, the update endpoint and its tests; frontend: the *"New base"* chip and the update dialog; `BASE_UPDATE_AVAILABLE` kept or removed per A6. No rebase replaces it | `yarn generate-types-from-api` drops the update types; a copy can still be customized, saved and moved to by injects; customizing a newer Filigran version is the way to follow it |
 | 6 | History and notifications | M  | 2, 3 | New `ContentChange.Action` values (`DRAFT_SAVE`, written on every save of a draft, creation included, so every editor is kept, D13; `APPROVE`, `REJECT`, `DRAFT_DISCARD`); the `ACCESS_PAYLOADS` recipient-check fix (tech-design.md §3.5) so `PAYLOAD` notifications reach more than admins/`BYPASS`; `DRAFT_SUBMITTED` / `DRAFT_REJECTED` / `DRAFT_PUBLISHED` events | A draft's every save shows in the History tab with its editor (the user's own requirement); a reject reaches the author by notification |
-| 7 | Frontend | M  | 4, 6 | Status chip (four new values), **Save draft** / **Publish** / **Approve** / **Reject** actions on the action form and drawer, the editors on the review screen, Versions tab filtering, History tab "versions / drafts / all" filter, delete-payload dialog copy, the out-of-date warning on the draft and the review screen, and the publish confirmation, CASL gating on `APPROVE` + `PAYLOAD_APPROVAL` | Manual pass of the golden path (author drafts, publishes, approver approves) and the reject → redraft path in a running instance; `yarn check-ts`, `yarn lint` clean |
+| 7 | Frontend | M  | 4, 6 | Status chip (four new values), **Save draft** / **Publish** / **Approve** / **Reject** actions on the action form and drawer, the editors on the review screen, Versions tab filtering, History tab "versions / drafts / all" filter, delete-payload dialog copy, the diff against `payload_based_on` on the review screen, the "waiting for review" facet, **New draft from this one** on a `NOT_APPROVED` row, the out-of-date warning on the draft and the review screen with **New draft from the newest version**, and the publish confirmation, CASL gating on `APPROVE` + `PAYLOAD_APPROVAL` | Manual pass of the golden path (author drafts, publishes, approver approves) and the reject → redraft path in a running instance; `yarn check-ts`, `yarn lint` clean |
 | 8 | Flip readiness | S | 7 | Turn on `PAYLOAD_APPROVAL` in a test tenant; `docs/` page for maker-checker if one is warranted (`review-docs` skill) | A tenant admin can remove `APPROVE_` from an authoring role and see the flow gate correctly, with no regression on a role that keeps it |
 
 **Sequencing note**: Tasks 2 and 3 are where the bulk of the risk sits (every reader of `payloads` that offers a
 version to run, tech-design.md §3.3) — they should not be split further, since a partially-applied filter list is
-worse than the current state. Task 5 depends on nothing and can merge first; Tasks 6 and 7 can run in parallel once
-2 and 3 are merged.
+worse than the current state. Task 5 depends on nothing and can merge first. Tasks 4 and 6 can run in parallel once
+2 and 3 are merged; Task 7 waits for both.
 
 ---
 
@@ -70,12 +71,13 @@ still holds `APPROVE`, so no task before it can regress a tenant that is not tes
 
 **Where plan 1's big tasks went**: its Task 3 (enforcement) is Task 2 here, merged early and as a no-op. Its
 Task 2 (`PayloadApprovalService`) is split by transition across Tasks 3, 4, 5 and 6 — draft, publish, approve /
-reject, redraft — each with the UI that drives it. Its Task 5 (history *and* notifications) becomes three: the
-prerequisite fix in Task 1, the history rows in Task 7, the approval events in Task 8. Its Tasks 4 and 6 (API,
-frontend) are dissolved into the slice that needs them, and its Task 7 becomes Task 10 here, unchanged in
+reject, redraft — each with the UI that drives it. Its Task 6 (history *and* notifications) becomes three: the
+prerequisite fix in Task 1, the history rows in Task 7, the approval events in Task 8. Its Tasks 4 and 7 (API,
+frontend) are dissolved into the slice that needs them, its Task 5 (base update removal) is part of Task 9 here,
+and its Task 8 becomes Task 10, unchanged in
 spirit: the gate is the last thing to move.
 
-**Cost of this plan**: more PRs (12 against 8), each touching both stacks, so a reviewer needs both hats or the
+**Cost of this plan**: more PRs (12 against 9), each touching both stacks, so a reviewer needs both hats or the
 PR needs two reviewers; and the frontend is revisited seven times instead of built once, which means some
 throwaway UI (the drafts list of Task 3 is extended in 5, 6 and 7). The gain is that every assumption in
 tech-design.md is checked against a running platform within days rather than at the end.

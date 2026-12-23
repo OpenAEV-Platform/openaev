@@ -733,6 +733,11 @@ Whether to use the rights at the time of the save or at publish is open for prod
 describes the proposal, option 1. A direct save by an approver is a draft with one editor holding `APPROVE`, so it
 publishes as today.
 
+**Version number**: computed at publish from the diff between the **latest existing version** of the payload and
+the draft (`PayloadChangeKind.of(latest, draft)`), never from the diff against `payload_based_on`: the new number is
+`kind.next(latest)`, through `PayloadLocalVersioning.addVersion` under the identity lock. The review screen still
+diffs against `payload_based_on`, which shows what the author changed (§3.6).
+
 **Out-of-date draft** (D12): a `NEW_VERSION` draft whose `payload_based_on` is no longer the identity's newest
 `APPROVED` version is **out of date**. Publishing it is allowed, with a warning. Nothing is stored for it: the
 draft's `payload_based_on` is compared with its identity's `latest_approved_payload_id`, both already in the model
@@ -908,37 +913,3 @@ and D9 do not transfer as directly as the other decisions:
 | A5 | May an approver who **edited** a draft that needs review (D13) also approve it, or must another approver do it? The design allows it for now: the review covers the edits of the editors without `APPROVE` |
 | A6 | With the base update removed (D12), does the `BASE_UPDATE_AVAILABLE` notification stay, to tell a copy's owner to customize the newer Filigran version again, or go with it? |
 | A7 | For the editor rule (D13), are an editor's rights taken **when they saved** or **at publish**? Rights can change in between (an author promoted, an approver demoted).<br>**1. Snapshot on `payloads`** (proposal): `payload_needs_review`, set by any save without `APPROVE`; an edit made without the right is always reviewed, one boolean read at publish.<br>**2. Snapshot on each save**: a flag on the `DRAFT_SAVE` row; same outcome, the history shows which edit needs review, but a column on `content_changes`, shared with scenarios.<br>**3. Rights at publish**: nothing stored, but an author promoted before publishing skips review of their own edit, which defeats maker-checker |
-
-#### T3. How is a published version numbered when the draft is not based on the latest version?
-
-**Proposal**: a check at publish, nothing more. `PayloadApprovalService.publish` locks the identity, diffs the draft
-against the **latest existing version** of the payload (`PayloadChangeKind.of(latest, draft)`), not against
-`payload_based_on`, and numbers the new version `kind.next(latest)` through `PayloadLocalVersioning.addVersion`. A
-draft based on an older version, or published after another draft, is neither refused nor merged: its number and
-its `SAVE` diff are computed against whatever is latest at that moment. No `PayloadMergeEngine`, no
-`409 DRAFT_STALE`. It answers A2 on the technical side.
-
-**The risk**: the last publish wins. Two drafts based on N: A publishes first, then B's diff against A shows A's
-changes being undone, and publishing B drops them. Only an approver reading the diff carefully notices.
-
-**To decide**: is "last publish wins" acceptable, or should the review screen warn when `payload_based_on` is no
-longer the latest version? And does the review screen diff against the latest version (consistent with the number)
-or against `payload_based_on` (what the author changed)?
-
-**If accepted, task**: integration tests — a draft based on N-2 published while N is latest is numbered from N, with
-the change kind of its diff against N; of two drafts based on N, the second published is numbered from the first
-one's version, its diff taken against it.
-
-#### T4. Do authors without the approve capability always go to waiting for approval?
-
-**Proposal**: on every write path (create, edit, duplicate, customize, update a copy's base, import) and at
-publish, an author who does not hold `APPROVE_THREAT_ARSENALS` always produces a `PENDING_APPROVAL` row (waiting
-for approval), never `APPROVED`, and is never refused the write; an author holding it goes straight to `APPROVED`
-(self-approval, D1). The existing write endpoints keep their current capability: the service picks the status.
-
-**To decide**: confirm with product, together with A3 (does a duplicate start as `DRAFT` or go straight to
-`PENDING_APPROVAL`?), which this rule would answer for authors without the capability.
-
-**If accepted, task**: an integration test per write path, for an author with and without
-`APPROVE_THREAT_ARSENALS`: without it, the row is `PENDING_APPROVAL` and is not offered, launched, executed or
-fetched by an implant (the readers of §3.3); with it, behaviour is unchanged.
