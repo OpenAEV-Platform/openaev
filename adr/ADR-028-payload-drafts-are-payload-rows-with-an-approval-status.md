@@ -1,4 +1,4 @@
-# ADR-027: Payload drafts are payload rows with an approval status
+# ADR-028: Payload drafts are payload rows with an approval status
 
 |  |  |
 | --- | --- |

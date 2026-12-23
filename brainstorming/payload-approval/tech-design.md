@@ -5,7 +5,7 @@
 1. **§1** describes what is already on `main`: payload versioning, which the approval builds on.
 2. **§2** is the brainstorming: the need, the options studied for storing a draft (A to E), the prototype, and the
    chosen one, **option A**: a draft is a `payloads` row with an approval status. The decision is recorded in
-   [ADR-027](../../adr/ADR-027-payload-drafts-are-payload-rows-with-an-approval-status.md).
+   [ADR-028](../../adr/ADR-028-payload-drafts-are-payload-rows-with-an-approval-status.md).
 3. **§3** is the technical design of option A; §3.7 lists what is out of scope and the questions still open.
 
 The phased build is in [implementation-plan.md](./implementation-plan.md).
@@ -20,7 +20,7 @@ scenarios* (closed, not merged), and reached `main` as about fifteen smaller PRs
 (catalogue distribution), [ADR-020](../../adr/ADR-020-immutable-payload-versions-under-a-shared-identity.md)
 (immutable versions under a shared identity), [ADR-021](../../adr/ADR-021-payloads-recognised-by-a-hash-of-their-content.md)
 (content hash). All three are still *Proposed*. This design adds
-[ADR-027](../../adr/ADR-027-payload-drafts-are-payload-rows-with-an-approval-status.md) (drafts as payload rows),
+[ADR-028](../../adr/ADR-028-payload-drafts-are-payload-rows-with-an-approval-status.md) (drafts as payload rows),
 *Proposed*.
 
 **Prototype**: an approval prototype exists on `feature/approval-prototype` (Soumaya Boussaha, POC
@@ -548,7 +548,7 @@ A spike on this branch weighed **where a draft lives** between its first save an
 
 | Option | A draft is… | Verdict |
 |---|---|---|
-| **A** | a `payloads` row with an approval status; every reader that offers a version to run skips the rows not approved | **Chosen** (§2.4, ADR-027) |
+| **A** | a `payloads` row with an approval status; every reader that offers a version to run skips the rows not approved | **Chosen** (§2.4, ADR-028) |
 | B | a row of a separate `payload_drafts` table, its content stored as JSON (the prototype's drafts) | Dropped: every later change to the payload model needs a migration that rewrites JSON documents in Java, with no database constraint to catch a mistake |
 | C | nothing: no draft, an approval status on each version | Dropped: every edit is a numbered version at once, with no place to work before review |
 | D | the prototype's hybrid: JSON drafts, then a pending version waiting for approval | Dropped: B's cost for drafts, and the prototype's own versioning model (§2.3) |
@@ -613,7 +613,7 @@ and Jackson 2. Every approval migration references the branch's columns, so reus
 
 ### 2.4 Chosen solution: option A
 
-Decision: [ADR-027](../../adr/ADR-027-payload-drafts-are-payload-rows-with-an-approval-status.md).
+Decision: [ADR-028](../../adr/ADR-028-payload-drafts-are-payload-rows-with-an-approval-status.md).
 
 A draft is an ordinary `payloads` row carrying an approval status; **publish** numbers it under the identity's
 existing lock and gives it its injector contract, reusing `main`'s own save path. No second table, no mirrored
