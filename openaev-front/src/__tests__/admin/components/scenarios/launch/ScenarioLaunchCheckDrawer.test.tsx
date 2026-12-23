@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type LaunchTarget } from '../../../../../admin/components/scenarios/launch/launchTarget';
 import { SCENARIO_TYPE_TIME_BASED } from '../../../../../admin/components/scenarios/scenario/ScenarioType';
 import { NO_TARGETS } from '../../../../../admin/components/scenarios/targets/scenarioTargets';
 import { type HealthCheck, type ScenarioLaunchCheckOutput } from '../../../../../utils/api-types';
@@ -15,6 +16,8 @@ vi.mock('../../../../../components/i18n', () => ({
   useFormatter: () => ({
     t: (key: string, values?: Record<string, unknown>) => Object.entries(values ?? {})
       .reduce((text, [name, value]) => text.replace(`{${name}}`, String(value)), key),
+    locale: 'en',
+    fld: (date: string) => date.slice(0, 10),
   }),
 }));
 vi.mock('../../../../../actions/scenarios/scenario-actions', () => mocks);
@@ -61,6 +64,28 @@ const renderDrawer = (check: ScenarioLaunchCheckOutput, healthchecks: HealthChec
     </MemoryRouter>,
   );
 };
+
+const renderAwaitingApproval = (schedule: Partial<LaunchTarget>) => {
+  mocks.fetchScenarioLaunchCheck.mockResolvedValue(NO_PROBLEM);
+  mocks.searchScenarioHealthcheks.mockResolvedValue({ data: [] });
+  return render(
+    <MemoryRouter>
+      <ScenarioLaunchCheckDrawer
+        scenario={{
+          scenarioId: 'phishing',
+          name: 'Phishing',
+          type: SCENARIO_TYPE_TIME_BASED,
+          isAwaitingApproval: true,
+          ...schedule,
+        }}
+        onLaunch={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+};
+
+const APPROVE = 'By launching, you approve this scenario.';
 
 describe('ScenarioLaunchCheckDrawer', () => {
   afterEach(() => {
@@ -172,5 +197,51 @@ describe('ScenarioLaunchCheckDrawer', () => {
     expect(mocks.fetchScenarioLaunchCheck).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(checkAgain).toHaveBeenCalled();
+  });
+
+  describe('a scenario awaiting approval', () => {
+    beforeEach(() => {
+      // Only the clock is faked: findBy* still needs real timers.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-23T12:00:00Z'));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each<[string, Partial<LaunchTarget>, string]>([
+      ['noSchedule', {}, `${APPROVE} The simulation starts now.`],
+      ['anUnreadableSchedule', { recurrence: 'P1DT12H' }, `${APPROVE} The first simulation starts now, then runs on its schedule.`],
+      ['noStartDate', { recurrence: 'P2D' }, `${APPROVE} The first simulation starts now, then runs every_masc_plural 2 days_plural recurrence_starting_from 2026-12-23.`],
+      ['aPastStartDate', {
+        recurrence: 'P1D',
+        recurrenceStartDate: '2026-12-01T12:00:00Z',
+        recurrenceEndDate: '2026-12-31T12:00:00Z',
+      }, `${APPROVE} The first simulation starts now, then runs every_masc_singular days_singular recurrence_from 2026-12-23 recurrence_to 2027-01-22.`],
+      ['aFutureStartDate', {
+        recurrence: 'P1D',
+        recurrenceStartDate: '2027-01-05T12:00:00Z',
+        recurrenceEndDate: '2027-01-31T12:00:00Z',
+      }, `${APPROVE} The first simulation starts now, then runs every_masc_singular days_singular recurrence_from 2027-01-05 recurrence_to 2027-01-31.`],
+    ])('given_%s_should_tellWhatTheLaunchSchedules', async (_case, schedule, description) => {
+      // Act
+      renderAwaitingApproval(schedule);
+
+      // Assert
+      expect(await screen.findByText(description)).toBeTruthy();
+    });
+
+    // The hour depends on the time zone of the machine, so it is not asserted.
+    it.each<[string, string, RegExp]>([
+      ['aDailyCron', '0 0 9 * * *', /then runs every_masc_singular days_singular at /],
+      ['aWeeklyCron', '0 0 9 * * 1', /then runs at .*, only on Monday /],
+    ])('given_%s_should_sayHowOftenItRuns', async (_case, recurrence, sentence) => {
+      // Act
+      renderAwaitingApproval({ recurrence });
+
+      // Assert
+      expect(await screen.findByText(sentence)).toBeTruthy();
+    });
   });
 });

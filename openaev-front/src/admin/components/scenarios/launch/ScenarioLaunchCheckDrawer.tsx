@@ -12,10 +12,10 @@ import isScopeLaunchBlocked from '../../common/healthchecks/scopeHealthcheck';
 import MissingRequirementAlert from '../catalog/MissingRequirementAlert';
 import { NO_TARGETS, type ScenarioTargets } from '../targets/scenarioTargets';
 import { type LaunchTarget } from './launchTarget';
+import recurrenceSentence from './recurrenceSentence';
 import RevokedInjectsFix from './RevokedInjectsFix';
 import ScenarioLaunchTargetsDrawer from './ScenarioLaunchTargetsDrawer';
 import useLaunchCheck, { type LaunchCheckState } from './useLaunchCheck';
-import handle from "../../../../utils/period/Period";
 
 interface Props {
   scenario: LaunchTarget;
@@ -70,24 +70,18 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
       .finally(() => setLaunching(false));
   };
 
-  const recurrenceBounds = () => {
-    const { recurrenceStartDate: start, recurrenceEndDate: end } = scenario;
-    if (start && end) {
-      return `${t('recurrence_from')} ${fld(start)} ${t('recurrence_to')} ${fld(end)}`;
+  const approvalDescription = () => {
+    if (!scenario.recurrence) {
+      return t('By launching, you approve this scenario. The simulation starts now.');
     }
-    if (start) {
-      return `${t('recurrence_starting_from')} ${fld(start)}`;
-    }
-    return end ? `${t('recurrence_until')} ${fld(end)}` : null;
-  };
-
-  const convertRecurrenceToReadableString = () => {
-    const cronObject = handle(scenario.recurrence);
-    if (!cronObject?.isValid()) {
-      return null;
-    }
-    const frequency = cronObject.toTranslatableStringArray(locale).map(element => t(element).toLowerCase()).join(' ');
-    return [frequency, recurrenceBounds()].filter(Boolean).join(' ');
+    const recurrence = recurrenceSentence(scenario, {
+      t,
+      locale,
+      fld,
+    });
+    return recurrence
+      ? t('By launching, you approve this scenario. The first simulation starts now, then runs {recurrence}.', { recurrence })
+      : t('By launching, you approve this scenario. The first simulation starts now, then runs on its schedule.');
   };
 
   return (
@@ -103,7 +97,8 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                }}>
+                }}
+                >
                   <div style={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -169,35 +164,34 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
                       />
                     )}
                   </div>
-                  {scenario.isAwaitingApproval &&
-                    <div>
-                      <Alert
-                        elevation={1}
-                        severity="warning"
-                        title={t('Awaiting approval')}
-                        description={scenario.recurrence ?
-                            t('By launching, you approve this scenario. The first simulation starts now, then runs {recurrence}.', { recurrence: convertRecurrenceToReadableString() }):
-                            t('By launching, you approve this scenario. The simulation starts now.')}
-                      />
-                    </div>
-                  }
+                  {scenario.isAwaitingApproval
+                    && (
+                      <div>
+                        <Alert
+                          elevation={1}
+                          severity="warning"
+                          title={t('Awaiting approval')}
+                          description={approvalDescription()}
+                        />
+                      </div>
+                    )}
                 </div>
               )}
           {launchCheck !== null && (
             <DrawerFooter>
               {blocking > 0 && (
-                  <Text variant="content-caption" className="text-default-secondary" style={{ marginRight: 'auto' }}>
-                    {t('Launch stays disabled until these are fixed.')}
-                  </Text>
+                <Text variant="content-caption" className="text-default-secondary" style={{ marginRight: 'auto' }}>
+                  {t('Launch stays disabled until these are fixed.')}
+                </Text>
               )}
               <Button type="button" priority="secondary" loading={checking} onClick={checkAgain}>{t('Check again')}</Button>
               <Button type="button" priority="secondary" disabled={launching} onClick={onClose}>{t('Cancel')}</Button>
               <Button
-                  type="button"
-                  loading={launching}
-                  disabled={blocking > 0 || checking}
-                  startIcon={<PlayArrowOutlined fontSize="small" />}
-                  onClick={launch}
+                type="button"
+                loading={launching}
+                disabled={blocking > 0 || checking}
+                startIcon={<PlayArrowOutlined fontSize="small" />}
+                onClick={launch}
               >
                 {failing > 0 ? t('Launch anyway') : t('Launch now')}
               </Button>
