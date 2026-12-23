@@ -20,6 +20,7 @@
     "scenario_recurrence_start": null,
     "scenario_recurrence_end": null,
     "scenario_scheduled_by": null,
+    "scenario_awaiting_approval": false,
     "scenario_message_header": null,
     "scenario_message_footer": null,
     "scenario_mail_from_name": "no-reply",
@@ -40,13 +41,6 @@
     "scenario_lessons_anonymized": false,
     "scenario_lessons_enabled": false,
     "scenario_dependencies": null,
-    "scenario_platforms": [],
-    "scenario_kill_chain_phases": [],
-    "scenario_users_number": 0,
-    "scenario_observers": [],
-    "scenario_planners": [],
-    "scenario_all_users_number": 0,
-    "scenario_users": [],
     "scenario_injects_statistics": {
       "total_remaining": 0,
       "total_progress": 0,
@@ -55,6 +49,13 @@
       "total_future": 0,
       "total_past": 0
     },
-    "scenario_communications_number": 0
+    "scenario_communications_number": 0,
+    "scenario_kill_chain_phases": [],
+    "scenario_users": [],
+    "scenario_platforms": [],
+    "scenario_observers": [],
+    "scenario_planners": [],
+    "scenario_all_users_number": 0,
+    "scenario_users_number": 0
   }
 }
