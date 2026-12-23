@@ -478,6 +478,10 @@ const ScenarioHeader = ({
     scenarioId,
     name: scenario.scenario_name,
     type: scenarioType,
+    isAwaitingApproval: scenario.scenario_awaiting_approval,
+    recurrence: scenario.scenario_recurrence,
+    recurrenceStartDate: scenario.scenario_recurrence_start,
+    recurrenceEndDate: scenario.scenario_recurrence_end,
   });
 
   // AI builder - Save: persist the configuration on the scenario WITHOUT starting anything. The
