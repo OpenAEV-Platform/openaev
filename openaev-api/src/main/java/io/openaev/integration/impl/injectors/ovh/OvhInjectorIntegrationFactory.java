@@ -94,7 +94,7 @@ public class OvhInjectorIntegrationFactory extends IntegrationFactory {
   @Override
   protected void insertCatalogEntry() throws Exception {
     String logoFilename = getLogoFilename();
-    ensureCatalogLogo(logoFilename);
+    ensureCatalogLogoBestEffort();
     CatalogConnector connector = new CatalogConnector();
     connector.setTitle("OVHCloud SMS Platform");
     connector.setSlug(ovhSmsContract.getType());

@@ -376,10 +376,19 @@ public interface UserRepository
   // read or changed here, so no listener, index or audit side effect is lost. Unlike lockRow, this
   // lock conflicts with the FOR KEY SHARE that an insert into users_tenants takes. The delete of a
   // player holds it, so a membership cannot be added after the check that decides the deletion.
+  // Rows are locked in ascending id order, as GroupRepository.lockPlatformRows.
   @Query(
-      value = "SELECT us.user_id FROM users us WHERE us.user_id = :userId FOR UPDATE",
+      value =
+          "SELECT us.user_id FROM users us WHERE us.user_id IN (:userIds)"
+              + " ORDER BY us.user_id FOR UPDATE",
       nativeQuery = true)
-  List<String> lockRowAgainstNewLinks(@Param("userId") String userId);
+  List<String> lockRowsAgainstNewLinks(@Param("userIds") Collection<String> userIds);
+
+  default List<String> lockRowAgainstNewLinks(String userId) {
+    return lockRowsAgainstNewLinks(List.of(userId));
+  }
+
+  boolean existsByIdAndAdminTrue(String userId);
 
   // Native: a set-based delete scoped by tenant through a sub-query. It touches a join table that
   // is not indexed, audited nor streamed, so no session side effect is lost.

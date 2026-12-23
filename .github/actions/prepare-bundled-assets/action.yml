@@ -40,15 +40,6 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: |
-        if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-          TAG="${GITHUB_REF#refs/tags/}"
-          echo "binary_version=${TAG}"   >> "$GITHUB_OUTPUT"
-          echo "catalog_version=${TAG}"  >> "$GITHUB_OUTPUT"
-        else
-          echo "binary_version=latest"   >> "$GITHUB_OUTPUT"
-          echo "catalog_version=rolling"  >> "$GITHUB_OUTPUT"
-        fi
-
         # The backend resolves the bundled files with its own version
         # (info.app.version = project.version). The latest git tag is not a safe
         # source: it falls back to an older release when a release tag is removed.
@@ -60,6 +51,18 @@ runs:
           exit 1
         fi
         echo "local_version=${LOCAL_VERSION}" >> "$GITHUB_OUTPUT"
+
+        # A non-tag build bundles the agent and implant published for the
+        # project version, never the JFrog *-latest: a release of the agent or
+        # implant would otherwise change what main tests under the old name.
+        if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+          TAG="${GITHUB_REF#refs/tags/}"
+          echo "binary_version=${TAG}"   >> "$GITHUB_OUTPUT"
+          echo "catalog_version=${TAG}"  >> "$GITHUB_OUTPUT"
+        else
+          echo "binary_version=${LOCAL_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "catalog_version=rolling"  >> "$GITHUB_OUTPUT"
+        fi
 
     - name: Download agent & implant binaries
       shell: bash

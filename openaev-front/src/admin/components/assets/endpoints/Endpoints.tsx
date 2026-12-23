@@ -24,9 +24,7 @@ import ItemCriticality from '../../../../components/ItemCriticality';
 import ItemMarkings from '../../../../components/ItemMarkings';
 import ItemTags from '../../../../components/ItemTags';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
-import { XtmOneRowMark } from '../../../../components/xtm/XtmOnePivot';
-import { OpenCrqRowMark } from '../../../../components/xtm/XtmOpenCrq';
-import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
+import AssetRowMarks from '../../../../components/xtm/AssetRowMarks';
 import { ASSET_BASE_URL } from '../../../../constants/BaseUrls';
 import { useHelper } from '../../../../store';
 import { type AssetBulkProcessingInput, type EndpointOutput, type SearchPaginationInput } from '../../../../utils/api-types';
@@ -222,12 +220,7 @@ const Endpoints = () => {
         >
           {endpoint.asset_name}
           {endpoint.asset_category !== 'AI_TARGET' && (
-            <>
-              {/* Contract v3: a 16 px mark only when found (source link first), nothing otherwise; XTM One first. */}
-              <XtmOneRowMark kind="assets" objectKey={endpoint.asset_hostname} sourceUrl={endpoint.asset_external_reference} />
-              <OpenCtiRowMark kind="assets" objectKey={endpoint.asset_hostname} sourceUrl={endpoint.asset_external_reference} />
-              <OpenCrqRowMark kind="assets" objectKey={endpoint.asset_hostname} sourceUrl={endpoint.asset_external_reference} />
-            </>
+            <AssetRowMarks hostname={endpoint.asset_hostname} sourceUrl={endpoint.asset_external_reference} />
           )}
         </span>
       ),

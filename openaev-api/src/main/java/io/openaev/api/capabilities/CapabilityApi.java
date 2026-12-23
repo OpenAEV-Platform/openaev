@@ -1,5 +1,6 @@
 package io.openaev.api.capabilities;
 
+import io.openaev.aop.AccessControl;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CapabilityScope;
 import io.openaev.rest.settings.PreviewFeature;
@@ -32,6 +33,8 @@ public class CapabilityApi {
               + "Optionally filter by scope (PLATFORM or TENANT).")
   @Transactional
   @GetMapping
+  // skipRBAC: the capability tree is static and the UI needs it for every signed-in user.
+  @AccessControl(skipRBAC = true)
   public ResponseEntity<List<CapabilityOutput>> getCapabilities(
       TxCtx ctx, @RequestParam(required = false) CapabilityScope scope) {
     Set<PreviewFeature> enabledFeatures =

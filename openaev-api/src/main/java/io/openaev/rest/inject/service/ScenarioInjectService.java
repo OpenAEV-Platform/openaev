@@ -9,8 +9,6 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.form.InjectInput;
 import io.openaev.rest.inject.form.InjectUpdateActivationInput;
 import io.openaev.rest.inject.output.InjectOutput;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.payload.PayloadVersionService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.mapper.InjectMapper;
@@ -32,7 +30,6 @@ public class ScenarioInjectService {
   private final InjectRepository injectRepository;
   private final InjectMapper injectMapper;
   private final PayloadVersionService payloadVersionService;
-  private final PreviewFeatureService previewFeatureService;
 
   // -- READ --
 
@@ -101,8 +98,7 @@ public class ScenarioInjectService {
     if (actionId == null
         || current == null
         || current.getPayload() == null
-        || actionId.equals(current.getId())
-        || !previewFeatureService.isFeatureEnabled(PreviewFeature.CATALOG)) {
+        || actionId.equals(current.getId())) {
       return;
     }
     inject.setInjectorContract(

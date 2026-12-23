@@ -34,6 +34,7 @@ import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.expression.spel.support.SimpleEvaluationContext;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -263,6 +264,10 @@ public class AccessControlAuditLogAspect {
   }
 
   private JsonNode getOutputNode(Object output) {
+    Object body = output instanceof ResponseEntity<?> response ? response.getBody() : output;
+    if (isNonSerializableArgument(body)) {
+      return null;
+    }
     try {
       return output != null ? auditObjectMapper.valueToTree(output) : null;
     } catch (Exception e) {

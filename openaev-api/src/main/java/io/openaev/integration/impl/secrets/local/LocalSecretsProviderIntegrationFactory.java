@@ -6,13 +6,11 @@ import io.openaev.database.model.ConnectorType;
 import io.openaev.integration.BuiltinIntegrationFactory;
 import io.openaev.integration.ComponentRequestEngine;
 import io.openaev.integration.Integration;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.secrets.provider.SecretsProviderType;
 import io.openaev.secrets.provider.impl.handlers.SecretHandlerResolver;
 import io.openaev.secrets.service.SecretReferenceService;
 import io.openaev.secrets.service.SecretService;
 import io.openaev.service.FileService;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
 import java.io.InputStream;
@@ -26,7 +24,6 @@ public class LocalSecretsProviderIntegrationFactory extends BuiltinIntegrationFa
   private final ComponentRequestEngine componentRequestEngine;
   private final SecretService secretService;
   private final SecretReferenceService secretReferenceService;
-  private final PreviewFeatureService previewFeatureService;
   private final FileService fileService;
   private final SecretHandlerResolver secretHandlerResolver;
 
@@ -37,14 +34,12 @@ public class LocalSecretsProviderIntegrationFactory extends BuiltinIntegrationFa
       HttpClientFactory httpClientFactory,
       SecretService secretService,
       SecretReferenceService secretReferenceService,
-      PreviewFeatureService previewFeatureService,
       FileService fileService,
       SecretHandlerResolver secretHandlerResolver) {
     super(connectorInstanceService, catalogConnectorService, httpClientFactory);
     this.componentRequestEngine = componentRequestEngine;
     this.secretService = secretService;
     this.secretReferenceService = secretReferenceService;
-    this.previewFeatureService = previewFeatureService;
     this.fileService = fileService;
     this.secretHandlerResolver = secretHandlerResolver;
   }
@@ -66,9 +61,6 @@ public class LocalSecretsProviderIntegrationFactory extends BuiltinIntegrationFa
 
   @Override
   public List<ConnectorInstance> findRelatedInstances(String tenantId) {
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.CREDENTIAL_ASSET)) {
-      return List.of();
-    }
     return List.of(
         connectorInstanceService.createAutostartInstance(
             LocalSecretsProviderIntegration.LOCAL_SECRETS_PROVIDER_ID,
@@ -97,11 +89,21 @@ public class LocalSecretsProviderIntegrationFactory extends BuiltinIntegrationFa
             "Local secrets provider icon not found in classpath: /img/icon-local-secret-provider.png");
         return;
       }
-      fileService.uploadStream(
-          tenantId,
-          FileService.SECRETS_PROVIDERS_IMAGES_ICONS_BASE_PATH,
-          SecretsProviderType.LOCAL.type + FileService.EXT_PNG,
-          iconStream);
+      // Best-effort, like the catalog logos: the icon is cosmetic, and this registration runs when
+      // the tenant's Manager is created, which may happen at startup (e.g. from a data migration
+      // resolving the local provider). An unreachable storage must not prevent the startup.
+      try {
+        fileService.uploadStream(
+            tenantId,
+            FileService.SECRETS_PROVIDERS_IMAGES_ICONS_BASE_PATH,
+            SecretsProviderType.LOCAL.type + FileService.EXT_PNG,
+            iconStream);
+      } catch (Exception e) {
+        log.warn(
+            "Failed to upload the local secrets provider icon for tenant {}: {}",
+            tenantId,
+            e.getMessage());
+      }
     }
 
     // No-op: LocalSecretsProvider is an in-memory autostart integration with no DB entity

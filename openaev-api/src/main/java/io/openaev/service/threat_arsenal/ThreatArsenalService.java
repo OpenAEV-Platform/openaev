@@ -96,20 +96,9 @@ public class ThreatArsenalService {
    */
   public ThreatArsenalActionFullOutput findById(String actionId) {
     InjectorContract injectorContract = injectorContractService.injectorContract(actionId);
-
-    if (injectorContract.getPayload() != null) {
-      PayloadService.PayloadWithRelatedEntities payloadWithRelatedEntities =
-          payloadService.findPayloadWithRelatedEntities(injectorContract.getPayload().getId());
-      return threatArsenalMapper.toThreatArsenalActionFullOutput(
-          payloadWithRelatedEntities.payload(),
-          injectorContract.getId(),
-          injectorContract.getLabels(),
-          payloadWithRelatedEntities.attackPatternIds(),
-          payloadWithRelatedEntities.domainIds(),
-          payloadWithRelatedEntities.tagIds());
-    }
-
-    return threatArsenalMapper.toThreatArsenalActionFullOutput(injectorContract);
+    return threatArsenalMapper.toThreatArsenalActionFullOutput(
+        injectorContract,
+        payloadService.findPayloadWithRelatedEntities(injectorContract).orElse(null));
   }
 
   /**

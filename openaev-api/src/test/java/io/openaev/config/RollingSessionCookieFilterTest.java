@@ -3,6 +3,7 @@ package io.openaev.config;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import jakarta.servlet.ServletException;
 import java.io.IOException;
@@ -30,7 +31,7 @@ class RollingSessionCookieFilterTest {
     serializer.setCookieName(SpringSessionConfig.SESSION_COOKIE_NAME);
     serializer.setCookiePath("/");
     serializer.setCookieMaxAge(86400);
-    return new RollingSessionCookieFilter(serializer, rollingEnabled);
+    return new RollingSessionCookieFilter(serializer, rollingEnabled, mock(SessionManager.class));
   }
 
   private MockHttpServletResponse run(

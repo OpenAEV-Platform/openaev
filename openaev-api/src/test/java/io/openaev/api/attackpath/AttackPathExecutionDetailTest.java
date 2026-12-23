@@ -377,10 +377,8 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
   @Test
   @DisplayName("findCommandTraceMessage skips the 'published' boilerplate trace")
   void findCommandTraceMessageSkipsPublishedBoilerplate() {
-    ExecutionTrace published = new ExecutionTrace();
-    published.setMessage("The inject has been published, waiting to be consumed");
-    ExecutionTrace command = new ExecutionTrace();
-    command.setMessage("netexec smb 10.0.0.1 -u admin -p ***");
+    String published = "The inject has been published, waiting to be consumed";
+    String command = "netexec smb 10.0.0.1 -u admin -p ***";
 
     String result =
         ReflectionTestUtils.invokeMethod(
@@ -392,8 +390,7 @@ class AttackPathExecutionDetailTest extends IntegrationTest {
   @Test
   @DisplayName("findCommandTraceMessage returns the first trace when it is not the boilerplate")
   void findCommandTraceMessageReturnsFirstWhenNotBoilerplate() {
-    ExecutionTrace command = new ExecutionTrace();
-    command.setMessage("nmap -p 22,80,443 10.0.0.1");
+    String command = "nmap -p 22,80,443 10.0.0.1";
 
     String result =
         ReflectionTestUtils.invokeMethod(graphService, "findCommandTraceMessage", List.of(command));

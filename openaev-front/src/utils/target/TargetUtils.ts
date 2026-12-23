@@ -41,7 +41,7 @@ export const getTargetOverviewLabel = (target: InjectTarget): string => {
   }
 };
 
-export const isAssets = (target: InjectTarget) => {
+export const isAssets = (target: InjectTarget): target is Extract<InjectTarget, { target_type: 'ASSETS' }> => {
   return target.target_type === 'ASSETS';
 };
 

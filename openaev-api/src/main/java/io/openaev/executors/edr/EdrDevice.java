@@ -4,14 +4,12 @@ import io.openaev.database.model.Agent;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Executor;
 import io.openaev.executors.model.AgentRegisterInput;
+import io.openaev.executors.utils.EdrDates;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Set;
-import lombok.extern.slf4j.Slf4j;
 
 /** A device the EDR knows, with its groups. */
-@Slf4j
 public record EdrDevice(AgentRegisterInput agent, Set<EdrGroup> groups) {
 
   public String id() {
@@ -44,14 +42,6 @@ public record EdrDevice(AgentRegisterInput agent, Set<EdrGroup> groups) {
 
   /** A missing or unreadable date means the device was never seen. */
   public static Instant parseLastSeen(String isoDate) {
-    if (isoDate == null || isoDate.isBlank()) {
-      return Instant.EPOCH;
-    }
-    try {
-      return Instant.parse(isoDate);
-    } catch (DateTimeParseException e) {
-      log.warn("Could not parse the device last seen date '{}': {}", isoDate, e.getMessage());
-      return Instant.EPOCH;
-    }
+    return EdrDates.parse(isoDate).orElse(Instant.EPOCH);
   }
 }

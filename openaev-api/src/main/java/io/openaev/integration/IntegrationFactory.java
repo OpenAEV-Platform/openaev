@@ -39,6 +39,19 @@ public abstract class IntegrationFactory {
     // no-op by default
   }
 
+  /**
+   * Uploads the catalog logo, best-effort: an unreachable storage must not abort a tenant's Manager
+   * initialisation. Subclasses that upload a logo call this instead of {@link #ensureCatalogLogo()}
+   * directly, from both {@link #insertCatalogEntry()} and the retry path below.
+   */
+  protected final void ensureCatalogLogoBestEffort() {
+    try {
+      ensureCatalogLogo();
+    } catch (Exception e) {
+      log.warn("Failed to ensure catalog logo for {}: {}", getClassName(), e.getMessage());
+    }
+  }
+
   @Transactional(rollbackFor = Exception.class)
   public void initialise(String tenantId) throws Exception {
     String className = this.getClassName();
@@ -47,11 +60,7 @@ public abstract class IntegrationFactory {
       insertCatalogEntry();
       existing = catalogConnectorService.findByFactoryClassName(className);
     } else {
-      try {
-        ensureCatalogLogo();
-      } catch (Exception e) {
-        log.warn("Failed to ensure catalog logo for {}: {}", className, e.getMessage());
-      }
+      ensureCatalogLogoBestEffort();
     }
 
     // Factory-managed connectors (built-in executors and injectors) are built and

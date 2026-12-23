@@ -42,13 +42,13 @@ interface Props {
 }
 
 const inlineStyles: Record<string, CSSProperties> = ({
-  finding_type: { width: '15%' },
-  finding_value: { width: '27%' },
+  finding_type: { width: '11%' },
+  finding_value: { width: '22%' },
   finding_asset: { width: '15%' },
   finding_markings: { width: '13%' },
-  finding_sources: { width: '10%' },
-  finding_first_seen: { width: '10%' },
-  finding_last_seen: { width: '10%' },
+  finding_sources: { width: '9%' },
+  finding_first_seen: { width: '15%' },
+  finding_last_seen: { width: '15%' },
 });
 
 const FindingListView = ({ loading, findings, queryableHelpers, hiddenFields = [], selection }: Props) => {

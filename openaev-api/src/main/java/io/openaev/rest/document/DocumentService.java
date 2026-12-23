@@ -419,6 +419,12 @@ public class DocumentService {
     return documentRepository.save(document);
   }
 
+  public InputStream openFile(Document document, String owningTenantId) {
+    return fileService
+        .getFile(document, owningTenantId)
+        .orElseThrow(() -> new ElementNotFoundException("File not found"));
+  }
+
   /** The hash of the document's bytes, read once from storage and kept; empty when unreadable. */
   public Optional<String> contentHash(Document document) {
     if (document.getContentHash() == null) {

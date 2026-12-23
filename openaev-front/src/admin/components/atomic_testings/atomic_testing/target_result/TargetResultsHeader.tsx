@@ -7,8 +7,9 @@ import { Link } from 'react-router';
 
 import { useFormatter } from '../../../../../components/i18n';
 import ItemMarkings from '../../../../../components/ItemMarkings';
+import AssetRowMarks from '../../../../../components/xtm/AssetRowMarks';
 import { type InjectTarget } from '../../../../../utils/api-types';
-import { getTargetOverviewLabel, getTargetOverviewUrl } from '../../../../../utils/target/TargetUtils';
+import { getTargetOverviewLabel, getTargetOverviewUrl, isAssets } from '../../../../../utils/target/TargetUtils';
 import { useIsFeatureEnabled } from '../../../../../utils/utils';
 import NewAtomicTestingResult from '../NewAtomicTestingResult';
 import TargetIcon from '../TargetIcon';
@@ -156,6 +157,7 @@ const TargetResultsHeader: FunctionComponent<Props> = ({ target, position, total
             </Tooltip>
           </Box>
         )}
+        {isAssets(target) && <AssetRowMarks hostname={target.target_hostname} sourceUrl={target.target_external_reference} />}
         {overviewUrl && (
           <Button asChild priority="secondary">
             <Link to={overviewUrl}>

@@ -28,3 +28,4 @@ durable content promoted to `docs/`.
 | --- | --- | --- |
 | [`marking/`](./marking/) | Marking-based access control (STIX TLP/PAP) for assets | [ADR-009](../adr/ADR-009-marking-based-access-control.md) — Proposed |
 | [`payload-approval/`](./payload-approval/) | Approval of payload versions before they run | [ADR-027](../adr/ADR-027-payload-drafts-are-payload-rows-with-an-approval-status.md) — Proposed (builds on ADR-019, ADR-020, ADR-021) |
+| [`issue-8470-soc-approval/`](./issue-8470-soc-approval/) | SOC approval for scenarios from OpenCTI Security Coverages | None yet, no ADR |

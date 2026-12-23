@@ -29,7 +29,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
@@ -45,7 +44,6 @@ import org.springframework.transaction.annotation.Transactional;
  * statement inspector does not rewrite.
  */
 @Transactional
-@TestPropertySource(properties = "openaev.enabled-dev-features=CREDENTIAL_ASSET")
 @WithMockUser(isAdmin = true)
 @DisplayName("Credential create and update link only the tags of the credential tenant")
 class CredentialTagLinkTenantTest extends IntegrationTest {

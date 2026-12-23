@@ -40,6 +40,13 @@ public abstract class TechnicalInjectExpectation extends BaseInjectExpectation {
   @Schema(implementation = String.class)
   private AssetGroup assetGroup;
 
+  /** Asset group row: rolled up from the visible assets. Not sent to the front. */
+  @Override
+  public Double getVisibleScore() {
+    boolean assetGroupRow = assetGroup != null && asset == null && agent == null;
+    return assetGroupRow ? rolledUpScore() : getScore();
+  }
+
   @Column(name = "inject_expectation_signatures_initialized")
   @JsonIgnore
   private boolean signaturesInitialized = false;

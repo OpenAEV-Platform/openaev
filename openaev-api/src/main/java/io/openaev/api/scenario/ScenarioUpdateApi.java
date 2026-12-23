@@ -4,7 +4,6 @@ import static io.openaev.rest.scenario.ScenarioApi.TENANT_SCENARIO_URI;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.LogExecutionTime;
-import io.openaev.aop.RequirePreviewFeature;
 import io.openaev.api.scenario.dto.ScenarioCatalogStateOutput;
 import io.openaev.api.scenario.dto.ScenarioRevisionOutput;
 import io.openaev.api.scenario.dto.ScenarioUpdateInput;
@@ -15,7 +14,6 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.rest.scenario.form.GetScenariosInput;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.catalog.scenario.update.CatalogScenarioUpdater;
 import io.openaev.service.catalog.scenario.update.InstalledScenarioService;
 import io.openaev.service.catalog.scenario.update.ScenarioRevisionService;
@@ -38,7 +36,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** Updates a catalogue scenario to another version, or rolls it back to a revision. */
 @RestController
-@RequirePreviewFeature(PreviewFeature.CATALOG)
 @RequiredArgsConstructor
 public class ScenarioUpdateApi {
 

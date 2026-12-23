@@ -37,6 +37,10 @@ public class InjectExpectationResultsByAttackPattern {
     @JsonProperty("inject_title")
     private String injectTitle;
 
+    @JsonProperty("inject_status_name")
+    @Schema(description = "The status the reader sees: NOT_VISIBLE when it comes with no result")
+    private String statusName;
+
     @JsonProperty("results")
     private List<ExpectationResultsByType> results;
   }

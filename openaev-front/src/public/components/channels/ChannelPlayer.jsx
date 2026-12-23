@@ -1,5 +1,5 @@
 import { Button } from '@filigran/design-system';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { Link, useParams } from 'react-router';
 import { makeStyles } from 'tss-react/mui';
@@ -9,6 +9,7 @@ import { fetchPlayerChannel } from '../../../actions/channels/channel-action';
 import { fetchSimulationPlayerDocuments } from '../../../actions/Document';
 import { useFormatter } from '../../../components/i18n';
 import Loader from '../../../components/Loader';
+import SimpleError from '../../../components/SimpleError';
 import { useHelper } from '../../../store';
 import { useQueryParameter } from '../../../utils/Environment';
 import useSimulationPermissions from '../../../utils/permissions/useSimulationPermissions';
@@ -24,22 +25,40 @@ const useStyles = makeStyles()(() => ({
   },
 }));
 
-const ChannelPlayer = () => {
+const ChannelPlayerContent = ({ exerciseId, channelId, userId }) => {
   const { classes } = useStyles();
   const dispatch = useDispatch();
   const { t } = useFormatter();
-  const [userId, articleId] = useQueryParameter(['user', 'article']);
-  const { channelId, exerciseId } = useParams();
+  const [articleId] = useQueryParameter(['article']);
   const { channelReader } = useHelper(helper => ({ channelReader: helper.getChannelReader(channelId) }));
   const { channel_information: channel, channel_exercise: exercise } = channelReader ?? {};
   // Pass the full exercise because the exercise is never loaded in the store at this point
   const permissions = useSimulationPermissions(exerciseId, exercise);
+  const [loadStatus, setLoadStatus] = useState('loading');
   useEffect(() => {
+    let active = true;
     dispatch(fetchMe());
-    dispatch(fetchPlayerChannel(exerciseId, channelId, userId));
+    dispatch(fetchPlayerChannel(exerciseId, channelId, userId)).then(
+      () => {
+        if (active) setLoadStatus('loaded');
+      },
+      () => {
+        if (active) setLoadStatus('failed');
+      },
+    );
     dispatch(fetchSimulationPlayerDocuments(exerciseId, userId));
-  }, []);
-  if (channel) {
+    return () => {
+      active = false;
+    };
+  }, [dispatch, exerciseId, channelId, userId]);
+  if (loadStatus === 'failed') {
+    return (
+      <div className={classes.root}>
+        <SimpleError />
+      </div>
+    );
+  }
+  if (loadStatus === 'loaded' && channel) {
     return (
       <div className={classes.root}>
         {permissions.isLoggedIn && permissions.canAccess && (
@@ -85,6 +104,12 @@ const ChannelPlayer = () => {
     );
   }
   return <Loader />;
+};
+
+const ChannelPlayer = () => {
+  const [userId] = useQueryParameter(['user']);
+  const { channelId, exerciseId } = useParams();
+  return <ChannelPlayerContent key={`${exerciseId}:${channelId}:${userId}`} exerciseId={exerciseId} channelId={channelId} userId={userId} />;
 };
 
 export default ChannelPlayer;

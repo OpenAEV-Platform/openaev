@@ -1,5 +1,6 @@
 package io.openaev.service.chaining;
 
+import io.openaev.database.model.MarkingPaths;
 import io.openaev.database.model.Step;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowStateEntries;
@@ -101,13 +102,13 @@ public class WorkflowStateStore {
   }
 
   /**
-   * Same as {@link #append(String, WorkflowStateEntries)}, stamping {@code markingIds} (empty =
-   * unmarked) on every entry of {@code delta}. An entry already stored takes this marking only when
-   * it is less restrictive than the stored one: a value found again by an unmarked or less
-   * restricted producer becomes visible to the readers of that producer.
+   * Same as {@link #append(String, WorkflowStateEntries)}, stamping {@code marking} on every entry
+   * of {@code delta}. An entry already stored merges it into its own (ADR-027): a value found again
+   * by an unmarked, less restricted or differently restricted producer becomes visible to the
+   * readers of that producer.
    */
-  public void append(String stateId, WorkflowStateEntries delta, Collection<String> markingIds) {
-    String[] markings = markings(markingIds);
+  public void append(String stateId, WorkflowStateEntries delta, MarkingPaths marking) {
+    String markings = ChainingMarkings.toJsonArray(marking);
     InputRows inputs = inputRows(delta);
     if (!inputs.isEmpty()) {
       workflowStateEntryRepository.insertMarkedInputs(
@@ -123,33 +124,28 @@ public class WorkflowStateStore {
           correlated.types(),
           markings);
     }
-    lowerMarking(stateId, inputs, correlated, markings);
+    mergeMarking(stateId, inputs, correlated, markings);
   }
 
   /**
-   * Gives the entries of {@code delta} already stored in a state the marking {@code markingIds}
-   * (empty = unmarked) when it is less restrictive than theirs. Nothing is inserted: an entry the
-   * state does not hold stays out of it.
+   * Merges {@code marking} into the marking of the entries of {@code delta} already stored in a
+   * state (ADR-027). Nothing is inserted: an entry the state does not hold stays out of it.
    */
-  public void lowerMarking(
-      String stateId, WorkflowStateEntries delta, Collection<String> markingIds) {
-    lowerMarking(stateId, inputRows(delta), correlatedRows(delta), markings(markingIds));
+  public void mergeMarking(String stateId, WorkflowStateEntries delta, MarkingPaths marking) {
+    mergeMarking(
+        stateId, inputRows(delta), correlatedRows(delta), ChainingMarkings.toJsonArray(marking));
   }
 
-  private void lowerMarking(
-      String stateId, InputRows inputs, CorrelatedRows correlated, String[] markings) {
+  private void mergeMarking(
+      String stateId, InputRows inputs, CorrelatedRows correlated, String markings) {
     if (!inputs.isEmpty()) {
-      workflowStateEntryRepository.lowerMarkingOfInputs(
+      workflowStateEntryRepository.mergeMarkingOfInputs(
           stateId, inputs.keys(), inputs.values(), markings);
     }
     if (!correlated.isEmpty()) {
-      workflowStateEntryRepository.lowerMarkingOfCorrelated(
+      workflowStateEntryRepository.mergeMarkingOfCorrelated(
           stateId, correlated.keys(), correlated.values(), correlated.hashes(), markings);
     }
-  }
-
-  private static String[] markings(Collection<String> markingIds) {
-    return ChainingMarkings.union(Collections.singletonList(markingIds)).toArray(String[]::new);
   }
 
   /** The INPUT rows of a delta, as parallel arrays: {@code keys[i]} = {@code values[i]}. */
@@ -263,7 +259,7 @@ public class WorkflowStateStore {
         view.putMarking(
             row.getEntryKey(),
             row.getEntryValue(),
-            row.getMarkingIds() == null ? null : Arrays.asList(row.getMarkingIds()));
+            ChainingMarkings.fromStoredPaths(row.getMarkingPaths()));
       }
       if (withCorrelated) {
         List<String> candidateHashes =
@@ -311,8 +307,13 @@ public class WorkflowStateStore {
               hash ->
                   new WorkflowStateEntries.Correlated(new HashSet<>(), row.getCorrelationType()));
       tuple.getValues().add(new WorkflowStateEntries.Pair(row.getEntryKey(), row.getEntryValue()));
-      if (row.getMarkingIds() != null && !row.getMarkingIds().isBlank()) {
-        tuple.getMarkingIds().addAll(Arrays.asList(row.getMarkingIds().split(",")));
+      // Every field of a tuple holds the tuple's marking; should two ever differ, all of them are
+      // required rather than the lowest.
+      MarkingPaths marking = ChainingMarkings.fromJsonArray(row.getMarkingPaths());
+      if (tuple.getValues().size() == 1) {
+        tuple.setMarking(marking);
+      } else if (!marking.equals(tuple.getMarking())) {
+        tuple.setMarking(tuple.getMarking().and(marking));
       }
     }
     return new ArrayList<>(byHash.values());

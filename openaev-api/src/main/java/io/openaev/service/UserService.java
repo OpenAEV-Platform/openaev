@@ -25,10 +25,12 @@ import io.openaev.database.repository.*;
 import io.openaev.database.specification.GroupSpecification;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.InputValidationException;
 import io.openaev.rest.user.form.user.ChangePasswordInput;
 import io.openaev.service.account.PrivilegeEscalationValidator;
 import io.openaev.service.account.ReservedKeyValidator;
+import io.openaev.service.platform.groups.PlatformGroupService;
 import io.openaev.service.user_events.UserPasswordSetupRequestedEvent;
 import io.openaev.utils.RandomUtils;
 import io.openaev.utils.ReferenceResolver;
@@ -125,6 +127,10 @@ public class UserService {
   private final TenantScopeResolver tenantScopeResolver;
   private final ApplicationEventPublisher eventPublisher;
   private final ObjectProvider<AuditLogger> auditLoggerProvider;
+  // Resolved on use, to break the cycle PermissionService -> InjectService -> UserService.
+  private final ObjectProvider<PermissionService> permissionServiceProvider;
+  // Resolved on use: PlatformGroupService depends on this service.
+  private final ObjectProvider<PlatformGroupService> platformGroupServiceProvider;
   private final OpenAEVConfig openAEVConfig;
 
   /** Cache for admin users to improve lookup performance. */
@@ -334,9 +340,16 @@ public class UserService {
 
   // -- UPDATE --
 
+  /**
+   * Updates a user without declaring the tenants of its event: the event takes the tenant the
+   * transaction pins, if any.
+   *
+   * @param caller the user who asks for the update
+   * @throws ForbiddenException when the user is a platform administrator and the caller is not
+   */
   @Transactional(rollbackFor = Exception.class)
-  public User updateUser(String userId, UserInput input) {
-    return applyUpdate(userId, input);
+  public User updateUser(User caller, String userId, UserInput input) {
+    return applyUpdate(caller, userId, input);
   }
 
   /**
@@ -344,14 +357,17 @@ public class UserService {
    * read in that scope, so the event of the update is attributed to a tenant of it, the default one
    * when it is of the scope: a consumer of a tenant outside the scope is not sent fields derived
    * from roles that were not read for it.
+   *
+   * @param caller the user who asks for the update
+   * @throws ForbiddenException when the user is a platform administrator and the caller is not
    */
   @Transactional(rollbackFor = Exception.class)
-  public User updateUser(TxCtx ctx, String userId, UserInput input) {
+  public User updateUser(TxCtx ctx, User caller, String userId, UserInput input) {
     BaseEvent.attributeRequestEventsToOneOf(TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx), User.class);
-    return applyUpdate(userId, input);
+    return applyUpdate(caller, userId, input);
   }
 
-  private User applyUpdate(String userId, UserInput input) {
+  private User applyUpdate(User caller, String userId, UserInput input) {
     // Check if new email is reserved
     ReservedKeyValidator.validateUserEmailPattern(input.email());
     // Group reads and writes cover the user's current and attached tenants, whatever the
@@ -371,6 +387,7 @@ public class UserService {
     }
     // Check if previous email is reserved
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
+    assertMayWrite(caller, userId);
     // Capture old tenant IDs before update for cache eviction
     List<String> oldTenantIds =
         existing.getTenants() != null
@@ -423,6 +440,53 @@ public class UserService {
     }
     sessionManager.refreshUserSessions(savedUser);
     return savedUser;
+  }
+
+  /**
+   * Checks, in the transaction of a write of the user and before it, that the caller may write it:
+   * writing a platform administrator takes a platform administrator, as {@link
+   * #isPlatformAdministratorForWrite} decides it.
+   *
+   * @param caller the user who asks for the write
+   * @param userId the user the write changes
+   * @throws ForbiddenException when the user is a platform administrator and the caller is not
+   */
+  public void assertMayWrite(@NotNull final User caller, @NotBlank final String userId) {
+    permissionServiceProvider
+        .getObject()
+        .assertMayWriteUser(caller, isPlatformAdministratorForWrite(userId));
+  }
+
+  /**
+   * Whether the user is a platform administrator, decided in the transaction of a write that
+   * depends on it, on the state the database holds once the locks of {@link #lockForWrite} are
+   * taken. They hold until the transaction ends, so a membership, a link or a capability that makes
+   * the user a platform administrator is written either before the decision, which reads it, or
+   * after the write.
+   *
+   * @param userId the user the write changes
+   */
+  public boolean isPlatformAdministratorForWrite(@NotBlank final String userId) {
+    Set<Capability> platformCapabilities = lockForWrite(List.of(userId));
+    return permissionServiceProvider
+        .getObject()
+        .isPlatformAdministratorOnState(
+            userRepository.existsByIdAndAdminTrue(userId), platformCapabilities);
+  }
+
+  /**
+   * Locks, until the transaction ends, the rows of the users, then of the platform groups they are
+   * members of, then of the platform roles those groups link, each set in ascending id order, as
+   * the writers of those groups and roles lock them. A transaction that writes several users takes
+   * them all here before its first check, so it never waits for the row of a user while it holds a
+   * group or a role.
+   *
+   * @return the capabilities those roles hold in the database
+   */
+  public Set<Capability> lockForWrite(@NotNull final Collection<String> userIds) {
+    // Against new links: the insert of a membership row waits for this lock, not for lockRow.
+    userRepository.lockRowsAgainstNewLinks(userIds);
+    return platformGroupServiceProvider.getObject().lockPlatformGroupsOfMembers(userIds);
   }
 
   public void applyProfile(User user, UserInput input) {
@@ -549,9 +613,31 @@ public class UserService {
 
   // -- DELETE --
 
+  /**
+   * Deletes the account of a user on a request.
+   *
+   * @param caller the user who asks for the deletion
+   * @throws ForbiddenException when the user is a platform administrator and the caller is not
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void delete(User caller, String userId) {
+    User existing = user(userId);
+    assertMayWrite(caller, userId);
+    deleteAccount(existing);
+  }
+
+  /**
+   * Deletes the account of a user with no check of a caller: for a system job that acts for no
+   * user, and for the players deletion, which refuses every platform administrator before it gets
+   * here. Any other request deletes through {@link #delete(User, String)}.
+   */
   @Transactional(rollbackFor = Exception.class)
   public void delete(String userId) {
-    User existing = user(userId);
+    deleteAccount(user(userId));
+  }
+
+  private void deleteAccount(User existing) {
+    String userId = existing.getId();
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
     List<String> tenantIds = userRepository.findTenantIdsByUserId(userId);
     sessionManager.invalidateUserSession(userId);

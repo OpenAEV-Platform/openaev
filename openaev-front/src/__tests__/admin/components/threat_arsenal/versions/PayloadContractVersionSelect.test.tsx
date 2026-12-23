@@ -4,20 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import PayloadContractVersionSelect from '../../../../../admin/components/threat_arsenal/versions/PayloadContractVersionSelect';
 import { type InjectorContract, type PayloadVersionOutput } from '../../../../../utils/api-types';
 
-const { mockFetchVersions, mockFetchContract, mockFeatureEnabled } = vi.hoisted(() => ({
+const { mockFetchVersions, mockFetchContract } = vi.hoisted(() => ({
   mockFetchVersions: vi.fn(),
   mockFetchContract: vi.fn(),
-  mockFeatureEnabled: vi.fn(() => true),
 }));
 
 vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({ fetchThreatArsenalVersions: mockFetchVersions }));
 
 vi.mock('../../../../../actions/InjectorContracts', () => ({ directFetchInjectorContract: mockFetchContract }));
-
-vi.mock('../../../../../utils/utils', async importOriginal => ({
-  ...(await importOriginal() as Record<string, unknown>),
-  useIsFeatureEnabled: mockFeatureEnabled,
-}));
 
 vi.mock('../../../../../admin/components/threat_arsenal/versions/PayloadVersionSelect', () => ({
   default: ({ value, versions, onChange }: {
@@ -53,18 +47,6 @@ describe('PayloadContractVersionSelect', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
-  });
-
-  it('given the catalogue preview is off, should render nothing and fetch nothing', () => {
-    // Arrange
-    mockFeatureEnabled.mockReturnValueOnce(false);
-
-    // Act
-    renderSelect();
-
-    // Assert
-    expect(screen.queryByLabelText('Version')).toBeNull();
-    expect(mockFetchVersions).not.toHaveBeenCalled();
   });
 
   it('given an action without payload, should render nothing and fetch nothing', () => {

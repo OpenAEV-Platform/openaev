@@ -11,8 +11,6 @@ import io.openaev.rest.payload.DetectionRemediationUtils;
 import io.openaev.rest.payload.PayloadUtils;
 import io.openaev.rest.payload.form.PayloadUpdateInput;
 import io.openaev.rest.payload.service.PayloadService;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.catalog.event.ContentChangePublisher;
 import io.openaev.utils.catalog.SemanticVersion;
 import java.time.Instant;
@@ -33,16 +31,13 @@ public class PayloadLocalVersioning {
   private final DetectionRemediationUtils detectionRemediationUtils;
   private final PayloadChangeKind payloadChangeKind;
   private final PayloadIdentityRepository payloadIdentityRepository;
-  private final PreviewFeatureService previewFeatureService;
   private final ContentChangePublisher changePublisher;
 
   /** The new version this input makes; empty when the payload is to be updated in place. */
   public Optional<Payload> newVersion(
       Payload current, PayloadUpdateInput input, List<AttackPattern> attackPatterns) {
     // A collector finds its payload by external id: it must stay one version.
-    if (current.isManaged()
-        || current.isFromCollector()
-        || !previewFeatureService.isFeatureEnabled(PreviewFeature.CATALOG)) {
+    if (current.isManaged() || current.isFromCollector()) {
       return Optional.empty();
     }
     Payload candidate = candidate(current, input);

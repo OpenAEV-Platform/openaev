@@ -69,7 +69,6 @@ import { type Cron } from '../../../../utils/period/Cron';
 import handle from '../../../../utils/period/Period';
 import useScenarioPermissions from '../../../../utils/permissions/useScenarioPermissions';
 import { truncate } from '../../../../utils/String';
-import { useIsFeatureEnabled } from '../../../../utils/utils';
 import isXtmOneAvailable from '../../ariane/xtmOneAvailability';
 import AutonomousRunConfigDrawer from '../../autonomous/AutonomousRunConfigDrawer';
 import { type RebuildMode } from '../../autonomous/AutonomousRunConfigFields';
@@ -78,7 +77,6 @@ import AutonomousRunStatusChip from '../../autonomous/AutonomousRunStatusChip';
 import { isAutonomousRunActive, isAutonomousRunSettled } from '../../autonomous/autonomousStatus';
 import { DEFAULT_TIMEOUT_HOURS } from '../../autonomous/useAutonomousRunConfig';
 import EEChip from '../../common/entreprise_edition/EEChip';
-import HealthcheckIndicator from '../../common/healthchecks/HealthcheckIndicator';
 import isScopeLaunchBlocked from '../../common/healthchecks/scopeHealthcheck';
 import { latestInjectUpdate } from '../../common/healthchecks/useHealthchecks';
 import ExpectationsDriftIndicator from '../../common/injects/expectations/ExpectationsDriftIndicator';
@@ -100,6 +98,7 @@ import {
 import ScenarioConfiguration from './ScenarioConfiguration';
 import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 import ScenarioPopover from './ScenarioPopover';
+import ScenarioStatus, { SCENARIO_NOT_SCHEDULED_STATUS } from './ScenarioStatus';
 import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
 
 interface ScenarioHeaderProps {
@@ -470,19 +469,16 @@ const ScenarioHeader = ({
     }));
   };
 
-  // Normal launch: through the launch check with the catalogue preview, else after a confirm dialog.
+  // Normal launch: through the launch check.
   const scenarioType = isScenarioChaining ? SCENARIO_TYPE_CHAINED : SCENARIO_TYPE_TIME_BASED;
-  const isCatalogEnabled = useIsFeatureEnabled('CATALOG');
   // One launch check for the header's button and the drawer it opens.
-  const launchCheck = useLaunchCheck(isCatalogEnabled ? scenarioId : null);
+  const launchCheck = useLaunchCheck(scenarioId);
   const { launch, launchDrawer } = useScenarioLaunch(onAutonomousRunCleared, launchCheck);
-  const handleLaunchNormal = () => (isCatalogEnabled
-    ? launch({
-        scenarioId,
-        name: scenario.scenario_name,
-        type: scenarioType,
-      })
-    : setOpenInstantiateSimulationAndStart(true));
+  const handleLaunchNormal = () => launch({
+    scenarioId,
+    name: scenario.scenario_name,
+    type: scenarioType,
+  });
 
   // AI builder - Save: persist the configuration on the scenario WITHOUT starting anything. The
   // scenario stays a normal, editable chained scenario; the operator can build or launch it later
@@ -736,7 +732,7 @@ const ScenarioHeader = ({
     return sentence;
   };
 
-  const scheduleLabel = cronObject?.isValid() ? humanReadableScheduling() : t('Not scheduled');
+  const scheduleLabel = cronObject?.isValid() ? humanReadableScheduling() : t(SCENARIO_NOT_SCHEDULED_STATUS);
 
   return (
     <>
@@ -748,7 +744,7 @@ const ScenarioHeader = ({
             <>
               <ItemCategory category={scenario.scenario_category ?? 'Unknown'} label={t(scenario.scenario_category ?? 'Unknown')} />
               <ItemSeverity severity={scenario.scenario_severity} label={t(scenario.scenario_severity ?? 'Unknown')} />
-              {isCatalogEnabled && scenario.scenario_version && <Chip label={`v${scenario.scenario_version}`} />}
+              {scenario.scenario_version && <Chip label={`v${scenario.scenario_version}`} />}
               {/* While a run owns the scenario, surface its status right next to severity/category -
                   the same chip a simulation shows - so the AI lifecycle reads at a glance. */}
               {autonomousRun && (
@@ -756,11 +752,14 @@ const ScenarioHeader = ({
               )}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Chip label={isScheduled ? t('Scheduled') : t('Not scheduled')} severity="low" />
+                  {/* ScenarioStatus forwards no ref, which the trigger needs. */}
+                  <span>
+                    <ScenarioStatus scenario={scenario} />
+                  </span>
                 </TooltipTrigger>
                 {(scheduleLabel ?? '') && <TooltipContent>{scheduleLabel ?? ''}</TooltipContent>}
               </Tooltip>
-              {scheduledByName && (
+              {isScheduled && scheduledByName && !scenario.scenario_awaiting_approval && (
                 <Chip
                   startIcon={<PersonOutlined sx={{ fontSize: 14 }} />}
                   label={`${t('Scheduled by')} ${scheduledByName}`}
@@ -773,11 +772,9 @@ const ScenarioHeader = ({
           // design file draws them (Figma 7929:13294). Each self-hides when healthy.
           bodyAction={(canManage || canLaunch) && (
             <>
-              {/* With the launch check, one control says what it finds (targets, integrations, revoked
-                  versions and the healthchecks) and opens it; without it, the healthchecks as before. */}
-              {isCatalogEnabled
-                ? <ScenarioLaunchReadiness launchCheck={launchCheck.launchCheck} onOpen={handleLaunchNormal} />
-                : canManage && <HealthcheckIndicator healthchecks={healthchecks} scenarioId={scenarioId} />}
+              {/* One control says what the launch check finds (targets, integrations, revoked versions
+                  and the healthchecks) and opens it. */}
+              <ScenarioLaunchReadiness launchCheck={launchCheck.launchCheck} onOpen={handleLaunchNormal} />
               {canManage && (
                 <ExpectationsDriftIndicator
                   drift={expectationsDrift}

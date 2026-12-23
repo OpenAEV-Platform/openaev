@@ -32,16 +32,18 @@ public class CrowdStrikeExecutorContextService
 
   @Override
   protected CrowdStrikeAction newAction(
-      Injector injector, Inject inject, Agent agent, String token) {
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
     Endpoint.PLATFORM_TYPE platform = ((Endpoint) agent.getAsset()).getPlatform();
     CrowdStrikeAction action = new CrowdStrikeAction();
     action.setAgentExternalReference(agent.getExternalReference());
     if (platform == Endpoint.PLATFORM_TYPE.Windows) {
       action.setScriptName(this.config.getWindowsScriptName());
-      action.setCommandEncoded(getWindowsCommand(injector, inject, agent, token));
+      action.setCommandEncoded(
+          getWindowsCommand(injector, inject, agent, token, injectAuthorisation));
     } else {
       action.setScriptName(this.config.getUnixScriptName());
-      action.setCommandEncoded(getUnixCommand(platform, injector, inject, agent, token));
+      action.setCommandEncoded(
+          getUnixCommand(platform, injector, inject, agent, token, injectAuthorisation));
     }
     return action;
   }
@@ -77,7 +79,8 @@ public class CrowdStrikeExecutorContextService
 
   // -- COMMAND --
 
-  private String getWindowsCommand(Injector injector, Inject inject, Agent agent, String token) {
+  private String getWindowsCommand(
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
     String implantLocation =
         "$location="
             + ExecutorHelper.IMPLANT_LOCATION_WINDOWS
@@ -102,6 +105,7 @@ public class CrowdStrikeExecutorContextService
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
@@ -118,7 +122,8 @@ public class CrowdStrikeExecutorContextService
       Injector injector,
       Inject inject,
       Agent agent,
-      String token) {
+      String token,
+      String injectAuthorisation) {
     String implantLocation =
         "location="
             + ExecutorHelper.IMPLANT_LOCATION_UNIX
@@ -137,6 +142,7 @@ public class CrowdStrikeExecutorContextService
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),

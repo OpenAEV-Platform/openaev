@@ -97,6 +97,9 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.notification_trigger.NotificationTriggerApi#createNotificationTrigger",
           "io.openaev.api.notification_trigger.NotificationTriggerApi#updateNotificationTrigger",
           "io.openaev.api.notification_trigger.NotificationTriggerApi#deleteNotificationTrigger",
+          // parameters: the Security Coverage settings of a tenant
+          "io.openaev.api.tenant_settings.SecurityCoverageSettingsApi#securityCoverageSettings",
+          "io.openaev.api.tenant_settings.SecurityCoverageSettingsApi#updateSecurityCoverageSettings",
           // notifications (v2)
           "io.openaev.api.notification.NotificationApi#searchMyNotifications",
           "io.openaev.api.notification.NotificationApi#unreadNotificationsCount",
@@ -139,7 +142,6 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.document.DocumentApi#documentTags",
           "io.openaev.rest.document.DocumentApi#updateDocumentInformation",
           "io.openaev.rest.document.DocumentApi#downloadDocument",
-          "io.openaev.rest.document.DocumentApi#downloadDocumentForAgent",
           "io.openaev.rest.document.DocumentApi#deleteDocument",
           // documents (v2): the player lists walk the article and challenge documents through
           // DocumentService#getPlayerDocuments and the player download serves one of them; a lost
@@ -169,6 +171,8 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#documentsFromSecurityPlatform",
           "io.openaev.rest.payload.PayloadApi#documentsFromPayload",
           "io.openaev.rest.inject.InjectApi#getPayloadDocumentsByInjectIdAndPayloadId",
+          "io.openaev.api.chaining.WorkflowApi#getWorkflowActionPayloadDocuments",
+          "io.openaev.rest.inject.InjectApi#resolveInjectAttachmentDocument",
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#createSecurityPlatform",
           "io.openaev.rest.asset.security_platforms.SecurityPlatformApi#upsertSecurityPlatform",
           "io.openaev.injectors.phishing.api.PhishingLandingPageApi#updateLandingPageLogos",
@@ -205,6 +209,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.attackpath.AttackPathApi#relations",
           "io.openaev.api.attackpath.AttackPathApi#findings",
           "io.openaev.api.attackpath.AttackPathApi#executionDetail",
+          "io.openaev.api.attackpath.AttackPathApi#exportResults",
           // collectors: all read/write endpoints wired with TxCtx
           "io.openaev.rest.collector.CollectorApi#collectors",
           "io.openaev.rest.collector.CollectorApi#getCollector",
@@ -360,6 +365,8 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // re-ran the caller-search on the shared InjectorContractService search/association
           // methods themselves (regression fixed here).
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#threatArsenal",
+          // same threat arsenal detail read, reached through the workflow of a chaining step
+          "io.openaev.api.chaining.WorkflowApi#getWorkflowActionDetails",
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#threatArsenals",
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#threatArsenalsNonTabletop",
           // threat arsenal delete/bulk-delete: isEligibleForDeletion resolves
@@ -398,9 +405,9 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // AutonomousRunApi endpoint already carries TxCtx; this one was the odd one out (#6410
           // re-inventory gap).
           "io.openaev.api.autonomous.AutonomousRunApi#resolveCapabilities",
-          // exercise lessons-learned "send" action: MailingService#sendEmail resolves the email
-          // injector contract's linked injector, v2 tenant-scoped through injectors (#6410
-          // re-inventory gap).
+          // exercise lessons-learned "send" action: MailingService#sendTemplatedEmail resolves
+          // the email injector contract's linked injector, v2 tenant-scoped through injectors
+          // (#6410 re-inventory gap).
           "io.openaev.rest.lessons.ExerciseLessonsApi#sendExerciseLessons",
           // phishing landing pages: create/update/logos/duplicate all resolve to
           // PhishingLandingPageService#upsert -> synchroniseInjectorContract, which reads the

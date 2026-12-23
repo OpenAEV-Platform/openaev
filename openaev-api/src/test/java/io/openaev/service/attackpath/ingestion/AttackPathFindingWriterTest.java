@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.MarkingPaths;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.service.attackpath.AttackPathIds;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.FindingRow;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingWriter.Link;
+import io.openaev.service.chaining.ChainingMarkings;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
@@ -138,7 +140,7 @@ class AttackPathFindingWriterTest extends IntegrationTest {
     insertCopy(marked, "445", RED);
     insertCopy(unmarked, "80");
 
-    assertThat(markingOf(marked)).isEqualTo(RED);
+    assertThat(markingOf(marked)).isEqualTo(paths(List.of(RED)));
     assertThat(markingOf(unmarked)).isNull();
   }
 
@@ -165,19 +167,21 @@ class AttackPathFindingWriterTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName("a lower level of the stored type replaces it; a wider or incomparable one not")
-  void aSubsetLowersAMarkingAndOthersKeepIt() {
+  @DisplayName(
+      "a level of another type is added as a path, a higher one changes nothing, a lower one"
+          + " replaces the path it is lower than")
+  void aCopyMergesItsMarkingWithTheStoredOne() {
     String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
     insertCopy(id, "445", RED);
 
     insertCopy(id, "445", PAP);
-    assertThat(markingOf(id)).isEqualTo(RED);
+    assertThat(markingOf(id)).isEqualTo(paths(List.of(PAP), List.of(RED)));
 
     insertCopy(id, "445", PAP, RED);
-    assertThat(markingOf(id)).isEqualTo(RED);
+    assertThat(markingOf(id)).isEqualTo(paths(List.of(PAP), List.of(RED)));
 
     insertCopy(id, "445", AMBER);
-    assertThat(markingOf(id)).isEqualTo(AMBER);
+    assertThat(markingOf(id)).isEqualTo(paths(List.of(PAP), List.of(AMBER)));
   }
 
   @Test
@@ -201,7 +205,7 @@ class AttackPathFindingWriterTest extends IntegrationTest {
                 true)),
         1L);
 
-    assertThat(markingOf(id)).isEqualTo(RED);
+    assertThat(markingOf(id)).isEqualTo(paths(List.of(RED)));
   }
 
   @Test
@@ -219,20 +223,20 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         List.of(new Link("exec-lowered", linked), new Link("exec-other", other)));
 
     // Act
-    lower("exec-lowered", tenant.getId(), AMBER, 5L);
+    merge("exec-lowered", tenant.getId(), AMBER, 5L);
 
     // Assert
-    assertThat(markingOf(linked)).isEqualTo(AMBER);
+    assertThat(markingOf(linked)).isEqualTo(paths(List.of(AMBER)));
     assertThat(rowVersion(linked)).isEqualTo(5L);
-    assertThat(markingOf(other)).isEqualTo(RED);
+    assertThat(markingOf(other)).isEqualTo(paths(List.of(RED)));
     assertThat(rowVersion(other)).isEqualTo(1L);
   }
 
   @Test
   @DisplayName(
-      "a wider or incomparable marking never replaces the one of a linked finding, which is still"
-          + " re-stamped")
-  void given_widerMarkingOfAnExecution_should_keepTheMarkingOfItsFindings() {
+      "a wider marking never replaces the one of a linked finding, an incomparable one is added as"
+          + " a path, and the finding is re-stamped")
+  void given_widerOrIncomparableMarkingOfAnExecution_should_mergeItIntoItsFindings() {
     // Arrange
     String id = AttackPathIds.findingRow(SIM, "port", "text_field", "445", "asset-1");
     insertCopy(id, "445", AMBER);
@@ -240,11 +244,11 @@ class AttackPathFindingWriterTest extends IntegrationTest {
     findingWriter.insertLinks(List.of(new Link("exec-wider", id)));
 
     // Act
-    lower("exec-wider", tenant.getId(), RED, 5L);
-    lower("exec-wider", tenant.getId(), PAP, 6L);
+    merge("exec-wider", tenant.getId(), RED, 5L);
+    merge("exec-wider", tenant.getId(), PAP, 6L);
 
     // Assert
-    assertThat(markingOf(id)).isEqualTo(AMBER);
+    assertThat(markingOf(id)).isEqualTo(paths(List.of(PAP), List.of(AMBER)));
     assertThat(rowVersion(id)).isEqualTo(6L);
   }
 
@@ -263,13 +267,13 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         List.of(new Link("exec-kept", unmarked), new Link("exec-kept", marked)));
 
     // Act
-    lower("exec-kept", tenant.getId(), RED, 5L);
-    lower("exec-kept", "another-tenant", AMBER, 6L);
+    merge("exec-kept", tenant.getId(), RED, 5L);
+    merge("exec-kept", "another-tenant", AMBER, 6L);
 
     // Assert
     assertThat(markingOf(unmarked)).isNull();
     assertThat(rowVersion(unmarked)).isEqualTo(5L);
-    assertThat(markingOf(marked)).isEqualTo(RED);
+    assertThat(markingOf(marked)).isEqualTo(paths(List.of(RED)));
     assertThat(rowVersion(marked)).isEqualTo(5L);
   }
 
@@ -289,6 +293,37 @@ class AttackPathFindingWriterTest extends IntegrationTest {
     insertFinding(id, "output", "text_field", longValue, "asset-1");
     assertThat(findingCount()).isEqualTo(1);
     assertThat(theOnlyFindingId()).isEqualTo(id);
+  }
+
+  @Test
+  @DisplayName("the entity reads the level paths the writer stored, one list per path")
+  void given_findingWithTwoPaths_should_loadThemThroughTheEntity() {
+    // Arrange
+    String id = AttackPathIds.findingRow(SIM, "port", "text_field", "443", "asset-1");
+    findingWriter.insertFindings(
+        List.of(
+            new FindingRow(
+                id,
+                tenant.getId(),
+                SIM,
+                "port",
+                "text_field",
+                "443",
+                "asset-1",
+                null,
+                "asset-1",
+                true,
+                paths(List.of(RED), List.of(AMBER, PAP)))),
+        1L);
+
+    // Act
+    List<List<String>> loaded =
+        tenantTx.execute(
+            TxCtx.forTenant(tenant.getId()),
+            () -> findingRepository.findById(id).orElseThrow().getMarkingLevels());
+
+    // Assert
+    assertThat(loaded).isEqualTo(paths(List.of(RED), List.of(AMBER, PAP)));
   }
 
   private void insertFinding(
@@ -339,17 +374,24 @@ class AttackPathFindingWriterTest extends IntegrationTest {
                 null,
                 "asset-1",
                 true,
-                markingLevels)),
+                markingLevels.length == 0 ? List.of() : List.of(List.of(markingLevels)))),
         1L);
   }
 
-  /** The marking levels of a finding row joined by a comma, or null when it is unmarked. */
-  private String markingOf(String findingId) {
-    return jdbc.queryForObject(
-        "SELECT NULLIF(array_to_string(marking_levels, ','), '') FROM attackpath_finding"
-            + " WHERE attackpath_finding_id = ?",
-        String.class,
-        findingId);
+  @SafeVarargs
+  private static List<List<String>> paths(List<String>... paths) {
+    return MarkingPaths.of(List.of(paths)).paths();
+  }
+
+  /** The level paths of a finding row, or null when it is unmarked. */
+  private List<List<String>> markingOf(String findingId) {
+    String json =
+        jdbc.queryForObject(
+            "SELECT CAST(marking_levels AS text) FROM attackpath_finding"
+                + " WHERE attackpath_finding_id = ?",
+            String.class,
+            findingId);
+    return json == null ? null : ChainingMarkings.fromJsonArray(json).paths();
   }
 
   private boolean isFindingOf(String findingId) {
@@ -403,13 +445,16 @@ class AttackPathFindingWriterTest extends IntegrationTest {
         executionId);
   }
 
-  /** Lowers in a transaction scoped to {@code tenantId}, as the chaining caller does. */
-  private void lower(String executionId, String tenantId, String level, long rowVersion) {
+  /** Merges in a transaction scoped to {@code tenantId}, as the chaining caller does. */
+  private void merge(String executionId, String tenantId, String level, long rowVersion) {
     tenantTx.execute(
         TxCtx.forTenant(tenantId),
         () -> {
-          findingRepository.lowerMarkingOfLinkedFindings(
-              tenantId, new String[] {executionId}, new String[] {level}, rowVersion);
+          findingRepository.mergeMarkingOfLinkedFindings(
+              tenantId,
+              new String[] {executionId},
+              ChainingMarkings.levelsToJsonArray(List.of(List.of(level))),
+              rowVersion);
         });
   }
 }

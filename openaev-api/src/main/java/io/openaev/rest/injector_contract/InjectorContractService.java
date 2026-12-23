@@ -59,6 +59,7 @@ import io.openaev.utils.TargetType;
 import io.openaev.utils.TriVoid;
 import io.openaev.utils.TxCtxScopeUtils;
 import io.openaev.utils.author.AuthorJoins;
+import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.Resource;
@@ -765,9 +766,9 @@ public class InjectorContractService implements DependenciesManager {
    * @return true if the contract supports the target type
    */
   public boolean checkTargetSupport(InjectorContract injectorContract, TargetType targetType) {
-    JsonNode fieldsNode = injectorContract.getConvertedContent().get(CONTRACT_CONTENT_FIELDS);
     Set<TargetType> supportedTargetTypes = new HashSet<>();
-    for (JsonNode field : fieldsNode) {
+    for (JsonNode field :
+        InjectorContractContentUtils.fields(injectorContract.getConvertedContent()).values()) {
       String type = field.path(CONTRACT_ELEMENT_CONTENT_TYPE).asText();
       switch (type) {
         case CONTRACT_ELEMENT_CONTENT_TYPE_ASSET_GROUP ->

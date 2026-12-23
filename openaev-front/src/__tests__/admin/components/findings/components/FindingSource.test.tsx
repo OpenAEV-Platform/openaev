@@ -37,22 +37,22 @@ describe('FindingSource', () => {
   });
 
   describe('when there are sources', () => {
-    it('shows one icon per source, without any counter, up to three sources', () => {
+    it('shows the icon of a single source, without any counter', () => {
       // Arrange & Act
-      renderSources(<FindingSource sources={buildSources(3)} />);
+      renderSources(<FindingSource sources={buildSources(1)} />);
 
       // Assert
-      expect(screen.getAllByRole('img').map(icon => icon.getAttribute('alt'))).toEqual(['type_0', 'type_1', 'type_2']);
+      expect(screen.getAllByRole('img').map(icon => icon.getAttribute('alt'))).toEqual(['type_0']);
       expect(screen.queryByText(/^\+/)).toBeNull();
       expect(screen.queryByText('-')).toBeNull();
     });
 
-    it('shows the first three icons and counts the others in a +N chip', () => {
+    it('shows the first icon and counts the others in a +N chip', () => {
       // Arrange & Act
-      renderSources(<FindingSource sources={buildSources(5)} />);
+      renderSources(<FindingSource sources={buildSources(3)} />);
 
       // Assert
-      expect(screen.getAllByRole('img').map(icon => icon.getAttribute('alt'))).toEqual(['type_0', 'type_1', 'type_2']);
+      expect(screen.getAllByRole('img').map(icon => icon.getAttribute('alt'))).toEqual(['type_0']);
       expect(screen.getByText('+2')).toBeTruthy();
     });
   });
