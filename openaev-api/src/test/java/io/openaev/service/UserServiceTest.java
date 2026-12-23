@@ -95,18 +95,11 @@ class UserServiceTest extends IntegrationTest {
   void given_inputWithoutPassword_should_createUserWithBlankPassword() {
     // -- ACT --
     UserInput input =
-        new UserInput(
-            "no-password@test.invalid",
-            "No",
-            "Password",
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            false,
-            null);
+        UserInput.builder()
+            .email("no-password@test.invalid")
+            .firstname("No")
+            .lastname("Password")
+            .build();
     User created = userService.createUser(input, UserCreationScope.PLATFORM);
 
     // -- ASSERT --

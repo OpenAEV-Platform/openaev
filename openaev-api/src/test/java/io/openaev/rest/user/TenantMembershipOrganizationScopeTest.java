@@ -117,18 +117,15 @@ public class TenantMembershipOrganizationScopeTest extends IntegrationTest {
   }
 
   private static UserInput userInput(String email, String organizationId) {
-    return new UserInput(
-        email,
-        "Organization",
-        "Scope",
-        UserFixture.RAW_PASSWORD,
-        null,
-        null,
-        null,
-        organizationId,
-        List.of(),
-        false,
-        List.of());
+    return UserInput.builder()
+        .email(email)
+        .firstname("Organization")
+        .lastname("Scope")
+        .plainPassword(UserFixture.RAW_PASSWORD)
+        .organizationId(organizationId)
+        .tagIds(List.of())
+        .tenantIds(List.of())
+        .build();
   }
 
   private static PlayerInput playerInput(String email, String organizationId) {

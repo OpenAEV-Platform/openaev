@@ -157,7 +157,8 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
   @Test
   @WithMockUser(isAdmin = true)
   @DisplayName(
-      "With X-Tenant-Ids naming the default tenant, an upsert leaves the tags and teams of B in place")
+      "With X-Tenant-Ids naming the default tenant, an upsert leaves the tags and teams of B in"
+          + " place")
   void given_headerNamingTheDefaultTenant_should_keepTheLinksOfB() throws Exception {
     // -- PREPARE --
     Tag addedTag = tagIn(Tenant.DEFAULT_TENANT_UUID);
@@ -231,18 +232,14 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
   }
 
   private UserInput userInputWithTags(List<String> tagIds, List<String> tenantIds) {
-    return new UserInput(
-        player.getEmail(),
-        "Changed",
-        "User",
-        UserFixture.RAW_PASSWORD,
-        null,
-        null,
-        null,
-        null,
-        tagIds,
-        false,
-        tenantIds);
+    return UserInput.builder()
+        .email(player.getEmail())
+        .firstname("Changed")
+        .lastname("User")
+        .plainPassword(UserFixture.RAW_PASSWORD)
+        .tagIds(tagIds)
+        .tenantIds(tenantIds)
+        .build();
   }
 
   private PlayerInput playerInputReplacingTagsWith(Tag tag) {

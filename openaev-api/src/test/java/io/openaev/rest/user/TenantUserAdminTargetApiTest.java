@@ -382,17 +382,16 @@ public class TenantUserAdminTargetApiTest extends IntegrationTest {
   /** The new profile, with the email, last name and admin flag the user holds. */
   private UserInput updateOf(String userId) {
     UserRows rows = helper.rowsOf(userId, DEFAULT_TENANT_UUID);
-    return new UserInput(
-        rows.email(),
-        AFTER_FIRSTNAME,
-        rows.lastname(),
-        null,
-        AFTER_PGP,
-        AFTER_PHONE,
-        AFTER_PHONE2,
-        null,
-        List.of(),
-        rows.admin(),
-        List.of());
+    return UserInput.builder()
+        .email(rows.email())
+        .firstname(AFTER_FIRSTNAME)
+        .lastname(rows.lastname())
+        .pgpKey(AFTER_PGP)
+        .phone(AFTER_PHONE)
+        .phone2(AFTER_PHONE2)
+        .tagIds(List.of())
+        .admin(rows.admin())
+        .tenantIds(List.of())
+        .build();
   }
 }

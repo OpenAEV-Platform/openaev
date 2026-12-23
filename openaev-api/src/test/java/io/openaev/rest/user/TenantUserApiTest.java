@@ -52,18 +52,14 @@ public class TenantUserApiTest extends IntegrationTest {
   @Autowired private TenantRepository tenantRepository;
 
   private static UserInput userInput() {
-    return new UserInput(
-        "capability-" + UUID.randomUUID() + "@filigran.io",
-        "Capability",
-        "Test",
-        UserFixture.RAW_PASSWORD,
-        null,
-        null,
-        null,
-        null,
-        List.of(),
-        false,
-        List.of());
+    return UserInput.builder()
+        .email("capability-" + UUID.randomUUID() + "@filigran.io")
+        .firstname("Capability")
+        .lastname("Test")
+        .plainPassword(UserFixture.RAW_PASSWORD)
+        .tagIds(List.of())
+        .tenantIds(List.of())
+        .build();
   }
 
   private String createUser() throws Exception {
@@ -142,18 +138,14 @@ public class TenantUserApiTest extends IntegrationTest {
       String originalEmail = userService.user(userId).getEmail();
       String newPassword = "smuggled24!@";
       UserInput withCredentials =
-          new UserInput(
-              "smuggle-" + UUID.randomUUID() + "@filigran.io",
-              "Smuggle",
-              "Test",
-              newPassword,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              List.of());
+          UserInput.builder()
+              .email("smuggle-" + UUID.randomUUID() + "@filigran.io")
+              .firstname("Smuggle")
+              .lastname("Test")
+              .plainPassword(newPassword)
+              .tagIds(List.of())
+              .tenantIds(List.of())
+              .build();
 
       mvc.perform(
               put(tenantUri(TENANT_USER_URI) + "/" + userId)
@@ -175,18 +167,15 @@ public class TenantUserApiTest extends IntegrationTest {
   class PrivilegeBoundary {
 
     private UserInput adminInput() {
-      return new UserInput(
-          "promoted-" + UUID.randomUUID() + "@filigran.io",
-          "Promoted",
-          "Test",
-          UserFixture.RAW_PASSWORD,
-          null,
-          null,
-          null,
-          null,
-          List.of(),
-          true,
-          List.of());
+      return UserInput.builder()
+          .email("promoted-" + UUID.randomUUID() + "@filigran.io")
+          .firstname("Promoted")
+          .lastname("Test")
+          .plainPassword(UserFixture.RAW_PASSWORD)
+          .tagIds(List.of())
+          .admin(true)
+          .tenantIds(List.of())
+          .build();
     }
 
     @Test

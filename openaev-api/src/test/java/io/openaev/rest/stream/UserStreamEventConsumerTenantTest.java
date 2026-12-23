@@ -490,7 +490,8 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     jdbc.update(
         "INSERT INTO communications (communication_id, communication_received_at,"
             + " communication_sent_at, communication_message_id, communication_from,"
-            + " communication_to) VALUES (?, now(), now(), ?, 'from@filigran.io', 'to@filigran.io')",
+            + " communication_to) VALUES (?, now(), now(), ?, 'from@filigran.io',"
+            + " 'to@filigran.io')",
         id,
         "message-" + id);
     return id;
@@ -1187,7 +1188,8 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "The consumers of A receive user_is_player from the teams of A, the others keep the value they hold")
+        "The consumers of A receive user_is_player from the teams of A, the others keep the value"
+            + " they hold")
     void given_updateInA_should_sendIsPlayerFromTheTeamsOfTheConsumerTenant() throws Exception {
       // -- PREPARE --
       User teamMember = persistedUser(tenantA);
@@ -1216,7 +1218,8 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "A user holding only a team of B is no player for the consumers of A, and unknown to the consumers of B")
+        "A user holding only a team of B is no player for the consumers of A, and unknown to the"
+            + " consumers of B")
     void given_updateInA_should_leaveIsPlayerOutOfTheConsumersOfBWhenOnlyATeamOfBIsHeld()
         throws Exception {
       // -- PREPARE --
@@ -1403,18 +1406,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     private List<BaseEvent> updateFromThePlatform(
         User target, List<String> tagIds, List<String> tenantIds) throws Exception {
       UserInput input =
-          new UserInput(
-              target.getEmail(),
-              NEW_NAME,
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              tagIds,
-              false,
-              tenantIds);
+          UserInput.builder()
+              .email(target.getEmail())
+              .firstname(NEW_NAME)
+              .lastname("User")
+              .tagIds(tagIds)
+              .tenantIds(tenantIds)
+              .build();
       return writeAndStream(
           target.getId(),
           () ->
@@ -1458,7 +1456,8 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "A user with no role updated from the platform: the consumers of the default tenant receive user_is_player, the others keep the value they hold")
+        "A user with no role updated from the platform: the consumers of the default tenant receive"
+            + " user_is_player, the others keep the value they hold")
     void given_platformUpdateOfARoleFreeUser_should_sendIsPlayerToTheConsumersOfTheDefaultTenant()
         throws Exception {
       // -- PREPARE --
@@ -1492,18 +1491,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
     private List<BaseEvent> updateFromThePlatformScopedToA() throws Exception {
       UserInput input =
-          new UserInput(
-              player.getEmail(),
-              NEW_NAME,
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(tagA),
-              false,
-              List.of(Tenant.DEFAULT_TENANT_UUID, tenantA));
+          UserInput.builder()
+              .email(player.getEmail())
+              .firstname(NEW_NAME)
+              .lastname("User")
+              .tagIds(List.of(tagA))
+              .tenantIds(List.of(Tenant.DEFAULT_TENANT_UUID, tenantA))
+              .build();
       return writeAndStream(
           player.getId(),
           () ->
@@ -1517,7 +1511,9 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "The event is attributed to A, where the roles were read: the consumers of A receive the groups, capabilities and flags, the consumers of the default tenant receive none of them")
+        "The event is attributed to A, where the roles were read: the consumers of A receive the"
+            + " groups, capabilities and flags, the consumers of the default tenant receive none of"
+            + " them")
     void given_platformUpdateScopedToA_should_attributeTheEventToTheTenantTheRolesWereReadIn()
         throws Exception {
       // -- PREPARE --
@@ -1546,7 +1542,8 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     @ExpectsEmptyScopeReads("an operator of no tenant has no scope to read its associations under")
     @Test
     @DisplayName(
-        "The event is attributed to no tenant: the consumers of every tenant receive the user with the groups, capabilities and flags left out")
+        "The event is attributed to no tenant: the consumers of every tenant receive the user with"
+            + " the groups, capabilities and flags left out")
     void given_operatorOfNoTenant_should_attributeTheEventToNoTenant() throws Exception {
       // -- PREPARE --
       Consumer ofA = consumerOfA();
@@ -1556,18 +1553,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       User operator = userComposer.forUser(operatorRecord).persist().get();
       createdUserIds.add(operator.getId());
       UserInput input =
-          new UserInput(
-              player.getEmail(),
-              "Written-by-an-operator-of-no-tenant",
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              List.of(Tenant.DEFAULT_TENANT_UUID, tenantA));
+          UserInput.builder()
+              .email(player.getEmail())
+              .firstname("Written-by-an-operator-of-no-tenant")
+              .lastname("User")
+              .tagIds(List.of())
+              .tenantIds(List.of(Tenant.DEFAULT_TENANT_UUID, tenantA))
+              .build();
 
       // -- EXECUTE --
       List<BaseEvent> events =
@@ -1597,7 +1589,9 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "The event is attributed to A, where the roles were read: the consumers of A receive the groups, capabilities and flags, the consumers of the default tenant receive none of them")
+        "The event is attributed to A, where the roles were read: the consumers of A receive the"
+            + " groups, capabilities and flags, the consumers of the default tenant receive none of"
+            + " them")
     void given_platformCreationScopedToA_should_attributeTheEventToTheTenantTheRolesWereReadIn()
         throws Exception {
       // -- PREPARE --
@@ -1611,18 +1605,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       Consumer ofDefault = consumerOfDefault();
       String email = "stream-platform-created-" + UUID.randomUUID() + "@filigran.io";
       UserInput input =
-          new UserInput(
-              email,
-              "Created-by-the-platform-in-a",
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              List.of(Tenant.DEFAULT_TENANT_UUID, tenantA));
+          UserInput.builder()
+              .email(email)
+              .firstname("Created-by-the-platform-in-a")
+              .lastname("User")
+              .tagIds(List.of())
+              .tenantIds(List.of(Tenant.DEFAULT_TENANT_UUID, tenantA))
+              .build();
 
       // -- EXECUTE --
       long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
@@ -1796,18 +1785,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     private List<BaseEvent> updateFromThePlatformScopedTo(
         String selectedTenant, User target, List<String> tenantIds) throws Exception {
       UserInput input =
-          new UserInput(
-              target.getEmail(),
-              NEW_NAME,
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              tenantIds);
+          UserInput.builder()
+              .email(target.getEmail())
+              .firstname(NEW_NAME)
+              .lastname("User")
+              .tagIds(List.of())
+              .tenantIds(tenantIds)
+              .build();
       return writeAndStream(
           target.getId(),
           () ->
@@ -1837,7 +1821,8 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "Attaching tenant B grants its auto-assign group: the event and the consumers of B carry it")
+        "Attaching tenant B grants its auto-assign group: the event and the consumers of B carry"
+            + " it")
     void given_attachToBWithAnAutoAssignGroup_should_sendTheGrantedGroupToTheConsumersOfB()
         throws Exception {
       // -- PREPARE --

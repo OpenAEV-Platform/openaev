@@ -409,17 +409,12 @@ abstract class ExistingAccountApiTestHelper extends IntegrationTest {
   }
 
   UserInput userInput(String email) {
-    return new UserInput(
-        email,
-        AFTER_FIRSTNAME,
-        "AfterLastname",
-        null,
-        null,
-        null,
-        null,
-        null,
-        List.of(),
-        false,
-        List.of());
+    return UserInput.builder()
+        .email(email)
+        .firstname(AFTER_FIRSTNAME)
+        .lastname("AfterLastname")
+        .tagIds(List.of())
+        .tenantIds(List.of())
+        .build();
   }
 }

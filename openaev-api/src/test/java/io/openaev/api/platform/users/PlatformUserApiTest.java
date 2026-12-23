@@ -82,18 +82,13 @@ class PlatformUserApiTest extends IntegrationTest {
     Group platformGroup = autoAssignGroup("api-platform-auto-assign", null);
     Group tenantGroup = autoAssignGroup("api-tenant-auto-assign", tenant);
     UserInput input =
-        new UserInput(
-            "api-auto-assign-" + UUID.randomUUID() + "@filigran.io",
-            "Auto",
-            "Assign",
-            null,
-            null,
-            null,
-            null,
-            null,
-            List.of(),
-            false,
-            List.of(tenant.getId()));
+        UserInput.builder()
+            .email("api-auto-assign-" + UUID.randomUUID() + "@filigran.io")
+            .firstname("Auto")
+            .lastname("Assign")
+            .tagIds(List.of())
+            .tenantIds(List.of(tenant.getId()))
+            .build();
 
     // -- ACT --
     String response =
