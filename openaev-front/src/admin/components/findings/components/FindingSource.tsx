@@ -32,7 +32,7 @@ const FindingSource = ({ sources }: Props) => {
   const { t } = useFormatter();
   const { classes } = useStyles();
   const theme = useTheme();
-  const maxDisplayedSources = 3;
+  const maxDisplayedSources = 1;
 
   const displayedSources = sources?.length ? sources.slice(0, maxDisplayedSources) : null;
   const remainingSources = sources?.length ? sources.slice(maxDisplayedSources, sources.length) : null;

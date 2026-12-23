@@ -6940,6 +6940,8 @@ export interface FindingSimple {
    * @format date-time
    */
   finding_created_at?: string;
+  /** CVSS v3.1 score of the CVE, null when the finding is not a CVE or the platform has no score for it */
+  finding_cvss_score?: number;
   /** @format date-time */
   finding_first_seen: string;
   /** @minLength 1 */
