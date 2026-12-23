@@ -36,26 +36,34 @@ describe('FindingCard', () => {
     expect(screen.getByText(expected)).toBeInTheDocument();
   });
 
+  const aCveFinding = (score?: number) => aFinding({
+    finding_type: 'cve',
+    finding_value: 'CVE-2024-3094',
+    finding_cvss_score: score,
+    finding_asset: {
+      asset_id: 'asset-1',
+      asset_name: 'Host A',
+    },
+  });
+
   it.each([
-    ['its score and severity', 9.8, '9.8 Critical'],
-    ['a dash when the CVE has no known score', undefined, '-'],
-  ])('should show, on a CVE, %s', (_, score, expected) => {
+    [9.8, '9.8 Critical'],
+    [0, '0.0 None'],
+  ])('should show, on a CVE, its score %s and severity', (score, expected) => {
     // Arrange + Act
-    renderInApp(
-      <FindingCard finding={aFinding({
-        finding_type: 'cve',
-        finding_value: 'CVE-2024-3094',
-        finding_cvss_score: score,
-        finding_asset: {
-          asset_id: 'asset-1',
-          asset_name: 'Host A',
-        },
-      })}
-      />,
-    );
+    renderInApp(<FindingCard finding={aCveFinding(score)} />);
 
     // Assert
     expect(screen.getByText(expected)).toBeInTheDocument();
+  });
+
+  it('should show no score, not even a dash, on a CVE without a known score', () => {
+    // Arrange + Act
+    renderInApp(<FindingCard finding={aCveFinding()} />);
+
+    // Assert: the asset is set, so a dash could only come from the score
+    expect(screen.getByText('Host A')).toBeInTheDocument();
+    expect(screen.queryByText('-')).not.toBeInTheDocument();
   });
 
   it('should not show a CVSS score on a finding that is not a CVE', () => {

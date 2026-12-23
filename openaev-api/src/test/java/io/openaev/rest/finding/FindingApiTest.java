@@ -42,6 +42,7 @@ import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utils.pagination.SortField;
 import jakarta.annotation.Resource;
 import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -86,6 +87,7 @@ class FindingApiTest extends IntegrationTest {
   @Autowired private ExerciseComposer simulationComposer;
   @Autowired private AgentComposer agentComposer;
   @Autowired private TagComposer tagComposer;
+  @Autowired private VulnerabilityComposer vulnerabilityComposer;
   @Autowired private TeamComposer teamComposer;
   @Autowired private UserComposer userComposer;
   @Autowired private InjectorFixture injectorFixture;
@@ -145,6 +147,7 @@ class FindingApiTest extends IntegrationTest {
     simulationComposer.reset();
     injectComposer.reset();
     tagComposer.reset();
+    vulnerabilityComposer.reset();
     teamComposer.reset();
     userComposer.reset();
     agentComposer.reset();
@@ -1455,6 +1458,34 @@ class FindingApiTest extends IntegrationTest {
           .andExpect(
               jsonPath("$.content.[0].finding_type").value(savedFinding.getType().getLabel()))
           .andExpect(jsonPath("$.content.[0].finding_value").value("text_value"));
+    }
+
+    @Test
+    @DisplayName("Should give a CVE finding of a search the CVSS score of its vulnerability")
+    void given_aKnownCveFinding_should_returnItsCvssScoreInSearch() throws Exception {
+      // Arrange
+      String cveId = VulnerabilityFixture.getRandomExternalVulnerabilityId();
+      Vulnerability vulnerability = VulnerabilityFixture.createVulnerabilityInput(cveId);
+      vulnerability.setCvssV31(new BigDecimal("9.8"));
+      vulnerabilityComposer
+          .forVulnerability(vulnerability)
+          .withTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID))
+          .persist();
+      Finding finding = FindingFixture.createDefaultCveFindingWithRandomTitle();
+      finding.setValue(cveId);
+      findingComposer
+          .forFinding(finding)
+          .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+          .withInject(injectWrapper)
+          .persist();
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act & Assert
+      performCallbackRequest(
+              FINDING_URI + "/injects/" + injectWrapper.get().getId() + "/search",
+              new SearchPaginationInput())
+          .andExpect(jsonPath("$.content.[0].finding_cvss_score").value(9.8));
     }
 
     @Nested
