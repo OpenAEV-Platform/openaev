@@ -199,7 +199,8 @@
     "Revision",
     "Variable {key}",
     "Argument {key}",
-    "Version: v{from} → v{to}"
+    "Version: v{from} → v{to}",
+    "Patch"
   ],
   "es": [
     "{count} roles",
@@ -386,7 +387,8 @@
     "Local",
     "Variable {key}",
     "Argument {key}",
-    "Sources"
+    "Sources",
+    "Impact"
   ],
   "it": [
     "1 inject",
@@ -433,7 +435,8 @@
     "Thin Client",
     "Video",
     "Workstation",
-    "{injects} in {scenarios}"
+    "{injects} in {scenarios}",
+    "Patch"
   ],
   "ja": [],
   "ko": [],

@@ -1,11 +1,13 @@
 import { Tabs, TabsList, TabsTrigger } from '@filigran/design-system';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
 import { BACK_LABEL, BACK_URI } from '../../../../../components/Breadcrumbs';
 import { useFormatter } from '../../../../../components/i18n';
 import type { Exercise as ExerciseType, InjectResultOverviewOutput } from '../../../../../utils/api-types';
 import useEnterpriseEdition from '../../../../../utils/hooks/useEnterpriseEdition';
-import { externalContractTypesWithFindings } from '../../../../../utils/injector_contract/InjectorContractUtils';
+import { useIsFeatureEnabled } from '../../../../../utils/utils';
+import { hasTechnicalAction } from '../../../atomic_testings/atomic_testing/atomicTestingTabUtils';
+import useEnterpriseTabClick from '../../../atomic_testings/atomic_testing/useEnterpriseTabClick';
 import EEChip from '../../../common/entreprise_edition/EEChip';
 
 interface Props {
@@ -18,11 +20,14 @@ interface Props {
 const InjectIndexTabs = ({ injectResultOverview, exercise, backlabel, backuri }: Props) => {
   const { t } = useFormatter();
   const location = useLocation();
-  const navigate = useNavigate();
   const base = `/admin/simulations/${exercise.exercise_id}/injects/${injectResultOverview.inject_id}`;
   const tabValue = location.pathname;
   const current = (path: string) => (tabValue === path ? 'page' : undefined);
   const hasPayload = !!injectResultOverview.inject_injector_contract?.injector_contract_payload;
+  const isRemediationEnabled = useIsFeatureEnabled('MITIGATION_REMEDIATION');
+  // The detection rules are mitigations: with the remediation in its own tab, their tab is the Mitigation one.
+  const detectionRulesLabel = isRemediationEnabled ? t('Mitigation') : t('Remediations');
+  const detectionRulesFeature = isRemediationEnabled ? t('Mitigation') : t('Remediation');
 
   const computePath = (path: string) => {
     if (backlabel && backuri) {
@@ -31,21 +36,8 @@ const InjectIndexTabs = ({ injectResultOverview, exercise, backlabel, backuri }:
     return path;
   };
 
-  const {
-    isValidated: isValidatedEnterpriseEdition,
-    openDialog: openEnterpriseEditionDialog,
-    setEEFeatureDetectedInfo,
-  } = useEnterpriseEdition();
-
-  const handleRemediationClick = (event: React.SyntheticEvent) => {
-    event.preventDefault();
-    if (!isValidatedEnterpriseEdition) {
-      setEEFeatureDetectedInfo(t('Remediation'));
-      openEnterpriseEditionDialog();
-    } else {
-      navigate(`${base}/remediations`);
-    }
-  };
+  const { isValidated: isValidatedEnterpriseEdition } = useEnterpriseEdition();
+  const onEnterpriseTabClick = useEnterpriseTabClick();
 
   // Route-based tabs: the panels are the routed pages, so every tab is a real link.
   return (
@@ -62,15 +54,31 @@ const InjectIndexTabs = ({ injectResultOverview, exercise, backlabel, backuri }:
             <Link to={computePath(`${base}/payload_info`)} aria-current={current(`${base}/payload_info`)}>{t('Action details')}</Link>
           </TabsTrigger>
         )}
-        {(hasPayload || externalContractTypesWithFindings.includes(injectResultOverview.inject_type ?? '')) && (
+        {hasTechnicalAction(injectResultOverview) && (
           <TabsTrigger value={`${base}/findings`} asChild>
             <Link to={computePath(`${base}/findings`)} aria-current={current(`${base}/findings`)}>{t('Findings')}</Link>
           </TabsTrigger>
         )}
+        {isRemediationEnabled && hasTechnicalAction(injectResultOverview) && (
+          <TabsTrigger value={`${base}/remediation`} asChild>
+            <Link
+              to={computePath(`${base}/remediation`)}
+              onClick={onEnterpriseTabClick(t('Remediation'))}
+              aria-current={current(`${base}/remediation`)}
+            >
+              {t('Remediation')}
+              {!isValidatedEnterpriseEdition && <EEChip />}
+            </Link>
+          </TabsTrigger>
+        )}
         {hasPayload && (
           <TabsTrigger value={`${base}/remediations`} asChild>
-            <Link to={computePath(`${base}/remediations`)} onClick={handleRemediationClick} aria-current={current(`${base}/remediations`)}>
-              {t('Remediations')}
+            <Link
+              to={computePath(`${base}/remediations`)}
+              onClick={onEnterpriseTabClick(detectionRulesFeature)}
+              aria-current={current(`${base}/remediations`)}
+            >
+              {detectionRulesLabel}
               {!isValidatedEnterpriseEdition && <EEChip />}
             </Link>
           </TabsTrigger>

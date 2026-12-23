@@ -1,39 +1,30 @@
 import { Tabs, TabsList, TabsTrigger } from '@filigran/design-system';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
 import { useFormatter } from '../../../../components/i18n';
 import type { InjectResultOverviewOutput } from '../../../../utils/api-types';
 import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
-import { externalContractTypesWithFindings } from '../../../../utils/injector_contract/InjectorContractUtils';
+import { useIsFeatureEnabled } from '../../../../utils/utils';
 import EEChip from '../../common/entreprise_edition/EEChip';
+import { hasTechnicalAction } from './atomicTestingTabUtils';
+import useEnterpriseTabClick from './useEnterpriseTabClick';
 
 interface Props { injectResultOverview: InjectResultOverviewOutput }
 
 const AtomicTestingTabs = ({ injectResultOverview }: Props) => {
   const { t } = useFormatter();
   const location = useLocation();
-  const navigate = useNavigate();
-
-  const {
-    isValidated: isValidatedEnterpriseEdition,
-    openDialog: openEnterpriseEditionDialog,
-    setEEFeatureDetectedInfo,
-  } = useEnterpriseEdition();
+  const { isValidated: isValidatedEnterpriseEdition } = useEnterpriseEdition();
+  const onEnterpriseTabClick = useEnterpriseTabClick();
+  const isRemediationEnabled = useIsFeatureEnabled('MITIGATION_REMEDIATION');
 
   const base = `/admin/atomic_testings/${injectResultOverview.inject_id}`;
   const tabValue = location.pathname;
   const current = (path: string) => (tabValue === path ? 'page' : undefined);
   const hasPayload = !!injectResultOverview.inject_injector_contract?.injector_contract_payload;
-
-  const handleRemediationClick = (event: React.SyntheticEvent) => {
-    event.preventDefault();
-    if (!isValidatedEnterpriseEdition) {
-      setEEFeatureDetectedInfo(t('Remediation'));
-      openEnterpriseEditionDialog();
-    } else {
-      navigate(`${base}/remediations`);
-    }
-  };
+  // The detection rules are mitigations: with the remediation in its own tab, their tab is the Mitigation one.
+  const detectionRulesLabel = isRemediationEnabled ? t('Mitigation') : t('Remediations');
+  const detectionRulesFeature = isRemediationEnabled ? t('Mitigation') : t('Remediation');
 
   // Route-based tabs: the panels are the routed pages, so every tab is a real link.
   return (
@@ -50,15 +41,31 @@ const AtomicTestingTabs = ({ injectResultOverview }: Props) => {
             <Link to={`${base}/payload_info`} aria-current={current(`${base}/payload_info`)}>{t('Action details')}</Link>
           </TabsTrigger>
         )}
-        {(hasPayload || externalContractTypesWithFindings.includes(injectResultOverview.inject_type ?? '')) && (
+        {hasTechnicalAction(injectResultOverview) && (
           <TabsTrigger value={`${base}/findings`} asChild>
             <Link to={`${base}/findings`} aria-current={current(`${base}/findings`)}>{t('Findings')}</Link>
           </TabsTrigger>
         )}
+        {isRemediationEnabled && hasTechnicalAction(injectResultOverview) && (
+          <TabsTrigger value={`${base}/remediation`} asChild>
+            <Link
+              to={`${base}/remediation`}
+              onClick={onEnterpriseTabClick(t('Remediation'))}
+              aria-current={current(`${base}/remediation`)}
+            >
+              {t('Remediation')}
+              {!isValidatedEnterpriseEdition && <EEChip />}
+            </Link>
+          </TabsTrigger>
+        )}
         {hasPayload && (
           <TabsTrigger value={`${base}/remediations`} asChild>
-            <Link to={`${base}/remediations`} onClick={handleRemediationClick} aria-current={current(`${base}/remediations`)}>
-              {t('Remediations')}
+            <Link
+              to={`${base}/remediations`}
+              onClick={onEnterpriseTabClick(detectionRulesFeature)}
+              aria-current={current(`${base}/remediations`)}
+            >
+              {detectionRulesLabel}
               {!isValidatedEnterpriseEdition && <EEChip />}
             </Link>
           </TabsTrigger>

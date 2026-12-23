@@ -77,6 +77,8 @@ export const deleteThreatArsenalAction = (actionId: string) => {
   return simpleDelCall(`${THREAT_ARSENAL_URI}/${actionId}`, {}, true, true);
 };
 
+export const deleteThreatArsenalActionRemediation = (actionId: string) => simpleDelCall(`${THREAT_ARSENAL_URI}/${actionId}/remediation`);
+
 export const bulkDeleteThreatArsenalActions = (input: InjectorContractSearchPaginationInput) => {
   return simplePostCall(`${THREAT_ARSENAL_URI}/bulk-delete`, input, {}, true, true);
 };
