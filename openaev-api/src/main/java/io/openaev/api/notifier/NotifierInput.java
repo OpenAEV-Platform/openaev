@@ -33,7 +33,7 @@ public class NotifierInput {
   @JsonProperty("notifier_configuration")
   @Schema(
       description =
-          "Type-specific configuration: email = subject/template (FreeMarker), webhook ="
+          "Type-specific configuration: email = subject/template, webhook ="
               + " url/verb/headers/template")
   @Builder.Default
   private Map<String, Object> configuration = new HashMap<>();

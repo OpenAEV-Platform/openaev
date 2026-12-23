@@ -22,6 +22,11 @@ interface Props {
 // create email and webhook notifiers.
 const NOTIFIER_TYPES = ['EMAIL', 'WEBHOOK'] as const;
 
+// Mirrors NotificationTemplate.PLACEHOLDERS on the server
+const TEMPLATE_PLACEHOLDERS = ['notification_name', 'notification_type', 'platform_url', 'user_email', 'user_name', 'content']
+  .map(name => `\${${name}}`)
+  .join(', ');
+
 /** Creation / edition form for notifiers, with type-specific configuration fields. */
 const NotifierForm: FunctionComponent<Props> = ({
   onSubmit,
@@ -29,6 +34,7 @@ const NotifierForm: FunctionComponent<Props> = ({
   initialValues,
 }) => {
   const { t } = useFormatter();
+  const placeholdersHelp = t('Available placeholders: {placeholders}', { placeholders: TEMPLATE_PLACEHOLDERS });
 
   const configuration = initialValues?.notifier_configuration ?? {};
   const initialHeaders: HeaderPair[] = Object.entries((configuration.headers as Record<string, string> | undefined) ?? {})
@@ -132,14 +138,16 @@ const NotifierForm: FunctionComponent<Props> = ({
             style={{ marginTop: 20 }}
             // eslint-disable-next-line no-template-curly-in-string
             placeholder="[OpenAEV] ${notification_name}"
+            helperText={placeholdersHelp}
           />
           <TextFieldFds
             multiline
             minRows={6}
-            label={t('Body template (FreeMarker, empty = default template)')}
+            label={t('Body template (empty = default template)')}
             value={template}
             onChange={e => setTemplate(e.target.value)}
             style={{ marginTop: 20 }}
+            helperText={placeholdersHelp}
           />
         </>
       )}
@@ -229,10 +237,11 @@ const NotifierForm: FunctionComponent<Props> = ({
           <TextFieldFds
             multiline
             minRows={6}
-            label={t('Body template (FreeMarker, empty = default JSON payload)')}
+            label={t('Body template (empty = default JSON payload)')}
             value={template}
             onChange={e => setTemplate(e.target.value)}
             style={{ marginTop: 20 }}
+            helperText={placeholdersHelp}
           />
         </>
       )}
