@@ -47,6 +47,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.RecordComponent;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -77,6 +78,8 @@ class StreamEventReferenceTest {
 
   private static final String TENANT_ID = "tenant-id";
   private static final String SESSION_ID = "session-id";
+  // Fixed, with a fraction: a clock read on a whole second would drop it and change the reference
+  private static final Instant FIXED_INSTANT = Instant.parse("2026-01-02T03:04:05.123456Z");
   private static final MarkingCtx AMBER =
       MarkingCtx.forMarkings(List.of("tlp-clear", "tlp-green", "tlp-amber"));
 
@@ -193,6 +196,8 @@ class StreamEventReferenceTest {
       player.setEmail("player@filigran.io");
       player.setFirstname("Reference");
       player.setLastname("Player");
+      player.setCreatedAt(FIXED_INSTANT);
+      player.setUpdatedAt(FIXED_INSTANT);
       Organization organization = new Organization();
       organization.setId("organization-id");
       organization.setName("reference-organization");
@@ -223,12 +228,18 @@ class StreamEventReferenceTest {
       agentTrace.setAgent(agentOn("agent-on-red", red));
       ExecutionTrace globalTrace = new ExecutionTrace();
       globalTrace.setId("trace-global");
+      for (ExecutionTrace trace : List.of(agentTrace, globalTrace)) {
+        trace.setCreationDate(FIXED_INSTANT);
+        trace.setUpdateDate(FIXED_INSTANT);
+      }
       InjectStatus status = new InjectStatus();
       status.setId("status-id");
       status.setTraces(List.of(globalTrace, agentTrace));
       Inject inject = InjectFixture.getDefaultInject();
       inject.setId("inject-id");
       inject.setTitle("reference-inject");
+      inject.setCreatedAt(FIXED_INSTANT);
+      inject.setUpdatedAt(FIXED_INSTANT);
       inject.setTenant(tenant());
       inject.setAssets(List.of(endpoint("asset-green", "tlp-green"), red));
       inject.setStatus(status);
@@ -259,6 +270,8 @@ class StreamEventReferenceTest {
     Scenario scenario = ScenarioFixture.getScenario();
     scenario.setId("scenario-id");
     scenario.setName("reference-scenario");
+    scenario.setCreatedAt(FIXED_INSTANT);
+    scenario.setUpdatedAt(FIXED_INSTANT);
     scenario.setTenant(tenant());
     return scenario;
   }
