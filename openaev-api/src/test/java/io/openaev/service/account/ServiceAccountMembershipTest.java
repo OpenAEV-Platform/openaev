@@ -13,7 +13,6 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.opencti.connectors.ConnectorBase;
-import io.openaev.opencti.connectors.service.OpenCTIConnectorPrivilegeService;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.opencti.ConnectorFixture;
 import io.openaev.utils.mockUser.WithMockUser;

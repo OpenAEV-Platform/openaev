@@ -1,6 +1,6 @@
 import { type FunctionComponent, useCallback } from 'react';
 
-import { type UserType } from '../../../../../actions/users/users-helper';
+import { type UserScope } from '../../../../../actions/users/users-helper';
 import ButtonCreate from '../../../../../components/common/ButtonCreate';
 import useDialog from '../../../../../components/common/dialog/useDialog';
 import Drawer from '../../../../../components/common/Drawer';
@@ -10,14 +10,14 @@ import UserForm from './UserForm';
 
 interface UserCreateProps {
   onSubmit: (data: UserInput) => Promise<void> | void;
-  type: UserType;
+  scope: UserScope;
   disabled?: boolean;
   disabledMessage?: string;
 }
 
 const UserCreate: FunctionComponent<UserCreateProps> = ({
   onSubmit,
-  type,
+  scope,
   disabled,
   disabledMessage,
 }) => {
@@ -40,14 +40,17 @@ const UserCreate: FunctionComponent<UserCreateProps> = ({
       <Drawer
         open={open}
         handleClose={handleClose}
-        title={type === 'TENANT' ? t('Create a new user') : t('Create a platform user')}
+        title={scope === 'TENANT' ? t('Create a new user') : t('Create a platform user')}
       >
         <UserForm
           editing={false}
           onSubmit={handleSubmit}
           handleClose={handleClose}
-          initialValues={{ user_tags: [] }}
-          type={type}
+          initialValues={{
+            user_tags: [],
+            user_type: 'STANDARD',
+          }}
+          scope={scope}
         />
       </Drawer>
     </>

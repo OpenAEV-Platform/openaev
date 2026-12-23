@@ -14,6 +14,7 @@ import { USER_BASE_URL } from '../../../../../constants/BaseUrls';
 import { type UserOutput } from '../../../../../utils/api-types';
 import { Can } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
+import UserIcon from '../UserIcon';
 import usePlatformUsers from './hooks/usePlatformUsers';
 import PlatformUserCreate from './PlatformUserCreate';
 import PlatformUserPopover from './PlatformUserPopover';
@@ -87,7 +88,7 @@ const PlatformUsersTab = () => {
           ? <PaginatedListLoader Icon={PermIdentityOutlined} headers={headers} headerStyles={PLATFORM_USER_INLINE_STYLES} />
           : (
               <PaginatedList<UserOutput>
-                Icon={PermIdentityOutlined}
+                renderIcon={user => <UserIcon user={user} standardIcon={PermIdentityOutlined} />}
                 secondaryAction={user => (
                   <PlatformUserPopover
                     inList

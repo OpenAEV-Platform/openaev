@@ -9,6 +9,7 @@ import io.openaev.api.users.dto.UserOutput;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
@@ -72,6 +73,7 @@ public class UserQueryHelper {
           cb.nullLiteral(String.class).alias(ALIAS_ORGANIZATION_NAME),
           tagIdsExpression.alias(ALIAS_TAGS),
           userRoot.get("admin").alias(ALIAS_ADMIN),
+          userRoot.get("type").alias(ALIAS_TYPE),
           tenantIdsExpression.alias(ALIAS_TENANTS),
           tenantNamesExpression.alias(QUERY_ALIAS_TENANT_NAMES));
       cq.groupBy(userRoot.get("id"));
@@ -96,6 +98,7 @@ public class UserQueryHelper {
         organizationJoin.get("name").alias(ALIAS_ORGANIZATION_NAME),
         tagIdsExpression.alias(ALIAS_TAGS),
         userRoot.get("admin").alias(ALIAS_ADMIN),
+        userRoot.get("type").alias(ALIAS_TYPE),
         tenantIdsExpression.alias(ALIAS_TENANTS),
         tenantNamesExpression.alias(QUERY_ALIAS_TENANT_NAMES));
 
@@ -136,19 +139,21 @@ public class UserQueryHelper {
                         .distinct()
                         .toList();
               }
-              return new UserOutput(
-                  tuple.get(ALIAS_ID, String.class),
-                  tuple.get(ALIAS_EMAIL, String.class),
-                  tuple.get(ALIAS_FIRSTNAME, String.class),
-                  tuple.get(ALIAS_LASTNAME, String.class),
-                  pgpKey,
-                  tuple.get(ALIAS_PHONE, String.class),
-                  tuple.get(ALIAS_PHONE2, String.class),
-                  tuple.get(ALIAS_ORGANIZATION_ID, String.class),
-                  tuple.get(ALIAS_ORGANIZATION_NAME, String.class),
-                  tagIds,
-                  tuple.get(ALIAS_ADMIN, Boolean.class),
-                  tenants);
+              return UserOutput.builder()
+                  .id(tuple.get(ALIAS_ID, String.class))
+                  .email(tuple.get(ALIAS_EMAIL, String.class))
+                  .firstname(tuple.get(ALIAS_FIRSTNAME, String.class))
+                  .lastname(tuple.get(ALIAS_LASTNAME, String.class))
+                  .pgpKey(pgpKey)
+                  .phone(tuple.get(ALIAS_PHONE, String.class))
+                  .phone2(tuple.get(ALIAS_PHONE2, String.class))
+                  .organizationId(tuple.get(ALIAS_ORGANIZATION_ID, String.class))
+                  .organizationName(tuple.get(ALIAS_ORGANIZATION_NAME, String.class))
+                  .tags(tagIds)
+                  .admin(tuple.get(ALIAS_ADMIN, Boolean.class))
+                  .type(tuple.get(ALIAS_TYPE, UserType.class))
+                  .tenants(tenants)
+                  .build();
             })
         .toList();
   }

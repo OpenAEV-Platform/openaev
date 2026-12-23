@@ -19,6 +19,7 @@ import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.opencti.connectors.impl.SecurityCoverageConnector;
 import io.openaev.service.TenantGroupService;
 import io.openaev.service.account.AbstractPrivilegeService;
+import io.openaev.service.account.OpenCTIConnectorPrivilegeService;
 import io.openaev.utils.fixtures.opencti.ResponseFixture;
 import java.io.IOException;
 import java.util.ArrayList;

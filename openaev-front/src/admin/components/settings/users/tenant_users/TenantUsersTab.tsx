@@ -14,6 +14,7 @@ import { USER_BASE_URL } from '../../../../../constants/BaseUrls';
 import { type UserOutput } from '../../../../../utils/api-types';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, PERMISSION_REQUIRED, SUBJECTS } from '../../../../../utils/permissions/types';
+import UserIcon from '../UserIcon';
 import CreateUser from './CreateUser';
 import useTenantUsers from './hooks/useTenantUsers';
 import {
@@ -90,7 +91,7 @@ const TenantUsersTab = () => {
           ? <PaginatedListLoader Icon={PersonOutlined} headers={headers} headerStyles={TENANT_USER_INLINE_STYLES} />
           : (
               <PaginatedList<UserOutput>
-                Icon={PersonOutlined}
+                renderIcon={user => <UserIcon user={user} standardIcon={PersonOutlined} />}
                 secondaryAction={user => (
                   <UserPopover
                     user={user}

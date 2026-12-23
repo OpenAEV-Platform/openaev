@@ -5,7 +5,8 @@ import useBodyItemsStyles from '../queryable/style/style';
 import { type Header } from '../SortHeadersList';
 
 interface Props<T> {
-  Icon: ComponentType<SvgIconProps>;
+  Icon?: ComponentType<SvgIconProps>;
+  renderIcon?: (item: T) => ReactNode;
   secondaryAction?: (item: T) => ReactNode;
   headers: Header[];
   items: T[];
@@ -14,14 +15,15 @@ interface Props<T> {
   itemWidth?: Record<string, CSSProperties>;
 }
 
-const PaginatedList = <T, >({ Icon, secondaryAction, headers, items, rowKey, onRowClick, itemWidth = {} }: Props<T>) => {
+const PaginatedList = <T, >({ Icon, renderIcon, secondaryAction, headers, items, rowKey, onRowClick, itemWidth = {} }: Props<T>) => {
   const bodyItemsStyles = useBodyItemsStyles();
   return (
     <>
       {items.map((item: T) => {
+        const rowIcon = renderIcon ? renderIcon(item) : Icon && <Icon color="primary" />;
         const rowContent = (
           <>
-            {Icon && <ListItemIcon><Icon color="primary" /></ListItemIcon>}
+            {rowIcon && <ListItemIcon>{rowIcon}</ListItemIcon>}
             <ListItemText primary={(
               <div style={bodyItemsStyles.bodyItems}>
                 {headers.map(header => (

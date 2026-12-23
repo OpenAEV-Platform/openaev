@@ -15367,6 +15367,8 @@ export interface User {
   user_teams?: string[];
   /** Theme of the user */
   user_theme?: string;
+  /** Type of the user: a person (STANDARD) or a service account (SERVICE) */
+  user_type: "STANDARD" | "SERVICE";
   /**
    * Update date of the user
    * @format date-time
@@ -15404,6 +15406,7 @@ export interface UserInput {
   user_plain_password?: string;
   user_tags?: string[];
   user_tenants?: string[];
+  user_type?: "STANDARD" | "SERVICE";
 }
 
 export interface UserOutput {
@@ -15425,6 +15428,7 @@ export interface UserOutput {
   /** @uniqueItems true */
   user_tags?: string[];
   user_tenants?: UserTenantOutput[];
+  user_type: "STANDARD" | "SERVICE";
 }
 
 export interface UserSimple {
