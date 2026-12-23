@@ -135,18 +135,19 @@ const ThreatArsenalActionForm = ({
     threat_arsenal_remediation_no_patch_reason: z.string().optional(),
     threat_arsenal_remediation_content: z.object({
       guidance_summary: z.string().optional(),
+      // Steps come from XTM One, which leaves their details null.
       guidance_steps: z.array(z.object({
         step_title: z.string().min(1, { error: t('Should not be empty') }),
-        step_description: z.string().optional(),
-        step_command: z.string().optional(),
-        step_change_risk: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
-        step_change_risk_reason: z.string().optional(),
+        step_description: z.string().nullish(),
+        step_command: z.string().nullish(),
+        step_change_risk: z.enum(['LOW', 'MEDIUM', 'HIGH']).nullish(),
+        step_change_risk_reason: z.string().nullish(),
       })).optional(),
       guidance_prerequisites: z.string().min(1, { error: t('Should not be empty') }).array().optional(),
       guidance_impact: z.string().optional(),
       guidance_rollback: z.string().optional(),
       guidance_references: z.array(z.object({
-        reference_label: z.string().optional(),
+        reference_label: z.string().nullish(),
         reference_url: z.url({
           protocol: /^https?$/,
           error: t('Invalid URL'),
@@ -332,6 +333,7 @@ const ThreatArsenalActionForm = ({
       withRemediationIf(data, {
         changed: isRemediationEnabled && !!dirtyFields.action_remediation,
         reviewed: reviewsRemediation,
+        saved: savedRemediation,
       }),
     );
     await handleSubmit(submitChanged as SubmitHandler<FieldValues>)(e);

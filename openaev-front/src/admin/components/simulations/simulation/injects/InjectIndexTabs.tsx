@@ -63,7 +63,7 @@ const InjectIndexTabs = ({ injectResultOverview, exercise, backlabel, backuri }:
           <TabsTrigger value={`${base}/remediation`} asChild>
             <Link
               to={computePath(`${base}/remediation`)}
-              onClick={onEnterpriseTabClick(t('Remediation'), computePath(`${base}/remediation`))}
+              onClick={onEnterpriseTabClick(t('Remediation'))}
               aria-current={current(`${base}/remediation`)}
             >
               {t('Remediation')}
@@ -75,7 +75,7 @@ const InjectIndexTabs = ({ injectResultOverview, exercise, backlabel, backuri }:
           <TabsTrigger value={`${base}/remediations`} asChild>
             <Link
               to={computePath(`${base}/remediations`)}
-              onClick={onEnterpriseTabClick(detectionRulesFeature, computePath(`${base}/remediations`))}
+              onClick={onEnterpriseTabClick(detectionRulesFeature)}
               aria-current={current(`${base}/remediations`)}
             >
               {detectionRulesLabel}

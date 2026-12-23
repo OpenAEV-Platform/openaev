@@ -1,5 +1,4 @@
 import { type SyntheticEvent } from 'react';
-import { useNavigate } from 'react-router';
 
 import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
 
@@ -8,17 +7,16 @@ import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
  * Enterprise Edition dialog instead of the tab.
  */
 const useEnterpriseTabClick = () => {
-  const navigate = useNavigate();
   const { isValidated, openDialog, setEEFeatureDetectedInfo } = useEnterpriseEdition();
 
-  return (feature: string, path: string) => (event: SyntheticEvent) => {
-    event.preventDefault();
+  return (feature: string) => (event: SyntheticEvent) => {
+    // With a license the link opens the tab itself, so ⌘-click still opens it in a new tab.
     if (isValidated) {
-      navigate(path);
-    } else {
-      setEEFeatureDetectedInfo(feature);
-      openDialog();
+      return;
     }
+    event.preventDefault();
+    setEEFeatureDetectedInfo(feature);
+    openDialog();
   };
 };
 

@@ -50,7 +50,7 @@ const AtomicTestingTabs = ({ injectResultOverview }: Props) => {
           <TabsTrigger value={`${base}/remediation`} asChild>
             <Link
               to={`${base}/remediation`}
-              onClick={onEnterpriseTabClick(t('Remediation'), `${base}/remediation`)}
+              onClick={onEnterpriseTabClick(t('Remediation'))}
               aria-current={current(`${base}/remediation`)}
             >
               {t('Remediation')}
@@ -62,7 +62,7 @@ const AtomicTestingTabs = ({ injectResultOverview }: Props) => {
           <TabsTrigger value={`${base}/remediations`} asChild>
             <Link
               to={`${base}/remediations`}
-              onClick={onEnterpriseTabClick(detectionRulesFeature, `${base}/remediations`)}
+              onClick={onEnterpriseTabClick(detectionRulesFeature)}
               aria-current={current(`${base}/remediations`)}
             >
               {detectionRulesLabel}
