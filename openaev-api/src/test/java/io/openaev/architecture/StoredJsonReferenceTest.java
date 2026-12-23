@@ -84,9 +84,12 @@ import io.openaev.database.model.Widget;
 import io.openaev.database.model.WidgetLayout;
 import io.openaev.database.model.Workflow;
 import io.openaev.database.model.WorkflowScopeRule;
+import io.openaev.database.model.WorkflowState;
+import io.openaev.database.model.WorkflowStateEntry;
 import io.openaev.database.model.WorkflowStatus;
 import io.openaev.database.model.attackpath.AttackPathExecution;
 import io.openaev.database.model.attackpath.AttackPathExecutionCollector;
+import io.openaev.database.model.attackpath.AttackPathFinding;
 import io.openaev.database.model.autonomous.AutonomousEvent;
 import io.openaev.database.model.autonomous.AutonomousEventType;
 import io.openaev.database.model.autonomous.AutonomousRun;
@@ -184,6 +187,9 @@ class StoredJsonReferenceTest extends IntegrationTest {
             "attack path execution collector",
             AttackPathExecutionCollector.class,
             this::attackPathExecutionCollector),
+        new Case("attack path execution", AttackPathExecution.class, this::attackPathExecution),
+        new Case("attack path finding", AttackPathFinding.class, this::attackPathFinding),
+        new Case("workflow state entry", WorkflowStateEntry.class, this::workflowStateEntry),
         new Case("autonomous run", AutonomousRun.class, this::autonomousRun),
         new Case("autonomous event", AutonomousEvent.class, this::autonomousEvent),
         new Case("step", Step.class, this::step),
@@ -753,14 +759,63 @@ class StoredJsonReferenceTest extends IntegrationTest {
     return widget;
   }
 
-  private Object attackPathExecutionCollector() {
+  private AttackPathExecution buildAttackPathExecution() {
     AttackPathExecution execution = new AttackPathExecution();
     execution.setTenant(defaultTenant());
     execution.setSimulationId(FIXED_ID_2);
     execution.setSourceKind("INJECT");
     execution.setTargetKind("ASSET");
     execution.setTargetKey("reference-target");
-    execution.setExecutedAt(Instant.now());
+    execution.setExecutedAt(FIXED_INSTANT);
+    return execution;
+  }
+
+  private Object attackPathExecution() {
+    AttackPathExecution execution = buildAttackPathExecution();
+    execution.setMarkingLevels(markingLevels());
+    return execution;
+  }
+
+  private Object attackPathFinding() {
+    AttackPathFinding finding = new AttackPathFinding();
+    finding.setTenant(defaultTenant());
+    finding.setSimulationId(FIXED_ID_2);
+    finding.setType("IPv4");
+    finding.setValue("10.0.0.1");
+    finding.setEndpointKey("reference-endpoint");
+    finding.setMarkingLevels(markingLevels());
+    return finding;
+  }
+
+  private Object workflowStateEntry() {
+    Workflow run = chainingRun();
+    WorkflowState state = new WorkflowState();
+    state.setTenant(run.getTenant());
+    state.setWorkflowExecution(run);
+    entityManager.persist(state);
+    return WorkflowStateEntry.builder()
+        .workflowState(state)
+        .entryType(WorkflowStateEntry.EntryType.CORRELATED)
+        .entryKey("reference-key")
+        .entryValue("reference-value")
+        .correlationHash("reference-hash")
+        .correlationType("IPv4")
+        .markingPaths(
+            new ArrayList<>(
+                List.of(
+                    new ArrayList<>(List.of(FIXED_ID_1)),
+                    new ArrayList<>(List.of(FIXED_ID_1, FIXED_ID_2)))))
+        .build();
+  }
+
+  /** Two paths of marking levels, the shape the chaining writes: a reader needs one of them. */
+  private static List<List<String>> markingLevels() {
+    return new ArrayList<>(
+        List.of(new ArrayList<>(List.of("TLP:4")), new ArrayList<>(List.of("PAP:2", "TLP:2"))));
+  }
+
+  private Object attackPathExecutionCollector() {
+    AttackPathExecution execution = buildAttackPathExecution();
     entityManager.persist(execution);
     AttackPathExecutionCollector collector = new AttackPathExecutionCollector();
     collector.setId(FIXED_ID_2);
