@@ -201,6 +201,9 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
 
     @Override
     public Composer delete() {
+      // The articles go first: the database deletes them with their exercise, so a delete after it
+      // would find no row.
+      this.articleComposers.forEach(ArticleComposer.Composer::delete);
       exerciseRepository.delete(exercise);
       this.securityCoverageSendJobComposer.ifPresent(
           SecurityCoverageSendJobComposer.Composer::delete);
@@ -212,7 +215,6 @@ public class ExerciseComposer extends ComposerBase<Exercise> {
       this.injectComposers.forEach(InjectComposer.Composer::delete);
       this.teamComposers.forEach(TeamComposer.Composer::delete);
       this.categoryComposers.forEach(LessonsCategoryComposer.Composer::delete);
-      this.articleComposers.forEach(ArticleComposer.Composer::delete);
       this.pauseComposers.forEach(PauseComposer.Composer::delete);
       return this;
     }
