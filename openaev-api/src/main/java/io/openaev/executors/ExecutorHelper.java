@@ -38,6 +38,9 @@ public class ExecutorHelper {
 
   private ExecutorHelper() {}
 
+  public static final String INJECT_AUTHORISATION =
+      " --inject-authorisation #{injectAuthorisation}";
+
   public static String replaceArgs(
       PLATFORM_TYPE platformType,
       String command,
@@ -45,6 +48,7 @@ public class ExecutorHelper {
       String agentId,
       String tenantId,
       String token,
+      String injectAuthorisation,
       String baseUrl,
       String maxSize,
       String unsecuredCertificate,
@@ -75,7 +79,11 @@ public class ExecutorHelper {
             ? WINDOWS_PAYLOAD_LOCATION_PATH
             : UNIX_PAYLOAD_LOCATION_PATH;
 
-    return command
+    String commandWithAuthorisation =
+        injectAuthorisation == null
+            ? command.replace(INJECT_AUTHORISATION, "")
+            : command.replace("#{injectAuthorisation}", injectAuthorisation);
+    return commandWithAuthorisation
         .replace("\"#{payload_location}\"", payloadLocation)
         .replace("#{payload_location}", payloadLocation)
         .replace("\"#{location}\"", location)

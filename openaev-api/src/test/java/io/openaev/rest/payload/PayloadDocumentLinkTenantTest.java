@@ -1,6 +1,7 @@
 package io.openaev.rest.payload;
 
 import static io.openaev.rest.payload.PayloadApi.PAYLOAD_URI;
+import static io.openaev.rest.payload.PayloadSaveResponse.savedPayloadId;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.TagLinkJdbc.column;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -141,17 +142,18 @@ class PayloadDocumentLinkTenantTest extends IntegrationTest {
       input.setExecutableFile(newDefaultFile);
 
       // -- Act --
-      mvc.perform(
-              put(PAYLOAD_URI + "/{payloadId}", payloadId)
-                  .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(input))
-                  .with(csrf()))
-          .andExpect(status().is2xxSuccessful());
+      String saved =
+          savedPayloadId(
+              mvc.perform(
+                      put(PAYLOAD_URI + "/{payloadId}", payloadId)
+                          .header(TENANT_HEADER, Tenant.DEFAULT_TENANT_UUID + "," + otherTenant)
+                          .contentType(MediaType.APPLICATION_JSON)
+                          .content(asJsonString(input))
+                          .with(csrf()))
+                  .andExpect(status().is2xxSuccessful()));
 
       // -- Assert --
-      assertThat(column(entityManager, EXECUTABLE_FILE_SQL, payloadId))
-          .containsExactly(newDefaultFile);
+      assertThat(column(entityManager, EXECUTABLE_FILE_SQL, saved)).containsExactly(newDefaultFile);
     }
   }
 

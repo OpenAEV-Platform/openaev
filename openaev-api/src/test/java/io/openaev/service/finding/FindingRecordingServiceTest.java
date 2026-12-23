@@ -15,6 +15,7 @@ import io.openaev.database.model.Finding;
 import io.openaev.database.model.FindingObservation;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.Tenant;
 import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity;
 import io.openaev.finding.identity.LocationIdentity.AssetLocation;
@@ -811,9 +812,10 @@ class FindingRecordingServiceTest extends IntegrationTest {
     return injectSentAt(injectId, sentAt);
   }
 
-  private static Inject injectSentAt(String injectId, Instant sentAt) {
+  private Inject injectSentAt(String injectId, Instant sentAt) {
     Inject inject = new Inject();
     inject.setId(injectId);
+    inject.setTenant(new Tenant(tenantId));
     InjectStatus status = new InjectStatus();
     status.setTrackingSentDate(sentAt);
     inject.setStatus(status);

@@ -375,43 +375,17 @@ public class DocumentApi extends RestBehavior {
     // document is addressed by its own id, so its own tenant is where its bytes belong. The
     // argument locates the object, it does not check anything, unlike the routes that reach a
     // document through a parent and pass the parent's tenant.
-    return buildDocumentDownloadResponse(document, tenantIdOf(document));
-  }
-
-  @GetMapping(TENANT_DOCUMENT_API + "/{documentId}/agent-file")
-  @Transactional
-  // TEMPORARY (#294): dedicated download route for the service-account (implant) token,
-  // scoped via AGENT_DOCUMENT_ACCESS/AGENT_DOCUMENT_READ instead of ACCESS_DOCUMENTS/READ,
-  // so the service-account never needs SEARCH. Remove once #294's durable per-document
-  // scoping solution replaces this workaround. Coordinated with implant repo route change.
-  @AccessControl(
-      resourceId = "#documentId",
-      actionPerformed = Action.AGENT_DOCUMENT_READ,
-      resourceType = ResourceType.DOCUMENT)
-  public ResponseEntity<InputStreamResource> downloadDocumentForAgent(
-      TxCtx ctx, @PathVariable String documentId) {
-    Document document = documentService.document(documentId);
-    // Same as above: the scope of the lookup is the boundary, the owning tenant only locates the
-    // object.
-    return buildDocumentDownloadResponse(document, tenantIdOf(document));
+    return downloadResponse(document, tenantIdOf(document));
   }
 
   private static String tenantIdOf(TenantBase entity) {
     return entity.getTenant().getId();
   }
 
-  private ResponseEntity<InputStreamResource> buildDocumentDownloadResponse(
+  private ResponseEntity<InputStreamResource> downloadResponse(
       Document document, String owningTenantId) {
-    String encodedFilename = DocumentService.encodeFileName(document.getName());
-    InputStream in =
-        fileService
-            .getFile(document, owningTenantId)
-            .orElseThrow(() -> new ElementNotFoundException("File not found"));
-
-    return ResponseEntity.ok()
-        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + encodedFilename)
-        .header(HttpHeaders.CONTENT_TYPE, document.getType())
-        .body(new InputStreamResource(in));
+    return DocumentDownloadResponse.of(
+        document, documentService.openFile(document, owningTenantId));
   }
 
   private ResponseEntity<InputStreamResource> downloadCollectorImage(
@@ -443,11 +417,9 @@ public class DocumentApi extends RestBehavior {
     // The logo is served under the security platform's tenant, the parent it is reached through: a
     // document bound from another tenant is treated as missing, never streamed to this caller.
     if (theme.equals("dark") && securityPlatform.getLogoDark() != null) {
-      return buildDocumentDownloadResponse(
-          securityPlatform.getLogoDark(), tenantIdOf(securityPlatform));
+      return downloadResponse(securityPlatform.getLogoDark(), tenantIdOf(securityPlatform));
     } else if (securityPlatform.getLogoLight() != null) {
-      return buildDocumentDownloadResponse(
-          securityPlatform.getLogoLight(), tenantIdOf(securityPlatform));
+      return downloadResponse(securityPlatform.getLogoLight(), tenantIdOf(securityPlatform));
     } else {
       return downloadCollectorImage(tenantIdOf(securityPlatform), FAKE_DETECTOR);
     }
@@ -476,9 +448,9 @@ public class DocumentApi extends RestBehavior {
     // The logo is served under the channel's tenant, the parent it is reached through: a document
     // bound from another tenant is treated as missing, never streamed to this caller.
     if (theme.equals("dark") && channel.getLogoDark() != null) {
-      return buildDocumentDownloadResponse(channel.getLogoDark(), tenantIdOf(channel));
+      return downloadResponse(channel.getLogoDark(), tenantIdOf(channel));
     } else if (channel.getLogoLight() != null) {
-      return buildDocumentDownloadResponse(channel.getLogoLight(), tenantIdOf(channel));
+      return downloadResponse(channel.getLogoLight(), tenantIdOf(channel));
     } else {
       return downloadCollectorImage(tenantIdOf(channel), FAKE_DETECTOR);
     }

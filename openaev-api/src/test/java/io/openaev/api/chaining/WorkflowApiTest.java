@@ -22,14 +22,22 @@ import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.utils.fixtures.ExerciseFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
+import io.openaev.utils.fixtures.PayloadFixture;
+import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
+import io.openaev.utils.fixtures.composers.InjectorContractComposer;
+import io.openaev.utils.fixtures.composers.PayloadComposer;
+import io.openaev.utils.fixtures.composers.StepComposer;
 import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
@@ -49,7 +57,14 @@ class WorkflowApiTest extends IntegrationTest {
   @Autowired private WorkflowRepository workflowRepository;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
+  @Autowired private StepComposer stepComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private PayloadComposer payloadComposer;
+  @Autowired private InjectorFixture injectorFixture;
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
+
+  private static final String COMMAND_EXECUTOR = "PowerShell";
+  private static final String COMMAND_LINE = "Get-Process";
 
   private String originalDevFeatures;
 
@@ -484,6 +499,109 @@ class WorkflowApiTest extends IntegrationTest {
   }
 
   // -- Helpers --
+
+  @Nested
+  @DisplayName("Action details")
+  class ActionDetails {
+
+    @Test
+    @DisplayName(
+        "given a step using a Command payload, when reading its action details, then the command"
+            + " it runs is returned")
+    void given_stepUsingCommandPayload_should_returnTheCommandItRuns() throws Exception {
+      // Arrange
+      InjectorContract contract = persistCommandContract();
+      Workflow workflow = createTemplateWorkflowWithStepUsing(contract.getId());
+
+      // Act
+      String response =
+          mockMvc
+              .perform(get(actionUri(workflow.getId(), contract.getId()) + "/details").with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertEquals(contract.getId(), JsonPath.read(response, "$.action.injector_contract_id"));
+      assertEquals(
+          Command.COMMAND_TYPE, JsonPath.read(response, "$.action.action_payload.payload_type"));
+      assertEquals(COMMAND_EXECUTOR, JsonPath.read(response, "$.action_details.command_executor"));
+      assertEquals(COMMAND_LINE, JsonPath.read(response, "$.action_details.command_content"));
+    }
+
+    @Test
+    @DisplayName(
+        "given a step using a Command payload without file, when reading its payload documents,"
+            + " then none is returned")
+    void given_stepUsingCommandPayload_should_returnNoPayloadDocument() throws Exception {
+      // Arrange
+      InjectorContract contract = persistCommandContract();
+      Workflow workflow = createTemplateWorkflowWithStepUsing(contract.getId());
+
+      // Act
+      String response =
+          mockMvc
+              .perform(
+                  get(actionUri(workflow.getId(), contract.getId()) + "/payload/documents")
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertEquals("[]", response);
+    }
+
+    @Test
+    @DisplayName(
+        "given a contract no step of the workflow uses, when reading its action details, then it"
+            + " is not found")
+    void given_contractNotUsedByWorkflow_should_returnNotFound() throws Exception {
+      // Arrange
+      InjectorContract contract = persistCommandContract();
+      Workflow workflow = createTemplateWorkflow();
+
+      // Act, Assert
+      mockMvc
+          .perform(get(actionUri(workflow.getId(), contract.getId()) + "/details").with(csrf()))
+          .andExpect(status().isNotFound());
+    }
+
+    private InjectorContract persistCommandContract() {
+      return injectorContractComposer
+          .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+          .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+          .withPayload(
+              payloadComposer.forPayload(
+                  PayloadFixture.createCommand(COMMAND_EXECUTOR, COMMAND_LINE, null, null)))
+          .persist()
+          .get();
+    }
+
+    private Workflow createTemplateWorkflowWithStepUsing(String injectorContractId) {
+      Workflow workflow = WorkflowFixture.getDefaultWorkflowTemplate();
+      workflow.setStatus(WorkflowStatus.TEMPLATE);
+      Step step = StepFixture.getDefaultStepTemplate();
+      step.setData("{\"inject_injector_contract\": \"" + injectorContractId + "\"}");
+      StepComposer.Composer stepGraph = stepComposer.forStep(step);
+      Workflow persisted =
+          workflowComposer
+              .forWorkflow(workflow)
+              .withSimulation(exerciseComposer.forExercise(ExerciseFixture.getExercise()))
+              .withStep(stepGraph)
+              .persist()
+              .get();
+      stepGraph.persist();
+      return persisted;
+    }
+
+    private String actionUri(String workflowId, String injectorContractId) {
+      return tenantUri(
+          TENANT_WORKFLOW_URI + "/" + workflowId + "/injector_contracts/" + injectorContractId);
+    }
+  }
 
   private String workflowConfigurationUri(String workflowId) {
     return tenantUri(TENANT_WORKFLOW_URI + "/" + workflowId + "/configuration");

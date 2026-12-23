@@ -30,19 +30,27 @@ public class TaniumExecutorContextService extends BatchExecutorContextService<Ta
   // -- ACTION --
 
   @Override
-  protected TaniumAction newAction(Injector injector, Inject inject, Agent agent, String token) {
+  protected TaniumAction newAction(
+      Injector injector, Inject inject, Agent agent, String token, String injectAuthorisation) {
     Endpoint endpoint = (Endpoint) agent.getAsset();
     TaniumAction action = new TaniumAction();
     action.setAgentExternalReference(agent.getExternalReference());
     if (endpoint.getPlatform() == Endpoint.PLATFORM_TYPE.Windows) {
       action.setScriptId(this.config.getWindowsPackageId());
       action.setCommandEncoded(
-          getWindowsCommand(injector, inject, agent, endpoint.getArch(), token));
+          getWindowsCommand(
+              injector, inject, agent, endpoint.getArch(), token, injectAuthorisation));
     } else {
       action.setScriptId(this.config.getUnixPackageId());
       action.setCommandEncoded(
           getUnixCommand(
-              injector, inject, agent, endpoint.getPlatform(), endpoint.getArch(), token));
+              injector,
+              inject,
+              agent,
+              endpoint.getPlatform(),
+              endpoint.getArch(),
+              token,
+              injectAuthorisation));
     }
     return action;
   }
@@ -79,7 +87,12 @@ public class TaniumExecutorContextService extends BatchExecutorContextService<Ta
   // -- COMMAND --
 
   private String getWindowsCommand(
-      Injector injector, Inject inject, Agent agent, Endpoint.PLATFORM_ARCH arch, String token) {
+      Injector injector,
+      Inject inject,
+      Agent agent,
+      Endpoint.PLATFORM_ARCH arch,
+      String token,
+      String injectAuthorisation) {
     String implantLocation =
         "$location="
             + ExecutorHelper.IMPLANT_LOCATION_WINDOWS
@@ -96,6 +109,7 @@ public class TaniumExecutorContextService extends BatchExecutorContextService<Ta
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),
@@ -113,7 +127,8 @@ public class TaniumExecutorContextService extends BatchExecutorContextService<Ta
       Agent agent,
       Endpoint.PLATFORM_TYPE platform,
       Endpoint.PLATFORM_ARCH arch,
-      String token) {
+      String token,
+      String injectAuthorisation) {
     String implantLocation =
         "location="
             + ExecutorHelper.IMPLANT_LOCATION_UNIX
@@ -130,6 +145,7 @@ public class TaniumExecutorContextService extends BatchExecutorContextService<Ta
             agent.getId(),
             inject.getTenant().getId(),
             token,
+            injectAuthorisation,
             openAEVConfig.getBaseUrlForAgent(),
             Integer.toString(openAEVConfig.getLogsMaxSize()),
             Boolean.toString(openAEVConfig.isUnsecuredCertificate()),

@@ -44,4 +44,13 @@ class UserServiceEmailEscapeTest {
   void leavesNormalAddressUnchanged() {
     assertThat(UserService.escapeForEmailBody("alice@example.com")).isEqualTo("alice@example.com");
   }
+
+  @Test
+  @DisplayName("A name with HTML is escaped, and a missing name gives an empty string")
+  void given_name_should_escapeItAsHtml() {
+    // Act & Assert
+    assertThat(UserService.escapeName("<b>Ada</b> & co"))
+        .isEqualTo("&lt;b&gt;Ada&lt;/b&gt; &amp; co");
+    assertThat(UserService.escapeName(null)).isEmpty();
+  }
 }

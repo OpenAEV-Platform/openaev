@@ -4,7 +4,7 @@
     <parent>
         <groupId>io.openaev</groupId>
         <artifactId>openaev-platform</artifactId>
-        <version>3.261210.0</version>
+        <version>3.261221.0</version>
     </parent>
 
     <artifactId>openaev-opensearch-client</artifactId>
@@ -43,7 +43,18 @@
                     <groupId>commons-logging</groupId>
                     <artifactId>commons-logging</artifactId>
                 </exclusion>
+                <!-- opensearch-java declares the relocated org.eclipse:yasson coordinate; the JSON-B runtime is declared below on org.eclipse.yasson:yasson -->
+                <exclusion>
+                    <groupId>org.eclipse</groupId>
+                    <artifactId>yasson</artifactId>
+                </exclusion>
             </exclusions>
+        </dependency>
+        <!-- JSON-B runtime for opensearch-java; the version is managed in the root pom -->
+        <dependency>
+            <groupId>org.eclipse.yasson</groupId>
+            <artifactId>yasson</artifactId>
+            <scope>runtime</scope>
         </dependency>
     </dependencies>
     <build>

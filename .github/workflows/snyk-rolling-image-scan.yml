@@ -31,6 +31,13 @@ jobs:
       matrix:
         tag: ${{ fromJSON(inputs.release && format('["{0}", "{0}-ubi9"]', inputs.release) || '["rolling", "rolling-ubi9"]') }}
     steps:
+      - name: Checkout the Snyk policy
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .snyk
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Set up Snyk CLI
         uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
         with:
@@ -47,6 +54,7 @@ jobs:
           status=0
           snyk container test "$IMAGE" \
             --severity-threshold=high \
+            --policy-path=.snyk \
             --json-file-output="$REPORT.json" \
             | tee "$REPORT.txt" || status=$?
 

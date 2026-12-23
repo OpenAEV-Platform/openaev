@@ -11,6 +11,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.service.PermissionService;
+import io.openaev.service.TenantGroupService;
 import io.openaev.service.UserService;
 import io.openaev.service.organization.OrganizationService;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +36,7 @@ class TenantUserServiceCacheEvictionTest {
   @Mock private TenantMembershipCacheManager tenantMembershipCacheManager;
   @Mock private OrganizationService organizationService;
   @Mock private ObjectProvider<PermissionService> permissionServiceProvider;
+  @Mock private TenantGroupService tenantGroupService;
 
   private TenantUserService newService() {
     return new TenantUserService(
@@ -44,7 +46,8 @@ class TenantUserServiceCacheEvictionTest {
         tenantMembershipCacheManager,
         new TenantWriteScopeResolver(),
         organizationService,
-        permissionServiceProvider);
+        permissionServiceProvider,
+        tenantGroupService);
   }
 
   @Test

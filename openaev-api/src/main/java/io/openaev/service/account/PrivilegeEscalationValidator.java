@@ -9,6 +9,8 @@ import io.openaev.database.model.User;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.exception.PrivilegeGrantException;
 import jakarta.validation.constraints.NotNull;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -52,9 +54,34 @@ public final class PrivilegeEscalationValidator {
    */
   public static void assertCanWriteUser(
       final boolean targetIsPlatformAdmin, @NotNull final BooleanSupplier callerIsPlatformAdmin) {
-    if (targetIsPlatformAdmin && !callerIsPlatformAdmin.getAsBoolean()) {
+    if (!mayWriteUser(targetIsPlatformAdmin, callerIsPlatformAdmin)) {
       throw new ForbiddenException("This user can only be written by a platform administrator");
     }
+  }
+
+  /**
+   * Whether an existing account found by e-mail may be written, or attached to the tenant, by this
+   * caller: a platform administrator caller is not restricted; any other caller needs the account
+   * to be a member of that tenant and not a platform administrator. The account is read only when
+   * it is a member, and the caller only when the account is not a plain member.
+   *
+   * @param targetIsPlatformAdmin whether the account is a platform administrator
+   * @param targetIsMember whether the account is a member of the tenant the request writes in
+   * @param callerIsPlatformAdmin whether the caller is a platform administrator
+   */
+  public static boolean mayWriteExistingAccount(
+      @NotNull final BooleanSupplier targetIsPlatformAdmin,
+      @NotNull final BooleanSupplier targetIsMember,
+      @NotNull final BooleanSupplier callerIsPlatformAdmin) {
+    if (!targetIsMember.getAsBoolean()) {
+      return callerIsPlatformAdmin.getAsBoolean();
+    }
+    return mayWriteUser(targetIsPlatformAdmin.getAsBoolean(), callerIsPlatformAdmin);
+  }
+
+  private static boolean mayWriteUser(
+      final boolean targetIsPlatformAdmin, final BooleanSupplier callerIsPlatformAdmin) {
+    return !targetIsPlatformAdmin || callerIsPlatformAdmin.getAsBoolean();
   }
 
   // -- CAPABILITIES --
@@ -78,16 +105,52 @@ public final class PrivilegeEscalationValidator {
     return Role.capabilitiesOf(group.getRoles());
   }
 
+  /**
+   * What a write of a group's roles or a role's capabilities changes: the elements it adds and the
+   * ones it removes. The caller of the write must hold each of them, so one that stays in place
+   * never blocks the rest of the write. Both sides are compared as hash sets, by the {@code equals}
+   * of their elements (the id for an entity), so the cost grows linearly with their size.
+   */
+  public static <T> Set<T> addedOrRemoved(
+      @NotNull final Collection<T> before, @NotNull final Collection<T> after) {
+    Set<T> beforeSet = new HashSet<>(before);
+    Set<T> afterSet = new HashSet<>(after);
+    Set<T> changed = new HashSet<>();
+    afterSet.stream().filter(element -> !beforeSet.contains(element)).forEach(changed::add);
+    beforeSet.stream().filter(element -> !afterSet.contains(element)).forEach(changed::add);
+    return changed;
+  }
+
   public static void assertCanAssignCapabilities(
+      @NotNull final User currentUser,
+      @NotNull final Set<Capability> capabilities,
+      @NotNull final CapabilityScope scope) {
+    assertNoneUnheld(getUnheldCapabilities(currentUser, capabilities, scope), scope);
+  }
+
+  /**
+   * The capabilities of {@code capabilities} the user does not hold in {@code scope}: none for an
+   * administrator or a holder of BYPASS in that scope.
+   */
+  public static Set<Capability> getUnheldCapabilities(
       @NotNull final User currentUser,
       @NotNull final Set<Capability> capabilities,
       @NotNull final CapabilityScope scope) {
     // The BYPASS check is what keeps the seeded Administrators role able to hand out BYPASS itself.
     if (currentUser.isAdmin() || currentUser.hasBypassIn(scope)) {
-      return;
+      return Set.of();
     }
     Set<Capability> missing = new TreeSet<>(capabilities);
     missing.removeAll(currentUser.getCapabilities(scope));
+    return missing;
+  }
+
+  /**
+   * Refuses the capabilities {@link #getUnheldCapabilities} found, with the error of {@link
+   * #assertCanAssignCapabilities}.
+   */
+  public static void assertNoneUnheld(
+      @NotNull final Set<Capability> missing, @NotNull final CapabilityScope scope) {
     if (!missing.isEmpty()) {
       throw new PrivilegeGrantException(
           PrivilegeGrantException.UNHELD_CAPABILITIES,

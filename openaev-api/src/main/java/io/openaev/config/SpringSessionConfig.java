@@ -89,14 +89,16 @@ public class SpringSessionConfig {
    * session (rolling idle timeout) is still alive.
    *
    * <p>Ordered right after Spring Session's {@link SessionRepositoryFilter} so the filter sees the
-   * wrapped request (Spring Session ids, store-backed {@code getSession}).
+   * wrapped request (Spring Session ids, store-backed {@code getSession}), and before Spring
+   * Security so a session ended for its age is never authenticated.
    */
   @Bean
   public FilterRegistrationBean<RollingSessionCookieFilter> rollingSessionCookieFilter(
-      CookieSerializer cookieSerializer) {
+      CookieSerializer cookieSerializer, SessionManager sessionManager) {
     FilterRegistrationBean<RollingSessionCookieFilter> registration =
         new FilterRegistrationBean<>(
-            new RollingSessionCookieFilter(cookieSerializer, !openAEVConfig.isSessionCookie()));
+            new RollingSessionCookieFilter(
+                cookieSerializer, !openAEVConfig.isSessionCookie(), sessionManager));
     registration.addUrlPatterns("/*");
     registration.setDispatcherTypes(DispatcherType.REQUEST);
     registration.setOrder(SessionRepositoryFilter.DEFAULT_ORDER + 1);

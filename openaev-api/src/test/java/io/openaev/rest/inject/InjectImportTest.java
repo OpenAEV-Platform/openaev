@@ -124,6 +124,7 @@ class InjectImportTest extends IntegrationTest {
 
     for (String filename : FileFixture.WELL_KNOWN_FILES.keySet()) {
       fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, filename);
+      fileService.deleteFile(Tenant.DEFAULT_TENANT_UUID, FileFixture.storageNameOf(filename));
     }
 
     clearEntityManager();
@@ -277,6 +278,13 @@ class InjectImportTest extends IntegrationTest {
   private void clearEntityManager() {
     entityManager.flush();
     entityManager.clear();
+  }
+
+  private void makeSeededUsersMembersOfWriteTenant() {
+    for (User seeded : userComposer.generatedItems) {
+      tenantRepository.addUserToTenant(seeded.getId(), Tenant.DEFAULT_TENANT_UUID);
+    }
+    clearEntityManager();
   }
 
   private byte[] getExportData(
@@ -845,7 +853,8 @@ class InjectImportTest extends IntegrationTest {
               "Could not find expected document %s".formatted(expected.getTarget()));
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
@@ -1221,7 +1230,8 @@ class InjectImportTest extends IntegrationTest {
           Assertions.assertTrue(recreated.isPresent(), "Could not find expected document");
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
@@ -1483,7 +1493,8 @@ class InjectImportTest extends IntegrationTest {
               "Could not find expected document %s".formatted(expected.getTarget()));
           Assertions.assertEquals(expected.getName(), recreated.get().getName());
           Assertions.assertEquals(expected.getDescription(), recreated.get().getDescription());
-          Assertions.assertEquals(expected.getTarget(), recreated.get().getTarget());
+          Assertions.assertEquals(
+              FileFixture.storageNameOf(expected.getTarget()), recreated.get().getTarget());
           Assertions.assertEquals(expected.getType(), recreated.get().getType());
 
           Assertions.assertNotEquals(expected.getId(), recreated.get().getId());
@@ -1696,6 +1707,7 @@ class InjectImportTest extends IntegrationTest {
       @DisplayName("Existing users are assigned to exercise")
       public void existingUsersAreAssignedToExercise() throws Exception {
         byte[] exportData = getExportData(getInjectFromExerciseWrappers(), true, true, true);
+        makeSeededUsersMembersOfWriteTenant();
         ExerciseComposer.Composer destinationExerciseWrapper = getPersistedExerciseWrapper();
         doImportForSimulation(destinationExerciseWrapper.get().getId(), exportData)
             .andExpect(status().is2xxSuccessful());
@@ -1991,6 +2003,7 @@ class InjectImportTest extends IntegrationTest {
       @DisplayName("Existing users are assigned to scenario")
       public void existingUsersAreAssignedToScenario() throws Exception {
         byte[] exportData = getExportData(getInjectFromScenarioWrappers(), true, true, true);
+        makeSeededUsersMembersOfWriteTenant();
         ScenarioComposer.Composer destinationScenarioWrapper = getPersistedScenarioWrapper();
         doImportForScenario(destinationScenarioWrapper.get().getId(), exportData)
             .andExpect(status().is2xxSuccessful());

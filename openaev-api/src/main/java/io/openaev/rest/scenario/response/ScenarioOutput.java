@@ -2,6 +2,7 @@ package io.openaev.rest.scenario.response;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.api.users.dto.UserSimple;
+import io.openaev.database.model.Scenario;
 import io.openaev.rest.kill_chain_phase.response.KillChainPhaseOutput;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -75,6 +76,12 @@ public class ScenarioOutput {
   @JsonProperty("scenario_recurrence_end")
   @Schema(description = "Recurrence end date of the scenario")
   private Instant recurrenceEnd;
+
+  @JsonProperty(Scenario.AWAITING_APPROVAL)
+  @Schema(
+      description =
+          "Whether the scenario waits for a SOC approval: nothing starts it until a Launch")
+  private boolean awaitingApproval;
 
   @JsonProperty("scenario_message_header")
   @Schema(description = "Header of the scenario")

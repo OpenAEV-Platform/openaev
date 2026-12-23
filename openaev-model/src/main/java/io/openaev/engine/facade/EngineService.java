@@ -4,9 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.CustomDashboardParameters;
 import io.openaev.database.model.Filters;
-import io.openaev.database.model.Grant;
-import io.openaev.database.raw.RawGrant;
-import io.openaev.database.raw.RawUserAuth;
 import io.openaev.engine.EngineType;
 import io.openaev.engine.EsModel;
 import io.openaev.engine.api.*;
@@ -16,17 +13,11 @@ import io.openaev.engine.query.EsAvgs;
 import io.openaev.engine.query.EsCountInterval;
 import io.openaev.engine.query.EsEntities;
 import io.openaev.engine.query.EsSeries;
+import io.openaev.engine.security.EngineReadScope;
 import java.io.IOException;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public interface EngineService {
@@ -99,28 +90,28 @@ public interface EngineService {
    * Count using parameters
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scope what the reader may see (capabilities, grants, markings)
    * @param runtime the count runtime to use
    * @return a count object, including the current and previous interval count and the difference
    *     between the two
    */
-  EsCountInterval count(TxCtx ctx, RawUserAuth user, CountRuntime runtime);
+  EsCountInterval count(TxCtx ctx, EngineReadScope scope, CountRuntime runtime);
 
   /**
    * Calculates average using parameters
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scope what the reader may see (capabilities, grants, markings)
    * @param averageRuntime the average runtime to use
    * @return an object label-average
    */
-  EsAvgs average(TxCtx ctx, RawUserAuth user, AverageRuntime averageRuntime);
+  EsAvgs average(TxCtx ctx, EngineReadScope scope, AverageRuntime averageRuntime);
 
   /**
    * Get the series in a Histogram model
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scope what the reader may see (capabilities, grants, markings)
    * @param widgetConfig the config of the widget
    * @param config the config of the histogram series
    * @param parameters the parameters
@@ -129,7 +120,7 @@ public interface EngineService {
    */
   EsSeries termHistogram(
       TxCtx ctx,
-      RawUserAuth user,
+      EngineReadScope scope,
       StructuralHistogramWidget widgetConfig,
       WidgetConfigurationWithSeries.Series config,
       Map<String, String> parameters,
@@ -139,18 +130,18 @@ public interface EngineService {
    * Get a list of series in a Histogram model
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scope what the reader may see (capabilities, grants, markings)
    * @param runtime the structural histogram runtime to use
    * @return a list of series
    */
   List<EsSeries> multiTermHistogram(
-      TxCtx ctx, RawUserAuth user, StructuralHistogramRuntime runtime);
+      TxCtx ctx, EngineReadScope scope, StructuralHistogramRuntime runtime);
 
   /**
    * Get the series in a date histogram model
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scope what the reader may see (capabilities, grants, markings)
    * @param widgetConfig the config of the widget
    * @param config the config of the histogram series
    * @param parameters the parameters
@@ -159,7 +150,7 @@ public interface EngineService {
    */
   EsSeries dateHistogram(
       TxCtx ctx,
-      RawUserAuth user,
+      EngineReadScope scope,
       DateHistogramWidget widgetConfig,
       WidgetConfigurationWithSeries.Series config,
       Map<String, String> parameters,
@@ -169,21 +160,21 @@ public interface EngineService {
    * Get a list of series in a date histogram model
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scope what the reader may see (capabilities, grants, markings)
    * @param runtime the structural histogram runtime to use
    * @return a list of series
    */
-  List<EsSeries> multiDateHistogram(TxCtx ctx, RawUserAuth user, DateHistogramRuntime runtime);
+  List<EsSeries> multiDateHistogram(TxCtx ctx, EngineReadScope scope, DateHistogramRuntime runtime);
 
   /**
    * Get a list of entities
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scope what the reader may see (capabilities, grants, markings)
    * @param runtime the list runtime to use
    * @return entities result containing data and total count
    */
-  EsEntities entities(TxCtx ctx, RawUserAuth user, ListRuntime runtime);
+  EsEntities entities(TxCtx ctx, EngineReadScope scope, ListRuntime runtime);
 
   /**
    * Reads one page of a single model index in {@code (base_updated_at, base_id)} order, resuming
@@ -195,15 +186,13 @@ public interface EngineService {
    * carried by {@code query} is truncated to milliseconds by the implementation before the engine
    * query is built, so callers do not need to truncate themselves.
    *
-   * <p>Results are restricted to {@code query.tenantId()} and, when {@code user} is not null, to
-   * the grants of {@code user}; an admin {@code user} bypasses the grant filter entirely. Passing
-   * null skips the grant filter: the caller has already established that the user sees every
-   * grantable resource (admin, BYPASS, or the capability covering the resource type).
+   * <p>Results are restricted to {@code query.tenantId()} and to what {@code scope} lets the reader
+   * see (capabilities, grants, markings), like every other read.
    *
    * <p>There is no total: the page is exactly {@code query.size()} documents when more remain, so
    * {@code has_more} is for the caller to derive.
    *
-   * @param user the user whose grants filter the page, or null for no grant filter
+   * @param scope what the reader may see
    * @param model the model class to search; its handler bean must be registered
    * @param query the page bounds
    * @return the page of documents, in {@code (base_updated_at, base_id)} ascending order
@@ -211,7 +200,7 @@ public interface EngineService {
    *     CURSOR_PAGE_MAX_SIZE]}, or if {@code model} has no registered handler
    */
   <T extends EsBase> List<T> searchCursorPaged(
-      RawUserAuth user, Class<T> model, CursorPageQuery query);
+      EngineReadScope scope, Class<T> model, CursorPageQuery query);
 
   /**
    * Create the list configuration using entities and filters
@@ -224,130 +213,16 @@ public interface EngineService {
       String entityName, Map<String, List<String>> filterValueMap);
 
   /**
-   * Global search on ES. It applies the tenant scope only, never the grants of the user: use {@link
-   * #searchInScopes} for a search scoped by grants.
+   * Global search on ES, restricted to what {@code scope} lets the reader see.
    *
    * @param ctx the tenant scope of the request
-   * @param user the user to use
+   * @param scope what the reader may see (capabilities, grants, markings)
    * @param search the search string
    * @param filter a list of filters
    * @return the list of results
    */
-  List<EsSearch> search(TxCtx ctx, RawUserAuth user, String search, Filters.FilterGroup filter);
-
-  /**
-   * Global search on ES for a caller that reads every scenario and simulation of the scope: no
-   * grant scope is applied. The caller decides that, never the engine.
-   *
-   * @param ctx the tenant scope of the request
-   * @param search the search string
-   * @param filter a list of filters
-   * @return the list of results
-   */
-  List<EsSearch> searchUnscoped(TxCtx ctx, String search, Filters.FilterGroup filter);
-
-  /**
-   * One part of a global search: the documents of the tenants of {@code ctx} that are read either
-   * all together ({@link #everything}) or through the grants of a user ({@link #granted}).
-   */
-  final class SearchScope {
-    private final TxCtx ctx;
-    private final RawUserAuth user;
-
-    private SearchScope(TxCtx ctx, RawUserAuth user) {
-      this.ctx = ctx;
-      this.user = user;
-    }
-
-    /** Every document of the tenants of {@code ctx}. */
-    public static SearchScope everything(TxCtx ctx) {
-      return new SearchScope(Objects.requireNonNull(ctx, "ctx"), null);
-    }
-
-    /** The documents of the tenants of {@code ctx} that {@code user} reads through its grants. */
-    public static SearchScope granted(TxCtx ctx, RawUserAuth user) {
-      return new SearchScope(
-          Objects.requireNonNull(ctx, "ctx"), Objects.requireNonNull(user, "user"));
-    }
-
-    public TxCtx ctx() {
-      return ctx;
-    }
-
-    /** The user whose grants scope this part, null for {@link #everything}. */
-    public RawUserAuth user() {
-      return user;
-    }
-
-    /**
-     * The scopes of a search with the tenants that carry the same grants taken together: the number
-     * of parts follows the number of distinct grant sets, not the number of tenants. A scope that
-     * does not name its tenants is left as it is.
-     */
-    public static List<SearchScope> merged(List<SearchScope> scopes) {
-      Map<List<Object>, SearchScope> firstOfSet = new LinkedHashMap<>();
-      Map<List<Object>, Set<String>> tenantsOfSet = new LinkedHashMap<>();
-      List<SearchScope> unnamed = new ArrayList<>();
-      for (SearchScope scope : scopes) {
-        if (scope.ctx instanceof TxCtx.Restricted restricted) {
-          List<Object> key = scope.grantSet();
-          firstOfSet.putIfAbsent(key, scope);
-          tenantsOfSet
-              .computeIfAbsent(key, k -> new LinkedHashSet<>())
-              .addAll(restricted.tenantIds());
-        } else {
-          unnamed.add(scope);
-        }
-      }
-      List<SearchScope> merged = new ArrayList<>();
-      firstOfSet.forEach(
-          (key, first) ->
-              merged.add(new SearchScope(TxCtx.forTenants(tenantsOfSet.get(key)), first.user)));
-      merged.addAll(unnamed);
-      return merged;
-    }
-
-    /**
-     * What the grant scope of this part depends on: two parts with an equal set scope alike. The
-     * key follows the {@code searchGrantScope} of the three engines (ES8, ES9, OpenSearch 3), which
-     * reads the SCENARIO and SIMULATION grants only.
-     */
-    private List<Object> grantSet() {
-      if (user == null) {
-        return List.of("everything");
-      }
-      if (user.getUser_admin()) {
-        return List.of("granted", true);
-      }
-      return List.of(
-          "granted",
-          false,
-          grantedIds(Grant.GRANT_RESOURCE_TYPE.SCENARIO),
-          grantedIds(Grant.GRANT_RESOURCE_TYPE.SIMULATION));
-    }
-
-    /** The ids granted on one resource type: the source of the key is {@code searchGrantScope}. */
-    private Set<String> grantedIds(Grant.GRANT_RESOURCE_TYPE type) {
-      return user.getUser_grants().stream()
-          .filter(grant -> grant.getGrant_resource_type() == type)
-          .map(RawGrant::getGrant_resource)
-          .collect(Collectors.toCollection(TreeSet::new));
-    }
-  }
-
-  /**
-   * Global search on ES in one query: a document matches when it matches one of the scopes, the
-   * tenants that carry the same grants taken together. The request scope {@code ctx} applies to
-   * every document.
-   *
-   * @param ctx the tenant scope of the request
-   * @param scopes the parts of the search; none gets no result
-   * @param search the search string
-   * @param filter a list of filters
-   * @return the list of results, best score first
-   */
-  List<EsSearch> searchInScopes(
-      TxCtx ctx, List<SearchScope> scopes, String search, Filters.FilterGroup filter);
+  List<EsSearch> search(
+      TxCtx ctx, EngineReadScope scope, String search, Filters.FilterGroup filter);
 
   /**
    * Indexes a single document into the specified search engine index.

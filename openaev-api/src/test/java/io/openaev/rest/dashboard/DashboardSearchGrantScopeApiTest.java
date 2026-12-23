@@ -2,6 +2,8 @@ package io.openaev.rest.dashboard;
 
 import static io.openaev.rest.dashboard.DashboardSearchTestHelper.IDS;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
@@ -10,6 +12,7 @@ import io.openaev.database.repository.FindingRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.rest.dashboard.DashboardSearchTestHelper.Seed;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,9 +48,13 @@ class DashboardSearchGrantScopeApiTest extends IntegrationTest {
   @Autowired private ExerciseRepository exerciseRepository;
   @Autowired private InjectRepository injectRepository;
   @Autowired private FindingRepository findingRepository;
+  @MockitoBean private PreviewFeatureService previewFeatureService;
 
   @BeforeEach
   void resetIndex() throws Exception {
+    // The test properties without MARKING: with it on, the search also applies the capability per
+    // type of the reader scope
+    when(previewFeatureService.isFeatureEnabled(any())).thenReturn(false);
     helper.reset();
   }
 

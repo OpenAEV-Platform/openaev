@@ -11,8 +11,10 @@ import io.openaev.database.model.autonomous.AutonomousRun;
 import io.openaev.database.repository.EvaluationRepository;
 import io.openaev.database.repository.ObjectiveRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.account.CallerRightsInTenant;
+import io.openaev.service.account.PrivilegeEscalationValidator;
 import io.openaev.service.autonomous.AutonomousRunService;
 import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.StepService;
@@ -273,6 +275,15 @@ public class PermissionService {
       return callerRightsInTenant.describeIn(user, tenantId);
     }
     return UserMapper.toResponseView(user, tenantId);
+  }
+
+  /**
+   * Whether the user is a member of the tenant; a deleted tenant counts for none. Read through the
+   * membership cache, which opens no Hibernate session: safe on a request that lasts, such as a
+   * stream.
+   */
+  public boolean isMemberOfTenant(@NotNull final String userId, @NotNull final String tenantId) {
+    return tenantMembershipCacheManager.findTenantIdsByUserId(userId).contains(tenantId);
   }
 
   /**
@@ -610,12 +621,50 @@ public class PermissionService {
   }
 
   /**
+   * Whether the user may search the assets, as the asset search routes decide it. For a handler
+   * whose answer carries assets on the route of another resource: give it to {@link #holdsInTenant}
+   * or {@link #decideInEachTenant}, which take it in the tenant of those assets.
+   */
+  public boolean canSearchAssets(@NotNull final User user) {
+    return hasCapabilityPermission(user, ResourceType.ASSET, Action.SEARCH);
+  }
+
+  /**
    * Whether the user is a platform administrator: the admin flag or the bypass of a platform group,
    * not the bypass of a tenant group. The admin decision on a {@link #rightsIn} view also counts
    * the tenant bypass of that tenant; this decision reads the platform rights only.
    */
   public boolean isPlatformAdministrator(@NotNull final User user) {
     return platformRightsOf(user).isAdminOrBypass();
+  }
+
+  /**
+   * Whether a user is a platform administrator, as {@link #isPlatformAdministrator(User)} decides
+   * it, from the state the database holds: its admin flag, or the all-rights capability among the
+   * capabilities of the roles of its platform groups.
+   *
+   * @param adminFlag the admin flag the user holds in the database
+   * @param platformCapabilities the capabilities the roles of the user's platform groups hold in
+   *     the database
+   */
+  public boolean isPlatformAdministratorOnState(
+      final boolean adminFlag, @NotNull final Set<Capability> platformCapabilities) {
+    return adminFlag || platformCapabilities.contains(Capability.BYPASS);
+  }
+
+  /**
+   * Writing a platform administrator, its profile, its tenant memberships or its account, takes a
+   * platform administrator. The caller is read only when the target is one.
+   *
+   * @param caller the user who asks for the write
+   * @param targetIsPlatformAdministrator whether the target is a platform administrator, as {@link
+   *     #isPlatformAdministratorOnState} decides it
+   * @throws ForbiddenException when the target is a platform administrator and the caller is not
+   */
+  public void assertMayWriteUser(
+      @NotNull final User caller, final boolean targetIsPlatformAdministrator) {
+    PrivilegeEscalationValidator.assertCanWriteUser(
+        targetIsPlatformAdministrator, () -> isPlatformAdministrator(caller));
   }
 
   private Target resolveTarget(

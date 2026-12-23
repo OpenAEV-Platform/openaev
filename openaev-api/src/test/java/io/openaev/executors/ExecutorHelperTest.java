@@ -14,6 +14,7 @@ class ExecutorHelperTest {
   private static final String AGENT_ID = "agent-1";
   private static final String TENANT_ID = "tenant-1";
   private static final String TOKEN = "secret-token-value";
+  private static final String AUTHORISATION = "authorisation-code-value";
   private static final String BASE_URL = "base-url-value";
   private static final String MAX_SIZE = "50";
   private static final String UNSECURED_CERTIFICATE = "true";
@@ -24,7 +25,7 @@ class ExecutorHelperTest {
   void given_windowsCommandWithPlaceholders_should_replaceAllPlaceholders() {
     // Arrange
     String command =
-        "run --inject=#{inject} --agent=#{agent} --tenant=#{tenant} --token=#{token} --loc=\"#{location}\" --baseUrl=#{baseUrl} --maxSize=#{maxSize} --unsecuredCertificate=#{unsecuredCertificate} --withProxy=#{withProxy}";
+        "run --inject=#{inject} --agent=#{agent} --tenant=#{tenant} --token=#{token} --inject-authorisation=#{injectAuthorisation} --loc=\"#{location}\" --baseUrl=#{baseUrl} --maxSize=#{maxSize} --unsecuredCertificate=#{unsecuredCertificate} --withProxy=#{withProxy}";
 
     // Act
     String result =
@@ -35,6 +36,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -46,6 +48,7 @@ class ExecutorHelperTest {
         .contains("--agent=" + AGENT_ID)
         .contains("--tenant=" + TENANT_ID)
         .contains("--token=" + TOKEN)
+        .contains("--inject-authorisation=" + AUTHORISATION)
         .contains("--loc=" + ExecutorHelper.WINDOWS_LOCATION_PATH)
         .contains("--baseUrl=" + BASE_URL)
         .contains("--maxSize=" + MAX_SIZE)
@@ -55,9 +58,34 @@ class ExecutorHelperTest {
         .doesNotContain("#{agent}")
         .doesNotContain("#{tenant}")
         .doesNotContain("#{token}")
+        .doesNotContain("#{injectAuthorisation}")
         .doesNotContain("#{maxSize}")
         .doesNotContain("#{unsecuredCertificate}")
         .doesNotContain("#{withProxy}");
+  }
+
+  @Test
+  @DisplayName("Should drop the authorisation argument when the inject has no code")
+  void given_nullAuthorisation_should_dropAuthorisationArgument() {
+    // Act
+    String result =
+        ExecutorHelper.replaceArgs(
+            PLATFORM_TYPE.Linux,
+            "run --inject-id #{inject}"
+                + ExecutorHelper.INJECT_AUTHORISATION
+                + " --tenant-id #{tenant}",
+            INJECT_ID,
+            AGENT_ID,
+            TENANT_ID,
+            TOKEN,
+            null,
+            BASE_URL,
+            MAX_SIZE,
+            UNSECURED_CERTIFICATE,
+            WITH_PROXY);
+
+    // Assert
+    assertThat(result).isEqualTo("run --inject-id " + INJECT_ID + " --tenant-id " + TENANT_ID);
   }
 
   @Test
@@ -75,6 +103,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -100,6 +129,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -125,6 +155,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -155,6 +186,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -180,6 +212,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -217,6 +250,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -241,6 +275,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -270,6 +305,7 @@ class ExecutorHelperTest {
             AGENT_ID,
             TENANT_ID,
             TOKEN,
+            AUTHORISATION,
             BASE_URL,
             MAX_SIZE,
             UNSECURED_CERTIFICATE,
@@ -292,6 +328,7 @@ class ExecutorHelperTest {
                     AGENT_ID,
                     TENANT_ID,
                     TOKEN,
+                    AUTHORISATION,
                     BASE_URL,
                     MAX_SIZE,
                     UNSECURED_CERTIFICATE,
@@ -314,6 +351,7 @@ class ExecutorHelperTest {
                     AGENT_ID,
                     TENANT_ID,
                     TOKEN,
+                    AUTHORISATION,
                     BASE_URL,
                     MAX_SIZE,
                     UNSECURED_CERTIFICATE,
@@ -335,6 +373,7 @@ class ExecutorHelperTest {
                     AGENT_ID,
                     TENANT_ID,
                     TOKEN,
+                    AUTHORISATION,
                     null,
                     MAX_SIZE,
                     UNSECURED_CERTIFICATE,
@@ -349,6 +388,7 @@ class ExecutorHelperTest {
                     AGENT_ID,
                     TENANT_ID,
                     TOKEN,
+                    AUTHORISATION,
                     BASE_URL,
                     MAX_SIZE,
                     UNSECURED_CERTIFICATE,
@@ -363,6 +403,7 @@ class ExecutorHelperTest {
                     null,
                     TENANT_ID,
                     TOKEN,
+                    AUTHORISATION,
                     BASE_URL,
                     MAX_SIZE,
                     UNSECURED_CERTIFICATE,
@@ -377,6 +418,7 @@ class ExecutorHelperTest {
                     AGENT_ID,
                     null,
                     TOKEN,
+                    AUTHORISATION,
                     BASE_URL,
                     MAX_SIZE,
                     UNSECURED_CERTIFICATE,

@@ -109,6 +109,12 @@ const SecurityCoverageContent: FunctionComponent<Props> = ({ widgetId, widgetCon
     [resolvedDataFailure],
   );
 
+  // Optional third series (overviews only): techniques whose every inject is not visible to the reader
+  const notVisibleByPhase = useMemo(
+    () => buildKillChainPhaseIndex(resolvedData(attackPatternMap, killChainPhaseMap, data.at(2)?.data ?? [])),
+    [attackPatternMap, killChainPhaseMap, data],
+  );
+
   // Memoize sorted kill chain phases
   const sortedPhases = useMemo(
     () => Object.values(killChainPhaseMap).toSorted(sortKillChainPhase),
@@ -386,6 +392,7 @@ const SecurityCoverageContent: FunctionComponent<Props> = ({ widgetId, widgetCon
                   coverageFilter={coverageFilter}
                   resolvedDataSuccess={resolvedDataSuccessByKillChainPhase}
                   resolvedDataFailure={resolvedDataFailureByKillChainPhase}
+                  resolvedDataNotVisible={notVisibleByPhase.get(phase.phase_external_id) ?? []}
                   widgetId={widgetId}
                   widgetConfig={widgetConfig}
                 />

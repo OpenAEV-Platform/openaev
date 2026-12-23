@@ -10,13 +10,18 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.IntegrationTest;
+import io.openaev.database.model.AssetGroup;
 import io.openaev.database.model.BaseInjectExpectation;
+import io.openaev.database.model.DetectionInjectExpectation;
+import io.openaev.database.model.InjectExpectationResult;
+import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.InjectUtils;
 import io.openaev.utils.ResultUtils;
 import io.openaev.utils.fixtures.InjectExpectationFixture;
+import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import io.openaev.utils.mapper.InjectExpectationMapper;
 import java.util.List;
 import java.util.Set;
@@ -104,5 +109,45 @@ class ResultUtilsTest extends IntegrationTest {
             expectedHumanResponseResult);
 
     assertEquals(expectedPreventionResult1, result);
+  }
+
+  @Test
+  @DisplayName("Platform results of an asset group follow the selected platform, not all of them")
+  void given_assetGroupRow_should_followSelectedPlatformOnly() {
+    String injectId = "103da74a-055b-40e2-a934-9605cd3e4191";
+    SecurityPlatform answering = platform("platform-answering");
+    SecurityPlatform silent = platform("platform-silent");
+    when(injectExpectationRepository.findAllForGlobalScoreByInjects(Set.of(injectId)))
+        .thenAnswer(invocation -> List.of(assetGroupRowAnsweredBy(answering)));
+
+    var answeringResults =
+        resultUtils.computeGlobalExpectationResultsForPlatform(Set.of(injectId), answering);
+    var silentResults =
+        resultUtils.computeGlobalExpectationResultsForPlatform(Set.of(injectId), silent);
+
+    assertEquals(
+        BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS, answeringResults.get(0).avgResult());
+    assertEquals(
+        BaseInjectExpectation.EXPECTATION_STATUS.PENDING, silentResults.get(0).avgResult());
+  }
+
+  private static SecurityPlatform platform(String id) {
+    SecurityPlatform securityPlatform = SecurityPlatformFixture.createDefault(id, "EDR");
+    securityPlatform.setId(id);
+    return securityPlatform;
+  }
+
+  /** The group score is rolled up from every platform: 100, whatever platform is read. */
+  private static DetectionInjectExpectation assetGroupRowAnsweredBy(SecurityPlatform answering) {
+    DetectionInjectExpectation groupRow =
+        InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+    groupRow.setAssetGroup(new AssetGroup());
+    groupRow.setScore(100.0);
+    groupRow.setVisibleScore(100.0);
+    InjectExpectationResult result = new InjectExpectationResult();
+    result.setSourceId(answering.getId());
+    result.setScore(100.0);
+    groupRow.setResults(List.of(result));
+    return groupRow;
   }
 }

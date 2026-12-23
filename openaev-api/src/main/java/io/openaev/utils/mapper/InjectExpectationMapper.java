@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.BaseInjectExpectation;
+import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.raw.RawInjectExpectationIndexing;
 import io.openaev.database.repository.InjectRepository;
@@ -112,12 +113,18 @@ public class InjectExpectationMapper {
    * Build InjectExpectationResultsByAttackPattern from BaseInjectExpectation related to
    * attackPatterns
    *
+   * <p>An inject NOT_VISIBLE to the reader stays listed, with no result: its score would reveal the
+   * outcome on targets above their clearance.
+   *
    * @param attackPattern
    * @param injects
+   * @param visibleStatusByInjectId the status each inject shows the reader, by inject id
    * @return List of InjectExpectationResultsByAttackPattern
    */
   public InjectExpectationResultsByAttackPattern toInjectExpectationResultsByAttackPattern(
-      final AttackPattern attackPattern, @NotNull final List<Inject> injects) {
+      final AttackPattern attackPattern,
+      @NotNull final List<Inject> injects,
+      @NotNull final Map<String, ExecutionStatus> visibleStatusByInjectId) {
 
     return InjectExpectationResultsByAttackPattern.builder()
         .results(
@@ -135,13 +142,17 @@ public class InjectExpectationMapper {
                           result =
                               new InjectExpectationResultsByAttackPattern
                                   .InjectExpectationResultsByType();
+                      ExecutionStatus status = visibleStatusByInjectId.get(inject.getId());
                       result.setInjectId(inject.getId());
                       result.setInjectTitle(inject.getTitle());
+                      result.setStatusName(status == null ? null : status.name());
                       result.setResults(
-                          extractExpectationResults(
-                              inject.getContent(),
-                              expectations,
-                              InjectExpectationResultUtils::getScores));
+                          status == ExecutionStatus.NOT_VISIBLE
+                              ? emptyList()
+                              : extractExpectationResults(
+                                  inject.getContent(),
+                                  expectations,
+                                  InjectExpectationResultUtils::getScores));
                       return result;
                     })
                 .collect(Collectors.toList()))

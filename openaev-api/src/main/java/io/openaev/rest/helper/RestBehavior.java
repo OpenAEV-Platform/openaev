@@ -16,11 +16,14 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.ee.EnterpriseEditionException;
 import io.openaev.exception.ActionRefusedException;
+import io.openaev.exception.ImportCapacityReachedException;
 import io.openaev.exception.UnknownEngineFieldException;
 import io.openaev.ratelimit.aop.RateLimitAspect;
 import io.openaev.ratelimit.exception.RateLimitedException;
 import io.openaev.rest.exception.*;
 import io.openaev.security.error.AuthenticationError;
+import io.openaev.service.account.AccountNotAddableException;
+import io.openaev.service.exception.TooManyStreamsException;
 import io.openaev.stix.parsing.ParsingException;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -107,7 +110,7 @@ public class RestBehavior {
 
   // -- 400 BAD_REQUEST --
 
-  private static final String TENANT_ACCESS_DENIED = "TENANT_ACCESS_DENIED";
+  static final String TENANT_ACCESS_DENIED = "TENANT_ACCESS_DENIED";
 
   private static final int MAX_REJECTED_VALUE_LENGTH = 100;
   private static final int MAX_UNREADABLE_DETAIL_LENGTH = 300;
@@ -403,6 +406,22 @@ public class RestBehavior {
         .build();
   }
 
+  // No body: the client asks for text/event-stream, which no body type of this answer matches.
+  @ExceptionHandler(TooManyStreamsException.class)
+  public ResponseEntity<Void> handleTooManyStreamsException(TooManyStreamsException ex) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .header(
+            HttpHeaders.RETRY_AFTER, String.valueOf(TooManyStreamsException.RETRY_AFTER_SECONDS))
+        .build();
+  }
+
+  @ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
+  @ExceptionHandler(ImportCapacityReachedException.class)
+  public ResponseEntity<ErrorMessage> handleImportCapacityReachedException(
+      ImportCapacityReachedException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.TOO_MANY_REQUESTS);
+  }
+
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   @ExceptionHandler(InputValidationException.class)
   public ValidationErrorBag handleInputValidationExceptions(InputValidationException ex) {
@@ -452,12 +471,8 @@ public class RestBehavior {
     ViolationErrorBag bag = new ViolationErrorBag();
     bag.setType(ex.getClass().getSimpleName());
     bag.setMessage(ex.getMessage());
-
-    if (ex.getCause() instanceof Exception) {
-      bag.setError(ex.getCause().getMessage());
-    } else {
-      bag.setError("Resource still linked to other components.");
-    }
+    bag.setError("Resource still linked to other components.");
+    logDataLayerRefusal(bag, ex);
     return bag;
   }
 
@@ -673,7 +688,7 @@ public class RestBehavior {
   public ResponseEntity<ErrorMessage> handleTenantAccessDeniedException(
       TenantAccessDeniedException ex) {
     logTenantAccessDenied(ex);
-    return new ResponseEntity<>(new ErrorMessage(TENANT_ACCESS_DENIED), HttpStatus.FORBIDDEN);
+    return buildForbiddenAsJson(TENANT_ACCESS_DENIED);
   }
 
   // Same refusal for a client that accepts plain text only (the agent install script).
@@ -701,7 +716,7 @@ public class RestBehavior {
   @ExceptionHandler(TenantScopeForbiddenException.class)
   public ResponseEntity<ErrorMessage> handleTenantScopeForbiddenException(
       TenantScopeForbiddenException ex) {
-    return new ResponseEntity<>(new ErrorMessage(ex.getReason()), HttpStatus.FORBIDDEN);
+    return buildForbiddenAsJson(ex.getReason());
   }
 
   // Same refusal for a client that accepts plain text only (the agent install script).
@@ -715,11 +730,33 @@ public class RestBehavior {
         .body(ex.getReason());
   }
 
+  // Answered without its reason, as the access control aspect.
+  @ExceptionHandler(AccessForbiddenException.class)
+  public ResponseEntity<ErrorMessage> handleAccessForbiddenException() {
+    return buildForbiddenAsJson(HttpStatus.FORBIDDEN.getReasonPhrase());
+  }
+
+  // The explicit content type lets the body be written for a client that lists other types only.
+  private static ResponseEntity<ErrorMessage> buildForbiddenAsJson(String message) {
+    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(new ErrorMessage(message));
+  }
+
   // The code the client translates: the default 403 body drops the message of a ForbiddenException.
   @ResponseStatus(HttpStatus.FORBIDDEN)
   @ExceptionHandler(MarkingAboveClearanceException.class)
   public ResponseEntity<ErrorMessage> handleMarkingAboveClearanceException(
       MarkingAboveClearanceException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.FORBIDDEN);
+  }
+
+  // The explanation the caller reads: the default 403 body drops the message of a
+  // ForbiddenException.
+  @ResponseStatus(HttpStatus.FORBIDDEN)
+  @ExceptionHandler(AccountNotAddableException.class)
+  public ResponseEntity<ErrorMessage> handleAccountNotAddableException(
+      AccountNotAddableException ex) {
     return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.FORBIDDEN);
   }
 
@@ -806,21 +843,25 @@ public class RestBehavior {
   public ViolationErrorBag handleIntegrityException(Exception e) {
     ViolationErrorBag errorBag = new ViolationErrorBag();
     if (e instanceof DataIntegrityViolationException) {
-      errorBag.setType(DataIntegrityViolationException.class.getSimpleName());
-      if (e.getCause() instanceof ConstraintViolationException violationException) {
-        errorBag.setType(ConstraintViolationException.class.getSimpleName());
-        errorBag.setMessage("Error applying constraint " + violationException.getConstraintName());
-        errorBag.setError(violationException.getMessage());
-      } else {
-        errorBag.setMessage("Database integrity violation");
-        errorBag.setError(e.getMessage());
-      }
+      errorBag.setType(
+          e.getCause() instanceof ConstraintViolationException
+              ? ConstraintViolationException.class.getSimpleName()
+              : DataIntegrityViolationException.class.getSimpleName());
+      errorBag.setMessage("Database integrity violation");
+      errorBag.setError("The request conflicts with stored data.");
     } else if (e instanceof LockAcquisitionException) {
       errorBag.setType(LockAcquisitionException.class.getSimpleName());
       errorBag.setMessage("Resource is locked");
-      errorBag.setError(e.getMessage());
+      errorBag.setError("Another request holds this resource.");
     }
+    logDataLayerRefusal(errorBag, e);
     return errorBag;
+  }
+
+  // The statement, the values and the lock key of the exception go to the debug log only.
+  private static void logDataLayerRefusal(ViolationErrorBag bag, Exception ex) {
+    log.warn("{} on {} {}", bag.getType(), requestMethod(), requestUri());
+    log.debug("{} on {} {}", bag.getType(), requestMethod(), requestUri(), ex);
   }
 
   @ExceptionHandler(ConflictException.class)

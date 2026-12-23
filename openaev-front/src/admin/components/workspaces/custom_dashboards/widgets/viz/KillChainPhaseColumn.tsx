@@ -48,6 +48,8 @@ interface AttackPatternStats {
    * (rendered muted by AttackPatternBox until results flow in).
    */
   present: boolean;
+  /** Every inject of the technique ran on targets above the reader's clearance. */
+  notVisible: boolean;
 }
 
 const KillChainPhaseColumn: FunctionComponent<{
@@ -57,7 +59,8 @@ const KillChainPhaseColumn: FunctionComponent<{
   coverageFilter: CoverageFilter;
   resolvedDataSuccess: ResolvedTTPData[];
   resolvedDataFailure: ResolvedTTPData[];
-}> = ({ widgetId, widgetConfig, killChainPhase, coverageFilter, resolvedDataSuccess, resolvedDataFailure }) => {
+  resolvedDataNotVisible?: ResolvedTTPData[];
+}> = ({ widgetId, widgetConfig, killChainPhase, coverageFilter, resolvedDataSuccess, resolvedDataFailure, resolvedDataNotVisible = [] }) => {
   // Standard hooks
   const { classes } = useStyles();
   const theme = useTheme();
@@ -89,6 +92,11 @@ const KillChainPhaseColumn: FunctionComponent<{
     [resolvedDataFailure],
   );
 
+  const notVisibleIndex = useMemo(
+    () => buildExternalIdIndex(resolvedDataNotVisible),
+    [resolvedDataNotVisible],
+  );
+
   // Pre-compute all attack pattern stats
   const attackPatternStats = useMemo((): AttackPatternStats[] => {
     return attackPatterns.map((attackPattern) => {
@@ -98,6 +106,9 @@ const KillChainPhaseColumn: FunctionComponent<{
 
       const success = successData.reduce((acc, d) => acc + (d?.value ?? 0), 0);
       const failure = failureData.reduce((acc, d) => acc + (d?.value ?? 0), 0);
+      // One entry per (sub-)technique in each series: the tile is not visible when all of them are
+      const notVisibleCount = (externalId ? (notVisibleIndex.get(externalId) ?? []) : [])
+        .reduce((acc, d) => acc + (d?.value ?? 0), 0);
 
       return {
         attackPattern,
@@ -105,9 +116,10 @@ const KillChainPhaseColumn: FunctionComponent<{
         failure,
         total: success + failure,
         present: successData.length > 0 || failureData.length > 0,
+        notVisible: successData.length > 0 && notVisibleCount === successData.length,
       };
     });
-  }, [attackPatterns, successIndex, failureIndex]);
+  }, [attackPatterns, successIndex, failureIndex, notVisibleIndex]);
 
   // Filter stats based on the coverage scope (all / exercised / gaps).
   // Covered is presence-based (technique exercised by an inject), NOT
@@ -158,6 +170,7 @@ const KillChainPhaseColumn: FunctionComponent<{
             attackPatternExternalId={stat.attackPattern.attack_pattern_external_id}
             successRate={stat.total === 0 ? null : (stat.success / stat.total)}
             total={stat.total}
+            notVisible={stat.notVisible}
             onClick={() => onAttackPatternBoxClick(stat)}
           />
         ))}

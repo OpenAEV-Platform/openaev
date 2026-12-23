@@ -429,12 +429,13 @@ public class LogService {
   }
 
   /**
-   * Logs a session expiry audit event. Called from the session listener (no HTTP request context).
+   * Logs a session expiry event.
    *
    * @param userId the user whose session expired
    * @param sessionId the HTTP session ID
    * @param sessionDurationSeconds how long the session was active
-   * @param expiryReason "inactivity_timeout" or "explicit_invalidation"
+   * @param expiryReason the reason, for example "inactivity_timeout", "invalidated",
+   *     "concurrent_session_limit" or "absolute_lifetime"
    */
   public boolean logSessionExpiredEvent(
       String userId,

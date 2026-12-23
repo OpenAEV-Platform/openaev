@@ -21,7 +21,6 @@ const LeftBar = () => {
   // tenant). Passing no headerElement in the single-tenant case keeps the menu
   // clean and avoids an orphan divider above the first entry (Home).
   const hasTenantSwitcher = (userTenants ?? []).length > 1;
-  const isCredentialAssetEnabled = useIsFeatureEnabled('CREDENTIAL_ASSET');
   const isMarkingEnabled = useIsFeatureEnabled('MARKING');
   const analyticsTabs = useAnalyticsTabs();
   // Same checks as the list routes: users with grants only still reach what is granted to them
@@ -106,14 +105,12 @@ const LeftBar = () => {
           label: 'Asset groups',
           userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.ASSETS),
         },
-        ...isCredentialAssetEnabled
-          ? [{
-              path: `/admin/credentials`,
-              icon: () => (<Icon name="key-round" size={16} />),
-              label: 'Credentials',
-              userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.CREDENTIALS),
-            }]
-          : [],
+        {
+          path: `/admin/credentials`,
+          icon: () => (<Icon name="key-round" size={16} />),
+          label: 'Credentials',
+          userRight: ability.can(ACTIONS.ACCESS, SUBJECTS.CREDENTIALS),
+        },
       ],
     },
     {

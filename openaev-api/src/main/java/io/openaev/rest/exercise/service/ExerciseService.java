@@ -129,6 +129,7 @@ public class ExerciseService {
 
   private final ExerciseMapper exerciseMapper;
   private final InjectMapper injectMapper;
+  private final InjectVisibleStatusService injectVisibleStatusService;
   private final ResultUtils resultUtils;
   private final ActionMetricCollector actionMetricCollector;
   private final LicenseCacheManager licenseCacheManager;
@@ -1117,7 +1118,9 @@ public class ExerciseService {
   public List<InjectExpectationResultsByAttackPattern> extractExpectationResultsByAttackPattern(
       @NotNull final TxCtx ctx, @NotBlank final String exerciseId) {
     Exercise exercise = exercise(ctx, exerciseId);
-    return resultUtils.computeInjectExpectationResults(exercise.getInjects());
+    List<Inject> injects = exercise.getInjects();
+    return resultUtils.computeInjectExpectationResults(
+        injects, injectVisibleStatusService.visibleStatuses(injects));
   }
 
   private record CriteriaBuilderAndExercises(CriteriaBuilder cb, List<ExerciseSimple> exercises) {}
@@ -1431,6 +1434,80 @@ public class ExerciseService {
       @NotNull final Team team,
       @NotNull final List<String> playerIds) {
     return enablePlayers(this.exercise(ctx, exerciseId), team, playerIds);
+  }
+
+  /**
+   * Enables players of a team on a simulation. The team is of the simulation's tenant; an id of a
+   * user who is not a member of that tenant is ignored.
+   *
+   * @throws ElementNotFoundException when the team is not of the simulation's tenant
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public Exercise enableTeamPlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String exerciseId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    Exercise exercise = this.exercise(ctx, exerciseId);
+    Team team = teamService.teamOfTenant(ctx, teamId, exercise.getTenant().getId());
+    return enablePlayers(exercise, team, playerIds);
+  }
+
+  /**
+   * Adds players to a team of the simulation's tenant and enables them on the simulation. Only
+   * members of that tenant are linked: any other id is dropped, as an unknown one.
+   *
+   * @throws ElementNotFoundException when the team is not of the simulation's tenant
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public Exercise addTeamPlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String exerciseId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    Exercise exercise = this.exercise(ctx, exerciseId);
+    Team team = teamService.teamOfTenant(ctx, teamId, exercise.getTenant().getId());
+    List<User> playersAdded = teamService.addPlayers(team, playerIds);
+    return enablePlayers(exercise, team, playersAdded.stream().map(User::getId).toList());
+  }
+
+  /**
+   * Removes players from a team of the simulation's tenant, and from the simulation's audience of
+   * that team.
+   *
+   * @throws ElementNotFoundException when the team is not of the simulation's tenant
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public Exercise removeTeamPlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String exerciseId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    Exercise exercise = this.exercise(ctx, exerciseId);
+    Team team = teamService.teamOfTenant(ctx, teamId, exercise.getTenant().getId());
+    teamService.removePlayers(team, userService.find(playerIds));
+    return disablePlayers(ctx, exerciseId, teamId, playerIds);
+  }
+
+  /**
+   * Removes players from the simulation's audience of a team, not from the team. It runs in the
+   * transaction of its caller: the disable route of {@code ExerciseApi} and {@link
+   * #removeTeamPlayers}, which both open one.
+   */
+  public Exercise disablePlayers(
+      @NotNull final TxCtx ctx,
+      @NotBlank final String exerciseId,
+      @NotBlank final String teamId,
+      @NotNull final List<String> playerIds) {
+    playerIds.forEach(
+        playerId -> {
+          ExerciseTeamUserId exerciseTeamUserId = new ExerciseTeamUserId();
+          exerciseTeamUserId.setExerciseId(exerciseId);
+          exerciseTeamUserId.setTeamId(teamId);
+          exerciseTeamUserId.setUserId(playerId);
+          exerciseTeamUserRepository.deleteById(exerciseTeamUserId);
+        });
+    return this.exercise(ctx, exerciseId);
   }
 
   private Exercise enablePlayers(

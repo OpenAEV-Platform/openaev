@@ -8,6 +8,7 @@ import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.EventStatus;
 import io.openaev.database.model.ResourceType;
+import io.openaev.rest.exception.AccessForbiddenException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,6 +35,7 @@ import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.expression.spel.support.SimpleEvaluationContext;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -263,6 +265,10 @@ public class AccessControlAuditLogAspect {
   }
 
   private JsonNode getOutputNode(Object output) {
+    Object body = output instanceof ResponseEntity<?> response ? response.getBody() : output;
+    if (isNonSerializableArgument(body)) {
+      return null;
+    }
     try {
       return output != null ? auditObjectMapper.valueToTree(output) : null;
     } catch (Exception e) {
@@ -357,6 +363,9 @@ public class AccessControlAuditLogAspect {
   }
 
   private boolean isRbacDeniedException(Throwable exception) {
+    if (exception instanceof AccessForbiddenException) {
+      return true;
+    }
     try {
       return exception instanceof ResponseStatusException rse
           && HttpStatus.FORBIDDEN.equals(rse.getStatusCode());

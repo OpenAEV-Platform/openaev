@@ -23,6 +23,7 @@ import io.openaev.database.specification.InjectSpecification;
 import io.openaev.database.specification.SpecificationUtils;
 import io.openaev.rest.atomic_testing.form.ExecutionTraceOutput;
 import io.openaev.rest.atomic_testing.form.InjectStatusOutput;
+import io.openaev.rest.document.DocumentDownloadResponse;
 import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
@@ -61,6 +62,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,10 +71,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.web.bind.annotation.*;
@@ -467,9 +472,7 @@ public class InjectApi extends RestBehavior {
     if (!permissionService.holdsInTenant(
         inject.getTenant().getId(),
         userService.currentUser(),
-        caller ->
-            permissionService.hasPermission(
-                caller, Optional.empty(), null, ResourceType.ASSET, Action.SEARCH))) {
+        permissionService::canSearchAssets)) {
       throw new ForbiddenException("The caller may not search the assets of this tenant");
     }
     return injectService.matchHostnamesForLauncher(inject, input.getHostnames()).stream()
@@ -780,5 +783,27 @@ public class InjectApi extends RestBehavior {
     requireInjectInScope(ctx, injectId);
     return credentialService.resolveCredentialSecret(
         injectService.getSecretReferenceOrThrow(injectId, input));
+  }
+
+  @Operation(summary = "Download an inject document")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The document file"),
+    @ApiResponse(responseCode = "403", description = "Invalid document or invalid authorisation"),
+    @ApiResponse(responseCode = "404", description = "Document not found")
+  })
+  @PostMapping(TENANT_INJECT_URI + "/{injectId}/attachment/document")
+  @Transactional(propagation = Propagation.SUPPORTS)
+  @AccessControl(
+      resourceId = "#injectId",
+      actionPerformed = Action.RESOLVE,
+      resourceType = ResourceType.INJECT_DOCUMENT)
+  public ResponseEntity<InputStreamResource> resolveInjectAttachmentDocument(
+      TxCtx ctx,
+      @PathVariable @NotBlank String injectId,
+      @RequestBody @Valid InjectAttachmentInput input) {
+    requireInjectInScope(ctx, injectId);
+    Document document = injectService.getInjectDocumentOrThrow(ctx, injectId, input);
+    InputStream file = documentService.openFile(document, document.getTenant().getId());
+    return DocumentDownloadResponse.of(document, file);
   }
 }

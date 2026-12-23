@@ -35,6 +35,10 @@ import io.openaev.utils.CsvType;
 import io.openaev.utils.constants.Constants;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -48,7 +52,9 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springdoc.api.ErrorMessage;
 import org.springframework.data.domain.Page;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +69,8 @@ public class MapperApi extends RestBehavior {
 
   public static final String MAPPER_URI = "/api/mappers";
   public static final String TENANT_MAPPER_URI = TENANT_PREFIX + "/mappers";
+  public static final String EXPORT_URI = "/export";
+  public static final String EXPORT_CSV_URI = EXPORT_URI + "/csv";
 
   private final ImportMapperRepository importMapperRepository;
   private final MapperService mapperService;
@@ -104,7 +112,7 @@ public class MapperApi extends RestBehavior {
     return mapperService.createAndSaveImportMapper(tenantId, importMapperAddInput);
   }
 
-  @PostMapping(value = "/export")
+  @PostMapping(value = EXPORT_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.MAPPER)
   // TxCtx scopes the export to the caller's tenants; an id outside the scope resolves to nothing
@@ -125,7 +133,12 @@ public class MapperApi extends RestBehavior {
       String exportFileName = name.length() > 15 ? name.substring(0, 15) : name;
       String filename = MessageFormat.format("{0}-{1}.json", exportFileName, rightNow);
 
-      response.addHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename);
+      response.addHeader(
+          HttpHeaders.CONTENT_DISPOSITION,
+          ContentDisposition.attachment()
+              .filename(filename, StandardCharsets.UTF_8)
+              .build()
+              .toString());
       response.addHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
       response.setStatus(HttpServletResponse.SC_OK);
 
@@ -138,8 +151,33 @@ public class MapperApi extends RestBehavior {
   }
 
   @Operation(description = "Export all datas from a specific target (endpoint,...)")
-  @PostMapping(value = "/export/csv")
-  @Transactional
+  @ApiResponses(
+      value = {
+        @ApiResponse(
+            responseCode = "200",
+            description = "The CSV file",
+            content =
+                @Content(
+                    mediaType = "text/csv",
+                    schema = @Schema(type = "string", format = "binary"))),
+        @ApiResponse(
+            responseCode = "400",
+            description =
+                "The csvType parameter is missing, unknown or not exported, or the request body is"
+                    + " missing or invalid"),
+        @ApiResponse(
+            responseCode = "403",
+            description =
+                "The caller is not a member of a tenant of the request scope, or, for the"
+                    + " endpoints CSV type only, the asset search right is missing in a tenant of"
+                    + " that scope",
+            content =
+                @Content(
+                    mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = ErrorMessage.class)))
+      })
+  @PostMapping(value = EXPORT_CSV_URI)
+  @Transactional(readOnly = true)
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.MAPPER)
   @LogExecutionTime
   public void exportMappersCsv(
@@ -147,7 +185,7 @@ public class MapperApi extends RestBehavior {
       @RequestParam CsvType csvType,
       @RequestBody @Valid final SearchPaginationInput input,
       HttpServletResponse response) {
-    mapperService.exportMappersCsv(csvType, input, ctx, response);
+    mapperService.exportMappersCsv(ctx, csvType, input, userService.currentUser(), response);
   }
 
   @PostMapping("/import")

@@ -7,6 +7,7 @@ import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
 import static io.openaev.rest.exercise.ExerciseResponseHydrator.hydrateForResponse;
 import static io.openaev.rest.exercise.form.SimulationDetails.fromRawExercise;
+import static io.openaev.utils.ExportFileNameUtils.buildAttachmentHeader;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationCriteriaBuilder;
 import static java.time.Instant.now;
 import static org.springframework.util.StringUtils.hasText;
@@ -49,12 +50,10 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.scenario.ScenarioResponseHydrator;
 import io.openaev.rest.team.output.TeamOutput;
 import io.openaev.service.*;
-import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.settings.TenantSettingsService;
-import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -71,6 +70,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -81,6 +81,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Propagation;
@@ -95,6 +96,7 @@ public class ExerciseApi extends RestBehavior {
 
   public static final String EXERCISE_URI = "/api/exercises";
   public static final String TENANT_EXERCISE_URI = TENANT_PREFIX + "/exercises";
+  public static final String COMMUNICATION_ATTACHMENT_URI = "/api/communications/attachment";
 
   // region repositories
   private final LogRepository logRepository;
@@ -102,7 +104,6 @@ public class ExerciseApi extends RestBehavior {
   private final UserRepository userRepository;
   private final DocumentRepository documentRepository;
   private final ExerciseRepository exerciseRepository;
-  private final TeamRepository teamRepository;
   private final ExerciseTeamUserRepository exerciseTeamUserRepository;
   private final LogRepository exerciseLogRepository;
   private final ComcheckRepository comcheckRepository;
@@ -123,14 +124,12 @@ public class ExerciseApi extends RestBehavior {
   private final InjectService injectService;
   private final ImportService importService;
   private final ExerciseService exerciseService;
-  private final TeamService teamService;
   private final ExportService exportService;
   private final ChannelService channelService;
   private final DocumentService documentService;
   private final ScenarioService scenarioService;
   private final UserService userService;
   private final TenantSettingsService tenantSettingsService;
-  private final TenantUserService tenantUserService;
   private final WorkflowService workflowService;
   private final WorkflowOwnerScope workflowOwnerScope;
   private final ExpectationsDriftService expectationsDriftService;
@@ -449,9 +448,8 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
     return hydrateForResponse(
-        exerciseService.enablePlayers(ctx, exerciseId, team, input.getPlayersIds()));
+        exerciseService.enableTeamPlayers(ctx, exerciseId, teamId, input.getPlayersIds()));
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -468,17 +466,8 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    input
-        .getPlayersIds()
-        .forEach(
-            playerId -> {
-              ExerciseTeamUserId exerciseTeamUserId = new ExerciseTeamUserId();
-              exerciseTeamUserId.setExerciseId(exerciseId);
-              exerciseTeamUserId.setTeamId(teamId);
-              exerciseTeamUserId.setUserId(playerId);
-              exerciseTeamUserRepository.deleteById(exerciseTeamUserId);
-            });
-    return hydrateForResponse(exerciseService.exercise(ctx, exerciseId));
+    return hydrateForResponse(
+        exerciseService.disablePlayers(ctx, exerciseId, teamId, input.getPlayersIds()));
   }
 
   @Transactional(rollbackFor = Exception.class)
@@ -495,18 +484,8 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    // Players of a team are members of the team's tenant: other ids are ignored.
-    List<User> teamUsers =
-        tenantUserService.findMembers(team.getTenant().getId(), input.getPlayersIds());
-    // Reserved service/connector accounts are system users, never players: silently drop them so
-    // team membership stays consistent with the player lists that hide them.
-    List<User> playersToAdd = ReservedKeyValidator.excludeReservedUsers(teamUsers);
-    team.getUsers().addAll(playersToAdd);
-    teamRepository.save(team);
     return hydrateForResponse(
-        exerciseService.enablePlayers(
-            ctx, exerciseId, team, playersToAdd.stream().map(User::getId).toList()));
+        exerciseService.addTeamPlayers(ctx, exerciseId, teamId, input.getPlayersIds()));
   }
 
   @PutMapping({
@@ -523,21 +502,8 @@ public class ExerciseApi extends RestBehavior {
       @PathVariable String exerciseId,
       @PathVariable String teamId,
       @Valid @RequestBody ExerciseTeamPlayersEnableInput input) {
-    Team team = teamService.teamInScope(ctx, teamId);
-    Iterable<User> teamUsers = userRepository.findAllById(input.getPlayersIds());
-    team.getUsers().removeAll(fromIterable(teamUsers));
-    teamRepository.save(team);
-    input
-        .getPlayersIds()
-        .forEach(
-            playerId -> {
-              ExerciseTeamUserId exerciseTeamUserId = new ExerciseTeamUserId();
-              exerciseTeamUserId.setExerciseId(exerciseId);
-              exerciseTeamUserId.setTeamId(teamId);
-              exerciseTeamUserId.setUserId(playerId);
-              exerciseTeamUserRepository.deleteById(exerciseTeamUserId);
-            });
-    return hydrateForResponse(exerciseService.exercise(ctx, exerciseId));
+    return hydrateForResponse(
+        exerciseService.removeTeamPlayers(ctx, exerciseId, teamId, input.getPlayersIds()));
   }
 
   // endregion
@@ -1047,7 +1013,7 @@ public class ExerciseApi extends RestBehavior {
   private static final Pattern COMMUNICATION_ID_IN_ATTACHMENT_PATTERN =
       Pattern.compile("/communications/([^/]+)/");
 
-  @GetMapping("/api/communications/attachment")
+  @GetMapping(COMMUNICATION_ATTACHMENT_URI)
   @Transactional
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   public void downloadAttachment(TxCtx ctx, @RequestParam String file, HttpServletResponse response)
@@ -1077,8 +1043,15 @@ public class ExerciseApi extends RestBehavior {
             .getFileContainer(tenantId, file)
             .or(() -> fileService.getFileContainer(Tenant.DEFAULT_TENANT_UUID, file))
             .orElseThrow(ElementNotFoundException::new);
+    // The attachment path ends with the file name the mail import stored, as is; the object store
+    // hands back a non-ASCII name MIME-encoded.
+    String fileName = file.substring(matcher.end());
     response.addHeader(
-        HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + fileContainer.getName());
+        HttpHeaders.CONTENT_DISPOSITION,
+        ContentDisposition.attachment()
+            .filename(fileName, StandardCharsets.UTF_8)
+            .build()
+            .toString());
     response.addHeader(HttpHeaders.CONTENT_TYPE, fileContainer.getContentType());
     response.setStatus(HttpServletResponse.SC_OK);
     fileContainer.getInputStream().transferTo(response.getOutputStream());
@@ -1121,7 +1094,7 @@ public class ExerciseApi extends RestBehavior {
         exportService.getZipFileName(
             exercise, exportOptionsMask, isChaining, isWithScopeDefinition);
 
-    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + zipName);
+    response.addHeader(HttpHeaders.CONTENT_DISPOSITION, buildAttachmentHeader(zipName));
     response.addHeader(HttpHeaders.CONTENT_TYPE, "application/zip");
     response.setStatus(HttpServletResponse.SC_OK);
     ServletOutputStream outputStream = response.getOutputStream();

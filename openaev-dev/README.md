@@ -9,7 +9,7 @@ This folder contains configuration files for setting up a local development envi
 - Node.js >= 24.11.0 and Yarn (for frontend development)
 - IntelliJ IDEA (recommended IDE)
 
-On macOS, see the [macOS development guide](../docs/docs/development/environment-macos.md) for Homebrew, Java 21, Node.js >= 24.11.0, and Docker Desktop or Colima.
+On macOS, see the [macOS development guide](https://filigran.io/docs/develop/contribute/environment/macos/) for Homebrew, Java 21, Node.js >= 24.11.0, and Docker Desktop or Colima.
 
 ## Quick Start
 
@@ -44,22 +44,34 @@ cp ../openaev-api/src/main/resources/application-dev.properties.example \
 
 ### 3. Start the containers
 
+> **Coming from Silo:** the storage services are `openaev-dev-rustfs` and `openaev-test-rustfs`. The dev one stores
+> its data in the named volume `rustfsdata` (`openaev-dev_rustfsdata`), which starts empty: the bucket is created again
+> at startup, and files uploaded before are not carried over (documents listed in the dev database cannot be
+> downloaded). The former containers `openaev-dev-minio` and `openaev-test-minio` keep their ports (10000, 10001,
+> 11000, 11001) and their anonymous volumes: note the volume names
+> (`docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' openaev-dev-minio openaev-test-minio`), then remove the former
+> containers before starting the containers below, with `docker compose down --remove-orphans` (it stops the
+> containers of this stack and removes the former ones; named volumes are kept). Only then remove those volumes with
+> `docker volume rm <name>`: it fails while a container uses the volume.
+> The test storage (`openaev-test-rustfs`) also keeps its data in a named volume. To empty it, remove only that volume:
+> `docker compose rm -sf openaev-test-rustfs && docker volume rm openaev-dev_rustfstestdata`.
+
 #### Minimal start (recommended to get up and running quickly)
 
 Only **4 services** are required to run OpenAEV locally:
 
 ```bash
 # Podman
-podman compose up -d openaev-dev-pgsql openaev-dev-minio openaev-dev-elasticsearch openaev-dev-rabbitmq
+podman compose up -d openaev-dev-pgsql openaev-dev-rustfs openaev-dev-elasticsearch openaev-dev-rabbitmq
 
 # Docker
-docker compose up -d openaev-dev-pgsql openaev-dev-minio openaev-dev-elasticsearch openaev-dev-rabbitmq
+docker compose up -d openaev-dev-pgsql openaev-dev-rustfs openaev-dev-elasticsearch openaev-dev-rabbitmq
 ```
 
 | Service | Port | Why it's required |
 |---------|------|-------------------|
 | **PostgreSQL (dev)** | 5432 | Primary data store — all entities, users, scenarios |
-| **Silo** | 10000 (API), 10001 (Console) | File/document storage (S3-compatible, MinIO fork) |
+| **RustFS** | 10000 (API), 10001 (Console) | File/document storage (S3-compatible) |
 | **Elasticsearch (dev)** | 9200, 9300 | Full-text search & indexing engine |
 | **RabbitMQ** | 5672 (AMQP), 15672 (Management) | Async messaging between backend components |
 
@@ -82,7 +94,7 @@ Elasticsearch 8): OpenAEV uses one engine at a time, so they sit behind a profil
 |---------|------|-------------|
 | PostgreSQL (dev) | 5432 | Main development database (persistent) |
 | PostgreSQL (test) | 5433 | Test database (ephemeral, no volume) |
-| Silo | 10000 (API), 10001 (Console) | Object storage (S3-compatible) |
+| RustFS | 10000 (API), 10001 (Console) | Object storage (S3-compatible) |
 | RabbitMQ | 5672 (AMQP), 15672 (Management) | Message queue |
 | Elasticsearch (dev) | 9200, 9300 | Search engine |
 | Elasticsearch (test) | 9201, 9301 | Test search engine |
@@ -95,7 +107,7 @@ Elasticsearch 8): OpenAEV uses one engine at a time, so they sit behind a profil
 
 ### 4. Access services
 
-- **Silo Console**: http://localhost:10001 (minioadmin/minioadmin)
+- **RustFS Console**: http://localhost:10001/rustfs/console/ (minioadmin/minioadmin)
 - **RabbitMQ Management**: http://localhost:15672 (guest/guest)
 - **pgAdmin**: http://localhost:5050 (admin@openaev.io/admin by default, see `.env`)
 - **Kibana**: http://localhost:5601
@@ -129,6 +141,26 @@ To use them, copy the `*.run.xml` files to your `.idea/runConfigurations/` folde
 |--------|----------|-------------|
 | `setup-auto-db.sh` | Linux / macOS / Git Bash | Installs the auto-start database feature |
 | `setup-auto-db.ps1` | Windows PowerShell | Same as above |
+| `review-pr.sh` | Linux / macOS / Git Bash | Runs a pull request locally on its own database |
+
+### Test a pull request (`review-pr`)
+
+Builds a pull request in its own folder (`../openaev-review/pr-<n>`, or `$OPENAEV_REVIEW_DIR`) and starts
+the back and the front on a database made for it, so the shared dev database is not touched. The dev
+containers must be up and `application-dev.properties` must exist.
+
+Pull requests are fetched from `https://github.com/OpenAEV-Platform/openaev.git`; set
+`OPENAEV_REVIEW_REMOTE` to use a fork. `clean` reads `engine.url` from `application-dev.properties`.
+
+> **Warning:** `start` runs the pull request's code (Maven plugins, yarn scripts, the app) with a copy of
+> `application-dev.properties` and its secrets. Only use it on code you have read or trust.
+> `stop` kills whatever listens on 8080 and 3001, including a backend started from the IDE.
+
+```bash
+openaev-dev/review-pr.sh start 1234   # prints the URL and a generated admin password
+openaev-dev/review-pr.sh stop         # stops the back and the front
+openaev-dev/review-pr.sh clean 1234   # deletes the database, indexes, queues, bucket and folder
+```
 
 ### Auto-Start Database (`setup-auto-db`)
 

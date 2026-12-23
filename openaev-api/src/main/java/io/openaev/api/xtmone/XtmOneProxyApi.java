@@ -134,18 +134,7 @@ public class XtmOneProxyApi extends RestBehavior {
         outputStream -> {
           try {
             client.streamChatMessage(
-                content,
-                null,
-                validatedSlug,
-                sseStream -> {
-                  byte[] buf = new byte[4096];
-                  int n;
-                  while ((n = sseStream.read(buf)) != -1) {
-                    // Spring 7 makes outputStream.flush() a no-op: flush the response itself.
-                    outputStream.write(buf, 0, n);
-                    response.flushBuffer();
-                  }
-                });
+                content, null, validatedSlug, SseRelay.to(outputStream, response));
           } catch (ResponseStatusException e) {
             String detail =
                 e.getReason() != null && !e.getReason().isBlank()
