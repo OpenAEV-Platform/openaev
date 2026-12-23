@@ -33,6 +33,8 @@ import io.openaev.utilstest.RowTenantScope;
 import jakarta.persistence.EntityManagerFactory;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.hibernate.engine.spi.SessionImplementor;
 import org.junit.jupiter.api.AfterEach;
@@ -156,10 +158,12 @@ public class NotifierApiTest extends IntegrationTest {
       String notifierId = seedWebhookNotifierWithSecret().getId();
       AtomicReference<Boolean> connectionHeld = new AtomicReference<>();
       AtomicReference<Thread> dispatchThread = new AtomicReference<>();
+      CountDownLatch dispatched = new CountDownLatch(1);
       doAnswer(
               invocation -> {
                 dispatchThread.set(Thread.currentThread());
                 connectionHeld.set(currentThreadHoldsConnection());
+                dispatched.countDown();
                 return null;
               })
           .when(notificationDispatchService)
@@ -170,9 +174,43 @@ public class NotifierApiTest extends IntegrationTest {
           .andExpect(status().is2xxSuccessful());
 
       // Assert
-      verify(notificationDispatchService, timeout(10_000)).dispatch(any(), any(), any(), any());
+      assertTrue(dispatched.await(10, TimeUnit.SECONDS));
       assertNotEquals(Thread.currentThread(), dispatchThread.get());
       assertEquals(Boolean.FALSE, connectionHeld.get());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("A test sent while the test queue is full is refused to its caller")
+    void given_fullTestQueue_should_answerTooManyRequests() throws Exception {
+      // Arrange
+      String notifierId = seedWebhookNotifierWithSecret().getId();
+      CountDownLatch release = new CountDownLatch(1);
+      doAnswer(
+              invocation -> {
+                release.await(30, TimeUnit.SECONDS);
+                return null;
+              })
+          .when(notificationDispatchService)
+          .dispatch(any(), any(), any(), any());
+      // Two tests run and twenty wait
+      int accepted = 22;
+
+      try {
+        for (int i = 0; i < accepted; i++) {
+          mvc.perform(post(NOTIFIER_URI + "/" + notifierId + "/test").with(csrf()))
+              .andExpect(status().is2xxSuccessful());
+        }
+
+        // Act & Assert
+        mvc.perform(post(NOTIFIER_URI + "/" + notifierId + "/test").with(csrf()))
+            .andExpect(status().isTooManyRequests());
+      } finally {
+        release.countDown();
+      }
+      // Every accepted test has run before the next test starts
+      verify(notificationDispatchService, timeout(30_000).times(accepted))
+          .dispatch(any(), any(), any(), any());
     }
   }
 

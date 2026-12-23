@@ -181,7 +181,11 @@ public class NotifierApi {
       summary = "Test notifier",
       description = "Send a sample notification through the notifier to the current user")
   @Transactional(propagation = Propagation.NEVER)
-  @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "Test dispatched")})
+  @ApiResponses(
+      value = {
+        @ApiResponse(responseCode = "200", description = "Test dispatched"),
+        @ApiResponse(responseCode = "429", description = "Too many notifier tests are pending")
+      })
   public void testNotifier(
       TxCtx ctx,
       @PathVariable @NotBlank @Schema(description = "ID of the notifier") final String notifierId) {

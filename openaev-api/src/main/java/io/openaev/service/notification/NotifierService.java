@@ -155,7 +155,7 @@ public class NotifierService {
    * thread: the request's open-in-view session would otherwise keep its database connection for the
    * whole delivery.
    */
-  @Async("notificationEngineExecutor")
+  @Async("notifierTestExecutor")
   public void test(@NotNull final NotifierTest notifierTest) {
     notificationDispatchService.dispatch(
         notifierTest.trigger(),
