@@ -681,11 +681,21 @@ stateDiagram-v2
 | `payload_based_on` | Self-referential FK, `ON DELETE SET NULL`: the exact version this draft or redraft was created from | 🆕 |
 | `payload_version` | Unchanged type, but a `DRAFT` row carries a **cosmetic**, non-unique string (its base's number, or a placeholder for a brand-new payload) until publish | ✏️ Changed, see index below |
 
-Not a new column: **origin** is inferred, not stored: a draft with no `payload_identity` yet and no `payload_base`
-is `NEW`; one with no identity and a `payload_based_on` is `DUPLICATE`; one with no identity, a `payload_based_on`
-**and** a `payload_base` (the Filigran version) is `CUSTOMIZE`, exactly as `customize` sets `payload_base` today
-(§1.7); one with an existing `payload_identity` is `NEW_VERSION`, `payload_based_on` the version edited; an `IMPORT`
-draft has neither.
+**Identity of a draft**: every draft has a `payload_identity` from its first save, since the column is `NOT NULL`
+(`Payload.identity`, migration `V6_20261110090000000__Payload_identities`); no constraint is relaxed. A draft of a new
+payload (create, duplicate, customize, import) gets a **new identity** at that save, as `main`'s create path does;
+a draft of a new version keeps the identity it edits. A new identity whose only rows are drafts has no
+`latest_version` and no `latest_approved_payload_id`, so no picker shows it (§3.3); discarding its last draft
+deletes the identity with it.
+
+**Origin**: not a new column. Only the rules that need it are inferred, from fields that are always set:
+
+| Origin | Inferred from | Used by |
+|---|---|---|
+| `NEW_VERSION` | `payload_based_on` is a row of the **same** identity | The out-of-date warning (§3.2) |
+| `CUSTOMIZE` | `payload_base` (the Filigran version) is set, exactly as `customize` sets it today (§1.7) | The revoked-base refusal (D6) |
+| `DUPLICATE` | `payload_based_on` is a row of **another** identity, no `payload_base` | Display only |
+| `NEW`, `IMPORT` | No `payload_based_on`, no `payload_base` | Nothing tells them apart, and no rule needs to: both are a first draft of a new identity |
 
 **Approved statuses**: a row is *approved* when its `payload_status` is `APPROVED` **or** one of the catalogue values
 `UNVERIFIED`, `VERIFIED`, `DEPRECATED`; only `DRAFT`, `PENDING_APPROVAL` and `NOT_APPROVED` are not. Every
