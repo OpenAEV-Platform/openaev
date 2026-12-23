@@ -674,7 +674,7 @@ stateDiagram-v2
 
 | Column | Holds | Existing? |
 |---|---|---|
-| `payload_status` | Four new values beside the catalogue ones (`UNVERIFIED`, `VERIFIED`, `DEPRECATED`): `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `NOT_APPROVED` | ✏️ Changed — the column now carries two unrelated meanings (catalogue trust and approval lifecycle); `PayloadStatusComponent` and `threatArsenalStatusUtils` must learn the new values instead of rendering `-` |
+| `payload_status` | Four new values beside the catalogue ones (`UNVERIFIED`, `VERIFIED`, `DEPRECATED`): `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `NOT_APPROVED` | ✏️ Changed — the column now carries two unrelated meanings (catalogue trust and approval lifecycle); `PayloadStatusComponent` and `threatArsenalStatusUtils` must learn the new values instead of rendering `-`. Existing values are kept, never rewritten (below) |
 | `payload_approved_by`, `payload_approved_at` | Who approved, when | 🆕 |
 | `payload_rejection_reason` | Mandatory on reject | 🆕 |
 | `payload_needs_review` | `true` once any save of the draft is made by a user without `APPROVE`; never reset while `DRAFT`; copied by a redraft. Read at publish (D13). Only with option 1 of A7 | 🆕 |
@@ -686,6 +686,21 @@ is `NEW`; one with no identity and a `payload_based_on` is `DUPLICATE`; one with
 **and** a `payload_base` (the Filigran version) is `CUSTOMIZE`, exactly as `customize` sets `payload_base` today
 (§1.7); one with an existing `payload_identity` is `NEW_VERSION`, `payload_based_on` the version edited; an `IMPORT`
 draft has neither.
+
+**Approved statuses**: a row is *approved* when its `payload_status` is `APPROVED` **or** one of the catalogue values
+`UNVERIFIED`, `VERIFIED`, `DEPRECATED`; only `DRAFT`, `PENDING_APPROVAL` and `NOT_APPROVED` are not. Every
+"skips a row that is not `APPROVED`" of §3.3 uses that set. So the migration rewrites no status, and every existing
+writer and reader of the catalogue values keeps working unchanged:
+
+| Existing code | Reads or writes | Still works because |
+|---|---|---|
+| `PayloadService.deprecateNonProcessedPayloadsByCollector` | Writes `DEPRECATED` on collector payloads no longer sent | `DEPRECATED` counts as approved: the payload stays runnable, as today |
+| `ThreatArsenalService.isEligibleForDeletion`, `ThreatArsenalActionPopover` (`disableDelete`) | Allow deleting a collector action only when `DEPRECATED` | The value is never overwritten by the migration |
+| `PayloadStatusComponent`, `PayloadDeprecatedChip`, `ContractFacets` | Show and filter the catalogue values | Unchanged; they only learn the four new values |
+| Duplicate (`PayloadUtils.setStatus`) | Writes `UNVERIFIED` on the copy | Counts as approved when the copier holds `APPROVE`; without it the copy is a `DRAFT` (§3.3) |
+
+A row written by publish or approve gets `APPROVED`; a row written by a trusted path (§3.3) keeps the value it gets
+today.
 
 **On `payload_identities`**:
 
@@ -774,8 +789,8 @@ existing filter:
 | Launch check, executor, implant fetch (`PayloadRevocationService`, §1.8) | Refuse a revoked version | A new `PayloadApprovalService`, read at the same three points, refuses a non-`APPROVED` version the same way a revoked one is refused today |
 | Threat Arsenal search, catalogue matching, export | List / match contracts | Filtered the same way as the picker above |
 
-**Payloads that exist before the feature** are all `APPROVED` by the migration: no version anyone runs today
-changes behaviour.
+**Payloads that exist before the feature** keep their status, and count as approved (§3.1, *Approved statuses*):
+no version anyone runs today changes behaviour, and no status is rewritten.
 
 **At write time**, every path that creates or changes a version requires `APPROVE`, or produces a `DRAFT`:
 
