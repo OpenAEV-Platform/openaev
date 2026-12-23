@@ -12,11 +12,13 @@ import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.Token;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.raw.RawUserIdentity;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.ExerciseTeamUserRepository;
 import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.repository.TokenRepository;
+import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.group.form.GroupUpdateUsersInput;
 import io.openaev.utils.fixtures.ExerciseFixture;
@@ -106,6 +108,21 @@ class UserServiceTest extends IntegrationTest {
     assertThat(created.getId()).isNotNull();
     assertThat(created.getEmail()).isEqualTo("no-password@test.invalid");
     assertThat(created.getPassword()).isBlank();
+  }
+
+  @Test
+  void given_serviceAccountWithPassword_should_refuseCreation() {
+    // -- ARRANGE --
+    UserInput input =
+        UserInput.builder()
+            .email("service-password@test.invalid")
+            .plainPassword("secureP@ss1")
+            .type(UserType.SERVICE)
+            .build();
+
+    // -- ACT & ASSERT --
+    assertThatThrownBy(() -> userService.createUser(input, UserCreationScope.PLATFORM))
+        .isInstanceOf(BadRequestException.class);
   }
 
   @Test

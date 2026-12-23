@@ -23,10 +23,7 @@ import io.openaev.runner.InitAdminCommandLineRunner;
 import io.openaev.service.UserMappingService;
 import io.openaev.service.UserService;
 import io.openaev.service.account.AdminPrivilegeService;
-import io.openaev.service.account.AgentServiceAccountPrivilegeService;
-import io.openaev.service.account.CatalogConnectorPrivilegeService;
-import io.openaev.service.account.OpenCTIConnectorPrivilegeService;
-import io.openaev.service.account.XtmPeerPrivilegeService;
+import io.openaev.service.account.ServiceAccountPrivilegeService;
 import io.openaev.service.tenants.TenantUserService;
 import java.io.ByteArrayOutputStream;
 import java.net.URL;
@@ -105,16 +102,10 @@ class UsersTenantsWritersArchTest {
                   + " passes it down"),
           new Writer(AdminPrivilegeService.class, "the tenantId argument of the self-heal"),
           new Writer(
-              AgentServiceAccountPrivilegeService.class,
-              "the tenantId of the account it provisions"),
-          new Writer(
-              CatalogConnectorPrivilegeService.class, "the tenantId of the account it provisions"),
-          new Writer(
-              XtmPeerPrivilegeService.class,
-              "the default tenant constant: an XTM peer account reads the default tenant"),
-          new Writer(
-              OpenCTIConnectorPrivilegeService.class,
-              "the tenant of the connector row itself (connector.getTenantId())"),
+              ServiceAccountPrivilegeService.class,
+              "the tenantId its subclass passes: the tenant of the account it provisions (agent,"
+                  + " catalog connector), the connector row's tenant (OpenCTI), the default tenant"
+                  + " constant (XTM peer)"),
           new Writer(
               InitAdminCommandLineRunner.class, "the default tenant constant, at startup only"));
 

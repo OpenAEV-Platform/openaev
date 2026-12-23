@@ -223,6 +223,9 @@ public class UserService {
           "User with email " + input.email() + " already exists");
     }
     PrivilegeEscalationValidator.assertAdminFlagUnchanged(input.admin(), false);
+    if (input.type() == UserType.SERVICE && StringUtils.hasLength(input.plainPassword())) {
+      throw new BadRequestException("A service account cannot have a password");
+    }
     // A tenant creator has no authority over other tenants: it never attaches any, the caller
     // attaches its own right after.
     List<String> tenantIds = scope == UserCreationScope.PLATFORM ? input.tenantIds() : List.of();
@@ -683,7 +686,10 @@ public class UserService {
   }
 
   private void sendPasswordResetEmail(String login, String lang) {
-    Optional<User> optionalUser = userRepository.findByEmailIgnoreCase(login);
+    Optional<User> optionalUser =
+        userRepository
+            .findByEmailIgnoreCase(login)
+            .filter(user -> user.getType() != UserType.SERVICE);
     // always compute a random value to reduce gap in time
     // spent between user found and user not found branches
     // note: we still spend more time in the "user found" branch
@@ -1004,14 +1010,15 @@ public class UserService {
   }
 
   /**
-   * Validates a user's password against their stored hash.
+   * Validates a user's password against their stored hash. A service account has no valid password.
    *
    * @param user the user to validate
    * @param password the plaintext password to check
    * @return true if the password matches
    */
   public boolean isUserPasswordValid(User user, String password) {
-    return StringUtils.hasLength(password)
+    return user.getType() != UserType.SERVICE
+        && StringUtils.hasLength(password)
         && StringUtils.hasLength(user.getPassword())
         && passwordEncoder.matches(password, user.getPassword());
   }

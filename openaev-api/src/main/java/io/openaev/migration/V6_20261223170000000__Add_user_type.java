@@ -6,7 +6,7 @@ import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
 @Component
-public class V6_20261222170000000__Add_user_type extends BaseJavaMigration {
+public class V6_20261223170000000__Add_user_type extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {

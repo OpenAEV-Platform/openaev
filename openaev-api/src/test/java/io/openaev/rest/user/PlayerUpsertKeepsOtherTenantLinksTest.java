@@ -157,8 +157,7 @@ public class PlayerUpsertKeepsOtherTenantLinksTest extends IntegrationTest {
   @Test
   @WithMockUser(isAdmin = true)
   @DisplayName(
-      "With X-Tenant-Ids naming the default tenant, an upsert leaves the tags and teams of B in"
-          + " place")
+      "With X-Tenant-Ids naming the default tenant, an upsert leaves the tags and teams of B in place")
   void given_headerNamingTheDefaultTenant_should_keepTheLinksOfB() throws Exception {
     // -- PREPARE --
     Tag addedTag = tagIn(Tenant.DEFAULT_TENANT_UUID);

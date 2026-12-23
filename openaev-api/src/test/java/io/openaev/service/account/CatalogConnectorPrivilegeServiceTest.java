@@ -144,13 +144,14 @@ class CatalogConnectorPrivilegeServiceTest {
       // Arrange
       givenExistingRoleAndGroup();
       when(userService.findByEmailIgnoreCase(ACCOUNT_EMAIL)).thenReturn(Optional.of(account));
-      when(userService.createUserToken(eq(account), anyString())).thenReturn(token("new-token"));
+      ArgumentCaptor<String> issuedToken = ArgumentCaptor.forClass(String.class);
 
       // Act
       String result = privilegeService.getOrCreateToken(TxCtx.forTenant(TENANT_ID), TENANT_ID);
 
       // Assert
-      assertThat(result).isEqualTo("new-token");
+      verify(userService).createUserToken(eq(account), issuedToken.capture());
+      assertThat(result).isEqualTo(issuedToken.getValue());
       verify(userService, never()).createInternalServiceAccount(any(), any(), any(), any());
       verify(tenantUserService).attachToTenant(any(), eq(TENANT_ID));
       verify(userService).saveUser(account);
