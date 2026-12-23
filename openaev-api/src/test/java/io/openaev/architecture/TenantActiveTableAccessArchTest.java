@@ -3638,7 +3638,7 @@ class TenantActiveTableAccessArchTest {
             "handleEmailNotification"),
         at(
             io.openaev.service.UserService.class,
-            "sendPasswordResetEmail",
+            "sendPasswordSetupEmail",
             Scope.OPENED_AROUND_LAMBDA),
         at(io.openaev.service.UserService.class, "requestEmailChange", Scope.OPENED_AROUND_LAMBDA),
         at(

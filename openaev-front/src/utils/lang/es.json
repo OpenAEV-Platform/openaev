@@ -4700,6 +4700,7 @@
   "This atomic testing and its previous results will be deleted": "Esta prueba atómica y sus resultados anteriores serán borrados",
   "This autonomous run has no scenario to convert": "Esta ejecución autónoma no tiene ningún escenario que convertir",
   "This change cannot be made. Contact your administrator if you need it.": "Este cambio no se puede hacer. Contacte con su administrador si lo necesita.",
+  "This code is not valid or has expired. Enter your email address to receive a new one.": "Este código no es válido o ha caducado. Introduzca su dirección de correo electrónico para recibir uno nuevo.",
   "This communication check has already been answered or is closed.": "Esta verificación de comunicación ya ha sido respondida o está cerrada.",
   "This connector has {count} deployed instance(s). Manage them from the Deployed tab.": "Este conector tiene {count} instancia(s) desplegada(s). Gestiónelas desde la pestaña Desplegados.",
   "This connector has been successfully migrated. You can now stop your manually deployed connector before starting this instance.": "Este conector se ha migrado correctamente. Ahora puede detener el conector desplegado manualmente antes de iniciar esta instancia.",

@@ -6,16 +6,13 @@ import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
-import io.openaev.helper.TemplateHelper;
 import io.openaev.rest.settings.response.PlatformSettings;
 import io.openaev.service.MailingService;
+import io.openaev.service.PlatformEmailLayout;
 import io.openaev.service.PlatformSettingsService;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -24,12 +21,11 @@ import org.springframework.stereotype.Service;
 public class XtmHubEmailService {
   private static final String EMAIL_SUBJECT =
       "Action Required: Re-register OpenAEV Platform Due to Lost Connectivity with XTM Hub";
-  private static final String TEMPLATE_PATH_FORMAT = "classpath:email/generic_template_%s.html";
 
   private final UserRepository userRepository;
   private final MailingService mailingService;
   private final PlatformSettingsService platformSettingsService;
-  private final ResourceLoader resourceLoader;
+  private final PlatformEmailLayout platformEmailLayout;
   private final TenantScopedTransaction tenantTx;
 
   public void sendLostConnectivityEmail() {
@@ -41,13 +37,15 @@ public class XtmHubEmailService {
     }
 
     try {
-      String emailBody = buildEmailBody();
       // Background scheduled path (no ambient transaction, no v2 scope): sendEmail resolves the
       // tenant-scoped injectors table for the email notifier. This notification is platform-wide
-      // (sent to platform admins), so it uses the platform default tenant's email integration.
+      // (sent to platform admins), so it uses the platform default tenant's email integration and
+      // theme.
       tenantTx.execute(
           TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
-          () -> mailingService.sendEmail(EMAIL_SUBJECT, emailBody, administrators));
+          () ->
+              mailingService.sendEmail(
+                  EMAIL_SUBJECT, buildEmailBody(Tenant.DEFAULT_TENANT_UUID), administrators));
       log.info(
           "XTM Hub lost connectivity email sent to {} platform administrators",
           administrators.size());
@@ -68,12 +66,14 @@ public class XtmHubEmailService {
     }
 
     try {
-      String emailBody = buildEmailBody(tenantUrl);
       // Called outside any transaction: MailingService reads the email contract of the tenant it
-      // is given, a tenant-scoped table, so the send runs in a short transaction scoped to it.
+      // is given, and the layout its theme, both tenant-scoped, so the send runs in a short
+      // transaction scoped to it.
       tenantTx.execute(
           TxCtx.forTenant(tenantId),
-          () -> mailingService.sendEmail(EMAIL_SUBJECT, emailBody, administrators, tenantId));
+          () ->
+              mailingService.sendEmail(
+                  EMAIL_SUBJECT, buildEmailBody(tenantId, tenantUrl), administrators, tenantId));
       log.info(
           "XTM Hub lost connectivity email sent to {} tenant administrators for tenant {}",
           administrators.size(),
@@ -88,19 +88,14 @@ public class XtmHubEmailService {
     }
   }
 
-  private String buildEmailBody() throws Exception {
+  private String buildEmailBody(String tenantId) {
     PlatformSettings settings = platformSettingsService.findSettings();
-    return buildEmailBody(settings.getPlatformBaseUrl());
+    return buildEmailBody(tenantId, settings.getPlatformBaseUrl());
   }
 
-  private String buildEmailBody(String url) throws Exception {
+  private String buildEmailBody(String tenantId, String url) {
     PlatformSettings settings = platformSettingsService.findSettings();
-    String body = createBodyContent(url);
-    String template = getTemplate();
-    HashMap<String, Object> dataMap = new HashMap<>();
-    dataMap.put("body", body);
-    dataMap.put("platformTitle", settings.getPlatformName());
-    return TemplateHelper.buildContentWithDataMap(template, dataMap);
+    return platformEmailLayout.render(tenantId, settings.getPlatformName(), createBodyContent(url));
   }
 
   private String createBodyContent(String baseUrl) {
@@ -146,19 +141,5 @@ public class XtmHubEmailService {
         () ->
             userRepository.findPlatformAdministrators(
                 List.of(Capability.MANAGE_PLATFORM_SETTINGS, Capability.BYPASS)));
-  }
-
-  private String getTemplate() {
-    String templatePath = String.format(TEMPLATE_PATH_FORMAT, "en");
-    try (InputStream inputStream = resourceLoader.getResource(templatePath).getInputStream()) {
-      return new String(inputStream.readAllBytes());
-    } catch (IOException e) {
-      log.error(
-          "Failed to read template for XTM Hub email with path {}: {}",
-          templatePath,
-          e.getMessage(),
-          e);
-      throw new RuntimeException("Failed to read template", e);
-    }
   }
 }

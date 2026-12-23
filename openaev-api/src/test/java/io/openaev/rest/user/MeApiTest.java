@@ -566,8 +566,8 @@ public class MeApiTest extends IntegrationTest {
         List<String> addresses = recipients.get(i).stream().map(User::getEmail).toList();
         if (addresses.equals(List.of(previousEmail))) {
           checked++;
-          assertThat(bodies.get(i)).doesNotContain("<div");
-          assertThat(bodies.get(i)).contains("&lt;div");
+          assertThat(bodies.get(i)).doesNotContain(payloadEmail);
+          assertThat(bodies.get(i)).contains("&lt;div&gt;");
         }
       }
       assertThat(checked).isEqualTo(1);

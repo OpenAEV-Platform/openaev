@@ -49,8 +49,8 @@ class UserServiceEmailEscapeTest {
   @DisplayName("A name with HTML is escaped, and a missing name gives an empty string")
   void given_name_should_escapeItAsHtml() {
     // Act & Assert
-    assertThat(UserService.escapeName("<b>Ada</b> & co"))
+    assertThat(UserService.escapeForEmailBody("<b>Ada</b> & co"))
         .isEqualTo("&lt;b&gt;Ada&lt;/b&gt; &amp; co");
-    assertThat(UserService.escapeName(null)).isEmpty();
+    assertThat(UserService.escapeForEmailBody(null)).isEmpty();
   }
 }

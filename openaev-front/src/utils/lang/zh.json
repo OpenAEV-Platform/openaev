@@ -4700,6 +4700,7 @@
   "This atomic testing and its previous results will be deleted": "此原子测试及其之前的结果将被删除",
   "This autonomous run has no scenario to convert": "此自主运行没有要转换的场景",
   "This change cannot be made. Contact your administrator if you need it.": "无法进行此更改。如有需要，请联系您的管理员。",
+  "This code is not valid or has expired. Enter your email address to receive a new one.": "此代码无效或已过期。请输入您的电子邮件地址以接收新代码。",
   "This communication check has already been answered or is closed.": "此通信检查已被回复或已关闭。",
   "This connector has {count} deployed instance(s). Manage them from the Deployed tab.": "此连接器有 {count} 个已部署实例。可在\"已部署\"选项卡中管理。",
   "This connector has been successfully migrated. You can now stop your manually deployed connector before starting this instance.": "该连接器已成功迁移。现在，您可以在启动此实例前停止手动部署的连接器。",
