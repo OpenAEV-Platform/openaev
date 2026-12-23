@@ -8,20 +8,27 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
+import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Step;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.service.chaining.StepService;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.StreamSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class LoggingExpectationBackfillService {
 
   private static final int INJECT_CHUNK_SIZE = 100;
+  private static final int WRITE_ATTEMPTS = 3;
   private static final String NODE_EXPECTATION_SCORE = "expectation_score";
   private static final String STEP_INJECT_CONTENT = "inject_content";
   public static final Set<EXPECTATION_TYPE> LOGGING_TRIGGERS =
@@ -44,6 +52,8 @@ public class LoggingExpectationBackfillService {
   private final StepService stepService;
   private final InjectorContractContentUtils injectorContractContentUtils;
   private final ObjectMapper mapper;
+  private final ApplicationEventPublisher eventPublisher;
+  private final EntityManager entityManager;
 
   public boolean offersLogging(InjectorContract contract) {
     return loggingExpectation(contract).isPresent();
@@ -69,16 +79,53 @@ public class LoggingExpectationBackfillService {
     for (int start = 0; start < injectIds.size(); start += INJECT_CHUNK_SIZE) {
       List<String> chunk =
           injectIds.subList(start, Math.min(start + INJECT_CHUNK_SIZE, injectIds.size()));
+      Map<String, ObjectNode> written = new LinkedHashMap<>();
       for (InjectRepository.InjectContent inject : injectRepository.findContentsByIds(chunk)) {
-        Optional<ObjectNode> content = withLogging(inject.getContent(), logging);
-        if (content.isPresent()) {
-          // Content only: merging the inject would cascade to its associations and expectations.
-          injectRepository.updateContent(inject.getId(), content.get(), Instant.now());
-          updated++;
-        }
+        writeLogging(inject, logging).ifPresent(content -> written.put(inject.getId(), content));
       }
+      publishUpdates(written);
+      updated += written.size();
     }
     return updated;
+  }
+
+  private Optional<ObjectNode> writeLogging(InjectRepository.InjectContent read, JsonNode logging) {
+    InjectRepository.InjectContent inject = read;
+    for (int attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+      Optional<ObjectNode> content = withLogging(inject.getContent(), logging);
+      if (content.isEmpty()) {
+        return Optional.empty();
+      }
+      // Content only: merging the inject would cascade to its associations and expectations.
+      if (injectRepository.updateContentIfNotSavedSince(
+              inject.getId(), content.get(), inject.getUpdatedAt(), Instant.now())
+          == 1) {
+        return content;
+      }
+      // Saved by someone else since it was read: start again from their content.
+      List<InjectRepository.InjectContent> saved =
+          injectRepository.findContentsByIds(List.of(inject.getId()));
+      if (saved.isEmpty()) {
+        return Optional.empty();
+      }
+      inject = saved.getFirst();
+    }
+    log.warn("Inject {} kept changing during the Logging backfill: left as it is.", read.getId());
+    return Optional.empty();
+  }
+
+  // The content-only update skips ModelBaseListener: publish the event a save would have sent.
+  private void publishUpdates(Map<String, ObjectNode> written) {
+    if (written.isEmpty()) {
+      return;
+    }
+    for (Inject inject : injectRepository.findAllById(written.keySet())) {
+      if (!written.get(inject.getId()).equals(inject.getContent())) {
+        // Loaded earlier in this transaction, before the update.
+        entityManager.refresh(inject);
+      }
+      eventPublisher.publishEvent(new BaseEvent(ModelBaseListener.DATA_UPDATE, inject, mapper));
+    }
   }
 
   private int addLoggingToSteps(String tenantId, String contractId, JsonNode logging) {

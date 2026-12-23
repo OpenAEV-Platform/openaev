@@ -13,6 +13,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.database.audit.BaseEvent;
+import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.ExerciseStatus;
@@ -50,6 +52,7 @@ import io.openaev.utils.fixtures.tenants.TenantFixture;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import jakarta.persistence.EntityManager;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -69,12 +72,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @DisplayName("Logging expectation backfill service tests")
 @Transactional
+@RecordApplicationEvents
 class LoggingExpectationBackfillServiceTest extends IntegrationTest {
 
   @Autowired private LoggingExpectationBackfillService backfillService;
@@ -94,6 +100,7 @@ class LoggingExpectationBackfillServiceTest extends IntegrationTest {
   @Autowired private CacheManager cacheManager;
   @Autowired private ObjectMapper mapper;
   @Autowired private EntityManager entityManager;
+  @Autowired private ApplicationEvents applicationEvents;
 
   private String originalDevFeatures;
 
@@ -263,6 +270,64 @@ class LoggingExpectationBackfillServiceTest extends IntegrationTest {
       assertNull(reloadExpectations(followingContract));
       assertEquals(allOfContract.size(), reloadExpectations(alreadyLogging).size());
       assertEquals(Set.of("MANUAL"), types(reloadExpectations(withoutTrigger)));
+    }
+  }
+
+  @Nested
+  @DisplayName("Writes alongside users and open pages")
+  class Writes {
+
+    @Test
+    @DisplayName("Should publish the update event of each inject it gives Logging to")
+    void given_injectGettingLogging_should_publishItsUpdateEvent() {
+      // Arrange
+      InjectorContract contract = persistContractOfferingLogging();
+      Inject inject = persistInject(contract, detectionAndPrevention(contract));
+      persistInject(contract, null);
+      entityManager.flush();
+      applicationEvents.clear();
+
+      // Act
+      backfillService.addLogging(tenantId(), contract);
+
+      // Assert
+      List<BaseEvent> updates =
+          applicationEvents.stream(BaseEvent.class)
+              .filter(event -> ModelBaseListener.DATA_UPDATE.equals(event.getType()))
+              .filter(event -> event.getInstance() instanceof Inject)
+              .toList();
+      assertEquals(
+          List.of(inject.getId()),
+          updates.stream().map(event -> event.getInstance().getId()).toList());
+      assertEquals(
+          WITH_LOGGING,
+          types(
+              updates
+                  .getFirst()
+                  .getInstanceData()
+                  .path("inject_content")
+                  .get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS)));
+    }
+
+    @Test
+    @DisplayName("Should not overwrite an inject saved after its content was read")
+    void given_injectSavedAfterRead_should_notOverwriteIt() {
+      // Arrange
+      InjectorContract contract = persistContractOfferingLogging();
+      Inject inject = persistInject(contract, detectionAndPrevention(contract));
+      entityManager.flush();
+      InjectRepository.InjectContent read =
+          injectRepository.findContentsByIds(List.of(inject.getId())).getFirst();
+      injectRepository.updateUpdatedAt(inject.getId(), read.getUpdatedAt().plusSeconds(1));
+
+      // Act
+      int written =
+          injectRepository.updateContentIfNotSavedSince(
+              inject.getId(), mapper.createObjectNode(), read.getUpdatedAt(), Instant.now());
+
+      // Assert
+      assertEquals(0, written);
+      assertEquals(WITHOUT_LOGGING, types(reloadExpectations(inject)));
     }
   }
 

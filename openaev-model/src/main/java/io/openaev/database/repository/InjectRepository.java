@@ -104,10 +104,14 @@ public interface InjectRepository
     String getId();
 
     ObjectNode getContent();
+
+    Instant getUpdatedAt();
   }
 
   /** The content of the given injects, without loading their associations. */
-  @Query("SELECT i.id AS id, i.content AS content FROM Inject i WHERE i.id IN :ids")
+  @Query(
+      "SELECT i.id AS id, i.content AS content, i.updatedAt AS updatedAt FROM Inject i"
+          + " WHERE i.id IN :ids")
   List<InjectContent> findContentsByIds(@Param("ids") Collection<String> ids);
 
   /** An inject's id, content and the id of its injector contract, null when it has none. */
@@ -156,6 +160,22 @@ public interface InjectRepository
   int updateContent(
       @Param("id") @NotNull String id,
       @Param("content") ObjectNode content,
+      @Param("updatedAt") Instant updatedAt);
+
+  /**
+   * {@link #updateContent} only while the inject's {@code updated_at} is still {@code
+   * readUpdatedAt}: every save of the inject moves it, so a content computed from an earlier read
+   * never overwrites a newer edit. Returns 0 when the inject was saved since.
+   */
+  @Modifying
+  @Query(
+      "UPDATE Inject i SET i.content = :content, i.updatedAt = :updatedAt"
+          + " WHERE i.id = :id AND i.updatedAt = :readUpdatedAt")
+  @Transactional
+  int updateContentIfNotSavedSince(
+      @Param("id") @NotNull String id,
+      @Param("content") ObjectNode content,
+      @Param("readUpdatedAt") @NotNull Instant readUpdatedAt,
       @Param("updatedAt") Instant updatedAt);
 
   /**
