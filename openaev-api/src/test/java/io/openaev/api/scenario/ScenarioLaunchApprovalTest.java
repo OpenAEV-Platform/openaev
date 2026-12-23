@@ -30,6 +30,7 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.rest.scenario.form.ScenarioRecurrenceInput;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -395,6 +396,27 @@ class ScenarioLaunchApprovalTest extends IntegrationTest {
                   .accept(MediaType.APPLICATION_JSON))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$." + AWAITING_APPROVAL).value(true));
+    }
+
+    // The launch drawer opened from a scenario card reads these dates from the list.
+    @Test
+    @DisplayName("given a scheduled scenario should return its schedule dates in the search")
+    void given_scheduledScenario_should_returnItsScheduleDatesInTheSearch() throws Exception {
+      // Arrange
+      String tenantId = tenantWith("approval-search", LAUNCH);
+      Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+      Instant end = start.plus(10, ChronoUnit.DAYS);
+      seedScenario(tenantId, true, start, end);
+
+      // Act + Assert
+      mvc.perform(
+              post(TENANT_SCENARIO_URI + "/search", tenantId)
+                  .content(asJsonString(PaginationFixture.getDefault().build()))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.content[0].scenario_recurrence_start").value(start.toString()))
+          .andExpect(jsonPath("$.content[0].scenario_recurrence_end").value(end.toString()));
     }
   }
 }
