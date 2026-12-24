@@ -54,21 +54,31 @@ public class TenantUserApiTest extends IntegrationTest {
   @Autowired private TenantRepository tenantRepository;
 
   private static UserInput userInput() {
+    return userInput(UserType.STANDARD);
+  }
+
+  private static UserInput userInput(UserType type) {
     return UserInput.builder()
         .email("capability-" + UUID.randomUUID() + "@filigran.io")
         .firstname("Capability")
         .lastname("Test")
-        .plainPassword(UserFixture.RAW_PASSWORD)
+        // A service account cannot have a password.
+        .plainPassword(type == UserType.SERVICE ? null : UserFixture.RAW_PASSWORD)
         .tagIds(List.of())
         .tenantIds(List.of())
+        .type(type)
         .build();
   }
 
   private String createUser() throws Exception {
+    return createUser(userInput());
+  }
+
+  private String createUser(UserInput input) throws Exception {
     String response =
         mvc.perform(
                 post(tenantUri(TENANT_USER_URI))
-                    .content(asJsonString(userInput()))
+                    .content(asJsonString(input))
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
                     .with(csrf()))
@@ -120,6 +130,33 @@ public class TenantUserApiTest extends IntegrationTest {
       // Assert
       assertEquals(
           List.of(UserType.SERVICE.name()), JsonPath.read(response, "$.content[*].user_type"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("The list returns the type of each user")
+    void given_standardUserAndServiceAccount_should_returnTheirTypesInTheList() throws Exception {
+      // Arrange
+      String standardId = createUser();
+      String serviceId = createUser(userInput(UserType.SERVICE));
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      String response =
+          mvc.perform(get(tenantUri(TENANT_USER_URI)).accept(MediaType.APPLICATION_JSON))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertEquals(
+          List.of(UserType.STANDARD.name()),
+          JsonPath.read(response, "$[?(@.user_id == '" + standardId + "')].user_type"));
+      assertEquals(
+          List.of(UserType.SERVICE.name()),
+          JsonPath.read(response, "$[?(@.user_id == '" + serviceId + "')].user_type"));
     }
   }
 
