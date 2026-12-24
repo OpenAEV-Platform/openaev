@@ -78,25 +78,6 @@ public class RemediationService {
     remediationRepository.save(target);
   }
 
-  /**
-   * Copies the remediation of an action onto its new version, with the same author and marked
-   * outdated: the content of the action changed, so the remediation may no longer fit. Does nothing
-   * when the new version already has one.
-   */
-  @Transactional(rollbackFor = Exception.class)
-  public void copyToNewVersion(InjectorContract from, InjectorContract to) {
-    findForAction(from).ifPresent(source -> copy(source, to, true));
-  }
-
-  /**
-   * Copies the remediation of an action onto its duplicate, with the same author and outdated flag:
-   * the duplicate has the same content. Does nothing when the duplicate already has one.
-   */
-  @Transactional(rollbackFor = Exception.class)
-  public void copyToDuplicate(InjectorContract from, InjectorContract to) {
-    findForAction(from).ifPresent(source -> copy(source, to, source.isOutdated()));
-  }
-
   // -- DELETE --
 
   @Transactional(rollbackFor = Exception.class)
@@ -118,17 +99,6 @@ public class RemediationService {
   private boolean isLicenseInactive() {
     return enterpriseEditionService.isEnterpriseLicenseInactive(
         licenseCacheManager.getEnterpriseEditionInfo());
-  }
-
-  private void copy(Remediation source, InjectorContract to, boolean outdated) {
-    if (findForAction(to).isPresent()) {
-      return;
-    }
-    Remediation copy = newRemediation(to);
-    copyContent(source, copy);
-    copy.setAuthor(source.getAuthor());
-    copy.setOutdated(outdated);
-    remediationRepository.save(copy);
   }
 
   private Remediation newRemediation(InjectorContract action) {

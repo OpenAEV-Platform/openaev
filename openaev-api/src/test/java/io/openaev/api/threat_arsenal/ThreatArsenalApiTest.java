@@ -2520,6 +2520,31 @@ public class ThreatArsenalApiTest extends IntegrationTest {
                   .value(RemediationFixture.NO_PATCH_REASON));
     }
 
+    @Test
+    @DisplayName("A blank reason without a missing patch should be stored as no reason")
+    void given_blankReasonWithPatch_should_storeNoReason() throws Exception {
+      // Arrange: a tab passes the blank check but not the database one, which trims spaces only.
+      ThreatArsenalActionCreateInput input =
+          ThreatArsenalInputFixture.createCommandLineActionWithRemediation(
+              List.of(), RemediationFixture.withPatchStatus(RemediationPatchStatus.PATCH, "\t"));
+
+      // Act
+      String response =
+          mvc.perform(
+                  post(THREAT_ARSENAL_URI)
+                      .with(csrf())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(asJsonString(input)))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      String actionId = JsonPath.read(response, "$.injector_contract_id");
+      assertNull(savedRemediation(actionId).getNoPatchReason());
+    }
+
     static Stream<Arguments> inconsistentNoPatchReasons() {
       return Stream.of(
           Arguments.of(RemediationPatchStatus.NO_PATCH, null),
@@ -2613,45 +2638,6 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       assertNull(savedRemediation(actionId));
     }
 
-    @Test
-    @DisplayName("Duplicating an action should copy its remediation with the same author")
-    void given_aiRemediation_should_stayAiOnTheDuplicate() throws Exception {
-      // Arrange
-      String actionId =
-          JsonPath.read(
-              mvc.perform(
-                      post(THREAT_ARSENAL_URI)
-                          .with(csrf())
-                          .contentType(MediaType.APPLICATION_JSON)
-                          .content(
-                              asJsonString(
-                                  ThreatArsenalInputFixture.createDefaultCommandLineAction(
-                                      List.of()))))
-                  .andExpect(status().is2xxSuccessful())
-                  .andReturn()
-                  .getResponse()
-                  .getContentAsString(),
-              "$.injector_contract_id");
-      InjectorContract action = injectorContractRepository.findById(actionId).orElseThrow();
-      remediationRepository.save(RemediationFixture.createAiRemediation(action));
-      entityManager.flush();
-      entityManager.clear();
-
-      // Act
-      String duplicateResponse =
-          mvc.perform(post(THREAT_ARSENAL_URI + "/" + actionId + "/duplicate").with(csrf()))
-              .andExpect(status().is2xxSuccessful())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // Assert
-      String duplicateId = JsonPath.read(duplicateResponse, "$.injector_contract_id");
-      assertEquals(GuidanceAuthor.AI, savedRemediation(duplicateId).getAuthor());
-      assertFalse(savedRemediation(duplicateId).isOutdated());
-      assertEquals(GuidanceAuthor.AI, savedRemediation(actionId).getAuthor());
-    }
-
     static Stream<Arguments> invalidContents() {
       return Stream.of(
           Arguments.of(content(List.of(new GuidanceStep(" ", null, null, null, null)), List.of())),
@@ -2659,7 +2645,21 @@ public class ThreatArsenalApiTest extends IntegrationTest {
           Arguments.of(
               content(List.of(), List.of(new GuidanceReference("Click", "javascript:alert(1)")))),
           Arguments.of(content(List.of(), List.of(new GuidanceReference("Advisory", null)))),
-          Arguments.of(new GuidanceContent(null, List.of(), List.of(" "), null, null, List.of())));
+          Arguments.of(new GuidanceContent(null, List.of(), List.of(" "), null, null, List.of())),
+          Arguments.of(
+              new GuidanceContent(
+                  "x".repeat(GuidanceContent.MAX_TEXT + 1),
+                  List.of(),
+                  List.of(),
+                  null,
+                  null,
+                  List.of())),
+          Arguments.of(
+              content(
+                  Collections.nCopies(
+                      GuidanceContent.MAX_ITEMS + 1,
+                      new GuidanceStep("Install the update", null, null, null, null)),
+                  List.of())));
     }
 
     private static GuidanceContent content(
@@ -2766,61 +2766,6 @@ public class ThreatArsenalApiTest extends IntegrationTest {
       assertEquals("Apply the vendor patch first", saved.getTitle());
       assertEquals(GuidanceAuthor.HUMAN, saved.getAuthor());
       assertFalse(saved.isOutdated());
-    }
-
-    @Test
-    @DisplayName("A new version of an action should get its remediation marked as outdated")
-    void given_humanRemediation_should_beOutdatedOnTheNewVersion() throws Exception {
-      // Arrange: a content change of a local payload adds a version.
-      enableDevFeatures(PreviewFeature.MITIGATION_REMEDIATION);
-      String actionId = createActionWithRemediation();
-      entityManager.flush();
-      entityManager.clear();
-      ThreatArsenalActionUpdateInput updateInput =
-          new ThreatArsenalActionUpdateInput(
-              "Command line payload",
-              new Endpoint.PLATFORM_TYPE[] {Endpoint.PLATFORM_TYPE.Linux},
-              "This does something, maybe",
-              "bash",
-              "echo updated",
-              Payload.PAYLOAD_EXECUTION_ARCH.ALL_ARCHITECTURES,
-              new BaseInjectExpectation.EXPECTATION_TYPE[] {},
-              Collections.emptyMap(),
-              null,
-              null,
-              null,
-              null,
-              null,
-              null,
-              null,
-              Collections.emptyList(),
-              Collections.emptyList(),
-              null,
-              null,
-              List.of(),
-              null);
-
-      // Act
-      String updateResponse =
-          mvc.perform(
-                  put(THREAT_ARSENAL_URI + "/" + actionId)
-                      .with(csrf())
-                      .contentType(MediaType.APPLICATION_JSON)
-                      .content(asJsonString(updateInput)))
-              .andExpect(status().is2xxSuccessful())
-              .andReturn()
-              .getResponse()
-              .getContentAsString();
-
-      // Assert
-      String newVersionId = JsonPath.read(updateResponse, "$.injector_contract_id");
-      assertNotEquals(actionId, newVersionId);
-      Remediation copied = savedRemediation(newVersionId);
-      Remediation original = savedRemediation(actionId);
-      assertEquals(GuidanceAuthor.HUMAN, copied.getAuthor());
-      assertTrue(copied.isOutdated());
-      assertEquals(GuidanceAuthor.HUMAN, original.getAuthor());
-      assertFalse(original.isOutdated());
     }
 
     @Test

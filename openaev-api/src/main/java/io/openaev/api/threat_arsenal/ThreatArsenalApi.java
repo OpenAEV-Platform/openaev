@@ -253,7 +253,11 @@ public class ThreatArsenalApi {
 
   @Operation(summary = "Delete the remediation of an action")
   @ApiResponses({
-    @ApiResponse(responseCode = "204", description = "Remediation deleted, or there was none")
+    @ApiResponse(responseCode = "204", description = "Remediation deleted, or there was none"),
+    @ApiResponse(responseCode = "403", description = "Enterprise Edition license required"),
+    @ApiResponse(
+        responseCode = "404",
+        description = "Remediation feature off, or the action is not in the tenant")
   })
   @DeleteMapping(TENANT_THREAT_ARSENAL_URL + "/{actionId}/remediation")
   @ResponseStatus(HttpStatus.NO_CONTENT)

@@ -9,17 +9,22 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
  * The remediation written in the threat arsenal form. It has no author field: the server decides
  * who wrote it.
  */
 public record ThreatArsenalRemediationInput(
-    @NotBlank @JsonProperty("threat_arsenal_remediation_title") String title,
+    @NotBlank
+        @Size(max = GuidanceContent.MAX_LINE)
+        @JsonProperty("threat_arsenal_remediation_title")
+        String title,
     @Schema(description = "PATCH by default")
         @JsonProperty("threat_arsenal_remediation_patch_status")
         RemediationPatchStatus patchStatus,
     @Schema(description = "Why there is no patch: required with NO_PATCH, refused otherwise")
+        @Size(max = GuidanceContent.MAX_TEXT)
         @JsonProperty("threat_arsenal_remediation_no_patch_reason")
         String noPatchReason,
     @Valid @JsonProperty("threat_arsenal_remediation_content") GuidanceContent content,

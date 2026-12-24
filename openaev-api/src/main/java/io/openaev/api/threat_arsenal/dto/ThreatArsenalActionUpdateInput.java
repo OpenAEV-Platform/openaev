@@ -59,6 +59,7 @@ public record ThreatArsenalActionUpdateInput(
         @JsonProperty("action_remediation")
         @Schema(
             description =
-                "Remediation of the action (Enterprise Edition); absent leaves it unchanged")
+                "Remediation of the action (Enterprise Edition). Absent or null: unchanged."
+                    + " Sent, even unchanged: marks it as reviewed")
         ThreatArsenalRemediationInput remediation)
     implements CommonActionInput {}
