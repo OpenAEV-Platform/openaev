@@ -28,6 +28,8 @@ vi.mock('../../../../../../actions/Group', () => ({
   deleteGroup: vi.fn(),
 }));
 
+vi.mock('../../../../../../store', () => ({ useHelper: () => ({ usersMap: {} }) }));
+
 vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
 
 vi.mock('../../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));
