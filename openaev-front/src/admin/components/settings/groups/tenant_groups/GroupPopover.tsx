@@ -1,18 +1,19 @@
-import { Button } from '@filigran/design-system';
-import { Dialog, DialogActions, DialogContent, DialogContentText } from '@mui/material';
 import { type FunctionComponent, useState } from 'react';
 
 import { deleteGroup, fetchGroup, updateGroupInformation, updateGroupMarkings, updateGroupRoles, updateGroupUsers } from '../../../../../actions/Group';
+import { type UserHelper } from '../../../../../actions/helper';
+import { fetchUsers } from '../../../../../actions/users/User';
 import ButtonPopover, { type VariantButtonPopover } from '../../../../../components/common/ButtonPopover';
 import Drawer from '../../../../../components/common/Drawer';
-import Transition from '../../../../../components/common/Transition';
 import { useFormatter } from '../../../../../components/i18n';
+import { useHelper } from '../../../../../store';
 import { type TenantGroupOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import { pick } from '../../../../../utils/object';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, PERMISSION_REQUIRED, SUBJECTS } from '../../../../../utils/permissions/types';
 import RoleScopeProvider from '../../roles/RoleScopeProvider';
+import GroupDeleteDialog from '../GroupDeleteDialog';
 import GroupManageMarkings from '../GroupManageMarkings';
 import GroupManageRoles from '../GroupManageRoles';
 import GroupManageUsers from '../GroupManageUsers';
@@ -51,8 +52,10 @@ const GroupPopover: FunctionComponent<Props> = ({
   const { t } = useFormatter();
   const dispatch = useAppDispatch();
   const ability = useAbility();
+  const { usersMap } = useHelper((helper: UserHelper) => ({ usersMap: helper.getUsersMap() }));
 
   const [openDelete, setOpenDelete] = useState(false);
+  const [usersLoaded, setUsersLoaded] = useState(false);
   const [openEdit, setOpenEdit] = useState(false);
   const [openUsers, setOpenUsers] = useState(false);
   const [openRoles, setOpenRoles] = useState(false);
@@ -75,6 +78,16 @@ const GroupPopover: FunctionComponent<Props> = ({
   const handleOpenMarkings = () => {
     setMarkingIds(groupMarkingIds);
     setOpenMarkings(true);
+  };
+
+  // Loaded on each opening: the Groups list does not load the users, and they may have changed.
+  const handleOpenDelete = () => {
+    setUsersLoaded(false);
+    setOpenDelete(true);
+    dispatch(fetchUsers())
+      .then(() => setUsersLoaded(true))
+      // Already notified by the action: the deletion is just not offered.
+      .catch(() => {});
   };
 
   const fetchAndUpdateGroup = () => {
@@ -153,7 +166,7 @@ const GroupPopover: FunctionComponent<Props> = ({
       : []),
     {
       label: 'Delete',
-      action: () => setOpenDelete(true),
+      action: handleOpenDelete,
       disabled: !canDelete,
     },
   ].map(entry => ({
@@ -165,26 +178,14 @@ const GroupPopover: FunctionComponent<Props> = ({
   return (
     <>
       <ButtonPopover entries={entries} variant={variant} />
-      <Dialog
+      <GroupDeleteDialog
         open={openDelete}
+        groupName={group.group_name}
+        members={usersLoaded ? groupUsersIds.flatMap(userId => usersMap[userId] ?? []) : null}
+        confirmationText={t('Do you want to delete this group?')}
         onClose={() => setOpenDelete(false)}
-        slots={{ transition: Transition }}
-        slotProps={{ paper: { elevation: 1 } }}
-      >
-        <DialogContent>
-          <DialogContentText>
-            {t('Do you want to delete this group?')}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button type="button" priority="secondary" onClick={() => setOpenDelete(false)}>
-            {t('Cancel')}
-          </Button>
-          <Button type="button" variant="destructive" onClick={submitDelete}>
-            {t('Delete')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        onDelete={submitDelete}
+      />
       <Drawer
         open={openEdit}
         handleClose={() => setOpenEdit(false)}
