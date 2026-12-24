@@ -1,5 +1,7 @@
 package io.openaev.api.graph.dto;
 
+import io.openaev.database.model.AssetOwnerRole;
+
 /** The relation kinds of the exploration graph, one per link the UI can expand by. */
 public enum GraphEdgeType {
   /** Asset group contains asset. */
@@ -24,9 +26,21 @@ public enum GraphEdgeType {
   TEAM_OF,
   /** Asset is linked to another asset ({@code assets_links}, typed: uses, runs on, ...). */
   LINKED_TO,
+  /** Asset is owned by a person or a team, business owner ({@code assets_owners}). */
+  OWNED_BY,
+  /** Asset is managed by a person or a team, technical owner ({@code assets_owners}). */
+  MANAGED_BY,
   /**
    * Attack path step: an attack-path execution of a simulation went from the source asset to the
    * target asset ({@code attackpath_execution}), with its worst prevention / detection verdict.
    */
-  ATTACK_STEP
+  ATTACK_STEP;
+
+  /** The edge an asset owner draws: one per role, checked by the compiler. */
+  public static GraphEdgeType of(AssetOwnerRole role) {
+    return switch (role) {
+      case OWNED_BY -> OWNED_BY;
+      case MANAGED_BY -> MANAGED_BY;
+    };
+  }
 }
