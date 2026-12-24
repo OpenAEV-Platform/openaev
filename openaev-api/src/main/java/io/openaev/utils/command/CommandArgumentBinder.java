@@ -36,7 +36,8 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <ul>
  *   <li>sh/bash/zsh — the string is closed and reopened around the reference, so it still expands,
- *       as in {@code echo 'a = "#{x}"'}. Heredoc bodies are not tracked.
+ *       as in {@code echo 'a = "#{x}"'}. Heredoc bodies are not tracked, and after a {@code case}
+ *       inside {@code $(...)} placeholders render as they did before the binder read quotes.
  *   <li>cmd — between a pair of apostrophes the reference is written without double quotes, which
  *       {@code echo} would print.
  *   <li>powershell — a single-quoted string holding a placeholder is rewritten as a parenthesised
@@ -360,10 +361,16 @@ public class CommandArgumentBinder {
    * it. Apostrophes written directly against the placeholder are read through the tracker like any
    * other character, so {@code '#{a}'} renders {@code ''"$VAR"''}. A single-quoted string that the
    * template never closes is left to {@link #substitutionFor(Matcher)}: closing it here would
-   * quietly repair a command the author wrote wrongly.
+   * quietly repair a command the author wrote wrongly. The same holds after a {@code case} inside
+   * {@code $(...)}, where the tracker can no longer tell the end of the substitution from the end
+   * of a pattern.
    */
   private String shSubstitutionFor(Matcher matcher, ShQuoteTracker quotes) {
     ShQuoteTracker.State before = quotes.advanceTo(matcher.start());
+    if (!quotes.isReliable()) {
+      quotes.skipTo(matcher.end());
+      return substitutionFor(matcher);
+    }
     String openingQuote = matcher.group("quote");
     String reference = reference(variablesByKey.get(matcher.group("key")));
     boolean paired = openingQuote != null && matcher.group().endsWith(openingQuote);

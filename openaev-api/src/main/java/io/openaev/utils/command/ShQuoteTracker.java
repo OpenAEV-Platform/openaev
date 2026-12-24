@@ -33,6 +33,13 @@ final class ShQuoteTracker {
   private int position;
   private State state = State.UNQUOTED;
 
+  /**
+   * Whether the state read so far can be trusted. A {@code case} inside {@code $(...)} ends its
+   * patterns with a {@code )} that this walk would take for the end of the substitution, so from
+   * there the state is no longer known.
+   */
+  private boolean reliable = true;
+
   ShQuoteTracker(String template) {
     this.template = template;
   }
@@ -45,11 +52,18 @@ final class ShQuoteTracker {
     return position;
   }
 
+  boolean isReliable() {
+    return reliable;
+  }
+
   State advanceTo(int end) {
     while (position < end) {
       char c = template.charAt(position);
       switch (state) {
         case UNQUOTED -> {
+          if (startsCaseInSubstitution()) {
+            reliable = false;
+          }
           if (c == '\\') {
             position++;
           } else if (c == '#' && startsWord(position) && !template.startsWith("#{", position)) {
@@ -75,6 +89,16 @@ final class ShQuoteTracker {
       position++;
     }
     return state;
+  }
+
+  private boolean startsCaseInSubstitution() {
+    Substitution open = substitutions.peek();
+    return open != null
+        && open.closer == ')'
+        && template.startsWith("case", position)
+        && startsWord(position)
+        && position + 4 < template.length()
+        && " \t\r\n".indexOf(template.charAt(position + 4)) >= 0;
   }
 
   private boolean openOrCloseSubstitution(char c) {

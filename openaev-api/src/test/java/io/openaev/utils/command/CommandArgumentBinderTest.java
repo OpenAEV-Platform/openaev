@@ -529,6 +529,40 @@ class CommandArgumentBinderTest {
     }
 
     @Test
+    @DisplayName(
+        "given a case inside a command substitution should render later placeholders as before")
+    void
+        rfc_oaev_0020_tst_004_given_case_in_substitution_should_render_later_placeholders_as_before() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("msg", "hello");
+
+      // Act: the ")" of the case pattern would end the substitution if the tracker trusted it
+      String rendered =
+          binder.render("echo 'a #{msg}' \"$(case x in x) printf '%s' '#{msg}';; esac)\"");
+
+      // Assert: the placeholder before the case is read as usual, the one after renders as before
+      assertThat(rendered)
+          .endsWith(
+              "echo 'a '\"$OAEV_ARG_MSG\"'' \"$(case x in x) printf '%s' \"$OAEV_ARG_MSG\";;"
+                  + " esac)\"");
+    }
+
+    @Test
+    @DisplayName("given a case outside any command substitution should still read the quotes")
+    void rfc_oaev_0020_tst_004_given_case_outside_substitution_should_still_read_the_quotes() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("msg", "hello");
+
+      // Act: outside a substitution, the ")" of a case pattern closes nothing
+      String rendered = binder.render("case x in x) echo 'a #{msg}';; esac");
+
+      // Assert
+      assertThat(rendered).endsWith("case x in x) echo 'a '\"$OAEV_ARG_MSG\"'';; esac");
+    }
+
+    @Test
     @DisplayName("given a hash after an escaped space should not read it as a comment")
     void rfc_oaev_0020_tst_003_given_hash_after_escaped_space_should_not_be_a_comment() {
       // Arrange
