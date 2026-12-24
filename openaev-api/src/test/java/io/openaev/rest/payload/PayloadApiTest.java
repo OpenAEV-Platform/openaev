@@ -23,6 +23,7 @@ import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
+import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.repository.PayloadRepository;
 import io.openaev.database.repository.SecurityPlatformRepository;
@@ -37,6 +38,7 @@ import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.fixtures.CollectorFixture;
 import io.openaev.utils.fixtures.DocumentFixture;
 import io.openaev.utils.fixtures.DomainFixture;
+import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.PayloadFixture;
 import io.openaev.utils.fixtures.PayloadInputFixture;
@@ -44,6 +46,7 @@ import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import io.openaev.utils.fixtures.composers.CollectorComposer;
 import io.openaev.utils.fixtures.composers.DomainComposer;
 import io.openaev.utils.fixtures.composers.SecurityPlatformComposer;
+import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Resource;
@@ -85,6 +88,8 @@ class PayloadApiTest extends IntegrationTest {
   @Autowired private io.openaev.context.TenantScopedTransaction tenantScopedTransaction;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
+  @Autowired private InjectRepository injectRepository;
+  @Autowired private InjectorContractContentUtils injectorContractContentUtils;
 
   @Resource private ObjectMapper objectMapper;
 
@@ -708,6 +713,192 @@ class PayloadApiTest extends IntegrationTest {
       assertEquals(flagOn, logging.isPresent());
       logging.ifPresent(
           expectation -> assertTrue(expectation.path("expectation_is_predefined").asBoolean()));
+    }
+  }
+
+  @Nested
+  @WithMockUser(
+      withCapabilities = {Capability.MANAGE_PAYLOADS},
+      autoJoinDefaultTenant = true)
+  @DisplayName("Logging expectation on payload upsert")
+  class LoggingExpectationOnUpsert {
+
+    private static final BaseInjectExpectation.EXPECTATION_TYPE[] DETECTION_AND_PREVENTION = {
+      BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+      BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION
+    };
+    private static final BaseInjectExpectation.EXPECTATION_TYPE[] WITH_LOGGING = {
+      BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+      BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+      BaseInjectExpectation.EXPECTATION_TYPE.LOGGING
+    };
+
+    private String originalDevFeatures;
+
+    @BeforeEach
+    void saveDevFeatures() {
+      originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
+    }
+
+    @AfterEach
+    void restoreDevFeatures() {
+      // The config bean is shared by the Spring context: restore the flags of the test profile
+      setLoggingFeature(originalDevFeatures);
+    }
+
+    private void setLoggingFeature(String devFeatures) {
+      openAEVConfig.setEnabledDevFeatures(devFeatures);
+      Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
+    }
+
+    private void setLoggingFeature(boolean on) {
+      setLoggingFeature(on ? PreviewFeature.LOGGING_EXPECTATION.getValue() : "");
+    }
+
+    private PayloadUpsertInput upsertInput(
+        String externalId, BaseInjectExpectation.EXPECTATION_TYPE[] expectations) {
+      PayloadUpsertInput input = PayloadInputFixture.getDefaultCommandPayloadUpsertInput(Set.of());
+      input.setExternalId(externalId);
+      input.setExpectations(expectations);
+      Map<BaseInjectExpectation.EXPECTATION_TYPE, List<SecurityPlatform.SECURITY_PLATFORM_TYPE>>
+          platforms = new HashMap<>();
+      for (BaseInjectExpectation.EXPECTATION_TYPE type : expectations) {
+        platforms.put(type, List.of(SecurityPlatform.SECURITY_PLATFORM_TYPE.SIEM));
+      }
+      input.setExpectedSecurityPlatforms(platforms);
+      return input;
+    }
+
+    private String upsert(PayloadUpsertInput input) throws Exception {
+      String response =
+          mvc.perform(
+                  post(PAYLOAD_URI + "/upsert")
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(asJsonString(input))
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      return JsonPath.read(response, "$.payload_id");
+    }
+
+    /** An inject storing the contract's expectations, Logging left out as a user can do. */
+    private String persistInjectStoringDetectionAndPrevention(InjectorContract contract) {
+      ArrayNode expectations = objectMapper.createArrayNode();
+      injectorContractContentUtils.getPredefinedExpectationNodes(contract).stream()
+          .filter(node -> !"LOGGING".equals(node.path("expectation_type").asText()))
+          .forEach(node -> expectations.add(node.deepCopy()));
+      Inject inject = InjectFixture.createInject(contract, "Inject");
+      inject.setContent(objectMapper.createObjectNode().set("expectations", expectations));
+      return tenantScopedTransaction.execute(
+          io.openaev.context.TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          () -> injectRepository.save(inject).getId());
+    }
+
+    private Set<String> injectExpectationTypes(String injectId) {
+      JsonNode expectations =
+          tenantScopedTransaction
+              .execute(
+                  io.openaev.context.TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+                  () -> injectRepository.findById(injectId).orElseThrow().getContent())
+              .get("expectations");
+      Set<String> types = new HashSet<>();
+      expectations.forEach(node -> types.add(node.path("expectation_type").asText()));
+      return types;
+    }
+
+    private boolean contractOffersLogging(String payloadId) {
+      return Arrays.asList(
+              injectorContractContentUtils.getPredefinedExpectations(
+                  findInjectorContractByPayloadId(payloadId)))
+          .contains(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING);
+    }
+
+    private Payload findPayload(String payloadId) {
+      return tenantScopedTransaction.execute(
+          io.openaev.context.TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
+          () -> payloadRepository.findById(payloadId).orElseThrow());
+    }
+
+    @Test
+    @DisplayName("Should add Logging to the injects when the contract newly offers it")
+    void given_contractNewlyOfferingLogging_should_addLoggingToInjects() throws Exception {
+      // Arrange
+      setLoggingFeature(true);
+      String externalId = "logging-upsert-" + UUID.randomUUID();
+      String payloadId = upsert(upsertInput(externalId, DETECTION_AND_PREVENTION));
+      String injectId =
+          persistInjectStoringDetectionAndPrevention(findInjectorContractByPayloadId(payloadId));
+
+      // Act
+      upsert(upsertInput(externalId, WITH_LOGGING));
+
+      // Assert
+      assertEquals(Set.of("DETECTION", "PREVENTION", "LOGGING"), injectExpectationTypes(injectId));
+      assertTrue(
+          Arrays.asList(findPayload(payloadId).getExpectations())
+              .contains(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING));
+      assertTrue(contractOffersLogging(payloadId));
+    }
+
+    @Test
+    @DisplayName("Should not give Logging back to an inject whose user removed it")
+    void given_contractAlreadyOfferingLogging_should_leaveInjectsUntouched() throws Exception {
+      // Arrange
+      setLoggingFeature(true);
+      String externalId = "logging-upsert-" + UUID.randomUUID();
+      String payloadId = upsert(upsertInput(externalId, WITH_LOGGING));
+      String injectId =
+          persistInjectStoringDetectionAndPrevention(findInjectorContractByPayloadId(payloadId));
+
+      // Act
+      upsert(upsertInput(externalId, WITH_LOGGING));
+
+      // Assert
+      assertEquals(Set.of("DETECTION", "PREVENTION"), injectExpectationTypes(injectId));
+    }
+
+    @Test
+    @DisplayName("Should store no Logging while the preview feature is off")
+    void given_featureOff_should_storePayloadAndContractWithoutLogging() throws Exception {
+      // Arrange
+      setLoggingFeature(false);
+      String externalId = "logging-upsert-" + UUID.randomUUID();
+      String payloadId = upsert(upsertInput(externalId, DETECTION_AND_PREVENTION));
+      String injectId =
+          persistInjectStoringDetectionAndPrevention(findInjectorContractByPayloadId(payloadId));
+
+      // Act
+      upsert(upsertInput(externalId, WITH_LOGGING));
+
+      // Assert
+      Payload payload = findPayload(payloadId);
+      assertEquals(Set.of(DETECTION_AND_PREVENTION), Set.of(payload.getExpectations()));
+      assertFalse(
+          payload
+              .getExpectedSecurityPlatforms()
+              .containsKey(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING));
+      assertFalse(contractOffersLogging(payloadId));
+      assertEquals(Set.of("DETECTION", "PREVENTION"), injectExpectationTypes(injectId));
+    }
+
+    @Test
+    @DisplayName("Should add Logging at the first sync after the preview feature is turned on")
+    void given_upsertedWhileFeatureOff_should_addLoggingAtNextSyncWithFeatureOn() throws Exception {
+      // Arrange
+      setLoggingFeature(false);
+      String externalId = "logging-upsert-" + UUID.randomUUID();
+      String payloadId = upsert(upsertInput(externalId, WITH_LOGGING));
+      String injectId =
+          persistInjectStoringDetectionAndPrevention(findInjectorContractByPayloadId(payloadId));
+      setLoggingFeature(true);
+
+      // Act
+      upsert(upsertInput(externalId, WITH_LOGGING));
+
+      // Assert
+      assertEquals(Set.of("DETECTION", "PREVENTION", "LOGGING"), injectExpectationTypes(injectId));
     }
   }
 

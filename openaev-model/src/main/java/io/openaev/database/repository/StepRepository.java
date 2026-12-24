@@ -409,6 +409,18 @@ public interface StepRepository extends JpaRepository<Step, String> {
       @Param("tenantIds") Collection<String> tenantIds);
 
   /** The injector contract a step template runs, from either shape of its JSON data. */
+  /** The TEMPLATE steps of the tenant, resolved through their workflow's scenario or simulation. */
+  String TEMPLATE_STEPS_OF_TENANT =
+      """
+      SELECT s.* FROM steps s
+      JOIN workflows w ON w.workflow_id = s.step_workflow_id
+      LEFT JOIN scenarios sc ON sc.scenario_id = w.workflow_scenario_id
+      LEFT JOIN exercises e ON e.exercise_id = w.workflow_simulation_id
+      WHERE s.step_status = 'TEMPLATE'
+        AND s.step_template_id IS NULL
+        AND COALESCE(sc.tenant_id, e.tenant_id) = :tenantId
+      """;
+
   String STEP_CONTRACT_ID =
       """
       (CASE jsonb_typeof(s.step_data -> 'inject_injector_contract')
@@ -455,22 +467,25 @@ public interface StepRepository extends JpaRepository<Step, String> {
    * @return the matching TEMPLATE steps (empty when the input is empty)
    */
   @Query(
-      value =
-          """
-        SELECT s.* FROM steps s
-        JOIN workflows w ON w.workflow_id = s.step_workflow_id
-        LEFT JOIN scenarios sc ON sc.scenario_id = w.workflow_scenario_id
-        LEFT JOIN exercises e ON e.exercise_id = w.workflow_simulation_id
-        WHERE s.step_status = 'TEMPLATE'
-          AND s.step_template_id IS NULL
-          AND COALESCE(sc.tenant_id, e.tenant_id) = :tenantId
-          AND \s"""
-              + STEP_CONTRACT_ID
-              + " IN (:injectorContractIds)",
+      value = TEMPLATE_STEPS_OF_TENANT + " AND " + STEP_CONTRACT_ID + " IN (:injectorContractIds)",
       nativeQuery = true)
   List<Step> findTemplateStepsByInjectorContractIds(
       @Param("injectorContractIds") Collection<String> injectorContractIds,
       @Param("tenantId") String tenantId);
+
+  /** The same TEMPLATE steps, except those of finished or canceled simulations. */
+  // Native: the contract id is read from the jsonb step data; read-only, no side effect lost.
+  @Query(
+      value =
+          TEMPLATE_STEPS_OF_TENANT
+              + " AND (e.exercise_id IS NULL OR e.exercise_status NOT IN ('FINISHED', 'CANCELED'))"
+              + " AND "
+              + STEP_CONTRACT_ID
+              + " IN (:injectorContractIds)",
+      nativeQuery = true)
+  List<Step> findTemplateStepsByTenantIdAndInjectorContractIdsOutsideEndedSimulations(
+      @Param("tenantId") String tenantId,
+      @Param("injectorContractIds") Collection<String> injectorContractIds);
 
   /**
    * The TEMPLATE steps of the tenant whose inject content still holds a plaintext cloud secret.

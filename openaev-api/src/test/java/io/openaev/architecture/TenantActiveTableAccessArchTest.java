@@ -4815,8 +4815,9 @@ class TenantActiveTableAccessArchTest {
               // transactions that carry a TxCtx and pass the one tenant of their scope to the
               // query:
               PayloadVersionService.class,
-              // Runtime migration, under the migration processor's forTenant scope:
-              io.openaev.processor.core.V20261119_Add_logging_expectation_to_manual_payloads.class)
+              // Called by the Logging runtime migration (its processor's forTenant scope) and by
+              // the payload upsert (its request's TxCtx), each with the tenant of the contract:
+              io.openaev.service.expectation.LoggingExpectationBackfillService.class)
           .should()
           .dependOnClassesThat()
           .areAssignableTo(InjectRepository.class)

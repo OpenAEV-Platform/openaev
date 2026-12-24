@@ -16,6 +16,8 @@ import io.openaev.IntegrationTest;
 import io.openaev.api.expectations.ExpectationsDriftService;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
+import io.openaev.database.model.Exercise;
+import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Payload;
@@ -318,6 +320,30 @@ class V20261119_Add_logging_expectation_to_manual_payloadsTest extends Integrati
       assertFalse(
           expectationsDriftService.hasDrift(migrated),
           "The inject must stay aligned with its contract");
+    }
+
+    @Test
+    @DisplayName("Should leave the injects of a finished simulation untouched")
+    void given_injectOfFinishedSimulation_should_leaveItUntouched() {
+      // Arrange
+      InjectorContract contract =
+          persistPayloadWithContract(
+              Payload.PAYLOAD_SOURCE.MANUAL,
+              new EXPECTATION_TYPE[] {PREVENTION, DETECTION},
+              Map.of(DETECTION, List.of(SECURITY_PLATFORM_TYPE.SIEM)));
+      Exercise simulation = ExerciseFixture.createDefaultExercise();
+      simulation.setStatus(ExerciseStatus.FINISHED);
+      Inject inject = persistInjectStoringContractExpectations(contract);
+      inject.setExercise(simulationComposer.forExercise(simulation).persist().get());
+      injectRepository.save(inject);
+
+      // Act
+      migration.process(tenant());
+
+      // Assert
+      assertEquals(
+          Set.of("PREVENTION", "DETECTION"),
+          types(reloadInject(inject).getContent().get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS)));
     }
 
     @Test
