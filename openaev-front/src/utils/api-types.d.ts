@@ -5483,6 +5483,12 @@ export interface EntitiesPaginationInput {
   parameters?: Record<string, string>;
 }
 
+export interface ErrorMessage {
+  /** @format uuid */
+  id?: string;
+  message?: string;
+}
+
 export interface EsAsset {
   asset_category?: string;
   asset_criticality?: string;
@@ -6940,6 +6946,8 @@ export interface FindingSimple {
    * @format date-time
    */
   finding_created_at?: string;
+  /** CVSS v3.1 score of the CVE, null when the finding is not a CVE or the platform has no score for it */
+  finding_cvss_score?: number;
   /** @format date-time */
   finding_first_seen: string;
   /** @minLength 1 */
@@ -12636,7 +12644,6 @@ export interface RoleInput {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   role_description?: string;
   /** @minLength 1 */
@@ -12724,7 +12731,6 @@ export interface RoleOutput {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   role_description?: string;
   /** @minLength 1 */
@@ -15298,7 +15304,6 @@ export interface User {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   /** City of the user */
   user_city?: string;

@@ -16,6 +16,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.ee.EnterpriseEditionException;
 import io.openaev.exception.ActionRefusedException;
+import io.openaev.exception.ImportCapacityReachedException;
 import io.openaev.exception.UnknownEngineFieldException;
 import io.openaev.ratelimit.aop.RateLimitAspect;
 import io.openaev.ratelimit.exception.RateLimitedException;
@@ -109,7 +110,7 @@ public class RestBehavior {
 
   // -- 400 BAD_REQUEST --
 
-  private static final String TENANT_ACCESS_DENIED = "TENANT_ACCESS_DENIED";
+  static final String TENANT_ACCESS_DENIED = "TENANT_ACCESS_DENIED";
 
   private static final int MAX_REJECTED_VALUE_LENGTH = 100;
   private static final int MAX_UNREADABLE_DETAIL_LENGTH = 300;
@@ -414,6 +415,13 @@ public class RestBehavior {
         .build();
   }
 
+  @ResponseStatus(HttpStatus.TOO_MANY_REQUESTS)
+  @ExceptionHandler(ImportCapacityReachedException.class)
+  public ResponseEntity<ErrorMessage> handleImportCapacityReachedException(
+      ImportCapacityReachedException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.TOO_MANY_REQUESTS);
+  }
+
   @ResponseStatus(HttpStatus.BAD_REQUEST)
   @ExceptionHandler(InputValidationException.class)
   public ValidationErrorBag handleInputValidationExceptions(InputValidationException ex) {
@@ -680,7 +688,7 @@ public class RestBehavior {
   public ResponseEntity<ErrorMessage> handleTenantAccessDeniedException(
       TenantAccessDeniedException ex) {
     logTenantAccessDenied(ex);
-    return new ResponseEntity<>(new ErrorMessage(TENANT_ACCESS_DENIED), HttpStatus.FORBIDDEN);
+    return buildForbiddenAsJson(TENANT_ACCESS_DENIED);
   }
 
   // Same refusal for a client that accepts plain text only (the agent install script).
@@ -708,7 +716,7 @@ public class RestBehavior {
   @ExceptionHandler(TenantScopeForbiddenException.class)
   public ResponseEntity<ErrorMessage> handleTenantScopeForbiddenException(
       TenantScopeForbiddenException ex) {
-    return new ResponseEntity<>(new ErrorMessage(ex.getReason()), HttpStatus.FORBIDDEN);
+    return buildForbiddenAsJson(ex.getReason());
   }
 
   // Same refusal for a client that accepts plain text only (the agent install script).
@@ -720,6 +728,19 @@ public class RestBehavior {
     return ResponseEntity.status(HttpStatus.FORBIDDEN)
         .contentType(MediaType.TEXT_PLAIN)
         .body(ex.getReason());
+  }
+
+  // Answered without its reason, as the access control aspect.
+  @ExceptionHandler(AccessForbiddenException.class)
+  public ResponseEntity<ErrorMessage> handleAccessForbiddenException() {
+    return buildForbiddenAsJson(HttpStatus.FORBIDDEN.getReasonPhrase());
+  }
+
+  // The explicit content type lets the body be written for a client that lists other types only.
+  private static ResponseEntity<ErrorMessage> buildForbiddenAsJson(String message) {
+    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(new ErrorMessage(message));
   }
 
   // The code the client translates: the default 403 body drops the message of a ForbiddenException.

@@ -25,8 +25,12 @@ import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utilstest.RabbitMQTestListener;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -642,6 +646,42 @@ public class PermissionServiceTest extends IntegrationTest {
             permissionService.hasPermission(
                 member, Optional.empty(), "injectId", ResourceType.INJECT, Action.READ));
     verifyNoInteractions(injectService);
+  }
+
+  @Nested
+  @DisplayName("The asset search right")
+  class CanSearchAssets {
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = Capability.class,
+        names = {"ACCESS_ASSETS", "MANAGE_ASSETS", "BYPASS"})
+    @DisplayName("given a role whose capabilities cover the asset search, should search the assets")
+    void given_capabilityCoveringAssetSearch_should_searchAssets(Capability capability) {
+      // Arrange
+      User user = getUser(USER_ID, false);
+      user.setGroups(List.of(getGroup(capability)));
+
+      // Act
+      boolean searches = permissionService.canSearchAssets(user);
+
+      // Assert
+      assertTrue(searches);
+    }
+
+    @Test
+    @DisplayName("given a role holding the right of another resource, should not search the assets")
+    void given_rightOfAnotherResource_should_notSearchAssets() {
+      // Arrange
+      User user = getUser(USER_ID, false);
+      user.setGroups(List.of(getGroup(Capability.ACCESS_CHANNELS)));
+
+      // Act
+      boolean searches = permissionService.canSearchAssets(user);
+
+      // Assert
+      assertFalse(searches);
+    }
   }
 
   private User getUser(final String id, final boolean isAdmin) {

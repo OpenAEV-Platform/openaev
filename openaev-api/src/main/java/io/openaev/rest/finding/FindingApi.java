@@ -7,6 +7,7 @@ import io.openaev.aop.LogExecutionTime;
 import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
+import io.openaev.database.model.ContractOutputType;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.raw.RawFindingSource;
@@ -24,6 +25,7 @@ import io.openaev.rest.finding.form.FindingSimple;
 import io.openaev.rest.finding.form.FindingSummaryOutput;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.inject.service.InjectService;
+import io.openaev.rest.vulnerability.service.VulnerabilityService;
 import io.openaev.service.finding.FindingOccurrenceService;
 import io.openaev.service.finding.FindingRetestService;
 import io.openaev.utils.TxCtxScopeUtils;
@@ -36,6 +38,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,6 +64,7 @@ public class FindingApi extends RestBehavior {
   private final FindingOccurrenceService findingOccurrenceService;
   private final InjectService injectService;
   private final FindingRetestService findingRetestService;
+  private final VulnerabilityService vulnerabilityService;
 
   // -- READ --
 
@@ -125,7 +129,7 @@ public class FindingApi extends RestBehavior {
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
-    return search(Specification.unrestricted(), searchInput);
+    return search(ctx, Specification.unrestricted(), searchInput);
   }
 
   @LogExecutionTime
@@ -146,7 +150,7 @@ public class FindingApi extends RestBehavior {
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
     injectService.existsInScope(ctx, injectId);
-    return search(FindingSpecification.findFindingsForInject(injectId), searchInput);
+    return search(ctx, FindingSpecification.findFindingsForInject(injectId), searchInput);
   }
 
   @LogExecutionTime
@@ -166,7 +170,7 @@ public class FindingApi extends RestBehavior {
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
-    return search(FindingSpecification.findFindingsForSimulation(simulationId), searchInput);
+    return search(ctx, FindingSpecification.findFindingsForSimulation(simulationId), searchInput);
   }
 
   @LogExecutionTime
@@ -186,7 +190,7 @@ public class FindingApi extends RestBehavior {
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
-    return search(FindingSpecification.findFindingsForScenario(scenarioId), searchInput);
+    return search(ctx, FindingSpecification.findFindingsForScenario(scenarioId), searchInput);
   }
 
   @LogExecutionTime
@@ -206,16 +210,24 @@ public class FindingApi extends RestBehavior {
       @Parameter(deprecated = true, description = DISTINCT_DEPRECATION)
           @RequestParam(value = "distinct", required = false)
           final Boolean distinct) {
-    return search(FindingSpecification.findFindingsForEndpoint(endpointId), searchInput);
+    return search(ctx, FindingSpecification.findFindingsForEndpoint(endpointId), searchInput);
   }
 
-  private Page<FindingSimple> search(Specification<Finding> scope, FindingSearchInput searchInput) {
+  private Page<FindingSimple> search(
+      TxCtx ctx, Specification<Finding> scope, FindingSearchInput searchInput) {
     Page<Finding> page = this.findingService.searchFindings(scope, searchInput);
     Map<String, List<RawFindingSource>> sourcesMap =
         findingOccurrenceService.sourcesByFindingIds(
             page.getContent().stream().map(Finding::getId).toList());
+    Map<String, Map<String, BigDecimal>> cvssScores =
+        this.vulnerabilityService.cvssScoresByTenantAndCveId(
+            TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx),
+            page.getContent().stream()
+                .filter(finding -> finding.getType() == ContractOutputType.CVE)
+                .map(Finding::getValue)
+                .toList());
     return this.findingMapper.toFindingSimplePage(
-        page, searchInput.getIncludedAttributeValues(), sourcesMap);
+        page, searchInput.getIncludedAttributeValues(), sourcesMap, cvssScores);
   }
 
   // -- EXTERNAL SOURCES --

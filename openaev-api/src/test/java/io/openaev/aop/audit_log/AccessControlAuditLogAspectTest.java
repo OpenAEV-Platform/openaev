@@ -2,10 +2,12 @@ package io.openaev.aop.audit_log;
 
 import static io.openaev.api.groups.PlatformGroupApi.PLATFORM_GROUPS_URI;
 import static io.openaev.api.groups.TenantGroupApi.TENANT_GROUP_URI;
+import static io.openaev.config.TxCtxArgumentResolver.TENANT_IDS_HEADER;
 import static io.openaev.rest.asset.endpoint.EndpointApi.ENDPOINT_URI;
 import static io.openaev.rest.channel.ChannelApi.CHANNEL_URI;
 import static io.openaev.rest.tag.TagApi.TAG_URI;
 import static io.openaev.rest.team.TeamApi.TEAM_URI;
+import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.ChannelFixture.getChannel;
 import static io.openaev.utils.fixtures.TagFixture.getTagWithText;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,11 +47,14 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.TeamRepository;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.ee.EnterpriseEditionService;
+import io.openaev.rest.exception.AccessForbiddenException;
 import io.openaev.rest.exception.TenantScopeForbiddenException;
 import io.openaev.rest.group.form.GroupUpdateUsersInput;
+import io.openaev.rest.mapper.MapperApi;
 import io.openaev.rest.team.form.TeamUpdateInput;
 import io.openaev.service.LogService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
+import io.openaev.utils.CsvType;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.EndpointRegisterInputFixture;
 import io.openaev.utils.fixtures.ExecutorFixture;
@@ -64,6 +69,7 @@ import io.openaev.utils.fixtures.platform.PlatformGroupFixture;
 import io.openaev.utils.mockUser.TestUserHolder;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.object.ObjectDiffUtils;
+import io.openaev.utils.pagination.SearchPaginationInput;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -83,6 +89,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -260,6 +267,34 @@ class AccessControlAuditLogAspectTest extends IntegrationTest {
       // Assert
       assertRefusedInScope(response);
       assertUnauthorizedEvent(ResourceType.TAG, tagId);
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName(
+        "An endpoint export refused in every tenant of the scope is logged as an access control"
+            + " refusal")
+    void given_assetSearchMissingInEveryScopeTenant_should_logAsAccessControlRefusal()
+        throws Exception {
+      // Arrange
+      tenantHelper.attachCurrentUserToTenant(Tenant.DEFAULT_TENANT_UUID);
+      testUserHolder.refreshSecurityContext();
+      MockHttpServletRequestBuilder export =
+          post(MapperApi.MAPPER_URI + MapperApi.EXPORT_CSV_URI)
+              .header(TENANT_IDS_HEADER, Tenant.DEFAULT_TENANT_UUID)
+              .param("csvType", CsvType.ENDPOINTS.name())
+              .contentType(MediaType.APPLICATION_JSON)
+              .content(asJsonString(new SearchPaginationInput()))
+              .with(csrf());
+
+      // Act
+      MvcResult result = mvc.perform(export).andReturn();
+
+      // Assert
+      assertThat(result.getResponse().getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+      assertThat(result.getResolvedException()).isInstanceOf(AccessForbiddenException.class);
+      // A failed read is logged only when it is an access control refusal.
+      assertUnauthorizedEvent(ResourceType.MAPPER, "");
     }
 
     private MockHttpServletResponse perform(MockHttpServletRequestBuilder request)
