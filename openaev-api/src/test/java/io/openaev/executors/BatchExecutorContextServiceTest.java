@@ -278,6 +278,27 @@ class BatchExecutorContextServiceTest {
         .saveErrorTrace(any(), any(), eq("agent-device-1#b"), any());
   }
 
+  @Test
+  @DisplayName(
+      "Reports a saturated device on an inject queued behind a running action, at its threshold")
+  void given_queuedInjectBehindRunningAction_should_reportSaturatedAtItsThreshold() {
+    // Arrange
+    executor.followActions = true;
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+    executor.timeLimit = Duration.ofMillis(200);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), message.capture());
+    assertThat(message.getValue()).contains("saturated");
+    assertThat(executor.sent).doesNotContain("device-1#b");
+  }
+
   static Stream<Arguments> openActionsOnDevice() {
     return Stream.of(
         Arguments.of(
