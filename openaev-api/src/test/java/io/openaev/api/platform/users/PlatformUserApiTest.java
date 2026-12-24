@@ -235,7 +235,9 @@ class PlatformUserApiTest extends IntegrationTest {
     }
 
     @Test
-    @WithMockUser(withCapabilities = {Capability.MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @WithMockUser(
+        withCapabilities = {Capability.MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES},
+        autoJoinDefaultTenant = true)
     @DisplayName("given_updateWithAnotherType_should_keepTheType")
     void given_updateWithAnotherType_should_keepTheType() throws Exception {
       // -- ARRANGE --
