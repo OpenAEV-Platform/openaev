@@ -30,7 +30,11 @@ public class ThreatArsenalRemediationMapper {
   public static void copyContent(ThreatArsenalRemediationInput input, Remediation target) {
     target.setTitle(input.title());
     target.setPatchStatus(requireNonNullElse(input.patchStatus(), RemediationPatchStatus.PATCH));
-    target.setNoPatchReason(input.noPatchReason());
+    // A blank reason is no reason: the database check treats only spaces as blank.
+    target.setNoPatchReason(
+        input.noPatchReason() == null || input.noPatchReason().isBlank()
+            ? null
+            : input.noPatchReason());
     target.setContent(requireNonNullElse(input.content(), GuidanceContent.empty()));
     target.setBaseCriticality(
         requireNonNullElse(input.baseCriticality(), AssetCriticality.UNKNOWN));

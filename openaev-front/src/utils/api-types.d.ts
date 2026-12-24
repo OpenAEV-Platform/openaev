@@ -7302,18 +7302,47 @@ export interface GroupUpdateUsersInput {
 }
 
 export interface GuidanceContent {
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
   guidance_impact?: string;
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
   guidance_prerequisites?: string[];
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
   guidance_references?: GuidanceReference[];
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
   guidance_rollback?: string;
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
   guidance_steps?: GuidanceStep[];
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
   guidance_summary?: string;
 }
 
 export interface GuidanceReference {
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
   reference_label?: string;
   /**
-   * @minLength 1
+   * @minLength 0
+   * @maxLength 2048
    * @pattern (?i)^https?://\S+$
    */
   reference_url: string;
@@ -7321,10 +7350,25 @@ export interface GuidanceReference {
 
 export interface GuidanceStep {
   step_change_risk?: "LOW" | "MEDIUM" | "HIGH";
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
   step_change_risk_reason?: string;
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
   step_command?: string;
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
   step_description?: string;
-  /** @minLength 1 */
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
   step_title: string;
 }
 
@@ -15038,7 +15082,7 @@ export interface ThreatArsenalActionUpdateInput {
     | "Unknown"
   )[];
   action_prerequisites?: PayloadPrerequisite[];
-  /** Remediation of the action (Enterprise Edition); absent leaves it unchanged */
+  /** Remediation of the action (Enterprise Edition). Absent or null: unchanged. Sent, even unchanged: marks it as reviewed */
   action_remediation?: ThreatArsenalRemediationInput;
   action_tags?: string[];
   command_content?: string | null;
@@ -15138,16 +15182,23 @@ export interface ThreatArsenalRemediationInput {
     | "LOW"
     | "UNKNOWN";
   threat_arsenal_remediation_content?: GuidanceContent;
-  /** Why there is no patch: required with NO_PATCH, refused otherwise */
+  /**
+   * Why there is no patch: required with NO_PATCH, refused otherwise
+   * @minLength 0
+   * @maxLength 10000
+   */
   threat_arsenal_remediation_no_patch_reason?: string;
   /** PATCH by default */
   threat_arsenal_remediation_patch_status?: "PATCH" | "NO_PATCH";
-  /** @minLength 1 */
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
   threat_arsenal_remediation_title: string;
 }
 
 export interface ThreatArsenalRemediationOutput {
-  /** Who wrote it: a person or XTM One */
+  /** Who wrote it: a person, XTM One or a collector */
   threat_arsenal_remediation_author: "HUMAN" | "AI" | "COLLECTOR";
   threat_arsenal_remediation_base_criticality:
     | "VERY_HIGH"
@@ -15160,7 +15211,7 @@ export interface ThreatArsenalRemediationOutput {
   threat_arsenal_remediation_id: string;
   threat_arsenal_remediation_no_patch_reason?: string;
   /** Written for an earlier version of the action: it needs a check */
-  threat_arsenal_remediation_outdated?: boolean;
+  threat_arsenal_remediation_outdated: boolean;
   threat_arsenal_remediation_patch_status: "PATCH" | "NO_PATCH";
   /** @minLength 1 */
   threat_arsenal_remediation_title: string;
