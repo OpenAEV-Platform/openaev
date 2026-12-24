@@ -1,6 +1,9 @@
 package io.openaev.migration;
 
-import static io.openaev.migration.MigrationTestHelper.contextOn;
+import static io.openaev.migration.MigrationTestHelper.putCursor;
+import static io.openaev.migration.MigrationTestHelper.removeCursor;
+import static io.openaev.migration.MigrationTestHelper.runMigration;
+import static io.openaev.migration.MigrationTestHelper.storedCursor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -9,13 +12,9 @@ import io.openaev.IntegrationTest;
 import io.openaev.config.EngineConfig;
 import io.openaev.database.repository.IndexingStatusRepository;
 import io.openaev.engine.IndexResetEpochReassertion;
+import io.openaev.migration.MigrationTestHelper.StoredCursor;
 import io.openaev.service.EsIndexingUtils;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.Optional;
-import org.hibernate.Session;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -60,76 +59,6 @@ class FindingRefeedMigrationTest extends IntegrationTest {
     EsIndexingUtils.drainRefeedRequests();
   }
 
-  // -- Helpers --
-
-  private void execute(String sql, Object... parameters) {
-    entityManager
-        .unwrap(Session.class)
-        .doWork(
-            connection -> {
-              try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                for (int index = 0; index < parameters.length; index++) {
-                  statement.setObject(index + 1, parameters[index]);
-                }
-                statement.executeUpdate();
-              }
-            });
-  }
-
-  private void putCursor(String model, Instant cursor, String lastId) {
-    execute("DELETE FROM indexing_status WHERE indexing_status_type = ?", model);
-    execute(
-        "INSERT INTO indexing_status"
-            + " (indexing_status_type, indexing_status_indexing_date, indexing_status_last_id)"
-            + " VALUES (?, ?, ?)",
-        model,
-        Timestamp.from(cursor),
-        lastId);
-  }
-
-  private void removeCursor(String model) {
-    execute("DELETE FROM indexing_status WHERE indexing_status_type = ?", model);
-  }
-
-  /** The stored cursor and keyset id of a model, or empty when its row is missing. */
-  private Optional<StoredCursor> storedCursor(String model) {
-    StoredCursor[] found = new StoredCursor[1];
-    entityManager
-        .unwrap(Session.class)
-        .doWork(
-            connection -> {
-              try (PreparedStatement statement =
-                  connection.prepareStatement(
-                      "SELECT indexing_status_indexing_date, indexing_status_last_id"
-                          + " FROM indexing_status WHERE indexing_status_type = ?")) {
-                statement.setString(1, model);
-                try (ResultSet resultSet = statement.executeQuery()) {
-                  if (resultSet.next()) {
-                    found[0] =
-                        new StoredCursor(
-                            resultSet.getTimestamp(1).toInstant(), resultSet.getString(2));
-                  }
-                }
-              }
-            });
-    return Optional.ofNullable(found[0]);
-  }
-
-  private record StoredCursor(Instant cursor, String lastId) {}
-
-  private void runMigration() {
-    entityManager
-        .unwrap(Session.class)
-        .doWork(
-            connection -> {
-              try {
-                migration.migrate(contextOn(connection));
-              } catch (Exception e) {
-                throw new RuntimeException(e);
-              }
-            });
-  }
-
   // -- Tests --
 
   @Nested
@@ -140,13 +69,14 @@ class FindingRefeedMigrationTest extends IntegrationTest {
     @DisplayName("Moves the cursor back to epoch, clears the keyset id and registers the re-feed")
     void given_regularCursor_should_moveItToEpochAndRegisterTheRefeed() {
       // Arrange
-      putCursor(FINDING_MODEL, REGULAR_CURSOR, "some-finding-id");
+      putCursor(entityManager, FINDING_MODEL, REGULAR_CURSOR, "some-finding-id");
 
       // Act
-      runMigration();
+      runMigration(entityManager, migration);
 
       // Assert
-      assertThat(storedCursor(FINDING_MODEL)).contains(new StoredCursor(Instant.EPOCH, null));
+      assertThat(storedCursor(entityManager, FINDING_MODEL))
+          .contains(new StoredCursor(Instant.EPOCH, null));
       assertThat(EsIndexingUtils.drainRefeedRequests()).containsExactly(FINDING_MODEL);
     }
 
@@ -154,14 +84,14 @@ class FindingRefeedMigrationTest extends IntegrationTest {
     @DisplayName("Leaves the cursors of the other models untouched")
     void given_otherModelCursor_should_leaveItUntouched() {
       // Arrange
-      putCursor(FINDING_MODEL, REGULAR_CURSOR, null);
-      putCursor(OTHER_MODEL, REGULAR_CURSOR, "some-asset-id");
+      putCursor(entityManager, FINDING_MODEL, REGULAR_CURSOR, null);
+      putCursor(entityManager, OTHER_MODEL, REGULAR_CURSOR, "some-asset-id");
 
       // Act
-      runMigration();
+      runMigration(entityManager, migration);
 
       // Assert
-      assertThat(storedCursor(OTHER_MODEL))
+      assertThat(storedCursor(entityManager, OTHER_MODEL))
           .contains(new StoredCursor(REGULAR_CURSOR, "some-asset-id"));
     }
   }
@@ -174,13 +104,13 @@ class FindingRefeedMigrationTest extends IntegrationTest {
     @DisplayName("Leaves a pending reset request untouched, and still registers the re-feed")
     void given_pendingResetRequest_should_leaveItAndRegisterTheRefeed() {
       // Arrange
-      putCursor(FINDING_MODEL, EsIndexingUtils.REINDEX_REQUESTED_CURSOR, null);
+      putCursor(entityManager, FINDING_MODEL, EsIndexingUtils.REINDEX_REQUESTED_CURSOR, null);
 
       // Act
-      runMigration();
+      runMigration(entityManager, migration);
 
       // Assert
-      assertThat(storedCursor(FINDING_MODEL))
+      assertThat(storedCursor(entityManager, FINDING_MODEL))
           .contains(new StoredCursor(EsIndexingUtils.REINDEX_REQUESTED_CURSOR, null));
       assertThat(EsIndexingUtils.drainRefeedRequests())
           .as("the reset's own re-assertion does not outlast the old pods")
@@ -191,13 +121,13 @@ class FindingRefeedMigrationTest extends IntegrationTest {
     @DisplayName("Leaves a missing row missing, and still registers the re-feed")
     void given_missingRow_should_notInsertItAndRegisterTheRefeed() {
       // Arrange
-      removeCursor(FINDING_MODEL);
+      removeCursor(entityManager, FINDING_MODEL);
 
       // Act
-      runMigration();
+      runMigration(entityManager, migration);
 
       // Assert
-      assertThat(storedCursor(FINDING_MODEL)).isEmpty();
+      assertThat(storedCursor(entityManager, FINDING_MODEL)).isEmpty();
       assertThat(EsIndexingUtils.drainRefeedRequests())
           .as("an old pod may re-create the row at epoch before the boot check")
           .containsExactly(FINDING_MODEL);

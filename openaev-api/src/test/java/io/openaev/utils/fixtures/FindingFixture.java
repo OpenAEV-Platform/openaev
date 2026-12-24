@@ -57,6 +57,15 @@ public class FindingFixture {
     return finding;
   }
 
+  /** A weakness finding (not a CVE) with a unique value, as WeaknessOutputProcessor stores it. */
+  public static Finding createDefaultWeaknessFindingWithRandomValue() {
+    Finding finding = newFinding();
+    finding.setType(ContractOutputType.Weakness);
+    finding.setName("weakness");
+    finding.setValue("weak certificate " + UUID.randomUUID());
+    return finding;
+  }
+
   public static Finding createDefaultIPV6Finding() {
     Finding finding = newFinding();
     finding.setType(ContractOutputType.IPv6);
