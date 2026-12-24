@@ -33,7 +33,7 @@ public class PaloAltoCortexExecutorService implements Runnable {
   private Executor executor;
 
   public static Endpoint.PLATFORM_TYPE toPlatform(@NotBlank final String platform) {
-    return switch (platform.toLowerCase()) {
+    return switch (platform.toLowerCase(Locale.ROOT)) {
       case "agent_os_linux" -> Endpoint.PLATFORM_TYPE.Linux;
       case "agent_os_windows" -> Endpoint.PLATFORM_TYPE.Windows;
       case "agent_os_mac" -> Endpoint.PLATFORM_TYPE.MacOS;
