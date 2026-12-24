@@ -4,6 +4,7 @@ import static io.openaev.database.model.InjectorContract.CONTRACT_ELEMENT_CONTEN
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,12 +13,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.Step;
 import io.openaev.database.repository.InjectRepository;
 import io.openaev.service.chaining.StepService;
 import io.openaev.service.expectation.LoggingExpectationBackfillService.Backfilled;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -162,5 +165,38 @@ class LoggingExpectationBackfillServiceWriteTest {
 
     // Assert
     assertEquals(new Backfilled(0, 0), backfilled);
+  }
+
+  @Test
+  @DisplayName("Should add Logging to a step template on top of the edit its locked reload sees")
+  void given_stepSavedBeforeItsLock_should_keepTheEditAndAddLogging() throws Exception {
+    // Arrange
+    Step step = Step.builder().data(stepData("read")).build();
+    when(stepService.findTemplateStepsOutsideEndedSimulationsByContract(
+            TENANT_ID, contract.getId()))
+        .thenReturn(List.of(step));
+    doAnswer(
+            invocation -> {
+              step.setData(stepData("edited"));
+              return null;
+            })
+        .when(entityManager)
+        .refresh(step, LockModeType.PESSIMISTIC_WRITE);
+
+    // Act
+    Backfilled backfilled = backfillService.addLogging(TENANT_ID, contract);
+
+    // Assert
+    assertEquals(new Backfilled(0, 1), backfilled);
+    JsonNode content = json.readTree(step.getData()).path("inject_content");
+    assertEquals("edited", content.path("title").asText());
+    assertEquals(Set.of("DETECTION", "LOGGING"), types(content));
+    verify(stepService).saveSteps(List.of(step));
+  }
+
+  private String stepData(String title) {
+    ObjectNode data = json.createObjectNode();
+    data.set("inject_content", contentExpectingDetection(title));
+    return data.toString();
   }
 }

@@ -18,6 +18,7 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.service.chaining.StepService;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -83,7 +84,7 @@ public class LoggingExpectationBackfillService {
       for (InjectRepository.InjectContent inject : injectRepository.findContentsByIds(chunk)) {
         writeLogging(inject, logging).ifPresent(content -> written.put(inject.getId(), content));
       }
-      publishUpdates(written);
+      publishUpdates(tenantId, written);
       updated += written.size();
     }
     return updated;
@@ -115,11 +116,11 @@ public class LoggingExpectationBackfillService {
   }
 
   // The content-only update skips ModelBaseListener: publish the event a save would have sent.
-  private void publishUpdates(Map<String, ObjectNode> written) {
+  private void publishUpdates(String tenantId, Map<String, ObjectNode> written) {
     if (written.isEmpty()) {
       return;
     }
-    for (Inject inject : injectRepository.findAllById(written.keySet())) {
+    for (Inject inject : injectRepository.findAllByIdInTenant(written.keySet(), tenantId)) {
       if (!written.get(inject.getId()).equals(inject.getContent())) {
         // Loaded earlier in this transaction, before the update.
         entityManager.refresh(inject);
@@ -133,6 +134,8 @@ public class LoggingExpectationBackfillService {
     // Skips the logic map's editability check: a launched simulation's steps follow its injects.
     for (Step step :
         stepService.findTemplateStepsOutsideEndedSimulationsByContract(tenantId, contractId)) {
+      // Reloads under a row lock: a step saved since the query keeps its edit, a later save waits.
+      entityManager.refresh(step, LockModeType.PESSIMISTIC_WRITE);
       stepDataWithLogging(step, logging)
           .ifPresent(
               data -> {
