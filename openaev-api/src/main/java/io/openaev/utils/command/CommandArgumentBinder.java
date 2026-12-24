@@ -29,13 +29,23 @@ import lombok.extern.slf4j.Slf4j;
  *   <li>cmd — {@code set "OAEV_ARG_TARGET=a; whoami" & echo "!OAEV_ARG_TARGET!"}
  * </ul>
  *
- * <p><b>Template authoring rule</b>: do not quote a placeholder yourself ({@code "#{arg}"}), and do
- * not put one inside a wider quoted string. The binder owns the quoting. Quotes directly wrapping a
- * placeholder are detected and removed, but a placeholder sitting inside a wider quoted string is
- * still substituted, and the reference then lands inside quotes the binder does not control. The
- * command stays structurally safe, yet it does not do what the template says: under {@code sh} the
- * reference is single-quoted and never expands, so the command handles the variable name instead of
- * the value.
+ * <p><b>Template authoring rule</b>: do not quote a placeholder yourself ({@code "#{arg}"}). The
+ * binder owns the quoting, and removes the double quotes directly wrapping a placeholder. A
+ * placeholder may sit inside a single-quoted string: the binder reads the quotes of the template up
+ * to it, as each engine does.
+ *
+ * <ul>
+ *   <li>sh/bash/zsh — the string is closed and reopened around the reference, so it still expands,
+ *       as in {@code echo 'a = "#{x}"'}. Heredoc bodies are not tracked, and after a {@code case}
+ *       inside {@code $(...)} placeholders render as they did before the binder read quotes.
+ *   <li>cmd — between a pair of apostrophes the reference is written without double quotes, which
+ *       {@code echo} would print.
+ *   <li>powershell — a single-quoted string holding a placeholder is rewritten as a parenthesised
+ *       concatenation, as in {@code Write-Output 'a #{x}'}. Comments and here-string bodies are not
+ *       read as strings.
+ * </ul>
+ *
+ * <p>A single-quoted string the template never closes renders as it would without the tracker.
  *
  * <p>Not thread-safe: create one instance per rendered command.
  */
@@ -64,7 +74,7 @@ public class CommandArgumentBinder {
    * 2.3.5.2). Any of them opens or closes a single-quoted string, whichever one opened it.
    */
   private static final Pattern POWERSHELL_SINGLE_QUOTES =
-      Pattern.compile("['\\u2018\\u2019\\u201A\\u201B]");
+      Pattern.compile("[" + PwshQuoteTracker.SINGLE_QUOTES + "]");
 
   private final ExecutorShell shell;
 
@@ -208,10 +218,64 @@ public class CommandArgumentBinder {
     if (variablesByKey.isEmpty()) {
       return template;
     }
+    return shell == ExecutorShell.POWERSHELL
+        ? substitutePowerShellPlaceholders(template)
+        : substituteIn(template);
+  }
+
+  /**
+   * PowerShell is read in two steps. A single-quoted string holding a placeholder is rewritten
+   * whole, since its reference needs the string cut open (see {@link #concatenation}); the text
+   * around those strings goes through the same substitution as before, so a placeholder outside a
+   * single-quoted string, or in one the template never closes, renders as it did.
+   */
+  private String substitutePowerShellPlaceholders(String template) {
+    Pattern placeholder = plainPlaceholderPattern();
+    StringBuilder result = new StringBuilder();
+    int copied = 0;
+    for (PwshQuoteTracker.Range string : new PwshQuoteTracker(template).singleQuotedStrings()) {
+      String content = template.substring(string.start() + 1, string.end());
+      if (placeholder.matcher(content).find()) {
+        result.append(substituteIn(template.substring(copied, string.start())));
+        result.append(concatenation(content, placeholder));
+        copied = string.end() + 1;
+      }
+    }
+    return result.append(substituteIn(template.substring(copied))).toString();
+  }
+
+  /**
+   * Rewrites the content of a single-quoted string as one parenthesised concatenation, a reference
+   * per placeholder, so that each value expands whether PowerShell parses the command in argument
+   * or in expression mode (RFC-OAEV-0020, EXP-001). The literal text between placeholders stays
+   * single-quoted, doubled quotes included.
+   */
+  private String concatenation(String content, Pattern placeholder) {
+    StringJoiner parts = new StringJoiner(" + ", "(", ")");
+    Matcher matcher = placeholder.matcher(content);
+    int literalStart = 0;
+    while (matcher.find()) {
+      parts.add("'" + content.substring(literalStart, matcher.start()) + "'");
+      parts.add(reference(variablesByKey.get(matcher.group("key"))));
+      literalStart = matcher.end();
+    }
+    parts.add("'" + content.substring(literalStart) + "'");
+    return parts.toString();
+  }
+
+  private String substituteIn(String template) {
     Matcher matcher = placeholderPattern().matcher(template);
     StringBuilder result = new StringBuilder();
+    ShQuoteTracker shQuotes = shell == ExecutorShell.SH ? new ShQuoteTracker(template) : null;
+    CmdQuoteTracker cmdQuotes = shell == ExecutorShell.CMD ? new CmdQuoteTracker(template) : null;
     while (matcher.find()) {
-      matcher.appendReplacement(result, Matcher.quoteReplacement(substitutionFor(matcher)));
+      String substitution =
+          switch (shell) {
+            case SH -> shSubstitutionFor(matcher, shQuotes);
+            case CMD -> cmdSubstitutionFor(matcher, cmdQuotes);
+            default -> substitutionFor(matcher);
+          };
+      matcher.appendReplacement(result, Matcher.quoteReplacement(substitution));
     }
     matcher.appendTail(result);
     return result.toString();
@@ -223,11 +287,17 @@ public class CommandArgumentBinder {
    * that only lined up by accident would break silently the day one of them changes.
    */
   private Pattern placeholderPattern() {
-    String keys =
-        variablesByKey.keySet().stream().map(Pattern::quote).collect(Collectors.joining("|"));
     return shell.supportsBinding()
-        ? Pattern.compile("(?<quote>['\"])?#\\{(?<key>" + keys + ")}\\k<quote>?")
-        : Pattern.compile("#\\{(?<key>" + keys + ")}");
+        ? Pattern.compile("(?<quote>['\"])?#\\{(?<key>" + boundKeys() + ")}\\k<quote>?")
+        : plainPlaceholderPattern();
+  }
+
+  private Pattern plainPlaceholderPattern() {
+    return Pattern.compile("#\\{(?<key>" + boundKeys() + ")}");
+  }
+
+  private String boundKeys() {
+    return variablesByKey.keySet().stream().map(Pattern::quote).collect(Collectors.joining("|"));
   }
 
   private String substitutionFor(Matcher matcher) {
@@ -243,6 +313,97 @@ public class CommandArgumentBinder {
     }
     // Only drop the quotes when they actually form a pair around the placeholder.
     return matcher.group().endsWith(openingQuote) ? replacement : openingQuote + replacement;
+  }
+
+  /**
+   * Same as {@link #substitutionFor(Matcher)}, but aware of the pair of apostrophes the template
+   * opened before the placeholder: {@code echo} prints the double quotes of a reference written
+   * between them, so there the reference is written without. Everywhere else, including inside a
+   * double-quoted string and after an apostrophe that closes no pair, the reference is the one
+   * written before this change. Delayed expansion does not re-parse the value, so an operator in it
+   * stays text (RFC-OAEV-0020, EXP-002).
+   */
+  private String cmdSubstitutionFor(Matcher matcher, CmdQuoteTracker quotes) {
+    CmdQuoteTracker.State before = quotes.advanceTo(matcher.start());
+    String openingQuote = matcher.group("quote");
+    String variable = variablesByKey.get(matcher.group("key"));
+    if (openingQuote == null) {
+      String substitution =
+          before == CmdQuoteTracker.State.APOSTROPHES
+              ? delayedExpansion(variable)
+              : substitutionFor(matcher);
+      quotes.skipTo(matcher.end());
+      return substitution;
+    }
+    boolean paired = matcher.group().endsWith(openingQuote);
+    // The tracker reads the quote the pattern captured, which tells whether it opens a pair.
+    CmdQuoteTracker.State after = quotes.advanceTo(matcher.start() + 1);
+    boolean opensPair =
+        "'".equals(openingQuote)
+            && before == CmdQuoteTracker.State.OUTSIDE
+            && after == CmdQuoteTracker.State.APOSTROPHES;
+    String substitution =
+        opensPair
+            ? "'" + delayedExpansion(variable) + (paired ? "'" : "")
+            : substitutionFor(matcher);
+    if (paired) {
+      quotes.skipTo(matcher.end() - 1);
+      quotes.advanceTo(matcher.end());
+    } else {
+      quotes.skipTo(matcher.end());
+    }
+    return substitution;
+  }
+
+  /**
+   * Same as {@link #substitutionFor(Matcher)}, but aware of the quotes the template opened before
+   * the placeholder: a single-quoted reference would never expand, so the string is closed around
+   * it. Apostrophes written directly against the placeholder are read through the tracker like any
+   * other character, so {@code '#{a}'} renders {@code ''"$VAR"''}. A single-quoted string that the
+   * template never closes is left to {@link #substitutionFor(Matcher)}: closing it here would
+   * quietly repair a command the author wrote wrongly. The same holds after a {@code case} inside
+   * {@code $(...)}, where the tracker can no longer tell the end of the substitution from the end
+   * of a pattern.
+   */
+  private String shSubstitutionFor(Matcher matcher, ShQuoteTracker quotes) {
+    ShQuoteTracker.State before = quotes.advanceTo(matcher.start());
+    if (!quotes.isReliable()) {
+      quotes.skipTo(matcher.end());
+      return substitutionFor(matcher);
+    }
+    String openingQuote = matcher.group("quote");
+    String reference = reference(variablesByKey.get(matcher.group("key")));
+    boolean paired = openingQuote != null && matcher.group().endsWith(openingQuote);
+    // Only a double quote can be dropped: an apostrophe is a delimiter the tracker must read.
+    boolean droppableQuotes = paired && "\"".equals(openingQuote);
+    // A backslash before the opening quote already consumed it: the quote is plain data.
+    boolean escapedQuote = quotes.position() > matcher.start();
+    if (droppableQuotes && !escapedQuote && before == ShQuoteTracker.State.UNQUOTED) {
+      quotes.skipTo(matcher.end());
+      return reference;
+    }
+    StringBuilder substitution = new StringBuilder();
+    if (openingQuote != null) {
+      substitution.append(openingQuote);
+      quotes.advanceTo(matcher.start() + 1);
+    }
+    boolean closesInsideTemplate = paired && "'".equals(openingQuote);
+    if (quotes.state() == ShQuoteTracker.State.SINGLE
+        && !closesInsideTemplate
+        && !quotes.closesSingleQuoteFrom(matcher.end())) {
+      quotes.skipTo(matcher.end());
+      return substitutionFor(matcher);
+    }
+    substitution.append(
+        quotes.state() == ShQuoteTracker.State.SINGLE ? "'" + reference + "'" : reference);
+    if (paired) {
+      substitution.append(openingQuote);
+      quotes.skipTo(matcher.end() - 1);
+      quotes.advanceTo(matcher.end());
+    } else {
+      quotes.skipTo(matcher.end());
+    }
+    return substitution.toString();
   }
 
   // -- DECLARATIONS --
@@ -304,9 +465,13 @@ public class CommandArgumentBinder {
       // PowerShell never word-splits a variable, so a bare reference is both safe and composable.
       case POWERSHELL -> "${" + variable + "}";
       // Delayed expansion: the content of !VAR! is not re-parsed for metacharacters.
-      case CMD -> "\"!" + variable + "!\"";
+      case CMD -> "\"" + delayedExpansion(variable) + "\"";
       case NONE -> "";
     };
+  }
+
+  private static String delayedExpansion(String variable) {
+    return "!" + variable + "!";
   }
 
   /** Statement separator: cmd is collapsed to a single line downstream, others stay multiline. */
