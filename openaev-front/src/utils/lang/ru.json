@@ -4187,6 +4187,7 @@
   "Serverless_function": "Бессерверная функция",
   "Service": "Сервис",
   "Service account": "Служебная учетная запись",
+  "Service accounts concerned ({count}):": "Соответствующие служебные учетные записи ({count}):",
   "Service Unavailable": "Служба недоступна",
   "Service_account": "Служебная учетная запись",
   "Session": "Сессия",

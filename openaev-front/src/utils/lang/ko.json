@@ -4187,6 +4187,7 @@
   "Serverless_function": "서버리스 함수",
   "Service": "서비스",
   "Service account": "서비스 계정",
+  "Service accounts concerned ({count}):": "관련 서비스 계정 ({count}):",
   "Service Unavailable": "서비스를 사용할 수 없음",
   "Service_account": "서비스 계정",
   "Session": "세션",

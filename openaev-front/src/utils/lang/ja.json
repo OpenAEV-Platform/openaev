@@ -4187,6 +4187,7 @@
   "Serverless_function": "サーバーレス関数",
   "Service": "サービス",
   "Service account": "サービスアカウント",
+  "Service accounts concerned ({count}):": "対象となるサービスアカウント（{count}）：",
   "Service Unavailable": "サービス利用不可",
   "Service_account": "サービスアカウント",
   "Session": "セッション",

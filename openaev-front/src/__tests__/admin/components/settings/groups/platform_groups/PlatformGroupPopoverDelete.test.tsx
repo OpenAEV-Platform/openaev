@@ -1,3 +1,4 @@
+import { TooltipProvider } from '@filigran/design-system';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,7 +25,11 @@ vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: 
 vi.mock('../../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));
 
 const openDeleteDialog = () => {
-  render(<PlatformGroupPopover platformGroup={GROUP} actions={['Delete']} />);
+  render(
+    <TooltipProvider>
+      <PlatformGroupPopover platformGroup={GROUP} actions={['Delete']} />
+    </TooltipProvider>,
+  );
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
   return screen.getByRole('dialog');

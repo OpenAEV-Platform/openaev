@@ -4187,6 +4187,7 @@
   "Serverless_function": "无服务器函数",
   "Service": "服務",
   "Service account": "服务账户",
+  "Service accounts concerned ({count}):": "相关服务账户（{count}）：",
   "Service Unavailable": "服务不可用",
   "Service_account": "服务账户",
   "Session": "會期",

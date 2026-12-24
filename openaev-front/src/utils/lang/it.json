@@ -4187,6 +4187,7 @@
   "Serverless_function": "Funzione serverless",
   "Service": "Servizio",
   "Service account": "Account di servizio",
+  "Service accounts concerned ({count}):": "Account di servizio interessati ({count}):",
   "Service Unavailable": "Servizio non disponibile",
   "Service_account": "Account di servizio",
   "Session": "Sessione",

@@ -4187,6 +4187,7 @@
   "Serverless_function": "Serverlose Funktion",
   "Service": "Dienst",
   "Service account": "Dienstkonto",
+  "Service accounts concerned ({count}):": "Betroffene Dienstkonten ({count}):",
   "Service Unavailable": "Dienst nicht verfügbar",
   "Service_account": "Dienstkonto",
   "Session": "Sitzung",
