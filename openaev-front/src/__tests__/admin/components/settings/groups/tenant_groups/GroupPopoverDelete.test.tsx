@@ -1,4 +1,6 @@
+import { TooltipProvider } from '@filigran/design-system';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Fragment, type ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { applyMiddleware, createStore } from 'redux';
 import { thunk } from 'redux-thunk';
@@ -46,7 +48,7 @@ vi.mock('../../../../../../actions/Group', () => ({
 }));
 vi.mock('../../../../../../actions/users/User', () => ({ fetchUsers: mockFetchUsers }));
 vi.mock('../../../../../../store', () => ({ useHelper: () => STORE }));
-vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (message: string, values?: Record<string, string>) => message.replace('{name}', values?.name ?? '') }) }));
+vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (message: string, values?: Record<string, ReactNode>) => !values ? message : message.split(/\{(\w+)\}/).map((part, index) => <Fragment key={part}>{index % 2 ? values?.[part] : part}</Fragment>) }) }));
 vi.mock('../../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));
 
 // The drawers and management dialogs are closed and out of scope here.
@@ -59,7 +61,9 @@ const openDeleteDialog = (memberIds: string[]) => {
   const store = createStore((state: object = {}) => state, applyMiddleware(thunk));
   render(
     <Provider store={store}>
-      <GroupPopover group={GROUP} groupUsersIds={memberIds} groupRolesIds={[]} groupMarkingIds={[]} />
+      <TooltipProvider>
+        <GroupPopover group={GROUP} groupUsersIds={memberIds} groupRolesIds={[]} groupMarkingIds={[]} />
+      </TooltipProvider>
     </Provider>,
   );
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
@@ -89,8 +93,11 @@ describe('GroupPopover deletion', () => {
 
       // Assert
       expect(within(dialog).getByText('Integrations affected')).toBeTruthy();
-      expect(within(dialog).getByText('Deleting test-group will stop the integrations that use it. They will no longer be able to connect.')).toBeTruthy();
+      expect(within(dialog).getByText('test-group', { selector: 'strong' }).parentElement?.textContent)
+        .toBe('Deleting test-group will stop the integrations that use it. They will no longer be able to connect.');
+      expect(within(dialog).getByText('Service accounts concerned (2):')).toBeTruthy();
       expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Ingest Bot', 'unnamed@filigran.io']);
+      expect(within(dialog).getAllByRole('img', { name: 'Service account' })).toHaveLength(2);
       expect(buttonNames(dialog)).toEqual(['Cancel', 'Delete anyway']);
       expect(mockDeleteGroup).not.toHaveBeenCalled();
 
