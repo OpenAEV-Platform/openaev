@@ -699,6 +699,7 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
           "user_theme",
           "user_home_dashboard",
           "user_email",
+          "user_type",
           "user_phone",
           "user_phone2",
           "user_pgp_key",

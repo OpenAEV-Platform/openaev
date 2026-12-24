@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.time.Instant;
@@ -54,6 +55,9 @@ class UserResponseViewTest {
       return new ArrayList<>();
     } else if (type == Set.class) {
       return new HashSet<>();
+    } else if (type == UserType.class) {
+      // Distinct from the default (STANDARD), so a copy that drops the field is caught.
+      return UserType.SERVICE;
     }
     throw new IllegalStateException(
         "UserResponseViewTest does not know how to fill " + field.getName() + ": " + type);

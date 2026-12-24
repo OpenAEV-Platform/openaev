@@ -63,6 +63,7 @@ public class AgentServiceAccountPrivilegeServiceTest {
     mockGroup.setName(AGENT.access().groupName());
 
     mockUser = new User();
+    mockUser.setId("service-account-id");
     mockUser.setEmail(SERVICE_EMAIL);
   }
 
@@ -432,7 +433,6 @@ public class AgentServiceAccountPrivilegeServiceTest {
       "Should delete the existing token, issue a new one, and invalidate the account's sessions")
   void shouldDeleteOldTokenIssueNewTokenAndInvalidateSessionsWhenRotating() {
     // prepare
-    mockUser.setId("service-account-id");
     Token oldToken = new Token();
     mockUser.setTokens(new ArrayList<>(List.of(oldToken)));
     when(userService.findByEmailIgnoreCase(SERVICE_EMAIL)).thenReturn(Optional.of(mockUser));
