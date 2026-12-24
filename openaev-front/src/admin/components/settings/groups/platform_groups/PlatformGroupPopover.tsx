@@ -2,16 +2,18 @@ import { type FunctionComponent, useCallback, useMemo, useState } from 'react';
 
 import {
   deletePlatformGroup,
+  fetchPlatformGroupUserIds,
   updatePlatformGroupRoles,
   updatePlatformGroupUsers,
 } from '../../../../../actions/platform/platform-group/platform-group-action';
+import { findPlatformUsers } from '../../../../../actions/platform/users/platform-user-action';
 import ButtonPopover from '../../../../../components/common/ButtonPopover';
-import DialogDelete from '../../../../../components/common/DialogDelete';
 import { useFormatter } from '../../../../../components/i18n';
-import type { PlatformGroupOutput } from '../../../../../utils/api-types';
+import type { PlatformGroupOutput, UserOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
+import GroupDeleteDialog from '../GroupDeleteDialog';
 import PlatformGroupManageRoles from './PlatformGroupManageRoles';
 import PlatformGroupManageUsers from './PlatformGroupManageUsers';
 import PlatformGroupUpdate from './PlatformGroupUpdate';
@@ -47,9 +49,18 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
   }, []);
 
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const handleOpenDelete = useCallback(() => {
+  const [members, setMembers] = useState<UserOutput[] | null>(null);
+  // Loaded on each opening: the members may have changed.
+  const handleOpenDelete = useCallback(async () => {
+    setMembers(null);
     setIsDeleteOpen(true);
-  }, []);
+    try {
+      const { data: userIds } = await fetchPlatformGroupUserIds(platformGroup.platform_group_id);
+      setMembers(userIds.length > 0 ? (await findPlatformUsers(userIds)).data : []);
+    } catch {
+      // Already notified by the call: the deletion is just not offered.
+    }
+  }, [platformGroup.platform_group_id]);
   const handleCloseDelete = useCallback(() => {
     setIsDeleteOpen(false);
   }, []);
@@ -151,11 +162,13 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
         )}
       {actions.includes('Delete')
         && (
-          <DialogDelete
+          <GroupDeleteDialog
             open={isDeleteOpen}
-            handleClose={handleCloseDelete}
-            handleSubmit={handleDelete}
-            text={`${t('Do you want to delete this platform group?')}`}
+            groupName={platformGroup.platform_group_name}
+            members={members}
+            confirmationText={t('Do you want to delete this platform group?')}
+            onClose={handleCloseDelete}
+            onDelete={handleDelete}
           />
         )}
     </>

@@ -1,0 +1,128 @@
+import { TooltipProvider } from '@filigran/design-system';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import GroupDetail from '../../../../../admin/components/settings/security_detail/GroupDetail';
+
+const { USERS, STORE, mockScope } = vi.hoisted(() => {
+  const users = [
+    {
+      user_id: 'standard-1',
+      user_email: 'standard@filigran.io',
+      user_type: 'STANDARD',
+    },
+    {
+      user_id: 'service-1',
+      user_email: 'service@filigran.io',
+      user_type: 'SERVICE',
+    },
+  ];
+  return {
+    USERS: users,
+    // Same reference on every render, as the store returns: a new map each time loops forever.
+    STORE: {
+      usersMap: Object.fromEntries(users.map(user => [user.user_id, user])),
+      // Read by the pagination toolbar.
+      killChainPhases: [],
+    },
+    mockScope: vi.fn(),
+  };
+});
+
+vi.mock('../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
+vi.mock('../../../../../store', () => ({ useHelper: () => STORE }));
+vi.mock('../../../../../utils/hooks', () => ({ useAppDispatch: () => vi.fn() }));
+vi.mock('../../../../../utils/hooks/useDataLoader', () => ({ default: () => {} }));
+vi.mock('../../../../../utils/utils', async importOriginal => ({
+  ...await importOriginal<object>(),
+  useIsFeatureEnabled: () => false,
+}));
+vi.mock('../../../../../admin/components/settings/useSecurityScope', () => ({ default: () => ({ scope: mockScope() }) }));
+
+vi.mock('../../../../../actions/security/securityDetail-actions', () => ({
+  fetchGroupById: () => Promise.resolve({
+    data: {
+      group_id: 'group-1',
+      group_name: 'test-group',
+      group_users: USERS.map(user => user.user_id),
+    },
+  }),
+  fetchAllRoles: () => Promise.resolve({ data: [] }),
+}));
+vi.mock('../../../../../actions/platform/platform-group/platform-group-action', () => ({
+  fetchPlatformGroupById: () => Promise.resolve({
+    data: {
+      platform_group_id: 'group-1',
+      platform_group_name: 'test-group',
+    },
+  }),
+  fetchPlatformGroupUserIds: () => Promise.resolve({ data: USERS.map(user => user.user_id) }),
+  fetchPlatformGroupRoleIds: () => Promise.resolve({ data: [] }),
+}));
+vi.mock('../../../../../actions/platform/users/platform-user-action', () => ({ findPlatformUsers: () => Promise.resolve({ data: USERS }) }));
+vi.mock('../../../../../actions/platform/platform-role/platform-role-action', () => ({ findPlatformRoles: vi.fn() }));
+
+vi.mock('../../../../../components/Breadcrumbs', () => ({ default: () => null }));
+// Vitest resolves this import to the empty Empty.jsx, the app build to Empty.tsx.
+vi.mock('../../../../../components/Empty', () => ({ default: () => null }));
+vi.mock('../../../../../admin/components/settings/SecurityMenu', () => ({ default: () => null }));
+vi.mock('../../../../../admin/components/settings/groups/tenant_groups/GroupPopover', () => ({ default: () => null }));
+vi.mock('../../../../../admin/components/settings/groups/platform_groups/PlatformGroupPopover', () => ({ default: () => null }));
+
+const renderGroupDetail = () => render(
+  <TooltipProvider>
+    <MemoryRouter initialEntries={['/groups/group-1']}>
+      <Routes>
+        <Route path="/groups/:groupId" element={<GroupDetail />} />
+      </Routes>
+    </MemoryRouter>
+  </TooltipProvider>,
+);
+
+const findMemberRow = async (email: string) => (await screen.findByText(email)).closest('a') as HTMLElement;
+
+describe('GroupDetail members', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  describe.each([
+    {
+      scope: 'TENANT',
+      suffix: '',
+    },
+    {
+      scope: 'PLATFORM',
+      suffix: '?scope=platform',
+    },
+  ])('in the $scope scope', ({ scope, suffix }) => {
+    beforeEach(() => {
+      mockScope.mockReturnValue(scope);
+    });
+
+    it('given_standard_and_service_members_should_show_the_icon_of_their_type', async () => {
+      // Act
+      renderGroupDetail();
+
+      // Assert
+      const standardRow = await findMemberRow('standard@filigran.io');
+      const serviceRow = await findMemberRow('service@filigran.io');
+      expect(within(standardRow).getByRole('img', { name: 'Standard user' })).toBeTruthy();
+      expect(within(serviceRow).getByRole('img', { name: 'Service account' })).toBeTruthy();
+    });
+
+    it('given_members_should_link_each_row_to_the_user_details', async () => {
+      // Act
+      renderGroupDetail();
+
+      // Assert
+      const serviceRow = await findMemberRow('service@filigran.io');
+      expect(serviceRow.getAttribute('href')).toMatch(new RegExp(`/users/service-1${suffix.replace('?', '\\?')}$`));
+    });
+  });
+});
