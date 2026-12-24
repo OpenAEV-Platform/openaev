@@ -23,24 +23,26 @@ export const TENANT_USER_INLINE_STYLES: Record<string, CSSProperties> = {
 };
 
 // Headers
+type UserHeaderFields = Pick<UserOutput, 'user_email' | 'user_firstname' | 'user_lastname'>;
+
 export const getTenantUserHeaders: (t: (text: string) => string) => Header[] = (t: (text: string) => string) => [
   {
     field: FIELD_EMAIL,
     label: t('Email address'),
     isSortable: true,
-    value: (user: UserOutput) => user.user_email,
+    value: (user: UserHeaderFields) => user.user_email,
   },
   {
     field: FIELD_FIRSTNAME,
     label: t('Firstname'),
     isSortable: true,
-    value: (user: UserOutput) => user.user_firstname || '-',
+    value: (user: UserHeaderFields) => user.user_firstname || '-',
   },
   {
     field: FIELD_LASTNAME,
     label: t('Lastname'),
     isSortable: true,
-    value: (user: UserOutput) => user.user_lastname || '-',
+    value: (user: UserHeaderFields) => user.user_lastname || '-',
   },
 ];
 
