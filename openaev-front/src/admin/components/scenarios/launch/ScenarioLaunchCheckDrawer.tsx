@@ -11,6 +11,7 @@ import HealthcheckFixButton from '../../common/healthchecks/HealthcheckFixButton
 import isScopeLaunchBlocked from '../../common/healthchecks/scopeHealthcheck';
 import MissingRequirementAlert from '../catalog/MissingRequirementAlert';
 import { NO_TARGETS, type ScenarioTargets } from '../targets/scenarioTargets';
+import ApprovalNotice from './ApprovalNotice';
 import { type LaunchTarget } from './launchTarget';
 import RevokedInjectsFix from './RevokedInjectsFix';
 import ScenarioLaunchTargetsDrawer from './ScenarioLaunchTargetsDrawer';
@@ -41,8 +42,7 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
   if (settingTargets && launchCheck) {
     return (
       <ScenarioLaunchTargetsDrawer
-        scenarioId={scenario.scenarioId}
-        name={scenario.name}
+        scenario={scenario}
         injects={launchCheck.check.launch_check_injects}
         onLaunch={onLaunch}
         onClose={() => setSettingTargets(false)}
@@ -78,69 +78,78 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
             ? <Spinner />
             : (
                 <div style={{
+                  flex: 1,
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: theme.spacing(1),
+                  justifyContent: 'space-between',
                 }}
                 >
-                  <Text variant="content-base-bold">{summary}</Text>
-                  {launchCheck.revokedByAction.length > 0 && (
-                    <>
+                  <div style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: theme.spacing(1),
+                  }}
+                  >
+                    <Text variant="content-base-bold">{summary}</Text>
+                    {launchCheck.revokedByAction.length > 0 && (
+                      <>
+                        <Alert
+                          elevation={1}
+                          severity="warning"
+                          title={countLabel(launchCheck.check.launch_check_revoked_injects.length, '1 inject uses a revoked version', '{count} injects use a revoked version')}
+                          description={`${names(launchCheck.check.launch_check_revoked_injects.map(inject => inject.inject_title))}. ${t('They will fail: move them to another version, or remove them.')}`}
+                          action={canManage
+                            ? (
+                                <Button asChild size="sm" priority="secondary">
+                                  <Link to={`/admin/scenarios/${scenario.scenarioId}/injects`}>{t('Open the injects')}</Link>
+                                </Button>
+                              )
+                            : undefined}
+                        />
+                        {canManage && launchCheck.revokedByAction.map(([actionId, injects]) => (
+                          <RevokedInjectsFix key={actionId} actionId={actionId} injects={injects} onMoved={checkAgain} />
+                        ))}
+                      </>
+                    )}
+                    {launchCheck.untargeted.length > 0 && (
                       <Alert
                         elevation={1}
-                        severity="warning"
-                        title={countLabel(launchCheck.check.launch_check_revoked_injects.length, '1 inject uses a revoked version', '{count} injects use a revoked version')}
-                        description={`${names(launchCheck.check.launch_check_revoked_injects.map(inject => inject.inject_title))}. ${t('They will fail: move them to another version, or remove them.')}`}
-                        action={canManage
-                          ? (
-                              <Button asChild size="sm" priority="secondary">
-                                <Link to={`/admin/scenarios/${scenario.scenarioId}/injects`}>{t('Open the injects')}</Link>
-                              </Button>
-                            )
-                          : undefined}
+                        severity="error"
+                        title={countLabel(launchCheck.untargeted.length, '1 inject has no target', '{count} injects have no target')}
+                        description={`${names(launchCheck.untargeted.map(inject => inject.inject_title))}. ${t('Pick the assets, asset groups, teams or addresses they run against.')}`}
+                        action={<Button type="button" size="sm" priority="secondary" onClick={() => setSettingTargets(true)}>{t('Set targets')}</Button>}
                       />
-                      {canManage && launchCheck.revokedByAction.map(([actionId, injects]) => (
-                        <RevokedInjectsFix key={actionId} actionId={actionId} injects={injects} onMoved={checkAgain} />
-                      ))}
-                    </>
-                  )}
-                  {launchCheck.untargeted.length > 0 && (
-                    <Alert
-                      elevation={1}
-                      severity="error"
-                      title={countLabel(launchCheck.untargeted.length, '1 inject has no target', '{count} injects have no target')}
-                      description={`${names(launchCheck.untargeted.map(inject => inject.inject_title))}. ${t('Pick the assets, asset groups, teams or addresses they run against.')}`}
-                      action={<Button type="button" size="sm" priority="secondary" onClick={() => setSettingTargets(true)}>{t('Set targets')}</Button>}
-                    />
-                  )}
-                  {launchCheck.check.launch_check_missing_requirements.map(requirement => (
-                    <MissingRequirementAlert key={requirement.requirement_label} requirement={requirement} severity="error" />
-                  ))}
-                  {launchCheck.healthchecks.map(healthcheck => (
-                    <Alert
-                      elevation={1}
-                      key={`${healthcheck.type}-${healthcheck.detail}`}
-                      severity={isScopeLaunchBlocked([healthcheck]) ? 'error' : 'warning'}
-                      title={t(`healthcheck.type.${healthcheck.type}`)}
-                      description={t(`healthcheck.description.${healthcheck.type}.${healthcheck.detail}`)}
-                      action={(
-                        <HealthcheckFixButton
-                          healthcheck={healthcheck}
-                          owner={{ scenarioId: scenario.scenarioId }}
-                          priority="secondary"
-                          readOnly={!canManage}
-                        />
-                      )}
-                    />
-                  ))}
-                  {!canManage && (blocking > 0 || launchCheck.revokedByAction.length > 0) && (
-                    <Alert
-                      elevation={1}
-                      severity="info"
-                      title={t('Only someone who can edit this scenario can fix these')}
-                      description={t('Ask a scenario owner or your administrator, then check again.')}
-                    />
-                  )}
+                    )}
+                    {launchCheck.check.launch_check_missing_requirements.map(requirement => (
+                      <MissingRequirementAlert key={requirement.requirement_label} requirement={requirement} severity="error" />
+                    ))}
+                    {launchCheck.healthchecks.map(healthcheck => (
+                      <Alert
+                        elevation={1}
+                        key={`${healthcheck.type}-${healthcheck.detail}`}
+                        severity={isScopeLaunchBlocked([healthcheck]) ? 'error' : 'warning'}
+                        title={t(`healthcheck.type.${healthcheck.type}`)}
+                        description={t(`healthcheck.description.${healthcheck.type}.${healthcheck.detail}`)}
+                        action={(
+                          <HealthcheckFixButton
+                            healthcheck={healthcheck}
+                            owner={{ scenarioId: scenario.scenarioId }}
+                            priority="secondary"
+                            readOnly={!canManage}
+                          />
+                        )}
+                      />
+                    ))}
+                    {!canManage && (blocking > 0 || launchCheck.revokedByAction.length > 0) && (
+                      <Alert
+                        elevation={1}
+                        severity="info"
+                        title={t('Only someone who can edit this scenario can fix these')}
+                        description={t('Ask a scenario owner or your administrator, then check again.')}
+                      />
+                    )}
+                  </div>
+                  <ApprovalNotice scenario={scenario} />
                 </div>
               )}
           {launchCheck !== null && (

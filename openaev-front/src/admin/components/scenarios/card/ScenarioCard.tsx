@@ -111,6 +111,10 @@ const ScenarioCard: FunctionComponent<Props> = ({ scenario, newerVersion, catalo
                   scenarioId: scenario.scenario_id,
                   name: scenario.scenario_name,
                   type: scenarioTypeOf(scenario),
+                  isAwaitingApproval: scenario.scenario_awaiting_approval,
+                  recurrence: scenario.scenario_recurrence,
+                  recurrenceStartDate: scenario.scenario_recurrence_start,
+                  recurrenceEndDate: scenario.scenario_recurrence_end,
                 })}
               >
                 {t('Launch')}
