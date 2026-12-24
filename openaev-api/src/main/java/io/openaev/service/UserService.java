@@ -659,6 +659,9 @@ public class UserService {
 
   private void deleteAccount(User existing) {
     String userId = existing.getId();
+    if (User.ADMIN_UUID.equals(userId)) {
+      throw new ForbiddenException("The root user cannot be deleted");
+    }
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
     List<String> tenantIds = userRepository.findTenantIdsByUserId(userId);
     sessionManager.invalidateUserSession(userId);

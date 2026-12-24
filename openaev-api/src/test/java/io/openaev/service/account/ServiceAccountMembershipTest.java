@@ -11,6 +11,7 @@ import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -200,6 +201,11 @@ class ServiceAccountMembershipTest extends IntegrationTest {
         "SELECT group_id FROM users_groups WHERE user_id = ?", String.class, userId);
   }
 
+  private String typeOf(String userId) {
+    return jdbc.queryForObject(
+        "SELECT user_type FROM users WHERE user_id = ?", String.class, userId);
+  }
+
   private boolean exists(String table, String idColumn, String id) {
     Integer count =
         jdbc.queryForObject(
@@ -278,6 +284,26 @@ class ServiceAccountMembershipTest extends IntegrationTest {
 
       // Assert
       assertThat(groupIdsOf(userId)).containsExactly(wellKnownGroupId(family));
+    }
+  }
+
+  @Nested
+  @DisplayName("the type of the account")
+  class TypeOfTheAccount {
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Family.class)
+    @DisplayName("given a reused standard account, should make it a service account")
+    void given_reusedStandardAccount_should_makeItAServiceAccount(Family family) {
+      // Arrange
+      String userId = accountWithoutTokenIn(family);
+      assertThat(typeOf(userId)).isEqualTo(UserType.STANDARD.name());
+
+      // Act
+      provision(family);
+
+      // Assert
+      assertThat(typeOf(userId)).isEqualTo(UserType.SERVICE.name());
     }
   }
 

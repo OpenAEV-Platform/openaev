@@ -19,9 +19,11 @@ import io.openaev.api.users.dto.UserInput;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
@@ -75,6 +77,50 @@ public class TenantUserApiTest extends IntegrationTest {
             .getResponse()
             .getContentAsString();
     return JsonPath.read(response, "$.user_id");
+  }
+
+  @Nested
+  @DisplayName("Account type")
+  class AccountType {
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("The search returns the type of a service account")
+    void given_serviceAccount_should_returnItsTypeInTheSearch() throws Exception {
+      // Arrange
+      String email = "tenant-service-" + UUID.randomUUID() + "@filigran.io";
+      UserInput input =
+          UserInput.builder()
+              .email(email)
+              .firstname("Service")
+              .lastname("Account")
+              .tagIds(List.of())
+              .type(UserType.SERVICE)
+              .build();
+      mvc.perform(
+              post(tenantUri(TENANT_USER_URI))
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // Act
+      String response =
+          mvc.perform(
+                  post(tenantUri(TENANT_USER_URI) + "/search")
+                      .content(asJsonString(PaginationFixture.simpleTextSearch(email)))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertEquals(
+          List.of(UserType.SERVICE.name()), JsonPath.read(response, "$.content[*].user_type"));
+    }
   }
 
   @Nested
