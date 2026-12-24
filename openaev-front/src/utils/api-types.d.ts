@@ -12502,6 +12502,7 @@ export interface RawUser {
   user_phone?: string;
   user_tags?: string[];
   user_teams?: string[];
+  user_type?: "STANDARD" | "SERVICE";
 }
 
 export interface Refusal {

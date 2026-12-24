@@ -94,9 +94,12 @@ public interface UserRepository
       @Param("email") String userEmail,
       @Param("password") String userPassword);
 
+  // Native for array_agg over the three join tables; read only, so no index, audit or stream update
+  // is lost.
   @Query(
       value =
           "select us.user_id, us.user_firstname, us.user_lastname, us.user_email, us.user_phone, "
+              + "       us.user_type, "
               // The organization of the tenant, read from the join table: the legacy column of "us"
               // is no longer maintained.
               + "       (select uo.organization_id from users_organizations uo "
