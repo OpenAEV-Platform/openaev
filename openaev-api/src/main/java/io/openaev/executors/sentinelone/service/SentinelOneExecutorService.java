@@ -29,7 +29,7 @@ public class SentinelOneExecutorService implements Runnable {
   private Executor executor;
 
   public static Endpoint.PLATFORM_TYPE toPlatform(@NotBlank final String platform) {
-    return switch (platform.toLowerCase()) {
+    return switch (platform.toLowerCase(Locale.ROOT)) {
       case "linux" -> Endpoint.PLATFORM_TYPE.Linux;
       case "windows" -> Endpoint.PLATFORM_TYPE.Windows;
       case "macos" -> Endpoint.PLATFORM_TYPE.MacOS;
@@ -38,7 +38,7 @@ public class SentinelOneExecutorService implements Runnable {
   }
 
   public static Endpoint.PLATFORM_ARCH toArch(@NotBlank final String arch) {
-    return switch (arch.toLowerCase()) {
+    return switch (arch.toLowerCase(Locale.ROOT)) {
       case "64 bit" -> Endpoint.PLATFORM_ARCH.x86_64;
       case "arm64" -> Endpoint.PLATFORM_ARCH.arm64;
       default -> Endpoint.PLATFORM_ARCH.Unknown;
