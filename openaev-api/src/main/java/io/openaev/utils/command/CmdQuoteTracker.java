@@ -5,10 +5,13 @@ package io.openaev.utils.command;
  * apostrophe is plain text for it. What the template means by a pair of apostrophes is still worth
  * knowing, because {@code echo} prints the double quotes of a reference written between them.
  *
- * <p>Apostrophes pair only outside a double-quoted string and within one line. On reaching one, the
- * tracker reads ahead to the end of the line to learn whether a second one closes the pair; one
- * that closes none stays plain. The caret is cmd's escape outside double quotes. A double quote
- * inside a pair opens a double-quoted string, after which the pair resumes.
+ * <p>Apostrophes pair only outside a double-quoted string and within one command: a line break, or
+ * an {@code &} or {@code |} outside double quotes and not escaped by a caret, ends it. The binder
+ * joins the lines of a payload with {@code &} before it reads the template, so an apostrophe never
+ * pairs with one of another command. On reaching one, the tracker reads ahead to learn whether a
+ * second one closes the pair; one that closes none stays plain. The caret is cmd's escape outside
+ * double quotes. A double quote inside a pair opens a double-quoted string, after which the pair
+ * resumes.
  */
 final class CmdQuoteTracker {
 
@@ -69,7 +72,7 @@ final class CmdQuoteTracker {
     boolean inDouble = false;
     for (int i = opening + 1; i < template.length(); i++) {
       char c = template.charAt(i);
-      if (isLineBreak(c)) {
+      if (isLineBreak(c) || (!inDouble && (c == '&' || c == '|'))) {
         return -1;
       }
       if (inDouble) {

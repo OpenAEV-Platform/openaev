@@ -1,5 +1,6 @@
 package io.openaev.utils.command;
 
+import static io.openaev.rest.inject.service.ExecutableInjectService.formatMultilineCommand;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -59,6 +61,28 @@ class CommandArgumentBinderTest {
         "#{target}",
         "#{other}",
         "a\u0000whoami");
+  }
+
+  /**
+   * A separator between two apostrophes: the commands are separate, so the apostrophes never pair.
+   */
+  private static Stream<Arguments> cmdSeparatorsBetweenApostrophes() {
+    return Stream.of(
+        Arguments.of(
+            "echo don't & type #{msg} & echo don't",
+            "echo don't & type \"!OAEV_ARG_MSG!\" & echo don't"),
+        Arguments.of(
+            "echo don't | type #{msg} | echo don't",
+            "echo don't | type \"!OAEV_ARG_MSG!\" | echo don't"),
+        Arguments.of("echo 'a & b #{msg}'", "echo 'a & b \"!OAEV_ARG_MSG!\"'"));
+  }
+
+  /** A separator that is escaped or quoted separates nothing, so the apostrophes still pair. */
+  private static Stream<Arguments> cmdProtectedSeparatorsBetweenApostrophes() {
+    return Stream.of(
+        Arguments.of("echo 'a ^& #{msg}'", "echo 'a ^& !OAEV_ARG_MSG!'"),
+        Arguments.of("echo 'a \"&\" #{msg}'", "echo 'a \"&\" !OAEV_ARG_MSG!'"),
+        Arguments.of("echo 'a \"|\" #{msg}'", "echo 'a \"|\" !OAEV_ARG_MSG!'"));
   }
 
   private static final String NEL = Character.toString(0x0085);
@@ -1037,6 +1061,59 @@ class CommandArgumentBinderTest {
 
       // Assert
       assertThat(rendered).endsWith("echo '\"!OAEV_ARG_MSG!\" tail");
+    }
+
+    @ParameterizedTest
+    @MethodSource(
+        "io.openaev.utils.command.CommandArgumentBinderTest#cmdSeparatorsBetweenApostrophes")
+    @DisplayName("given a command separator between apostrophes should not pair them")
+    void rfc_oaev_0020_tst_010_given_separator_between_apostrophes_should_not_pair_them(
+        String template, String expectedTail) {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("msg", "hello");
+
+      // Act
+      String rendered = binder.render(template);
+
+      // Assert
+      assertThat(rendered).endsWith(expectedTail);
+    }
+
+    @ParameterizedTest
+    @MethodSource(
+        "io.openaev.utils.command.CommandArgumentBinderTest#cmdProtectedSeparatorsBetweenApostrophes")
+    @DisplayName("given an escaped or quoted separator between apostrophes should still pair them")
+    void rfc_oaev_0020_tst_005_given_protected_separator_should_still_pair_the_apostrophes(
+        String template, String expectedTail) {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("msg", "hello");
+
+      // Act
+      String rendered = binder.render(template);
+
+      // Assert
+      assertThat(rendered).endsWith(expectedTail);
+    }
+
+    @Test
+    @DisplayName("given a multiline payload should keep the quotes of a path with spaces")
+    void rfc_oaev_0020_tst_010_given_multiline_payload_should_keep_quotes_around_a_path() {
+      // Arrange: the lines are joined with & before the binder reads the template, as in
+      // ExecutableInjectService, which also leaves a space after the last line
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("file", "C:\\My Files\\input.txt");
+      String template = formatMultilineCommand("echo don't\ntype #{file}\necho don't");
+
+      // Act
+      String rendered = binder.render(template);
+
+      // Assert
+      assertThat(rendered)
+          .isEqualTo(
+              "set \"OAEV_ARG_FILE=C:\\My Files\\input.txt\" & echo don't"
+                  + " & type \"!OAEV_ARG_FILE!\" & echo don't ");
     }
 
     @Test
