@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FORM_ERROR } from 'final-form';
-import { type ComponentType, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { applyMiddleware, createStore } from 'redux';
 import { thunk } from 'redux-thunk';
@@ -28,12 +28,9 @@ vi.mock('../../../../../../actions/Group', () => ({
   deleteGroup: vi.fn(),
 }));
 
-vi.mock('../../../../../../components/i18n', () => ({
-  default: (Wrapped: ComponentType<{ t: (value: string) => string }>) => (props: object) => <Wrapped {...props} t={(value: string) => value} />,
-  useFormatter: () => ({ t: (value: string) => value }),
-}));
+vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
 
-vi.mock('../../../../../../utils/permissions/permissionsContext', () => ({ withAbility: (Wrapped: ComponentType<{ ability: { can: () => boolean } }>) => (props: object) => <Wrapped {...props} ability={{ can: () => true }} /> }));
+vi.mock('../../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));
 
 vi.mock('../../../../../../components/common/Drawer', () => ({
   default: ({ open, children }: {
