@@ -529,6 +529,20 @@ class CommandArgumentBinderTest {
     }
 
     @Test
+    @DisplayName("given a hash after an escaped space should not read it as a comment")
+    void rfc_oaev_0020_tst_003_given_hash_after_escaped_space_should_not_be_a_comment() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "hello");
+
+      // Act: the escaped space keeps the hash inside the word, so it starts no comment
+      String rendered = binder.render("printf '%s\\n' x\\ #'#{a}'");
+
+      // Assert: the apostrophes around the placeholder are still read as a string
+      assertThat(rendered).endsWith("printf '%s\\n' x\\ #''\"$OAEV_ARG_A\"''");
+    }
+
+    @Test
     @DisplayName("given a placeholder inside a single-quoted string should close it around")
     void rfc_oaev_0020_tst_001_given_placeholder_in_single_quotes_should_expand() {
       // Arrange

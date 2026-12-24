@@ -124,6 +124,16 @@ final class ShQuoteTracker {
   }
 
   private boolean startsWord(int index) {
-    return index == 0 || " \t\n;&|()<>".indexOf(template.charAt(index - 1)) >= 0;
+    return index == 0
+        || (" \t\n;&|()<>".indexOf(template.charAt(index - 1)) >= 0 && !isEscaped(index - 1));
+  }
+
+  /** A backslash escapes the character after it, unless that backslash is itself escaped. */
+  private boolean isEscaped(int index) {
+    int backslashes = 0;
+    for (int i = index - 1; i >= 0 && template.charAt(i) == '\\'; i--) {
+      backslashes++;
+    }
+    return backslashes % 2 == 1;
   }
 }
