@@ -549,6 +549,34 @@ class CommandArgumentBinderTest {
     }
 
     @Test
+    @DisplayName("given a hash right after a command substitution should not read it as a comment")
+    void rfc_oaev_0020_tst_003_given_hash_after_command_substitution_should_not_be_a_comment() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("msg", "hello");
+
+      // Act: the substitution and the hash belong to the same word
+      String rendered = binder.render("printf '%s\\n' $(printf x)#'#{msg}'");
+
+      // Assert
+      assertThat(rendered).endsWith("printf '%s\\n' $(printf x)#''\"$OAEV_ARG_MSG\"''");
+    }
+
+    @Test
+    @DisplayName("given a comment after a line continuation should still read it as a comment")
+    void rfc_oaev_0020_tst_003_given_comment_after_line_continuation_should_be_a_comment() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("sh");
+      binder.bind("a", "hello");
+
+      // Act: sh removes the backslash-newline, so the hash starts the first word
+      String rendered = binder.render("\\\n# don't\nprintf '%s\\n' '#{a}'");
+
+      // Assert: the apostrophe of the comment opens no string
+      assertThat(rendered).endsWith("\\\n# don't\nprintf '%s\\n' ''\"$OAEV_ARG_A\"''");
+    }
+
+    @Test
     @DisplayName("given a case outside any command substitution should still read the quotes")
     void rfc_oaev_0020_tst_004_given_case_outside_substitution_should_still_read_the_quotes() {
       // Arrange

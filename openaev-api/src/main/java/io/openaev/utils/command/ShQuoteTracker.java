@@ -40,6 +40,9 @@ final class ShQuoteTracker {
    */
   private boolean reliable = true;
 
+  /** Index of the {@code )} that closed the last command substitution, or -1. */
+  private int lastSubstitutionEnd = -1;
+
   ShQuoteTracker(String template) {
     this.template = template;
   }
@@ -105,6 +108,9 @@ final class ShQuoteTracker {
     Substitution open = substitutions.peek();
     if (state == State.UNQUOTED && open != null && c == open.closer && open.parentheses == 0) {
       state = substitutions.pop().resume;
+      if (c == ')') {
+        lastSubstitutionEnd = position;
+      }
       return true;
     }
     if (c == '$' && template.startsWith("(", position + 1)) {
@@ -147,9 +153,26 @@ final class ShQuoteTracker {
     return template.indexOf('\'', from) >= 0;
   }
 
+  /**
+   * Whether a word starts at {@code index}. A backslash-newline is removed before words are read,
+   * so it is skipped. The {@code )} that closes a command substitution belongs to the word, unlike
+   * the one of a subshell.
+   */
   private boolean startsWord(int index) {
-    return index == 0
-        || (" \t\n;&|()<>".indexOf(template.charAt(index - 1)) >= 0 && !isEscaped(index - 1));
+    int previous = index - 1;
+    while (previous >= 1
+        && template.charAt(previous) == '\n'
+        && template.charAt(previous - 1) == '\\'
+        && !isEscaped(previous - 1)) {
+      previous -= 2;
+    }
+    if (previous < 0) {
+      return true;
+    }
+    if (previous == lastSubstitutionEnd) {
+      return false;
+    }
+    return " \t\n;&|()<>".indexOf(template.charAt(previous)) >= 0 && !isEscaped(previous);
   }
 
   /** A backslash escapes the character after it, unless that backslash is itself escaped. */
