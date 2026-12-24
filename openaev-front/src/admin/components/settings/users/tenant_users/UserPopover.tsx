@@ -1,6 +1,6 @@
 import { type FunctionComponent, useCallback, useMemo, useState } from 'react';
 
-import { type UserType } from '../../../../../actions/users/users-helper';
+import { type UserScope } from '../../../../../actions/users/users-helper';
 import ButtonPopover from '../../../../../components/common/ButtonPopover';
 import DialogDelete from '../../../../../components/common/DialogDelete';
 import { useFormatter } from '../../../../../components/i18n';
@@ -17,7 +17,7 @@ interface UserPopoverProps {
   onSubmitUpdate: (data: UserInput) => void;
   onSubmitDelete: () => void;
   deleteMessage?: string;
-  type?: UserType;
+  scope?: UserScope;
   permissions: {
     manage: [Actions, Subjects];
     delete: [Actions, Subjects];
@@ -31,7 +31,7 @@ const UserPopover: FunctionComponent<UserPopoverProps> = ({
   onSubmitUpdate,
   onSubmitDelete,
   deleteMessage,
-  type = 'TENANT',
+  scope = 'TENANT',
   permissions,
   inList = false,
 }) => {
@@ -99,7 +99,7 @@ const UserPopover: FunctionComponent<UserPopoverProps> = ({
           open={isEditOpen}
           onClose={handleCloseEdit}
           onSubmit={handleUpdate}
-          type={type}
+          scope={scope}
         />
       )}
       {actions.includes('Delete') && (

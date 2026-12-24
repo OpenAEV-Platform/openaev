@@ -223,11 +223,15 @@ public class UserService {
           "User with email " + input.email() + " already exists");
     }
     PrivilegeEscalationValidator.assertAdminFlagUnchanged(input.admin(), false);
+    if (input.type() == UserType.SERVICE && StringUtils.hasLength(input.plainPassword())) {
+      throw new BadRequestException("A service account cannot have a password");
+    }
     // A tenant creator has no authority over other tenants: it never attaches any, the caller
     // attaches its own right after.
     List<String> tenantIds = scope == UserCreationScope.PLATFORM ? input.tenantIds() : List.of();
     User user = new User();
     user.setUpdateAttributes(input);
+    user.setType(input.type());
     user.setTags(referenceResolver.resolve(input.tagIds(), Tag.class, tagRepository::countByIdIn));
     user.setTenants(
         new ArrayList<>(
@@ -249,7 +253,8 @@ public class UserService {
     if (!CollectionUtils.isEmpty(tenantIds)) {
       tenantMembershipCacheManager.evictForUser(createdUser.getId(), tenantIds);
     }
-    if (!StringUtils.hasText(password)) {
+    // A service account never logs in, so it has no password to set up.
+    if (input.type() == UserType.STANDARD && !StringUtils.hasText(password)) {
       requestPasswordSetup(createdUser.getEmail(), createdUser.getLang());
     }
     return createdUser;
@@ -264,6 +269,21 @@ public class UserService {
    */
   @Transactional(rollbackFor = Exception.class)
   public User createInternalUser(String email, String firstname, String lastname, String token) {
+    return createInternalUser(email, firstname, lastname, token, UserType.STANDARD);
+  }
+
+  /**
+   * Same as {@link #createInternalUser}, for a service account: it is {@link UserType#SERVICE} from
+   * its first insert. Only {@code ServiceAccountPrivilegeService} calls it.
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public User createInternalServiceAccount(
+      String email, String firstname, String lastname, String token) {
+    return createInternalUser(email, firstname, lastname, token, UserType.SERVICE);
+  }
+
+  private User createInternalUser(
+      String email, String firstname, String lastname, String token, UserType type) {
     if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
       throw new DataIntegrityViolationException("User with email " + email + " already exists");
     }
@@ -271,6 +291,7 @@ public class UserService {
     user.setEmail(email);
     user.setFirstname(firstname);
     user.setLastname(lastname);
+    user.setType(type);
     return createUser(user, null, token, UserCreationScope.TENANT);
   }
 
@@ -638,6 +659,9 @@ public class UserService {
 
   private void deleteAccount(User existing) {
     String userId = existing.getId();
+    if (User.ADMIN_UUID.equals(userId)) {
+      throw new ForbiddenException("The root user cannot be deleted");
+    }
     ReservedKeyValidator.validateUserEmailPattern(existing.getEmail());
     List<String> tenantIds = userRepository.findTenantIdsByUserId(userId);
     sessionManager.invalidateUserSession(userId);
@@ -665,7 +689,10 @@ public class UserService {
   }
 
   private void sendPasswordResetEmail(String login, String lang) {
-    Optional<User> optionalUser = userRepository.findByEmailIgnoreCase(login);
+    Optional<User> optionalUser =
+        userRepository
+            .findByEmailIgnoreCase(login)
+            .filter(user -> user.getType() != UserType.SERVICE);
     // always compute a random value to reduce gap in time
     // spent between user found and user not found branches
     // note: we still spend more time in the "user found" branch
@@ -986,14 +1013,15 @@ public class UserService {
   }
 
   /**
-   * Validates a user's password against their stored hash.
+   * Validates a user's password against their stored hash. A service account has no valid password.
    *
    * @param user the user to validate
    * @param password the plaintext password to check
    * @return true if the password matches
    */
   public boolean isUserPasswordValid(User user, String password) {
-    return StringUtils.hasLength(password)
+    return user.getType() != UserType.SERVICE
+        && StringUtils.hasLength(password)
         && StringUtils.hasLength(user.getPassword())
         && passwordEncoder.matches(password, user.getPassword());
   }

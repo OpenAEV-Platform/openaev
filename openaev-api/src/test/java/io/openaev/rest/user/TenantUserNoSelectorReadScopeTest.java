@@ -201,20 +201,18 @@ public class TenantUserNoSelectorReadScopeTest extends IntegrationTest {
         return put(USER_URI + "/" + s.target().getId())
             .content(
                 asJsonString(
-                    new UserInput(
-                        s.target().getEmail(),
-                        "NoSelector",
-                        "Read",
-                        UserFixture.RAW_PASSWORD,
-                        null,
-                        null,
-                        null,
-                        s.replacementInExpectedTenant() == null
-                            ? null
-                            : s.replacementInExpectedTenant().getId(),
-                        List.of(),
-                        false,
-                        List.of())))
+                    UserInput.builder()
+                        .email(s.target().getEmail())
+                        .firstname("NoSelector")
+                        .lastname("Read")
+                        .plainPassword(UserFixture.RAW_PASSWORD)
+                        .organizationId(
+                            s.replacementInExpectedTenant() == null
+                                ? null
+                                : s.replacementInExpectedTenant().getId())
+                        .tagIds(List.of())
+                        .tenantIds(List.of())
+                        .build()))
             .contentType(MediaType.APPLICATION_JSON)
             .accept(MediaType.APPLICATION_JSON)
             .with(csrf());

@@ -19,9 +19,11 @@ import io.openaev.api.users.dto.UserInput;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
+import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
@@ -52,18 +54,14 @@ public class TenantUserApiTest extends IntegrationTest {
   @Autowired private TenantRepository tenantRepository;
 
   private static UserInput userInput() {
-    return new UserInput(
-        "capability-" + UUID.randomUUID() + "@filigran.io",
-        "Capability",
-        "Test",
-        UserFixture.RAW_PASSWORD,
-        null,
-        null,
-        null,
-        null,
-        List.of(),
-        false,
-        List.of());
+    return UserInput.builder()
+        .email("capability-" + UUID.randomUUID() + "@filigran.io")
+        .firstname("Capability")
+        .lastname("Test")
+        .plainPassword(UserFixture.RAW_PASSWORD)
+        .tagIds(List.of())
+        .tenantIds(List.of())
+        .build();
   }
 
   private String createUser() throws Exception {
@@ -79,6 +77,50 @@ public class TenantUserApiTest extends IntegrationTest {
             .getResponse()
             .getContentAsString();
     return JsonPath.read(response, "$.user_id");
+  }
+
+  @Nested
+  @DisplayName("Account type")
+  class AccountType {
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("The search returns the type of a service account")
+    void given_serviceAccount_should_returnItsTypeInTheSearch() throws Exception {
+      // Arrange
+      String email = "tenant-service-" + UUID.randomUUID() + "@filigran.io";
+      UserInput input =
+          UserInput.builder()
+              .email(email)
+              .firstname("Service")
+              .lastname("Account")
+              .tagIds(List.of())
+              .type(UserType.SERVICE)
+              .build();
+      mvc.perform(
+              post(tenantUri(TENANT_USER_URI))
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // Act
+      String response =
+          mvc.perform(
+                  post(tenantUri(TENANT_USER_URI) + "/search")
+                      .content(asJsonString(PaginationFixture.simpleTextSearch(email)))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertEquals(
+          List.of(UserType.SERVICE.name()), JsonPath.read(response, "$.content[*].user_type"));
+    }
   }
 
   @Nested
@@ -142,18 +184,14 @@ public class TenantUserApiTest extends IntegrationTest {
       String originalEmail = userService.user(userId).getEmail();
       String newPassword = "smuggled24!@";
       UserInput withCredentials =
-          new UserInput(
-              "smuggle-" + UUID.randomUUID() + "@filigran.io",
-              "Smuggle",
-              "Test",
-              newPassword,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              List.of());
+          UserInput.builder()
+              .email("smuggle-" + UUID.randomUUID() + "@filigran.io")
+              .firstname("Smuggle")
+              .lastname("Test")
+              .plainPassword(newPassword)
+              .tagIds(List.of())
+              .tenantIds(List.of())
+              .build();
 
       mvc.perform(
               put(tenantUri(TENANT_USER_URI) + "/" + userId)
@@ -175,18 +213,15 @@ public class TenantUserApiTest extends IntegrationTest {
   class PrivilegeBoundary {
 
     private UserInput adminInput() {
-      return new UserInput(
-          "promoted-" + UUID.randomUUID() + "@filigran.io",
-          "Promoted",
-          "Test",
-          UserFixture.RAW_PASSWORD,
-          null,
-          null,
-          null,
-          null,
-          List.of(),
-          true,
-          List.of());
+      return UserInput.builder()
+          .email("promoted-" + UUID.randomUUID() + "@filigran.io")
+          .firstname("Promoted")
+          .lastname("Test")
+          .plainPassword(UserFixture.RAW_PASSWORD)
+          .tagIds(List.of())
+          .admin(true)
+          .tenantIds(List.of())
+          .build();
     }
 
     @Test

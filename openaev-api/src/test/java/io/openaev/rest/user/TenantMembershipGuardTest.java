@@ -85,18 +85,14 @@ public class TenantMembershipGuardTest extends IntegrationTest {
   @Autowired private TenantInterceptor tenantInterceptor;
 
   private static UserInput userInput() {
-    return new UserInput(
-        "membership-" + UUID.randomUUID() + "@filigran.io",
-        "Membership",
-        "Guard",
-        UserFixture.RAW_PASSWORD,
-        null,
-        null,
-        null,
-        null,
-        List.of(),
-        false,
-        List.of());
+    return UserInput.builder()
+        .email("membership-" + UUID.randomUUID() + "@filigran.io")
+        .firstname("Membership")
+        .lastname("Guard")
+        .plainPassword(UserFixture.RAW_PASSWORD)
+        .tagIds(List.of())
+        .tenantIds(List.of())
+        .build();
   }
 
   private static PlayerInput playerInput() {

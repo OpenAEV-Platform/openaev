@@ -76,8 +76,12 @@ public class UserFixture {
   }
 
   public static UserInput getUserInput(String email, String firstName, String lastName) {
-    return new UserInput(
-        email, firstName, lastName, RAW_PASSWORD, null, null, null, null, null, false, null);
+    return UserInput.builder()
+        .email(email)
+        .firstname(firstName)
+        .lastname(lastName)
+        .plainPassword(RAW_PASSWORD)
+        .build();
   }
 
   public static UserInput getUserInput(String email) {
@@ -86,20 +90,34 @@ public class UserFixture {
 
   public static UserInput getUserInputWithPasswordAndPhone(
       String email, String firstName, String lastName, String password, String phone) {
-    return new UserInput(
-        email, firstName, lastName, password, null, phone, null, null, null, false, null);
+    return UserInput.builder()
+        .email(email)
+        .firstname(firstName)
+        .lastname(lastName)
+        .plainPassword(password)
+        .phone(phone)
+        .build();
   }
 
   public static UserInput getUserInputWithTenants(
       String email, String firstName, String lastName, String password, List<String> tenantIds) {
-    return new UserInput(
-        email, firstName, lastName, password, null, null, null, null, null, false, tenantIds);
+    return UserInput.builder()
+        .email(email)
+        .firstname(firstName)
+        .lastname(lastName)
+        .plainPassword(password)
+        .tenantIds(tenantIds)
+        .build();
   }
 
   public static UserInput getUserInputWithPgpKey(
       String email, String firstName, String lastName, String pgpKey) {
-    return new UserInput(
-        email, firstName, lastName, null, pgpKey, null, null, null, null, false, null);
+    return UserInput.builder()
+        .email(email)
+        .firstname(firstName)
+        .lastname(lastName)
+        .pgpKey(pgpKey)
+        .build();
   }
 
   public static User getSavedUser() {

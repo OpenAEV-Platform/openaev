@@ -165,18 +165,20 @@ public class UserMapper {
                 .map(t -> new UserOutput.UserTenantOutput(t.getId(), t.getName()))
                 .toList()
             : null;
-    return new UserOutput(
-        user.getId(),
-        user.getEmail(),
-        user.getFirstname(),
-        user.getLastname(),
-        user.getPgpKey(),
-        user.getPhone(),
-        user.getPhone2(),
-        org != null ? org.getId() : null,
-        org != null ? org.getName() : null,
-        tagIds,
-        user.isAdmin(),
-        tenantOutputs);
+    return UserOutput.builder()
+        .id(user.getId())
+        .email(user.getEmail())
+        .firstname(user.getFirstname())
+        .lastname(user.getLastname())
+        .pgpKey(user.getPgpKey())
+        .phone(user.getPhone())
+        .phone2(user.getPhone2())
+        .organizationId(org != null ? org.getId() : null)
+        .organizationName(org != null ? org.getName() : null)
+        .tags(tagIds)
+        .admin(user.isAdmin())
+        .type(user.getType())
+        .tenants(tenantOutputs)
+        .build();
   }
 }

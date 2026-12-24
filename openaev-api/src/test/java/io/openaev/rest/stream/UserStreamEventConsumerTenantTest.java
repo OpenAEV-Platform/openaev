@@ -699,6 +699,7 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
           "user_theme",
           "user_home_dashboard",
           "user_email",
+          "user_type",
           "user_phone",
           "user_phone2",
           "user_pgp_key",
@@ -1403,18 +1404,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     private List<BaseEvent> updateFromThePlatform(
         User target, List<String> tagIds, List<String> tenantIds) throws Exception {
       UserInput input =
-          new UserInput(
-              target.getEmail(),
-              NEW_NAME,
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              tagIds,
-              false,
-              tenantIds);
+          UserInput.builder()
+              .email(target.getEmail())
+              .firstname(NEW_NAME)
+              .lastname("User")
+              .tagIds(tagIds)
+              .tenantIds(tenantIds)
+              .build();
       return writeAndStream(
           target.getId(),
           () ->
@@ -1492,18 +1488,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
 
     private List<BaseEvent> updateFromThePlatformScopedToA() throws Exception {
       UserInput input =
-          new UserInput(
-              player.getEmail(),
-              NEW_NAME,
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(tagA),
-              false,
-              List.of(Tenant.DEFAULT_TENANT_UUID, tenantA));
+          UserInput.builder()
+              .email(player.getEmail())
+              .firstname(NEW_NAME)
+              .lastname("User")
+              .tagIds(List.of(tagA))
+              .tenantIds(List.of(Tenant.DEFAULT_TENANT_UUID, tenantA))
+              .build();
       return writeAndStream(
           player.getId(),
           () ->
@@ -1556,18 +1547,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       User operator = userComposer.forUser(operatorRecord).persist().get();
       createdUserIds.add(operator.getId());
       UserInput input =
-          new UserInput(
-              player.getEmail(),
-              "Written-by-an-operator-of-no-tenant",
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              List.of(Tenant.DEFAULT_TENANT_UUID, tenantA));
+          UserInput.builder()
+              .email(player.getEmail())
+              .firstname("Written-by-an-operator-of-no-tenant")
+              .lastname("User")
+              .tagIds(List.of())
+              .tenantIds(List.of(Tenant.DEFAULT_TENANT_UUID, tenantA))
+              .build();
 
       // -- EXECUTE --
       List<BaseEvent> events =
@@ -1611,18 +1597,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       Consumer ofDefault = consumerOfDefault();
       String email = "stream-platform-created-" + UUID.randomUUID() + "@filigran.io";
       UserInput input =
-          new UserInput(
-              email,
-              "Created-by-the-platform-in-a",
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              List.of(Tenant.DEFAULT_TENANT_UUID, tenantA));
+          UserInput.builder()
+              .email(email)
+              .firstname("Created-by-the-platform-in-a")
+              .lastname("User")
+              .tagIds(List.of())
+              .tenantIds(List.of(Tenant.DEFAULT_TENANT_UUID, tenantA))
+              .build();
 
       // -- EXECUTE --
       long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
@@ -1796,18 +1777,13 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
     private List<BaseEvent> updateFromThePlatformScopedTo(
         String selectedTenant, User target, List<String> tenantIds) throws Exception {
       UserInput input =
-          new UserInput(
-              target.getEmail(),
-              NEW_NAME,
-              "User",
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              tenantIds);
+          UserInput.builder()
+              .email(target.getEmail())
+              .firstname(NEW_NAME)
+              .lastname("User")
+              .tagIds(List.of())
+              .tenantIds(tenantIds)
+              .build();
       return writeAndStream(
           target.getId(),
           () ->

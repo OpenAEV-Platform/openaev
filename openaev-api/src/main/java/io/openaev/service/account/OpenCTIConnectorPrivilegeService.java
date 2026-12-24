@@ -1,4 +1,4 @@
-package io.openaev.opencti.connectors.service;
+package io.openaev.service.account;
 
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
@@ -7,13 +7,9 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.User;
 import io.openaev.opencti.connectors.ConnectorBase;
+import io.openaev.opencti.connectors.service.LegacyOpenCTIConnectorMigration;
 import io.openaev.service.*;
-import io.openaev.service.account.AbstractPrivilegeService;
-import io.openaev.service.account.ReservedServiceAccount;
-import io.openaev.service.account.WellKnownAccess;
 import io.openaev.service.tenants.TenantUserService;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(rollbackFor = Exception.class)
 @Slf4j
-public class OpenCTIConnectorPrivilegeService extends AbstractPrivilegeService {
+public class OpenCTIConnectorPrivilegeService extends ServiceAccountPrivilegeService {
 
   private static final String CONNECTOR_FIRSTNAME = "Security Coverage";
   private static final String CONNECTOR_LASTNAME = "OpenCTI Connector";
@@ -93,35 +89,18 @@ public class OpenCTIConnectorPrivilegeService extends AbstractPrivilegeService {
         userService.findByTokenAndTenantId(connector.getToken(), connector.getTenantId());
     Optional<User> existingEmailUser = userService.findByEmailIgnoreCase(email);
 
-    if (connectorUser.isPresent()) {
-      // Token-matched user already exists — update its attributes
-      applyUserServiceAttributes(
-          connectorUser.get(), CONNECTOR_FIRSTNAME, CONNECTOR_LASTNAME, email, group);
-      userService.saveUser(connectorUser.get());
-      tenantUserService.attachToTenant(connectorUser.get().getId(), connector.getTenantId());
-    } else if (existingEmailUser.isPresent()) {
-      // Email-matched user exists but has no token — reuse and attach token
+    // A token-matched user keeps its token; an email-matched one has none and gets the connector's.
+    if (connectorUser.isEmpty() && existingEmailUser.isPresent()) {
       log.warn(
           "User with email {} already exists, but no token found. Reusing existing user.",
           existingEmailUser.get().getEmail());
-      existingEmailUser
-          .get()
-          .setTokens(
-              new ArrayList<>(
-                  List.of(
-                      userService.createUserToken(existingEmailUser.get(), connector.getToken()))));
-      applyUserServiceAttributes(
-          existingEmailUser.get(), CONNECTOR_FIRSTNAME, CONNECTOR_LASTNAME, email, group);
-      userService.saveUser(existingEmailUser.get());
-      tenantUserService.attachToTenant(existingEmailUser.get().getId(), connector.getTenantId());
-    } else {
-      // No user exists — create one
-      User user =
-          userService.createInternalUser(
-              email, CONNECTOR_FIRSTNAME, CONNECTOR_LASTNAME, connector.getToken());
-      joinGroupAsNewAccount(user, group);
-      User savedUser = userService.saveUser(user);
-      tenantUserService.attachToTenant(savedUser.getId(), connector.getTenantId());
     }
+    provisionAccount(
+        connector.getTenantId(),
+        group,
+        new AccountIdentity(email, CONNECTOR_FIRSTNAME, CONNECTOR_LASTNAME),
+        connectorUser.or(() -> existingEmailUser),
+        connector.getToken(),
+        connectorUser.isPresent() ? TokenPolicy.KEEP : TokenPolicy.ADD);
   }
 }
