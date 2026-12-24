@@ -14,7 +14,7 @@ test.describe('Scenario - SOC approval of scenarios from OpenCTI Security Covera
   // Turning the rule on or off needs an Enterprise Edition licence. The nightly CI also runs without one.
   const skipInCiWithoutLicense = Boolean(process.env.CI) && !process.env.OPENAEV_APPLICATION_LICENSE;
   if (skipInCiWithoutLicense) {
-    test.skip(true, 'Enterprise Edition licence required');
+    return;
   }
 
   test.afterAll(async ({ request }) => {
