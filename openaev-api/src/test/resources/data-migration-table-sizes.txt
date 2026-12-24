@@ -78,6 +78,7 @@ marking_definitions | bounded | reference data: roles, attack patterns, domains 
 tags | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
 tag_rules | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
 groups_default_grants | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
+groups | bounded | reference data: roles, attack patterns, domains and other taxonomies, a few thousand rows at most
 parameters | bounded | settings and indexing cursors: one row per setting or per indexed model and tenant
 tenant_settings | bounded | settings and indexing cursors: one row per setting or per indexed model and tenant
 tenant_xtmhub_registrations | bounded | settings and indexing cursors: one row per setting or per indexed model and tenant

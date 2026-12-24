@@ -11738,6 +11738,7 @@ export interface PlatformGroupOutput {
   platform_group_id: string;
   /** @minLength 1 */
   platform_group_name: string;
+  platform_group_protected?: boolean;
 }
 
 export interface PlatformGroupUpdateRolesInput {
@@ -14553,6 +14554,7 @@ export interface TenantGroupOutput {
   group_markings?: string[];
   /** @minLength 1 */
   group_name: string;
+  group_protected?: boolean;
   group_roles?: string[];
   group_users?: string[];
 }

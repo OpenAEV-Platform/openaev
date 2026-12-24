@@ -12,6 +12,7 @@ import type { PlatformGroupOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
+import PROTECTED_GROUP_MESSAGE from '../protectedGroupMessage';
 import PlatformGroupManageRoles from './PlatformGroupManageRoles';
 import PlatformGroupManageUsers from './PlatformGroupManageUsers';
 import PlatformGroupUpdate from './PlatformGroupUpdate';
@@ -112,11 +113,13 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
       result.push({
         label: t('Delete'),
         action: handleOpenDelete,
+        disabled: platformGroup.platform_group_protected,
+        disabledMessage: PROTECTED_GROUP_MESSAGE,
         userRight: canDelete,
       });
     }
     return result;
-  }, [actions, ability, handleOpenEdit, handleOpenDelete, handleOpenUsers, handleOpenRoles]);
+  }, [actions, ability, handleOpenEdit, handleOpenDelete, handleOpenUsers, handleOpenRoles, platformGroup.platform_group_protected]);
 
   return (
     <>

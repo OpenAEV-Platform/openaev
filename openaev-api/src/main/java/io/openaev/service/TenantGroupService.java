@@ -17,6 +17,7 @@ import io.openaev.database.model.CapabilityScope;
 import io.openaev.database.model.Grant;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.Protectable;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
@@ -110,6 +111,22 @@ public class TenantGroupService {
   public Optional<Group> findFirstByName(
       @NotBlank final String tenantId, @NotBlank final String name) {
     return firstByName(tenantId, name);
+  }
+
+  /**
+   * Flags a group of the tenant as protected: shown as a Danger Zone, never deleted. Nothing else
+   * changes. Only a tenant group is flagged here; the platform group is flagged by its bootstrap.
+   */
+  public Group protect(@NotBlank final String tenantId, @NotNull final Group group) {
+    if (group.getTenant() == null || !tenantId.equals(group.getTenant().getId())) {
+      throw new IllegalArgumentException(
+          "Group " + group.getId() + " is not a group of " + tenantId);
+    }
+    if (group.isProtectedGroup()) {
+      return group;
+    }
+    group.setProtectedGroup(true);
+    return groupRepository.save(group);
   }
 
   /**
@@ -493,6 +510,8 @@ public class TenantGroupService {
 
   public void delete(@NotBlank final String tenantId, @NotBlank final String groupId) {
     Group group = this.findByIdAndTenantForWrite(groupId, tenantId);
+    // The administrators group is never deleted, whatever the caller may do
+    Protectable.assertNotProtected(group, "deleted");
     assertCanAssignInTenant(tenantId, capabilitiesOfRolesOf(group));
     assertHoldsGroupGrants(tenantId, group);
     List<String> members = group.getUsers().stream().map(User::getId).toList();

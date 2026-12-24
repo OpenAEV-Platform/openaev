@@ -19,6 +19,7 @@ public record TenantGroupOutput(
     @JsonProperty("group_description") String description,
     @JsonProperty("group_default_user_assign") boolean defaultUserAssignation,
     @JsonProperty("group_auto_new_marking") boolean autoNewMarking,
+    @JsonProperty("group_protected") boolean protectedGroup,
     @JsonProperty("group_grants") List<TenantGroupGrantOutput> grants,
     @JsonProperty("group_users") List<String> userIds,
     @JsonProperty("group_roles") List<String> roleIds,

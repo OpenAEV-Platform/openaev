@@ -4735,6 +4735,7 @@
   "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message <a href=${'comcheck.url}'>${comcheck.url}</a>.": "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message: <a href='${comcheck.url}'>${comcheck.url}</a>.",
   "This is a platform administrator account. It can be updated but cannot be deleted.": "This is a platform administrator account. It can be updated but cannot be deleted.",
   "This is an output-only value used by the chaining and not recorded as a finding.": "This is an output-only value used by the chaining and not recorded as a finding.",
+  "This is the administrators group. It can be updated but cannot be deleted.": "This is the administrators group. It can be updated but cannot be deleted.",
   "This is the default tenant. It can be renamed but cannot be deleted.": "This is the default tenant. It can be renamed but cannot be deleted.",
   "This item does not exist or you are not allowed to view it.": "This item does not exist or you are not allowed to view it.",
   "This landing page is published as the phishing action \"{name}\". Pick it when adding an inject to a scenario or simulation.": "This landing page is published as the phishing action \"{name}\". Pick it when adding an inject to a scenario or simulation.",

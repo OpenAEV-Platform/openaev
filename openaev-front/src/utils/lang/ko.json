@@ -4735,6 +4735,7 @@
   "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message <a href=${'comcheck.url}'>${comcheck.url}</a>.": "시뮬레이션 시작 전 통신 확인입니다. 이 메시지를 성공적으로 수신했는지 확인하려면 다음 링크를 클릭하세요: <a href='${comcheck.url}'>${comcheck.url}</a>.",
   "This is a platform administrator account. It can be updated but cannot be deleted.": "플랫폼 관리자 계정입니다. 수정할 수 있지만 삭제할 수 없습니다.",
   "This is an output-only value used by the chaining and not recorded as a finding.": "체이닝에서 사용되는 출력 전용 값이며 finding으로 기록되지 않습니다.",
+  "This is the administrators group. It can be updated but cannot be deleted.": "관리자 그룹입니다. 업데이트할 수 있지만 삭제할 수 없습니다.",
   "This is the default tenant. It can be renamed but cannot be deleted.": "기본 테넌트입니다. 이름을 변경할 수 있지만 삭제할 수 없습니다.",
   "This item does not exist or you are not allowed to view it.": "이 항목이 존재하지 않거나, 귀하가 이를 볼 수 있는 권한이 없습니다.",
   "This landing page is published as the phishing action \"{name}\". Pick it when adding an inject to a scenario or simulation.": "이 랜딩 페이지는 피싱 액션 “{name}”로 게시되었습니다. 시나리오나 시뮬레이션에 인젝트를 추가할 때 이를 선택하십시오.",

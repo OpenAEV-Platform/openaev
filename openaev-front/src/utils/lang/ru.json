@@ -4735,6 +4735,7 @@
   "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message <a href=${'comcheck.url}'>${comcheck.url}</a>.": "Это проверка связи перед началом симуляции. Пожалуйста, перейдите по следующей ссылке, чтобы подтвердить, что вы успешно получили это сообщение: <a href='${comcheck.url}'>${comcheck.url}</a>.",
   "This is a platform administrator account. It can be updated but cannot be deleted.": "Это учётная запись администратора платформы. Её можно изменить, но нельзя удалить.",
   "This is an output-only value used by the chaining and not recorded as a finding.": "Это значение, используемое только для вывода в цепочке и не записываемое как finding.",
+  "This is the administrators group. It can be updated but cannot be deleted.": "Это группа администраторов. Её можно изменить, но нельзя удалить.",
   "This is the default tenant. It can be renamed but cannot be deleted.": "Это тенант по умолчанию. Его можно переименовать, но нельзя удалить.",
   "This item does not exist or you are not allowed to view it.": "Этот элемент не существует или у вас нет прав на его просмотр.",
   "This landing page is published as the phishing action \"{name}\". Pick it when adding an inject to a scenario or simulation.": "Эта целевая страница опубликована как фишинговое действие «{name}». Выберите её при добавлении инъекта в сценарий или симуляцию.",

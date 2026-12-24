@@ -4735,6 +4735,7 @@
   "This is a communication check before the beginning of the simulation. Please click on the following link in order to confirm you successfully received this message <a href=${'comcheck.url}'>${comcheck.url}</a>.": "Dies ist eine Kommunikationsprüfung vor dem Beginn der Simulation. Bitte klicken Sie auf den folgenden Link, um zu bestätigen, dass Sie diese Nachricht erhalten haben: <a href='${comcheck.url}'>${comcheck.url}</a>.",
   "This is a platform administrator account. It can be updated but cannot be deleted.": "Dies ist ein Plattform-Administratorkonto. Es kann bearbeitet, aber nicht gelöscht werden.",
   "This is an output-only value used by the chaining and not recorded as a finding.": "Dies ist ein reiner Ausgabewert, der von der Verkettung verwendet und nicht als Finding erfasst wird.",
+  "This is the administrators group. It can be updated but cannot be deleted.": "Dies ist die Administratorengruppe. Sie kann geändert, aber nicht gelöscht werden.",
   "This is the default tenant. It can be renamed but cannot be deleted.": "Dies ist der Standard-Tenant. Er kann umbenannt, aber nicht gelöscht werden.",
   "This item does not exist or you are not allowed to view it.": "Dieses Element existiert nicht oder Sie sind nicht berechtigt, es anzuzeigen.",
   "This landing page is published as the phishing action \"{name}\". Pick it when adding an inject to a scenario or simulation.": "Diese Landingpage ist als Phishing-Aktion „{name}“ veröffentlicht. Wählen Sie sie aus, wenn Sie einem Szenario oder einer Simulation einen Inject hinzufügen.",

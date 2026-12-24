@@ -382,6 +382,12 @@ final class PlatformRowWriters {
               "assignMarkingToGroup",
               List.of(Tenant.class, String.class, String.class),
               "updates the group looked up by (name, tenantId) through findByNameAndTenantId: a"
+                  + " tenant row"),
+          new TenantRowWriter(
+              io.openaev.service.TenantGroupService.class,
+              "protect",
+              List.of(String.class, Group.class),
+              "flags only a group whose tenant is the tenant it names, and throws otherwise: a"
                   + " tenant row"));
 
   /**
