@@ -16,11 +16,11 @@ import { fetchAllRoles, fetchGroupById } from '../../../../actions/security/secu
 import { fetchUsers } from '../../../../actions/users/User';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import { DetailHero, DetailSections, Field, InformationGrid, Section, SectionLabel } from '../../../../components/common/detail/EntityDetailCommon';
+import PaginatedList from '../../../../components/common/list/PaginatedList';
 import { initSorting, type Page } from '../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
 import SortHeadersComponentV2 from '../../../../components/common/queryable/sort/SortHeadersComponentV2';
-import useBodyItemsStyles from '../../../../components/common/queryable/style/style';
 import { useQueryable } from '../../../../components/common/queryable/useQueryableWithLocalStorage';
 import { type Header } from '../../../../components/common/SortHeadersList';
 import Empty from '../../../../components/Empty';
@@ -39,6 +39,8 @@ import { SETTINGS_LABEL } from '../../nav/config/settings.config';
 import PlatformGroupPopover from '../groups/platform_groups/PlatformGroupPopover';
 import GroupPopover from '../groups/tenant_groups/GroupPopover';
 import SecurityMenu from '../SecurityMenu';
+import { getTenantUserHeaders } from '../users/tenant_users/tenantUsers.queryable';
+import UserIcon from '../users/UserIcon';
 import useSecurityScope from '../useSecurityScope';
 import { SecurityDetailNotFound } from './SecurityDetailNotFound';
 
@@ -55,6 +57,7 @@ interface MemberRow {
   user_firstname?: string;
   user_lastname?: string;
   user_admin?: boolean;
+  user_type: UserOutput['user_type'];
 }
 
 const memberInlineStyles: Record<string, CSSProperties> = {
@@ -68,7 +71,6 @@ const GroupDetail = () => {
   const { t } = useFormatter();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const bodyItemsStyles = useBodyItemsStyles();
   const { groupId } = useParams() as { groupId: string };
   const { scope } = useSecurityScope();
   const isPlatform = scope === CAPABILITY_SCOPES.PLATFORM;
@@ -87,9 +89,13 @@ const GroupDetail = () => {
   const [platformRolesReady, setPlatformRolesReady] = useState(false);
 
   const { usersMap } = useHelper((helper: UserHelper) => ({ usersMap: helper.getUsersMap() }));
+  // Until the users are loaded, a service account cannot be told apart from a standard user.
+  const [tenantUsersLoaded, setTenantUsersLoaded] = useState(false);
   useDataLoader(() => {
     if (!isPlatform) {
-      dispatch(fetchUsers());
+      dispatch(fetchUsers())
+        .catch(() => {})
+        .finally(() => setTenantUsersLoaded(true));
     }
   });
 
@@ -146,6 +152,7 @@ const GroupDetail = () => {
         user_firstname: member.user_firstname,
         user_lastname: member.user_lastname,
         user_admin: member.user_admin,
+        user_type: member.user_type,
       }));
     }
     return (group?.group_users ?? []).map((memberId) => {
@@ -156,6 +163,7 @@ const GroupDetail = () => {
         user_firstname: user?.user_firstname,
         user_lastname: user?.user_lastname,
         user_admin: user?.user_admin,
+        user_type: user?.user_type ?? 'STANDARD',
       };
     });
   }, [isPlatform, platformMembers, group, usersMap]);
@@ -166,7 +174,9 @@ const GroupDetail = () => {
   const [memberRows, setMemberRows] = useState<MemberRow[]>([]);
   const [membersPageLoading, setMembersPageLoading] = useState(true);
   const { queryableHelpers, searchPaginationInput } = useQueryable(buildSearchPagination({ sorts: initSorting('user_email') }));
-  const membersLoading = membersPageLoading || !platformMembersReady;
+  const awaitsTenantUsers = !isPlatform && !tenantUsersLoaded
+    && (group?.group_users ?? []).some(memberId => !usersMap[memberId]);
+  const membersLoading = membersPageLoading || !platformMembersReady || awaitsTenantUsers;
 
   // The members source resolves asynchronously (group ids first, user details
   // later), so re-run the client-side fetch whenever it actually changes -
@@ -199,24 +209,7 @@ const GroupDetail = () => {
   }, [members]);
 
   const memberHeaders: Header[] = useMemo(() => [
-    {
-      field: 'user_email',
-      label: 'Email address',
-      isSortable: true,
-      value: (member: MemberRow) => member.user_email,
-    },
-    {
-      field: 'user_firstname',
-      label: 'Firstname',
-      isSortable: true,
-      value: (member: MemberRow) => member.user_firstname || '-',
-    },
-    {
-      field: 'user_lastname',
-      label: 'Lastname',
-      isSortable: true,
-      value: (member: MemberRow) => member.user_lastname || '-',
-    },
+    ...getTenantUserHeaders(t),
     {
       field: 'user_admin',
       label: 'Administrator',
@@ -392,41 +385,17 @@ const GroupDetail = () => {
               {membersLoading && (
                 <PaginatedListLoader Icon={PermIdentityOutlined} headers={memberHeaders} headerStyles={memberInlineStyles} number={5} />
               )}
-              {!membersLoading && memberRows.map(member => (
-                <ListItem
-                  key={member.user_id}
-                  divider
-                  disablePadding
-                  secondaryAction={<KeyboardArrowRight color="action" />}
-                >
-                  <ListItemButton
-                    style={{ height: 50 }}
-                    component={Link}
-                    to={`${USER_BASE_URL}/${member.user_id}${scopeSuffix}`}
-                  >
-                    <ListItemIcon>
-                      <PermIdentityOutlined color="primary" />
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={(
-                        <div style={bodyItemsStyles.bodyItems}>
-                          {memberHeaders.map(header => (
-                            <div
-                              key={header.field}
-                              style={{
-                                ...bodyItemsStyles.bodyItem,
-                                ...memberInlineStyles[header.field],
-                              }}
-                            >
-                              {header.value?.(member)}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    />
-                  </ListItemButton>
-                </ListItem>
-              ))}
+              {!membersLoading && (
+                <PaginatedList<MemberRow>
+                  renderIcon={member => <UserIcon user={member} standardIcon={PermIdentityOutlined} />}
+                  secondaryAction={() => <KeyboardArrowRight color="action" />}
+                  headers={memberHeaders}
+                  items={memberRows}
+                  rowKey="user_id"
+                  rowLink={member => `${USER_BASE_URL}/${member.user_id}${scopeSuffix}`}
+                  itemWidth={memberInlineStyles}
+                />
+              )}
               {!membersLoading && memberRows.length === 0 && <Empty message={t('No member in this group.')} />}
             </List>
           </div>
