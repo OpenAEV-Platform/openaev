@@ -40,14 +40,15 @@ const Reset = ({ onCancel }) => {
       setStep(STEP_VALIDATE_TOKEN);
     });
   };
-  const onSubmitValidateToken = (data) => {
-    dispatch(validateResetToken(data.code)).then((response) => {
-      if (response) {
-        setToken(data.code);
-        setStep(STEP_RESET_PASSWORD);
-      }
-    });
-  };
+  // The API answers 200 with false for a wrong or expired code: the form shows it as an error of the field
+  const onSubmitValidateToken = data => dispatch(validateResetToken(data.code)).then((response) => {
+    if (!response.data) {
+      return { code: t('The code is invalid or has expired.') };
+    }
+    setToken(data.code);
+    setStep(STEP_RESET_PASSWORD);
+    return {};
+  });
   const onSubmitValidatePassword = data => dispatch(resetPassword(token, data));
   const onGoToValidateToken = () => setStep(STEP_VALIDATE_TOKEN);
   return (
