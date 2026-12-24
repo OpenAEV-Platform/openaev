@@ -183,6 +183,7 @@ const GroupPopover: FunctionComponent<Props> = ({
         groupName={group.group_name}
         members={usersLoaded ? groupUsersIds.flatMap(userId => usersMap[userId] ?? []) : null}
         confirmationText={t('Do you want to delete this group?')}
+        confirmationColor="error"
         onClose={() => setOpenDelete(false)}
         onDelete={submitDelete}
       />

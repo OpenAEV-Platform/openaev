@@ -14,11 +14,13 @@ interface Props {
   members: Member[] | null;
   /** Confirmation of a group that holds no service account. */
   confirmationText: string;
+  /** Tone of the delete button of that confirmation. */
+  confirmationColor?: 'primary' | 'error';
   onClose: () => void;
-  onDelete: () => void;
+  onDelete: () => void | Promise<void>;
 }
 
-const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, members, confirmationText, onClose, onDelete }) => {
+const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, members, confirmationText, confirmationColor, onClose, onDelete }) => {
   const { t } = useFormatter();
   const serviceAccounts = (members ?? []).filter(member => member.user_type === 'SERVICE');
   const hasServiceAccounts = serviceAccounts.length > 0;
@@ -45,7 +47,7 @@ const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, members,
         </ul>
       )}
       submitLabel={hasServiceAccounts ? t('Delete anyway') : t('Delete')}
-      submitColor="error"
+      submitColor={hasServiceAccounts ? 'error' : confirmationColor}
     />
   );
 };
