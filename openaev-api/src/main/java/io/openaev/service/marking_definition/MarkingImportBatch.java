@@ -54,6 +54,8 @@ final class MarkingImportBatch {
   static final String PARAM_KNOWN_COLOR = "known_color";
   static final String PARAM_ORDER = "order";
   static final String PARAM_KNOWN_ORDER = "known_order";
+  // The definition that already holds the order of the row in its type.
+  static final String PARAM_KNOWN_DEFINITION = "known_definition";
   // Absent when the caller holds no marking of the type.
   static final String PARAM_HIGHEST_ORDER = "highest_order";
 
@@ -61,6 +63,8 @@ final class MarkingImportBatch {
   private final Validator validator;
   private final Map<MarkingKey, KnownMarking> inTenant = new HashMap<>();
   private final Map<MarkingKey, KnownMarking> inFile = new HashMap<>();
+  // The definition holding each order of each type, in the tenant or created by the file so far.
+  private final Map<TypeOrder, KnownLevel> levels = new HashMap<>();
   // The types the tenant has, or the file created so far: the first definition of a type is not
   // above any clearance.
   private final Set<String> types = new HashSet<>();
@@ -88,6 +92,9 @@ final class MarkingImportBatch {
       inTenant.put(
           MarkingKey.of(marking.getType(), marking.getDefinition()),
           new KnownMarking(marking.getColor(), marking.getOrder(), null));
+      levels.putIfAbsent(
+          new TypeOrder(type, marking.getOrder()),
+          new KnownLevel(normalize(marking.getDefinition()), null));
     }
   }
 
@@ -124,10 +131,16 @@ final class MarkingImportBatch {
     if (types.contains(type) && !clearance.allows(type, order)) {
       return skipped(row, ImportRowReason.INSUFFICIENT_ACCESS, notClearedParams(type, order));
     }
+    // After the clearance: an order the caller is cleared for only clashes with a marking they see.
+    KnownLevel level = levels.get(new TypeOrder(type, order));
+    if (level != null) {
+      return skipped(row, ImportRowReason.CONFLICT, sameLevelParams(level, order));
+    }
     created.add(
         toEntity(tenantId, type, definition, row.color(), order, freeStixId(type, definition)));
     types.add(type);
     inFile.put(key, new KnownMarking(row.color(), order, row.position()));
+    levels.put(new TypeOrder(type, order), new KnownLevel(definition, row.position()));
     return new ImportResultRow(
         row.position(), ImportRowStatus.CREATED, null, Map.of(), valuesOf(row));
   }
@@ -210,6 +223,16 @@ final class MarkingImportBatch {
     }
   }
 
+  private static Map<String, String> sameLevelParams(KnownLevel level, int order) {
+    Map<String, String> params = new LinkedHashMap<>();
+    if (level.fileRow() != null) {
+      params.put(PARAM_EARLIER_ROW, String.valueOf(level.fileRow()));
+    }
+    params.put(PARAM_ORDER, String.valueOf(order));
+    params.put(PARAM_KNOWN_DEFINITION, level.definition());
+    return params;
+  }
+
   private Map<String, String> notClearedParams(String type, int order) {
     OptionalInt highest = clearance.highestHeldOrder(type);
     return highest.isPresent()
@@ -243,4 +266,14 @@ final class MarkingImportBatch {
    *     the tenant already holds
    */
   private record KnownMarking(String color, int order, Integer fileRow) {}
+
+  private record TypeOrder(String type, int order) {}
+
+  /**
+   * The marking holding an order of a type.
+   *
+   * @param fileRow the position of the row of the file that created it, {@code null} for a marking
+   *     the tenant already holds
+   */
+  private record KnownLevel(String definition, Integer fileRow) {}
 }

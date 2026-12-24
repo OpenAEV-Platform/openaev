@@ -1,5 +1,6 @@
 package io.openaev.api.marking_definition;
 
+import static io.openaev.service.marking_definition.MarkingDefinitionService.DUPLICATE_ORDER_MESSAGE;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createDefaultMarkingDefinition;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
@@ -20,6 +21,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.opencsv.CSVReaderBuilder;
 import io.openaev.IntegrationTest;
 import io.openaev.api.marking_definition.form.MarkingDefinitionInput;
+import io.openaev.config.OpenAEVConfig;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
@@ -48,6 +50,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -56,6 +59,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
@@ -1088,10 +1092,10 @@ class MarkingDefinitionApiTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given_orderEqualToOwnClearance_should_createDefinition")
-    void given_orderEqualToOwnClearance_should_createDefinition() throws Exception {
+    @DisplayName("given_freeOrderWithinOwnClearance_should_createDefinition")
+    void given_freeOrderWithinOwnClearance_should_createDefinition() throws Exception {
       // Arrange
-      Tenant tenant = tenantWithWriteCapabilities("marking-write-create-equal");
+      Tenant tenant = tenantWithWriteCapabilities("marking-write-create-within");
       grantToCaller(
           createPersistedMarkingDefinition(
               tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
@@ -1100,10 +1104,10 @@ class MarkingDefinitionApiTest extends IntegrationTest {
       mvc.perform(
               post(URI, tenant.getId())
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content(asJsonString(input("TLP", "TLP:AT-CLEARANCE", 62)))
+                  .content(asJsonString(input("TLP", "TLP:WITHIN-CLEARANCE", 61)))
                   .with(csrf()))
           .andExpect(status().isCreated())
-          .andExpect(jsonPath("$.marking_definition_order").value(62));
+          .andExpect(jsonPath("$.marking_definition_order").value(61));
     }
 
     @Test
@@ -1281,6 +1285,113 @@ class MarkingDefinitionApiTest extends IntegrationTest {
 
       // Assert
       assertThat(repository.findById(covered.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_typeAndOrderAlreadyHeld_should_refuseCreation")
+    void given_typeAndOrderAlreadyHeld_should_refuseCreation() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-unique-order-create");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+
+      // Act
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "TLP:SAME-LEVEL", 62)))
+                  .with(csrf()))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value(DUPLICATE_ORDER_MESSAGE));
+
+      // Assert
+      assertThat(
+              repository.findByTypeAndDefinitionAndTenantId(
+                  "TLP", "TLP:SAME-LEVEL", tenant.getId()))
+          .isEmpty();
+    }
+
+    @Test
+    @DisplayName("given_typeInAnotherCase_should_refuseCreationAtAHeldOrder")
+    void given_typeInAnotherCase_should_refuseCreationAtAHeldOrder() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-unique-order-case");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+
+      // Act & Assert
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("tlp", "tlp:same-level", 62)))
+                  .with(csrf()))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value(DUPLICATE_ORDER_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("given_orderHeldByAnotherType_should_createDefinition")
+    void given_orderHeldByAnotherType_should_createDefinition() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-unique-order-other-type");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()),
+          createPersistedMarkingDefinition(
+              tenant.getId(), "PAP", "PAP-CEILING", "#AAAA00", 70, Instant.now()));
+
+      // Act & Assert
+      mvc.perform(
+              post(URI, tenant.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("PAP", "PAP:AT-TLP-LEVEL", 62)))
+                  .with(csrf()))
+          .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("given_typeAndOrderHeldInAnotherTenant_should_createDefinition")
+    void given_typeAndOrderHeldInAnotherTenant_should_createDefinition() throws Exception {
+      // Arrange
+      Tenant tenantA = tenantWithWriteCapabilities("marking-unique-order-tenant-a");
+      Tenant tenantB = tenantWithWriteCapabilities("marking-unique-order-tenant-b");
+      createPersistedMarkingDefinition(
+          tenantA.getId(), "ZZLEVEL", "ZZLEVEL:A", "#AAAA00", 62, Instant.now());
+
+      // Act & Assert
+      mvc.perform(
+              post(URI, tenantB.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("ZZLEVEL", "ZZLEVEL:B", 62)))
+                  .with(csrf()))
+          .andExpect(status().isCreated());
+    }
+
+    @Test
+    @DisplayName("given_orderHeldByAnotherDefinition_should_refuseUpdate")
+    void given_orderHeldByAnotherDefinition_should_refuseUpdate() throws Exception {
+      // Arrange
+      Tenant tenant = tenantWithWriteCapabilities("marking-unique-order-update");
+      grantToCaller(
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "HELD-MID", "#AAAA00", 62, Instant.now()));
+      MarkingDefinition lower =
+          createPersistedMarkingDefinition(
+              tenant.getId(), "TLP", "COVERED-LOW", "#00AA00", 60, Instant.now());
+
+      // Act
+      mvc.perform(
+              put(URI + "/{id}", tenant.getId(), lower.getId())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(input("TLP", "COVERED-LOW", 62)))
+                  .with(csrf()))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.message").value(DUPLICATE_ORDER_MESSAGE));
+
+      // Assert
+      assertThat(repository.findById(lower.getId()).orElseThrow().getOrder()).isEqualTo(60);
     }
 
     private Tenant tenantWithWriteCapabilities(String name) throws Exception {
@@ -1539,6 +1650,54 @@ class MarkingDefinitionApiTest extends IntegrationTest {
     private Tenant tenantWithManageAndAccess(String name) throws Exception {
       return tenantIsolationTestHelper.createTenantWithCapabilities(
           name, Set.of(Capability.MANAGE_MARKING_DEFINITION, Capability.ACCESS_MARKING_DEFINITION));
+    }
+  }
+
+  @Nested
+  @WithMockUser(withCapabilities = Capability.BYPASS, autoJoinDefaultTenant = true)
+  @DisplayName("Writes with the MARKING preview feature off")
+  class FeatureOff {
+
+    @Autowired private OpenAEVConfig openAEVConfig;
+    @Autowired private CacheManager cacheManager;
+
+    private String originalDevFeatures;
+
+    @BeforeEach
+    void turnTheFeatureOff() {
+      originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
+      setDevFeatures("");
+    }
+
+    @AfterEach
+    void restoreTheFeature() {
+      setDevFeatures(originalDevFeatures);
+    }
+
+    // A BYPASS caller passes every capability check: only the feature check refuses these writes.
+    // Update and delete already answer 404 to it with the feature off (it is cleared for no
+    // marking); only the root user reaches them, and no test signs in as the root user.
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "stix"})
+    @DisplayName("given_theFeatureOff_should_refuseEveryWriteAsNotFound")
+    void given_theFeatureOff_should_refuseEveryWriteAsNotFound(String write) throws Exception {
+      // Arrange
+      String body = asJsonString(new MarkingDefinitionInput("ZZOFF", "ZZOFF:TWO", "#222222", 2));
+      var request =
+          "create".equals(write)
+              ? post(URI, Tenant.DEFAULT_TENANT_UUID).content(body)
+              : post(URI + "/stix", Tenant.DEFAULT_TENANT_UUID).content("{\"objects\":[]}");
+
+      // Act & Assert
+      mvc.perform(request.contentType(MediaType.APPLICATION_JSON).with(csrf()))
+          .andExpect(status().isNotFound());
+    }
+
+    private void setDevFeatures(String value) {
+      openAEVConfig.setEnabledDevFeatures(value);
+      if (cacheManager.getCache("global") != null) {
+        cacheManager.getCache("global").clear();
+      }
     }
   }
 

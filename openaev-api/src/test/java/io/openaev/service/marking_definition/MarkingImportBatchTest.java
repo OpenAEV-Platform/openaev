@@ -5,6 +5,7 @@ import static io.openaev.service.marking_definition.MarkingImportBatch.PARAM_COL
 import static io.openaev.service.marking_definition.MarkingImportBatch.PARAM_EARLIER_ROW;
 import static io.openaev.service.marking_definition.MarkingImportBatch.PARAM_HIGHEST_ORDER;
 import static io.openaev.service.marking_definition.MarkingImportBatch.PARAM_KNOWN_COLOR;
+import static io.openaev.service.marking_definition.MarkingImportBatch.PARAM_KNOWN_DEFINITION;
 import static io.openaev.service.marking_definition.MarkingImportBatch.PARAM_KNOWN_ORDER;
 import static io.openaev.service.marking_definition.MarkingImportBatch.PARAM_MAX_LENGTH;
 import static io.openaev.service.marking_definition.MarkingImportBatch.PARAM_ORDER;
@@ -445,6 +446,59 @@ class MarkingImportBatchTest {
   }
 
   @Nested
+  @DisplayName("an order of a type already held by another marking")
+  class SameLevel {
+
+    @Test
+    @DisplayName("given_anOrderHeldByAnExistingMarking_should_conflictWithItsDefinition")
+    void given_anOrderHeldByAnExistingMarking_should_conflictWithItsDefinition() {
+      // Act
+      RowImportResult result =
+          run(
+              List.of(tlpClear, tlpAmber),
+              EVERY_LEVEL,
+              row(1, "tlp", "TLP:SAME-AS-AMBER", "#ffc107", "3"));
+
+      // Assert
+      assertSkipped(
+          at(result, 1),
+          ImportRowReason.CONFLICT,
+          Map.of(PARAM_ORDER, "3", PARAM_KNOWN_DEFINITION, "TLP:AMBER"));
+    }
+
+    @Test
+    @DisplayName("given_anOrderHeldByAnEarlierRow_should_conflictWithThatRow")
+    void given_anOrderHeldByAnEarlierRow_should_conflictWithThatRow() {
+      // Act
+      MarkingImportBatch.Outcome outcome =
+          batch(List.of(tlpClear), EVERY_LEVEL)
+              .importRows(
+                  List.of(
+                      row(1, "PAP", "PAP:GREEN", "#4caf50", "2"),
+                      row(2, "PAP", "PAP:LIME", "#cddc39", "2")));
+
+      // Assert
+      assertEquals(ImportRowStatus.CREATED, at(outcome.result(), 1).status());
+      assertSkipped(
+          at(outcome.result(), 2),
+          ImportRowReason.CONFLICT,
+          Map.of(PARAM_EARLIER_ROW, "1", PARAM_ORDER, "2", PARAM_KNOWN_DEFINITION, "PAP:GREEN"));
+      assertEquals(1, outcome.created().size());
+    }
+
+    @Test
+    @DisplayName("given_anOrderHeldInAnotherType_should_createTheRow")
+    void given_anOrderHeldInAnotherType_should_createTheRow() {
+      // Act
+      RowImportResult result =
+          run(List.of(tlpAmber), EVERY_LEVEL, row(1, "PAP", "PAP:AMBER", "#ffc107", "3"));
+
+      // Assert
+      assertEquals(ImportRowStatus.CREATED, at(result, 1).status());
+    }
+  }
+
+  @Nested
   @DisplayName("clearance of the caller, as the manual create applies it")
   class CallerClearance {
 
@@ -456,15 +510,13 @@ class MarkingImportBatchTest {
           run(
               List.of(tlpClear, tlpGreen, tlpAmber, tlpRed),
               List.of(tlpClear, tlpGreen, tlpAmber),
-              row(1, "TLP", "TLP:CUSTOM3", "#ffffff", "3"),
-              row(2, "TLP", "TLP:CUSTOM0", "#ffffff", "0"),
-              row(3, "TLP", "TLP:CUSTOM4", "#ffffff", "4"));
+              row(1, "TLP", "TLP:CUSTOM0", "#ffffff", "0"),
+              row(2, "TLP", "TLP:CUSTOM4", "#ffffff", "4"));
 
       // Assert
       assertEquals(ImportRowStatus.CREATED, at(result, 1).status());
-      assertEquals(ImportRowStatus.CREATED, at(result, 2).status());
       assertSkipped(
-          at(result, 3),
+          at(result, 2),
           ImportRowReason.INSUFFICIENT_ACCESS,
           Map.of(PARAM_ORDER, "4", PARAM_HIGHEST_ORDER, "3"));
     }
@@ -554,7 +606,7 @@ class MarkingImportBatchTest {
               List.of(tlpClear, tlpGreen),
               List.of(tlpClear, tlpGreen),
               row(1, "TLP", "TLP:CUSTOM", "#ffffff", "9"),
-              row(2, "TLP", "TLP:CUSTOM", "#ffffff", "2"));
+              row(2, "TLP", "TLP:CUSTOM", "#ffffff", "0"));
 
       // Assert
       assertEquals(ImportRowReason.INSUFFICIENT_ACCESS, at(result, 1).reason());

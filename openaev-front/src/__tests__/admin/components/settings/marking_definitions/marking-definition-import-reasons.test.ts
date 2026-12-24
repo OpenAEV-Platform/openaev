@@ -76,6 +76,29 @@ describe('markingDefinitionImportReasons', () => {
       expect(message).toBe('The order differs: this row has 5, row 1 of the file has 2.');
     });
 
+    it('names the existing marking that already holds the order of the type', () => {
+      // Act
+      const message = messageOf('CONFLICT', {
+        order: '3',
+        known_definition: 'TLP:AMBER',
+      });
+
+      // Assert
+      expect(message).toBe('The order 3 of this type is already held by TLP:AMBER.');
+    });
+
+    it('names the earlier row of the file that already holds the order of the type', () => {
+      // Act
+      const message = messageOf('CONFLICT', {
+        earlier_row: '1',
+        order: '2',
+        known_definition: 'PAP:GREEN',
+      });
+
+      // Assert
+      expect(message).toBe('The order 2 of this type is already held by PAP:GREEN, row 1 of the file.');
+    });
+
     it('gives one sentence for each value that differs', () => {
       // Act
       const message = messageOf('CONFLICT', {
