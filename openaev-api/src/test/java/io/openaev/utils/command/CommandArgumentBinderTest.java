@@ -780,6 +780,20 @@ class CommandArgumentBinderTest {
     }
 
     @Test
+    @DisplayName("given a block comment holding another should end it at the first close")
+    void rfc_oaev_0020_tst_010_given_nested_block_comment_should_end_at_the_first_close() {
+      // Arrange
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("psh");
+      binder.bind("msg", "hello");
+
+      // Act: PowerShell block comments do not nest, so the string after the first close is code
+      String rendered = binder.render("<# a <# b #> 'x #{msg}' #>");
+
+      // Assert
+      assertThat(rendered).endsWith("<# a <# b #> ('x ' + ${OAEV_ARG_MSG} + '') #>");
+    }
+
+    @Test
     @DisplayName("given typographic double quotes delimiting a string should read them as quotes")
     void rfc_oaev_0020_tst_010_given_typographic_double_quotes_should_read_them_as_quotes() {
       // Arrange
