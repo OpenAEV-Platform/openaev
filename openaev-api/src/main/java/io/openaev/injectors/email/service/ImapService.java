@@ -217,6 +217,7 @@ public class ImapService extends ExternalServiceBase {
     communication.setInject(inject);
     Communication saved = communicationRepository.save(communication);
     // Update inject for real time
+    inject.getCommunications().add(saved);
     inject.setUpdatedAt(now());
     injectRepository.save(inject);
     String exerciseId = inject.getExercise() != null ? inject.getExercise().getId() : null;
