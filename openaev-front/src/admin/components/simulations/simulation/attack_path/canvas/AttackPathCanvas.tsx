@@ -15,6 +15,7 @@ import {
 } from 'react';
 
 import { useFormatter } from '../../../../../../components/i18n';
+import { exportPixelRatio } from '../../../../../../utils/exportPixelRatio';
 import {
   AP_FLOW_NODE_TYPE,
   type AttackPathFlowEdge,
@@ -111,17 +112,6 @@ const DRAG_THRESHOLD = 4;
 const CULL_MARGIN = 240;
 // Margin kept around the graph in an exported PNG, so no card touches the image edge.
 const EXPORT_PADDING = 48;
-// Browsers refuse canvases beyond ~16k on a side or ~2^28 pixels, and answer with a blank image
-// rather than an error: a huge graph is captured at a lower density instead.
-const MAX_EXPORT_SIDE = 8192;
-const MAX_EXPORT_PIXELS = 32_000_000;
-const exportPixelRatio = (width: number, height: number) => Math.min(
-  2,
-  window.devicePixelRatio || 1,
-  MAX_EXPORT_SIDE / width,
-  MAX_EXPORT_SIDE / height,
-  Math.sqrt(MAX_EXPORT_PIXELS / (width * height)),
-);
 // After a manual pan/zoom/fit, live pursuit stays hands-off for this long before following again,
 // so the user can inspect (or hold the full overview) without the camera being snatched away.
 const PURSUIT_MANUAL_PAUSE_MS = 6000;
