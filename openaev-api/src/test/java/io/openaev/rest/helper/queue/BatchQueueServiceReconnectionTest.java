@@ -57,7 +57,7 @@ class BatchQueueServiceReconnectionTest {
     queueConfig.setPublisherQos(10);
     queueConfig.setConsumerQos(10);
 
-    when(rabbitmqDriver.createBatchConnectionFactory(anyInt())).thenReturn(connectionFactory);
+    when(rabbitmqDriver.createBatchConnectionFactory()).thenReturn(connectionFactory);
     when(connectionFactory.newConnection()).thenReturn(connection);
     when(connection.createChannel()).thenReturn(publisherChannel, consumerChannel);
 
