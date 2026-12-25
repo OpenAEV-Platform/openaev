@@ -30,7 +30,7 @@ const buildError = (error: ValidationErrorBag) => {
 };
 
 /** True when `putReferential` / `postReferential` resolved with their error bag instead of the saved data. */
-export const isReferentialError = (result: unknown) => typeof result === 'object' && result !== null && FORM_ERROR in result;
+export const isReferentialError = (result: unknown): result is Record<string, unknown> => typeof result === 'object' && result !== null && FORM_ERROR in result;
 
 const notifySuccess = (message: string) => {
   // Non-default locales are loaded lazily; fall back to the always-bundled english catalog
