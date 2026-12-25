@@ -1,0 +1,179 @@
+{
+  "export_version": 1,
+  "scenario_information": {
+    "scenario_id": "<uuid>",
+    "scenario_name": "Crisis scenario",
+    "scenario_description": "A crisis scenario for my enterprise",
+    "scenario_subtitle": "A crisis scenario",
+    "scenario_category": "crisis-communication",
+    "scenario_main_focus": null,
+    "scenario_severity": null,
+    "scenario_default_kill_chain": null,
+    "scenario_message_header": "SIMULATION HEADER",
+    "scenario_message_footer": "SIMULATION FOOTER",
+    "scenario_tags": [],
+    "scenario_documents": [],
+    "scenario_lessons_anonymized": false,
+    "scenario_lessons_enabled": false,
+    "scenario_dependencies": null
+  },
+  "scenario_teams": [
+    {
+      "team_id": "<uuid>",
+      "team_name": "reference-team",
+      "team_description": null,
+      "team_tags": [],
+      "team_organization": null,
+      "team_users": [
+        "<uuid>"
+      ],
+      "team_contextual": false
+    }
+  ],
+  "scenario_users": [
+    {
+      "user_id": "<uuid>",
+      "user_firstname": "Reference",
+      "user_lastname": "Player",
+      "user_lang": "auto",
+      "user_email": "reference-player@openaev.io",
+      "user_phone": null,
+      "user_pgp_key": null,
+      "user_country": null,
+      "user_city": null,
+      "user_tags": [],
+      "user_organization": "<uuid>"
+    }
+  ],
+  "scenario_organizations": [
+    {
+      "organization_id": "<uuid>",
+      "organization_name": "reference-organization",
+      "organization_description": "Filigran test organization",
+      "organization_tags": []
+    }
+  ],
+  "scenario_injects": [
+    {
+      "inject_id": "<uuid>",
+      "inject_title": "reference-inject",
+      "inject_description": null,
+      "inject_country": null,
+      "inject_city": null,
+      "inject_enabled": true,
+      "inject_content": {
+        "subject": "reference",
+        "body": "<p>reference</p>",
+        "expectations": []
+      },
+      "inject_all_teams": false,
+      "inject_depends_on": [],
+      "inject_depends_duration": 0,
+      "inject_injector_contract": {
+        "convertedContent": {
+          "fields": []
+        },
+        "listened": true,
+        "injector_contract_external_id": null,
+        "injector_contract_labels": {},
+        "injector_contract_manual": false,
+        "injector_contract_content": "{\"fields\":[]}",
+        "injector_contract_custom": false,
+        "injector_contract_needs_executor": false,
+        "injector_contract_execution_threshold_minutes": null,
+        "injector_contract_platforms": [],
+        "injector_contract_tags": [],
+        "injector_contract_payload": null,
+        "injector_contract_created_at": "<instant:frac:Z>",
+        "injector_contract_updated_at": "<instant:frac:Z>",
+        "injector_contract_attack_patterns": [],
+        "injector_contract_domains": [],
+        "injector_contract_vulnerabilities": [],
+        "injector_contract_atomic_testing": false,
+        "injector_contract_import_available": false,
+        "injector_contract_payload_status": null,
+        "injector_contract_payload_author": null,
+        "injector_contract_injector_names": {
+          "<uuid>": "OpenAEV Implant"
+        },
+        "injector_contract_injector_type": "openaev_implant",
+        "injector_contract_payload_author_user": null,
+        "injector_contract_payload_author_organization": null,
+        "injector_contract_id": "<uuid>",
+        "injector_contract_arch": null,
+        "injector_contract_providing": [],
+        "injector_contract_injectors": [
+          "<uuid>"
+        ]
+      },
+      "inject_tags": [
+        "<uuid>"
+      ],
+      "inject_teams": [
+        "<uuid>"
+      ],
+      "inject_documents": [
+        {
+          "inject_id": "<uuid>",
+          "document_id": "<uuid>",
+          "document_attached": true,
+          "document_name": "A document"
+        }
+      ]
+    }
+  ],
+  "scenario_tags": [
+    {
+      "tag_id": "<uuid>",
+      "tag_name": "reference-tag",
+      "tag_color": "#ffffff"
+    }
+  ],
+  "scenario_documents": [
+    {
+      "document_id": "<uuid>",
+      "document_name": "A document",
+      "document_target": null,
+      "document_description": null,
+      "document_tags": []
+    }
+  ],
+  "scenario_channels": [
+    {
+      "channel_id": "<uuid>",
+      "channel_type": "Journal",
+      "channel_name": "reference-channel",
+      "channel_description": "This is a very respected publication and very serious",
+      "channel_mode": null,
+      "channel_primary_color_dark": null,
+      "channel_primary_color_light": null,
+      "channel_secondary_color_dark": null,
+      "channel_secondary_color_light": null,
+      "channel_logo_dark": null,
+      "channel_logo_light": null
+    }
+  ],
+  "scenario_articles": [
+    {
+      "article_id": "<uuid>",
+      "article_name": "reference-article",
+      "article_content": "Lorem",
+      "article_author": "Charles Foster Kane",
+      "article_shares": 1,
+      "article_likes": 2,
+      "article_comments": 4,
+      "article_exercise": null,
+      "article_channel": "<uuid>",
+      "article_documents": []
+    }
+  ],
+  "scenario_challenges": [],
+  "scenario_variables": [
+    {
+      "variable_id": "<uuid>",
+      "variable_key": "variable_key",
+      "variable_value": "variable value",
+      "variable_description": "variable description"
+    }
+  ]
+}

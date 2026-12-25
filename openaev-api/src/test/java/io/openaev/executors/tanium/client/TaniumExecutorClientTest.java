@@ -1,5 +1,6 @@
 package io.openaev.executors.tanium.client;
 
+import static io.openaev.executors.EdrClientTestHelper.NOT_JSON_PARSE_ERROR;
 import static io.openaev.executors.EdrClientTestHelper.assertNotRefused;
 import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
@@ -10,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.openaev.architecture.JsonReferenceFiles;
+import io.openaev.architecture.SentRequests;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.exception.ExecutorException;
@@ -17,6 +20,8 @@ import io.openaev.executors.tanium.config.TaniumExecutorConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -109,5 +114,62 @@ class TaniumExecutorClientTest {
 
     // Act & Assert
     assertNotRefused(() -> client.executeAction("endpoint-1", 42, "whoami"));
+  }
+
+  @Nested
+  @DisplayName("JSON exchanged with the EDR")
+  class JsonExchange {
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Fails the action without calling it a refusal when its reply is not JSON")
+    void given_malformedActionReply_should_failWithoutRefusing() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "not json {"));
+
+      // Act & Assert
+      assertNotRefused(() -> client.executeAction("endpoint-1", 42, "whoami"))
+          .hasMessageContaining(NOT_JSON_PARSE_ERROR);
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName(
+        "Fails the endpoint listing without calling it a refusal when its reply is not JSON")
+    void given_malformedEndpointsReply_should_failWithoutRefusing() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "not json {"));
+
+      // Act & Assert
+      assertNotRefused(() -> client.endpoints("1")).hasMessageContaining(NOT_JSON_PARSE_ERROR);
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Fails the computer group without calling it a refusal when its reply is not JSON")
+    void given_malformedComputerGroupReply_should_failWithoutRefusing() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "not json {"));
+
+      // Act & Assert
+      assertNotRefused(() -> client.computerGroup("1")).hasMessageContaining(NOT_JSON_PARSE_ERROR);
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_026")
+    @DisplayName("Sends the reference request body for an action")
+    void given_action_should_sendReferenceBody() throws Exception {
+      // Arrange
+      givenReplies(
+          httpClient, reply(200, "{\"data\":{\"actionCreate\":{\"action\":{\"id\":\"1\"}}}}"));
+
+      // Act
+      assertThatCode(() -> client.executeAction("endpoint-1", 42, "echo \"C:\\temp\""))
+          .doesNotThrowAnyException();
+
+      // Assert
+      JsonReferenceFiles.assertSameJson(
+          "executors/tanium-execute-action.json", SentRequests.capturedFrom(httpClient));
+    }
   }
 }

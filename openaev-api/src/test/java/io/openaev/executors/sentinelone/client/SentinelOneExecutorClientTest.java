@@ -1,16 +1,20 @@
 package io.openaev.executors.sentinelone.client;
 
+import static io.openaev.executors.EdrClientTestHelper.NOT_JSON_PARSE_ERROR;
 import static io.openaev.executors.EdrClientTestHelper.assertNotRefused;
 import static io.openaev.executors.EdrClientTestHelper.assertRefused;
 import static io.openaev.executors.EdrClientTestHelper.givenEdrHttpClient;
 import static io.openaev.executors.EdrClientTestHelper.givenReplies;
 import static io.openaev.executors.EdrClientTestHelper.reply;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import io.openaev.architecture.JsonReferenceFiles;
+import io.openaev.architecture.SentRequests;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.executors.exception.ExecutorBusyException;
 import io.openaev.executors.sentinelone.config.SentinelOneExecutorConfig;
@@ -25,6 +29,8 @@ import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -256,5 +262,50 @@ class SentinelOneExecutorClientTest {
   @SuppressWarnings("unchecked")
   private static HttpClientResponseHandler<String> anyResponseHandler() {
     return (HttpClientResponseHandler<String>) any(HttpClientResponseHandler.class);
+  }
+
+  @Nested
+  @DisplayName("JSON exchanged with the EDR")
+  class JsonExchange {
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Fails the script without calling it a refusal when its reply is not JSON")
+    void given_malformedScriptReply_should_failWithoutRefusing() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "not json {"));
+
+      // Act & Assert
+      assertNotRefused(() -> client.executeScript("agent-1", "script-1", "whoami"))
+          .hasMessageContaining(NOT_JSON_PARSE_ERROR);
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Fails the status without calling it a refusal when its reply is not JSON")
+    void given_malformedStatusReply_should_failWithoutRefusing() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "not json {"));
+
+      // Act & Assert
+      assertNotRefused(() -> client.scriptStatus("task-1"))
+          .hasMessageContaining(NOT_JSON_PARSE_ERROR);
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_026")
+    @DisplayName("Sends the reference request body for a script")
+    void given_script_should_sendReferenceBody() throws Exception {
+      // Arrange
+      givenReplies(httpClient, reply(200, "{\"data\":{\"parentTaskId\":\"task-1\"}}"));
+
+      // Act
+      assertThatCode(() -> client.executeScript("agent-1", "script-1", "whoami"))
+          .doesNotThrowAnyException();
+
+      // Assert
+      JsonReferenceFiles.assertSameJson(
+          "executors/sentinelone-execute-script.json", SentRequests.capturedFrom(httpClient));
+    }
   }
 }
