@@ -25,7 +25,6 @@ import io.openaev.database.raw.RawExerciseSimple;
 import io.openaev.database.repository.*;
 import io.openaev.database.repository.autonomous.AutonomousRunRepository;
 import io.openaev.ee.EnterpriseEditionService;
-import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exercise.form.ExerciseSimple;
 import io.openaev.rest.exercise.service.ExerciseService;
@@ -84,7 +83,6 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
   @Autowired private WorkflowOwnerScope workflowOwnerScope;
   @Autowired private TeamService teamService;
   @Autowired private TagRuleService tagRuleService;
-  @Autowired private DocumentService documentService;
   @Autowired private InjectService injectService;
   @Autowired private UserService userService;
   @Autowired private ObjectProvider<PermissionService> permissionServiceProvider;
@@ -155,7 +153,6 @@ class ExerciseServiceIntegrationTest extends IntegrationTest {
         teamService,
         variableService,
         tagRuleService,
-        documentService,
         injectService,
         userService,
         grantService,

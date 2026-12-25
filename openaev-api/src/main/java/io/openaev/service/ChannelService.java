@@ -87,33 +87,7 @@ public class ChannelService {
     }
 
     Map<String, Instant> toPublishArticleIdsMap =
-        injects.stream()
-            .filter(
-                inject ->
-                    inject
-                        .getInjectorContract()
-                        .map(contract -> contract.getId().equals(CHANNEL_PUBLISH))
-                        .orElse(false))
-            .filter(inject -> inject.getStatus().isPresent())
-            .sorted(Comparator.comparing(inject -> inject.getStatus().get().getTrackingSentDate()))
-            .flatMap(
-                inject -> {
-                  Instant virtualInjectDate = inject.getStatus().get().getTrackingSentDate();
-                  try {
-                    ChannelContent content =
-                        mapper.treeToValue(inject.getContent(), ChannelContent.class);
-                    if (content.getArticles() != null) {
-                      return content.getArticles().stream()
-                          .map(article -> new VirtualArticle(virtualInjectDate, article));
-                    }
-                    return null;
-                  } catch (JsonProcessingException e) {
-                    // Invalid channel content.
-                    return null;
-                  }
-                })
-            .filter(Objects::nonNull)
-            .distinct()
+        getPublishedArticles(injects).stream()
             .collect(Collectors.toMap(VirtualArticle::id, VirtualArticle::date));
     if (!toPublishArticleIdsMap.isEmpty()) {
       List<Article> publishedArticles =
@@ -140,6 +114,42 @@ public class ChannelService {
                       buildMediaPressureVerdict(expectation.getExpectedScore())));
     }
     return withLinksInitialized(channelReader);
+  }
+
+  /**
+   * The articles the channel publish injects sent so far have published, each with the send date of
+   * its inject: the articles the channel view of a player shows. A status set by hand carries no
+   * send date, so its inject publishes nothing.
+   */
+  public List<VirtualArticle> getPublishedArticles(@NotNull final List<Inject> injects) {
+    return injects.stream()
+        .filter(
+            inject ->
+                inject
+                    .getInjectorContract()
+                    .map(contract -> contract.getId().equals(CHANNEL_PUBLISH))
+                    .orElse(false))
+        .filter(inject -> inject.getStatus().map(InjectStatus::getTrackingSentDate).isPresent())
+        .sorted(Comparator.comparing(inject -> inject.getStatus().get().getTrackingSentDate()))
+        .flatMap(
+            inject -> {
+              Instant virtualInjectDate = inject.getStatus().get().getTrackingSentDate();
+              try {
+                ChannelContent content =
+                    mapper.treeToValue(inject.getContent(), ChannelContent.class);
+                if (content.getArticles() != null) {
+                  return content.getArticles().stream()
+                      .map(article -> new VirtualArticle(virtualInjectDate, article));
+                }
+                return null;
+              } catch (JsonProcessingException e) {
+                // Invalid channel content.
+                return null;
+              }
+            })
+        .filter(Objects::nonNull)
+        .distinct()
+        .toList();
   }
 
   /**
