@@ -32,7 +32,9 @@ public enum SettingKeys {
   XTM_COMPOSER_LAST_CONNECTIVITY_CHECK("xtm_composer_last_connectivity_check", ""),
 
   SMTP_SERVICE_AVAILABLE("smtp_service_available", "false"),
+  SMTP_SERVICE_ERROR("smtp_service_error", ""),
   IMAP_SERVICE_AVAILABLE("imap_service_available", "false"),
+  IMAP_SERVICE_ERROR("imap_service_error", ""),
 
   // Session management
   PLATFORM_SESSION_MAX_CONCURRENT("platform_session_max_concurrent", "0"),

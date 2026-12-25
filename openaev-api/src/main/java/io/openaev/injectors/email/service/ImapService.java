@@ -1,5 +1,7 @@
 package io.openaev.injectors.email.service;
 
+import static io.openaev.database.model.SettingKeys.IMAP_SERVICE_AVAILABLE;
+import static io.openaev.database.model.SettingKeys.IMAP_SERVICE_ERROR;
 import static java.lang.Integer.parseInt;
 import static java.time.Instant.now;
 
@@ -40,7 +42,8 @@ public class ImapService extends ExternalServiceBase {
       Pattern.compile(
           "\\[inject_id=([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\\]");
   private static final String PROVIDER = "imap";
-  private static final String IMAP_SETTINGS_KEY = "imap_service_available";
+  private static final ServiceSettings SERVICE_SETTINGS =
+      new ServiceSettings("IMAP", IMAP_SERVICE_AVAILABLE, IMAP_SERVICE_ERROR);
 
   private Store imapStore;
 
@@ -85,7 +88,7 @@ public class ImapService extends ExternalServiceBase {
    */
   @PostConstruct
   private void init() {
-    this.saveServiceState(IMAP_SETTINGS_KEY, false);
+    this.saveServiceOff();
     try {
       Session session = Session.getDefaultInstance(buildProperties(), null);
       imapStore = session.getStore(PROVIDER);
@@ -97,10 +100,19 @@ public class ImapService extends ExternalServiceBase {
 
   private void connectStore() throws MessagingException {
     imapStore.connect(host, port, username, password);
-    Folder sentBox = imapStore.getDefaultFolder().getFolder(sentFolder);
-    if (!sentBox.exists()) {
-      sentBox.create(Folder.READ_WRITE);
-      sentBox.setSubscribed(true);
+    try {
+      Folder sentBox = imapStore.getDefaultFolder().getFolder(sentFolder);
+      if (!sentBox.exists()) {
+        sentBox.create(Folder.READ_WRITE);
+        sentBox.setSubscribed(true);
+      }
+    } catch (MessagingException e) {
+      try {
+        imapStore.close();
+      } catch (MessagingException closeFailure) {
+        e.addSuppressed(closeFailure);
+      }
+      throw e;
     }
   }
 
@@ -388,10 +400,9 @@ public class ImapService extends ExternalServiceBase {
       if (!imapStore.isConnected()) {
         try {
           connectStore();
-          this.saveServiceState(IMAP_SETTINGS_KEY, true);
+          this.saveServiceAvailable();
         } catch (MessagingException e) {
-          log.warn(e.getMessage());
-          this.saveServiceState(IMAP_SETTINGS_KEY, false);
+          this.saveServiceFailure(e);
           return;
         }
       }
@@ -417,5 +428,10 @@ public class ImapService extends ExternalServiceBase {
   @Override
   public TenantScopedTransaction getTenantScopedTransaction() {
     return tenantScopedTransaction;
+  }
+
+  @Override
+  protected ServiceSettings getServiceSettings() {
+    return SERVICE_SETTINGS;
   }
 }
