@@ -43,7 +43,7 @@ class EndpointsApiHelpers {
   }
 
   async deleteEndpoint(id: string) {
-    await this.request.delete(`${this.endpointsUri}/${id}`);
+    return this.request.delete(`${this.endpointsUri}/${id}`);
   }
 }
 
