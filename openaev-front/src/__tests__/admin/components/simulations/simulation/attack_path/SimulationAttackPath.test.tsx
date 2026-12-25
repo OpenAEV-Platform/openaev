@@ -432,13 +432,14 @@ describe('SimulationAttackPath findings drawer + cross-focus', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Table' }));
 
     // The single exposed endpoint is listed with its friendly hostname, its total findings and the
-    // chokepoint score the backend computed, and the CSV export action is available. The hostname
-    // appears twice on purpose here: the table cell AND the still-open panel's title — the td is the
+    // chokepoint score the backend computed, and the Export menu keeps its place in the header. The hostname
+    // appears twice on purpose here:
+    // the table cell AND the still-open panel's title — the td is the
     // row under test.
     const rowCell = (await screen.findAllByText('CORP-HOST')).find(el => el.tagName === 'TD');
     expect(rowCell).toBeTruthy();
     expect(within(rowCell?.closest('tr') as HTMLElement).getByText('3')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Export CSV/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Export' })).toBeTruthy();
 
     // Clicking the row focuses the graph on that endpoint's own causal path (same as a chokepoint card
     // or a search pick): the table is a way IN to an endpoint, so it lands on the focused graph rather
@@ -531,6 +532,53 @@ describe('SimulationAttackPath live delta updates', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Table' }));
     expect(screen.getByText('CORP-OTHER')).toBeTruthy();
     expect(mocks.fetchAttackPathGraph.mock.calls.map(c => c[1])).toEqual(['collapsed', 'full']);
+  });
+
+  it('enables the results export once an agent-only run receives its first execution', async () => {
+    // An agent runs a payload: its execution edge starts on the agent's asset, with no injector node.
+    setup({
+      ...graphDto,
+      attackPathNodes: [],
+      attackPathEdges: [],
+    });
+    mocks.fetchAttackPathGraphDelta.mockResolvedValue({
+      data: {
+        sinceVersion: 0,
+        newVersion: 1,
+        attackPathNodes: [{
+          id: 'NODE_ENDPOINT|agent-host',
+          type: 'ASSET',
+          label: 'AGENT-HOST',
+          ref: 'agent-host',
+        }, {
+          id: HOST_Y,
+          type: 'ASSET',
+          label: 'CORP-OTHER',
+          ref: 'host-y',
+        }],
+        attackPathEdges: [{
+          edgeId: 'edge-agent-host-y',
+          edgeSourceId: 'NODE_ENDPOINT|agent-host',
+          edgeTargetId: HOST_Y,
+          type: 'EDGE_EXECUTIONS',
+          count: 1,
+        }],
+      },
+    });
+    await mounted();
+    // Radix opens its menu on `pointerdown`, and jsdom implements neither PointerEvent nor pointer capture.
+    const trigger = screen.getByRole('button', { name: 'Export' });
+    fireEvent.pointerDown(trigger, {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(trigger);
+    const resultsItem = () => screen.getByRole('menuitem', { name: /Results \(CSV\)/ });
+    expect(resultsItem().getAttribute('aria-disabled')).toBe('true');
+
+    await tick();
+
+    expect(resultsItem().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('re-reads the snapshot when the backend cannot answer the cursor', async () => {
