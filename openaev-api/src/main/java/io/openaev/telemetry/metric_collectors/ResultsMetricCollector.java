@@ -2,6 +2,7 @@ package io.openaev.telemetry.metric_collectors;
 
 import static io.openaev.telemetry.metric_collectors.MetricRegistry.collectAndReset;
 import static io.openaev.telemetry.metric_collectors.MetricRegistry.normalizeLabel;
+import static io.openaev.telemetry.metric_collectors.MetricRegistry.runAfterCommit;
 import static io.opentelemetry.api.common.AttributeKey.stringKey;
 
 import io.opentelemetry.api.common.Attributes;
@@ -31,6 +32,7 @@ public class ResultsMetricCollector {
   private final Map<Attributes, AtomicLong> expectationValidationStats = new ConcurrentHashMap<>();
   private final AtomicLong securityCoveragesProcessedCount = new AtomicLong(0);
   private final AtomicLong coverageScenariosGeneratedCount = new AtomicLong(0);
+  private final AtomicLong coverageScenariosCreatedCount = new AtomicLong(0);
   private final AtomicLong coverageResultsSentCount = new AtomicLong(0);
   private final AtomicLong workflowRunsCount = new AtomicLong(0);
   private final AtomicLong workflowTimeoutsTriggeredCount = new AtomicLong(0);
@@ -51,8 +53,12 @@ public class ResultsMetricCollector {
         () -> securityCoveragesProcessedCount.getAndSet(0));
     metricRegistry.registerGauge(
         "coverage_scenarios_generated_count",
-        "Number of scenarios generated from CTI security coverages",
+        "Number of scenarios created or updated from CTI security coverages",
         () -> coverageScenariosGeneratedCount.getAndSet(0));
+    metricRegistry.registerGauge(
+        "coverage_scenarios_created_count",
+        "Number of scenarios created from CTI security coverages, updates excluded",
+        () -> coverageScenariosCreatedCount.getAndSet(0));
     metricRegistry.registerGauge(
         "coverage_results_sent_count",
         "Number of security coverage results sent back to the CTI platform",
@@ -101,6 +107,11 @@ public class ResultsMetricCollector {
 
   public void recordCoverageScenarioGenerated() {
     coverageScenariosGeneratedCount.incrementAndGet();
+  }
+
+  /** Records a scenario created from a coverage, once the caller's transaction commits. */
+  public void recordCoverageScenarioCreated() {
+    runAfterCommit(coverageScenariosCreatedCount::incrementAndGet);
   }
 
   public void recordCoverageResultsSent(long count) {
