@@ -203,10 +203,10 @@ class CommandArgumentBinderTest {
    * for the same reason: both would let the value name something outside itself.
    */
   private static boolean assertCmdContainment(String value) {
-    return assertCmdContainment("echo #{target}", "echo \"!OAEV_ARG_TARGET!\"", value);
+    return assertCmdContainment(value, "echo #{target}", "echo \"!OAEV_ARG_TARGET!\"");
   }
 
-  private static boolean assertCmdContainment(String template, String expectedTail, String value) {
+  private static boolean assertCmdContainment(String value, String template, String expectedTail) {
     CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
     if (isRefused(binder, value)) {
       return false;
@@ -585,7 +585,7 @@ class CommandArgumentBinderTest {
     @DisplayName("given a metacharacter-laden if operand should keep it inside its own declaration")
     void given_malicious_if_operand_should_neutralize_it(String value) {
       assertCmdContainment(
-          "if #{target} EQU 1 (echo A)", "if !OAEV_ARG_TARGET! EQU 1 (echo A)", value);
+          value, "if #{target} EQU 1 (echo A)", "if !OAEV_ARG_TARGET! EQU 1 (echo A)");
     }
 
     @ParameterizedTest
