@@ -1,6 +1,3 @@
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -44,17 +41,7 @@ public class Evidence {
     new TreeMap<>(args).forEach(binder::bind);
     String rendered = binder.render(joined);
     String line = "cmd /V /C setlocal & " + rendered + " & exit /b errorlevel";
-    Process p =
-        new ProcessBuilder(new ArrayList<>(List.of(line.split(" ", -1))))
-            .redirectErrorStream(true)
-            .start();
-    p.getOutputStream().close();
-    String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    System.out.println("## " + name);
-    System.out.println("   line: " + line);
-    System.out.println(
-        "   out:  " + out.lines().map(String::strip).filter(l -> !l.isEmpty()).toList());
-    System.out.println("   exit: " + p.waitFor());
+    System.out.println(name + "\t" + line);
   }
 
   public static void main(String[] a) throws Exception {

@@ -47,12 +47,14 @@ jobs:
           git fetch -q --depth=1 origin ee8b673b9510 2>/dev/null || git fetch -q --depth=1 origin main
           mkdir -p base && git archive FETCH_HEAD openaev-api/src/main/java/io/openaev/utils/command | tar -x -C base
           javac -encoding UTF-8 -proc:full -cp "libs/*" -d out-base base/openaev-api/src/main/java/io/openaev/utils/command/*.java .github/scripts/Evidence.java
-          java -cp "out-base;libs/*" Evidence 2>/dev/null
+          java -cp "out-base;libs/*" Evidence 2>/dev/null > before.txt
+          python .github/scripts/evidence.py before.txt
       - name: After
         if: ${{ !cancelled() }}
         run: |
           javac -encoding UTF-8 -proc:full -cp "libs/*" -d out openaev-api/src/main/java/io/openaev/utils/command/*.java .github/scripts/Evidence.java openaev-api/src/test/java/io/openaev/utils/command/{CmdTemplate,CmdExecution,CommandArgumentBinder}Test.java
-          java -cp "out;libs/*" Evidence 2>/dev/null
+          java -cp "out;libs/*" Evidence 2>/dev/null > after.txt
+          python .github/scripts/evidence.py after.txt
       - name: Tests
         if: ${{ !cancelled() }}
         run: java -jar libs/junit-platform-console-standalone-1.11.4.jar execute -cp "out;libs/assertj-core-3.26.3.jar;libs/byte-buddy-1.15.10.jar;libs/slf4j-api-2.0.16.jar" --scan-classpath out --details=tree --disable-ansi-colors

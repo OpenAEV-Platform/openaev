@@ -38,7 +38,14 @@ class CmdExecutionTest {
   private static Stream<Arguments> commands() {
     String bothBranches = "if #{x} NEQ 1 (echo N)\nif #{x} EQU 1 (echo E)";
     String chain =
-        "if #{x} EQU 1 (\necho one\n) else if #{x} EQU 2 (\necho two\n) else (\necho other\n)\necho end";
+        "if #{x} EQU 1 (\n"
+            + "echo one\n"
+            + ") else if #{x} EQU 2 (\n"
+            + "echo two\n"
+            + ") else (\n"
+            + "echo other\n"
+            + ")\n"
+            + "echo end";
     String nested =
         "if #{x} EQU 1 (\nif #{y} EQU 1 (echo inner)\necho rest\n) else (\necho no\n)\necho end";
     return Stream.of(
@@ -51,7 +58,8 @@ class CmdExecutionTest {
         command("options", "if /i not #{x}==abc echo N", Map.of("x", "ABC")),
         command("glued operand", "if x#{x}==x1 echo E", Map.of("x", "1"), "E"),
         command("quoted operand", "if \"#{x}\"==\"a b\" echo E", Map.of("x", "a b"), "E"),
-        command("inside a quoted operand", "if \"x#{x}\"==\"xa b\" echo E", Map.of("x", "a b"), "E"),
+        command(
+            "inside a quoted operand", "if \"x#{x}\"==\"xa b\" echo E", Map.of("x", "a b"), "E"),
         command("apostrophes", "if '#{x}'=='1' echo E", Map.of("x", "1"), "E"),
         command("empty in brackets", "if [#{x}]==[] echo empty", Map.of("x", ""), "empty"),
         command("empty in quotes", "if \"#{x}\"==\"\" echo empty", Map.of("x", ""), "empty"),
@@ -77,12 +85,18 @@ class CmdExecutionTest {
         command("nested, inner false", nested, Map.of("x", "1", "y", "0"), "rest", "end"),
         command("nested, outer false", nested, Map.of("x", "0", "y", "1"), "no", "end"),
         command(
-            "text parentheses", "if 1==1 echo (a) :)\necho ^(\necho b", Map.of(), "(a) :)", "(", "b"),
+            "text parentheses",
+            "if 1==1 echo (a) :)\necho ^(\necho b",
+            Map.of(),
+            "(a) :)",
+            "(",
+            "b"),
         command("operands in parentheses", "if (1)==(1) echo E\necho B", Map.of(), "E", "B"),
 
         // for and comments
         command("for", "for %i in (1 2) do @echo %i\necho B", Map.of(), "1", "2", "B"),
-        command("for without a match", "for %i in (C:\\nope\\*) do @echo %i\necho B", Map.of(), "B"),
+        command(
+            "for without a match", "for %i in (C:\\nope\\*) do @echo %i\necho B", Map.of(), "B"),
         command(
             "comments",
             "rem a\necho A\n:: b\nif 1==1 (\nrem c\necho C\n)\necho D & rem d\necho E",
@@ -133,10 +147,10 @@ class CmdExecutionTest {
       throws IOException, InterruptedException {
     CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
     arguments.forEach(binder::bind);
-    String rendered = binder.render(CmdTemplate.toSingleLine(template));
+    String rendered = binder.render(CmdTemplate.toSingleLine(template)).strip();
     String line = "cmd /V /C setlocal & " + rendered + " & exit /b errorlevel";
 
-    // One argument per word: Java would quote an argument holding a space, the implant does not.
+    // One argument per word: Java quotes an argument that holds a space or is empty.
     List<String> words = new ArrayList<>(List.of(line.split(" ", -1)));
     Process process = new ProcessBuilder(words).redirectErrorStream(true).start();
     process.getOutputStream().close();

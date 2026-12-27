@@ -603,7 +603,8 @@ class CommandArgumentBinderTest {
           "if \"x #{a}\"==\"x 1\" echo A      | if \"x !A!\"==\"x 1\" echo A",
           "if '#{a}'=='1' echo A           | if '!A!'=='1' echo A",
           "echo #{b} & if #{a}==1 echo A   | echo \"!B!\" & if !A!==1 echo A",
-          "(if 1==2 (echo A) else if #{a}==1 echo #{b}) | (if 1==2 (echo A) else if !A!==1 echo \"!B!\")",
+          "(if 1==2 (echo A) else if #{a}==1 echo #{b}) | (if 1==2 (echo A) else if !A!==1 echo"
+              + " \"!B!\")",
           "for %i in (#{b}) do if %i==#{a} echo A | for %i in (\"!B!\") do if %i==!A! echo A",
           // Empty value: undefined for cmd, which would print the reference
           "if [#{empty}]==[] echo A        | if []==[] echo A",

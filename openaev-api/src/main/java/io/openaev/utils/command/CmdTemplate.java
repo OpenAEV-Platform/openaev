@@ -15,14 +15,15 @@ import java.util.regex.Pattern;
  * <p>Two things get lost when lines are joined with {@code &}:
  *
  * <ul>
- *   <li>{@code if} and {@code for} own the rest of their line, so the lines written after them would
- *       become part of their body. A line holding one is therefore wrapped in parentheses.
- *   <li>a comment runs to the end of its line, so it would swallow the lines written after it. It is
- *       left out.
+ *   <li>{@code if} and {@code for} own the rest of their line, so the lines written after them
+ *       would become part of their body. A line holding one is therefore wrapped in parentheses.
+ *   <li>a comment runs to the end of its line, so it would swallow the lines written after it. It
+ *       is left out.
  * </ul>
  *
- * <p>The structure is only acted upon when the whole template is understood. Otherwise the lines are
- * joined as they are: a parenthesis in the wrong place would stop the whole command from running.
+ * <p>The structure is only acted upon when the whole template is understood. Otherwise the lines
+ * are joined as they are: a parenthesis in the wrong place would stop the whole command from
+ * running.
  */
 public final class CmdTemplate {
 

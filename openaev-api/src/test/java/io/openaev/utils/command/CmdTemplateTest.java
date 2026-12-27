@@ -49,7 +49,8 @@ class CmdTemplateTest {
             "(if a==a ( (if a==b (echo A)) & if a==c ( echo B ) )) & echo C "),
         Arguments.of(
             "if in a block", "(\nif a==b echo A\necho B\n)", "( (if a==b echo A) & echo B ) "),
-        Arguments.of("if already wrapped", "(if a==b echo A)\necho B", "(if a==b echo A) & echo B "),
+        Arguments.of(
+            "if already wrapped", "(if a==b echo A)\necho B", "(if a==b echo A) & echo B "),
         Arguments.of("quiet if", "@if a==b echo A\necho B", "(@if a==b echo A) & echo B "),
         Arguments.of("command starting with if", "ifconfig a\necho B", "ifconfig a & echo B "),
 
@@ -74,13 +75,16 @@ class CmdTemplateTest {
         Arguments.of(
             "comment lines", "rem (a\necho A\n:: b\n:label\nREM\necho B", "echo A & echo B "),
         Arguments.of(
-            "comment ending a line", "if a==b echo A & rem x\necho B", "(if a==b echo A) & echo B "),
+            "comment ending a line",
+            "if a==b echo A & rem x\necho B",
+            "(if a==b echo A) & echo B "),
         Arguments.of("comments only", "rem a\nrem b", "rem a "),
 
         // Not understood: joined as they are
         Arguments.of("unclosed block", "if a==b (\necho A", "if a==b ( echo A "),
         Arguments.of("unclosed quote", "if a==b echo \"A\necho B", "if a==b echo \"A & echo B "),
-        Arguments.of("unknown comparison", "if a is b echo A\necho B", "if a is b echo A & echo B "),
+        Arguments.of(
+            "unknown comparison", "if a is b echo A\necho B", "if a is b echo A & echo B "),
         Arguments.of("comment as a body", "if a==b rem A\necho B", "if a==b rem A & echo B "),
         Arguments.of("line continuation", "if a==b ^\necho A", "if a==b ^ & echo A "));
   }
