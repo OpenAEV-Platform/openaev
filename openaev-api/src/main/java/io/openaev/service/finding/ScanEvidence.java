@@ -31,16 +31,12 @@ import java.util.Set;
  * </ul>
  *
  * An asset is conclusive when one of its counted traces is a plain execution ({@link
- * #CONCLUSIVE_STATUSES}) and none is an error. An asset without a scoped trace, in a run that
- * scoped traces to other assets, was not reported on: inconclusive. A run that scoped no trace at
- * all falls back to its global COMPLETE traces, conclusive only when all of them are plain
- * executions. In every case a run that did not end in success proves nothing.
+ * ExecutionTraceStatus#CONCLUSIVE_STATUSES}) and none is an error. An asset without a scoped trace,
+ * in a run that scoped traces to other assets, was not reported on: inconclusive. A run that scoped
+ * no trace at all falls back to its global COMPLETE traces, conclusive only when all of them are
+ * plain executions. In every case a run that did not end in success proves nothing.
  */
 public final class ScanEvidence {
-
-  /** Trace statuses that say the target was reached and answered. WARNING is not one of them. */
-  static final Set<ExecutionTraceStatus> CONCLUSIVE_STATUSES =
-      Set.of(ExecutionTraceStatus.EXECUTED, ExecutionTraceStatus.EXECUTED_WITH_CLEANUP_FAILURE);
 
   private final boolean succeeded;
   private final boolean globalConclusive;
@@ -79,12 +75,12 @@ public final class ScanEvidence {
       if (assetIds.isEmpty()) {
         if (ExecutionTraceAction.COMPLETE.equals(trace.getAction())) {
           anyGlobalComplete = true;
-          globalAllConclusive &= CONCLUSIVE_STATUSES.contains(status);
+          globalAllConclusive &= ExecutionTraceStatus.CONCLUSIVE_STATUSES.contains(status);
         }
         continue;
       }
       reported.addAll(assetIds);
-      if (CONCLUSIVE_STATUSES.contains(status)) {
+      if (ExecutionTraceStatus.CONCLUSIVE_STATUSES.contains(status)) {
         answered.addAll(assetIds);
       } else if (status.isError()) {
         failed.addAll(assetIds);
