@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -202,12 +203,15 @@ class CommandArgumentBinderTest {
    * for the same reason: both would let the value name something outside itself.
    */
   private static boolean assertCmdContainment(String value) {
+    return assertCmdContainment(value, "echo #{target}", "echo \"!OAEV_ARG_TARGET!\"");
+  }
+
+  private static boolean assertCmdContainment(String value, String template, String expectedTail) {
     CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
     if (isRefused(binder, value)) {
       return false;
     }
-    String rendered = binder.render("echo #{target}");
-    String expectedTail = "echo \"!OAEV_ARG_TARGET!\"";
+    String rendered = binder.render(template);
     String context = "value " + readable(value);
 
     assertThat(rendered).as("%s must not alter the command", context).endsWith(expectedTail);
@@ -574,6 +578,55 @@ class CommandArgumentBinderTest {
     @DisplayName("given a metacharacter-laden value should keep it inside its own declaration")
     void given_malicious_value_should_neutralize_it(String value) {
       assertCmdContainment(value);
+    }
+
+    @ParameterizedTest
+    @MethodSource("io.openaev.utils.command.CommandArgumentBinderTest#maliciousValues")
+    @DisplayName("given a metacharacter-laden if operand should keep it inside its own declaration")
+    void given_malicious_if_operand_should_neutralize_it(String value) {
+      assertCmdContainment(
+          value, "if #{target} EQU 1 (echo A)", "if !OAEV_ARG_TARGET! EQU 1 (echo A)");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '`',
+        value = {
+          // Operands: the quotes are the ones of the template
+          "if #{a} EQU 1 echo #{b}         | if !A! EQU 1 echo \"!B!\"",
+          "if 1 neq #{a} echo A            | if 1 neq !A! echo A",
+          "if not #{a}==#{b} echo A        | if not !A!==!B! echo A",
+          "IF /I NOT #{a} == x echo A      | IF /I NOT !A! == x echo A",
+          "if x#{a}==x1 echo A             | if x!A!==x1 echo A",
+          "if \"#{a}\"==\"1\" echo A          | if \"!A!\"==\"1\" echo A",
+          "if \"x #{a}\"==\"x 1\" echo A      | if \"x !A!\"==\"x 1\" echo A",
+          "if '#{a}'=='1' echo A           | if '!A!'=='1' echo A",
+          "echo #{b} & if #{a}==1 echo A   | echo \"!B!\" & if !A!==1 echo A",
+          "(if 1==2 (echo A) else if #{a}==1 echo #{b}) | (if 1==2 (echo A) else if !A!==1 echo"
+              + " \"!B!\")",
+          "for %i in (#{b}) do if %i==#{a} echo A | for %i in (\"!B!\") do if %i==!A! echo A",
+          // Empty value: undefined for cmd, which would print the reference
+          "if [#{empty}]==[] echo A        | if []==[] echo A",
+          "if #{empty}==1 echo A           | if !EMPTY!==1 echo A",
+          // Anything else keeps the quotes of the binder
+          "findstr a==#{b}                 | findstr a==\"!B!\"",
+          "if exist #{b} echo A            | if exist \"!B!\" echo A",
+          "if a is #{a} echo A             | if a is \"!A!\" echo A",
+          "echo if #{a}==1                 | echo if \"!A!\"==1"
+        })
+    @DisplayName("given an if should leave the quotes out of its operands only")
+    void given_if_should_leave_the_quotes_out_of_its_operands_only(
+        String template, String expected) {
+      CommandArgumentBinder binder = CommandArgumentBinder.forExecutor("cmd");
+      binder.bind("a", "1");
+      binder.bind("b", "x y");
+      binder.bind("empty", "");
+
+      String prologue =
+          "set \"OAEV_ARG_A=1\" & set \"OAEV_ARG_B=x y\" & set \"OAEV_ARG_EMPTY=\" & ";
+      assertThat(binder.render(template))
+          .isEqualTo(prologue + expected.replaceAll("!(\\w+)!", "!OAEV_ARG_$1!"));
     }
 
     @Test
