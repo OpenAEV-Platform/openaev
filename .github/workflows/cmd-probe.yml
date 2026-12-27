@@ -11,8 +11,48 @@ jobs:
   probe:
     runs-on: windows-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: python .github/scripts/cmd-probe.py
+      - uses: actions/setup-java@v6
+        with:
+          java-version: "21"
+          distribution: temurin
+      - name: Libraries
+        run: |
+          mkdir -p libs && cd libs
+          M=https://repo1.maven.org/maven2
+          curl -fsSLO $M/org/junit/platform/junit-platform-console-standalone/1.11.4/junit-platform-console-standalone-1.11.4.jar
+          curl -fsSLO $M/org/assertj/assertj-core/3.26.3/assertj-core-3.26.3.jar
+          curl -fsSLO $M/net/bytebuddy/byte-buddy/1.15.10/byte-buddy-1.15.10.jar
+          curl -fsSLO $M/org/projectlombok/lombok/1.18.42/lombok-1.18.42.jar
+          curl -fsSLO $M/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.jar
+          curl -fsSLO $M/com/google/googlejavaformat/google-java-format/1.24.0/google-java-format-1.24.0-all-deps.jar
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: |
+          E=()
+          for p in api code file parser tree util main; do E+=("--add-exports=jdk.compiler/com.sun.tools.javac.$p=ALL-UNNAMED"); done
+          C=openaev-api/src/main/java/io/openaev; T=openaev-api/src/test/java/io/openaev/utils/command
+          java "${E[@]}" -jar libs/google-java-format-1.24.0-all-deps.jar -i $C/utils/command/*.java $C/rest/inject/service/ExecutableInjectService.java $T/*.java
+          git --no-pager diff
+          git checkout -- openaev-api
+      - name: Before
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch -q --depth=1 origin ee8b673b9510 2>/dev/null || git fetch -q --depth=1 origin main
+          mkdir -p base && git archive FETCH_HEAD openaev-api/src/main/java/io/openaev/utils/command | tar -x -C base
+          javac -encoding UTF-8 -proc:full -cp "libs/*" -d out-base base/openaev-api/src/main/java/io/openaev/utils/command/*.java .github/scripts/Evidence.java
+          java -cp "out-base;libs/*" Evidence 2>/dev/null
+      - name: After
+        if: ${{ !cancelled() }}
+        run: |
+          javac -encoding UTF-8 -proc:full -cp "libs/*" -d out openaev-api/src/main/java/io/openaev/utils/command/*.java .github/scripts/Evidence.java openaev-api/src/test/java/io/openaev/utils/command/{CmdTemplate,CmdExecution,CommandArgumentBinder}Test.java
+          java -cp "out;libs/*" Evidence 2>/dev/null
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: java -jar libs/junit-platform-console-standalone-1.11.4.jar execute -cp "out;libs/assertj-core-3.26.3.jar;libs/byte-buddy-1.15.10.jar;libs/slf4j-api-2.0.16.jar" --scan-classpath out --details=tree --disable-ansi-colors
