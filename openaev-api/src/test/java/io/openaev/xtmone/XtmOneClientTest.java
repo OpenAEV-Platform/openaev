@@ -37,11 +37,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 @ExtendWith(MockitoExtension.class)
@@ -657,6 +659,118 @@ class XtmOneClientTest {
   }
 
   @Nested
+  @DisplayName("cancelChatTurn")
+  class CancelChatTurn {
+
+    @ParameterizedTest(name = "Given XTM One answers {0} should return the payload it sent")
+    @ValueSource(ints = {200, 202})
+    @SuppressWarnings("unchecked")
+    void given_accepted_should_returnPayload(int status) throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      ArgumentCaptor<Object> requestCaptor = mockExchange(status);
+      ArgumentCaptor<Map<String, Object>> bodyCaptor = ArgumentCaptor.forClass(Map.class);
+      when(objectMapper.writeValueAsString(bodyCaptor.capture())).thenReturn("{}");
+      Map<String, Object> payload = Map.of("turn", "none");
+      when(objectMapper.readValue(anyString(), any(Class.class))).thenReturn(payload);
+
+      // -- ACT --
+      Map<String, Object> result = xtmOneClient.cancelChatTurn("conv-1", true, "panel-1");
+
+      // -- ASSERT --
+      assertEquals(payload, result);
+      assertEquals(
+          Map.of("conversation_id", "conv-1", "awaiting_send", true), bodyCaptor.getValue());
+      org.apache.hc.core5.http.ClassicHttpRequest request =
+          (org.apache.hc.core5.http.ClassicHttpRequest) requestCaptor.getValue();
+      assertTrue(request.getUri().toString().endsWith("/api/v1/platform/chat/messages/cancel"));
+      assertEquals("panel-1", request.getFirstHeader(CHAT_CLIENT_ID_HEADER).getValue());
+    }
+
+    @ParameterizedTest(name = "Given XTM One returns {0} should keep that status")
+    @ValueSource(ints = {404, 409, 503})
+    void given_upstreamError_should_preserveStatusCode(int status) throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      mockExchange(status);
+      when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+      // -- ACT & ASSERT --
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
+      assertEquals(status, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Given not configured should throw SERVICE_UNAVAILABLE")
+    void given_notConfigured_should_throwServiceUnavailable() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(false);
+
+      // -- ACT & ASSERT --
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
+      assertEquals(503, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Given the connection fails should throw INTERNAL_SERVER_ERROR")
+    void given_connectionFails_should_throwInternalServerError() throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+      when(httpClient.execute(any(), any(HttpClientResponseHandler.class)))
+          .thenThrow(new IOException("Connection refused"));
+
+      // -- ACT & ASSERT --
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
+      assertEquals(500, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Given the HTTP client wraps an upstream refusal should keep its status")
+    void given_wrappedUpstreamError_should_preserveStatusCode() throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+      when(httpClient.execute(any(), any(HttpClientResponseHandler.class)))
+          .thenThrow(new IOException(new ResponseStatusException(HttpStatus.NOT_FOUND)));
+
+      // -- ACT & ASSERT --
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
+      assertEquals(404, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Given supportsCancel on a send should declare it upstream")
+    @SuppressWarnings("unchecked")
+    void given_supportsCancelOnSend_should_declareIt() throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      mockExchange(200);
+      ArgumentCaptor<Map<String, Object>> bodyCaptor = ArgumentCaptor.forClass(Map.class);
+      when(objectMapper.writeValueAsString(bodyCaptor.capture())).thenReturn("{}");
+
+      // -- ACT --
+      xtmOneClient.streamChatMessage(
+          "hello", "conv-1", null, null, false, false, true, "panel-1", stream -> {});
+
+      // -- ASSERT --
+      assertEquals(true, bodyCaptor.getValue().get("supports_cancel"));
+    }
+  }
+
+  @Nested
   @DisplayName("streamConversationEvents")
   class StreamConversationEvents {
 
@@ -781,7 +895,7 @@ class XtmOneClientTest {
 
       // -- ACT --
       xtmOneClient.streamChatMessage(
-          "hello", null, "agent-1", null, false, false, "panel-1", stream -> {});
+          "hello", null, "agent-1", null, false, false, false, "panel-1", stream -> {});
 
       // -- ASSERT --
       org.apache.hc.core5.http.ClassicHttpRequest request =

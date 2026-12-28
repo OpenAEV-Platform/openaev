@@ -98,6 +98,14 @@ describe('AskArianePanel', () => {
     expect(paths.filter(path => path.startsWith('/chat/'))).toEqual([]);
   });
 
+  it('given_theChatPanel_should_nameTheCancelRouteOfTheProxy', async () => {
+    // Act
+    const props = await renderPanel();
+
+    // Assert: naming it is what makes the chatbot declare `supports_cancel`.
+    expect(props.apiEndpoints?.cancel).toBe('/messages/cancel');
+  });
+
   it('given_theChatPanel_should_nameTheFeedbackRouteOfTheProxy', async () => {
     // Act
     const props = await renderPanel();

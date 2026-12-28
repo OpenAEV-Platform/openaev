@@ -634,26 +634,26 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@filigran/chatbot@npm:15.0.1":
-  version: 15.0.1
-  resolution: "@filigran/chatbot@npm:15.0.1"
+"@filigran/chatbot@npm:17.0.0":
+  version: 17.0.0
+  resolution: "@filigran/chatbot@npm:17.0.0"
   dependencies:
     remark-parse: "npm:^11.0.0"
     unified: "npm:^11.0.0"
   peerDependencies:
-    "@filigran/design-system": ^1.17.0
+    "@filigran/design-system": ^2.0.0
     react: ">=18"
     react-dom: ">=18"
     react-markdown: ">=10"
     remark-breaks: ">=4"
     remark-gfm: ">=4"
-  checksum: 10c0/24ef806d3ec2aefce45b3ad0d600a696e7a29f4adfd39550a81abd307f6b66a437085680e619e3436625dc4aff86a14432bca7ab352bb4b810a41a312d84aec5
+  checksum: 10c0/67ad60f888e6622597c6e71c8a45fd161ca267d0c567697ff28e7caf138a6b3c840b36f36af95f062d955f09577c05bc55fa3f0b09c2d77b766649dde089b9af
   languageName: node
   linkType: hard
 
-"@filigran/design-system@npm:1.18.0":
-  version: 1.18.0
-  resolution: "@filigran/design-system@npm:1.18.0"
+"@filigran/design-system@npm:2.0.0":
+  version: 2.0.0
+  resolution: "@filigran/design-system@npm:2.0.0"
   dependencies:
     "@dnd-kit/core": "npm:^6.3.1"
     "@dnd-kit/sortable": "npm:^10.0.0"
@@ -694,7 +694,7 @@ __metadata:
     react-dom: ^19.0.0
   bin:
     filigran-design-system: bin/install-skills.mjs
-  checksum: 10c0/1e3db272985438998499e22abbdfda7b40eb5e98b7abe79a82a962fe05a4ca2d30f67884b1144685be4fe997df1d22d6ad9ea2b070d7a326a3a27c41c88ee7c9
+  checksum: 10c0/2dbf96ae663c5846ca7cb314f3e6af8d4a75589b08a6febec59b57bfd15cc119b2c476d40a685ff952881696d77e7d19e3fce8fb4a89762c58894d96bce21fea
   languageName: node
   linkType: hard
 
@@ -10003,8 +10003,8 @@ __metadata:
     "@emotion/styled": "npm:11.14.1"
     "@eslint/js": "npm:10.0.1"
     "@faker-js/faker": "npm:10.6.0"
-    "@filigran/chatbot": "npm:15.0.1"
-    "@filigran/design-system": "npm:1.18.0"
+    "@filigran/chatbot": "npm:17.0.0"
+    "@filigran/design-system": "npm:2.0.0"
     "@filigran/rich-text-editor": "npm:@filigran/rich-text-editor@1.2.2"
     "@fontsource/geologica": "npm:5.3.1"
     "@fontsource/ibm-plex-sans": "npm:5.3.1"
