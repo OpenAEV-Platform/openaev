@@ -24,7 +24,6 @@ public enum PreviewFeature {
   OPENAEV_TRIALS_XTMHUB("OPENAEV_TRIALS_XTMHUB"),
   MARKING("MARKING"),
   BULK_SNAPSHOT_EXPORT("BULK_SNAPSHOT_EXPORT"),
-  LOGGING_EXPECTATION("LOGGING_EXPECTATION"),
   // The cross-product counterparts (the XTM One emblem and its surface): the /xtm routes and every
   // outbound counterpart call. Off by default.
   XTM_COUNTERPARTS("XTM_COUNTERPARTS"),

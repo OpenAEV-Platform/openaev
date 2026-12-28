@@ -37,15 +37,8 @@ const mocks = vi.hoisted(() => ({
   flowProps: { current: null as FlowProps | null },
   // Read by the useEnterpriseEdition mock below; a test flips it to exercise the unlicensed path.
   licenceValidated: true,
-  // Read by the useIsFeatureEnabled mock below: the LOGGING_EXPECTATION preview feature.
-  loggingFeature: false,
 }));
 
-// The Logging preview feature is read from the settings store, absent here.
-vi.mock('../../../../../../utils/utils', async importOriginal => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  useIsFeatureEnabled: () => mocks.loggingFeature,
-}));
 vi.mock('../../../../../../actions/attack-path/attack-path-actions', () => ({
   fetchAttackPathGraph: mocks.fetchAttackPathGraph,
   fetchAttackPathGraphDelta: mocks.fetchAttackPathGraphDelta,
@@ -697,10 +690,9 @@ describe('SimulationAttackPath logging verdicts', () => {
     cleanup();
     vi.clearAllMocks();
     mocks.flowProps.current = null;
-    mocks.loggingFeature = false;
   });
 
-  it('keeps the logged only legend entry for a verdict recorded while Logging was on', async () => {
+  it('shows the logged only legend entry and names logging in the not prevented verdict', async () => {
     // Arrange
     setup({
       ...graphDto,
@@ -718,17 +710,5 @@ describe('SimulationAttackPath logging verdicts', () => {
     // Assert
     expect(screen.getByText('Logged only')).toBeDefined();
     expect(screen.getByText('Not prevented, detected or logged')).toBeDefined();
-  });
-
-  it('keeps the legend without Logging while the feature is off and nothing was logged only', async () => {
-    // Arrange
-    setup();
-
-    // Act
-    fireEvent.click(await screen.findByRole('button', { name: 'Toggle legend' }));
-
-    // Assert
-    expect(screen.queryByText('Logged only')).toBeNull();
-    expect(screen.getByText('Neither prevented nor detected')).toBeDefined();
   });
 });

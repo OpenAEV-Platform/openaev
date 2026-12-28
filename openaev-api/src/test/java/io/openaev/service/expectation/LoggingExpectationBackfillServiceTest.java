@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
-import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.audit.ModelBaseListener;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
@@ -32,7 +31,6 @@ import io.openaev.database.repository.InjectRepository;
 import io.openaev.database.repository.InjectorRepository;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.rest.payload.service.PayloadService;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.expectation.LoggingExpectationBackfillService.Backfilled;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
@@ -57,10 +55,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.StreamSupport;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -70,8 +66,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
@@ -96,30 +90,13 @@ class LoggingExpectationBackfillServiceTest extends IntegrationTest {
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private TenantComposer tenantComposer;
   @Autowired private InjectorContractContentUtils injectorContractContentUtils;
-  @Autowired private OpenAEVConfig openAEVConfig;
-  @Autowired private CacheManager cacheManager;
   @Autowired private ObjectMapper mapper;
   @Autowired private EntityManager entityManager;
   @Autowired private ApplicationEvents applicationEvents;
 
-  private String originalDevFeatures;
-
   @BeforeEach
-  void enableLogging() {
-    originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
+  void registerPayloadInjector() {
     injectorRepository.save(InjectorFixture.createDefaultPayloadInjector());
-    setDevFeatures(PreviewFeature.LOGGING_EXPECTATION.getValue());
-  }
-
-  @AfterEach
-  void restoreDevFeatures() {
-    // The config bean is shared by the Spring context: restore the flags of the test profile
-    setDevFeatures(originalDevFeatures);
-  }
-
-  private void setDevFeatures(String devFeatures) {
-    openAEVConfig.setEnabledDevFeatures(devFeatures);
-    Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
   }
 
   private String tenantId() {

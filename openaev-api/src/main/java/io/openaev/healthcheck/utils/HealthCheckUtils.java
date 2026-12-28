@@ -16,8 +16,6 @@ import io.openaev.healthcheck.dto.HealthCheck;
 import io.openaev.healthcheck.enums.ExternalServiceDependency;
 import io.openaev.helper.InjectModelHelper;
 import io.openaev.rest.inject.output.AgentsAndAssetsAgentless;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.StepTargetingService;
 import io.openaev.service.chaining.StepTargetingService.StepTargeting;
@@ -53,7 +51,6 @@ public class HealthCheckUtils {
   private final ExecutorUtils executorUtils;
   private final StepTargetingService stepTargetingService;
   private final ConditionService conditionService;
-  private final PreviewFeatureService previewFeatureService;
   private final PayloadRevocationService payloadRevocationService;
   private final InjectorContractContentUtils injectorContractContentUtils;
 
@@ -168,8 +165,7 @@ public class HealthCheckUtils {
 
   /**
    * The types whose expectation waits for a collector. Vulnerability is answered by its injector
-   * (see VulnerabilityBehavior), and Logging expectations are only created while the preview
-   * feature is on.
+   * (see VulnerabilityBehavior).
    */
   private Optional<BaseInjectExpectation.EXPECTATION_TYPE> collectorAnsweredType(String type) {
     return Arrays.stream(BaseInjectExpectation.EXPECTATION_TYPE.values())
@@ -178,9 +174,7 @@ public class HealthCheckUtils {
             expectationType ->
                 expectationType == BaseInjectExpectation.EXPECTATION_TYPE.DETECTION
                     || expectationType == BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION
-                    || (expectationType == BaseInjectExpectation.EXPECTATION_TYPE.LOGGING
-                        && previewFeatureService.isFeatureEnabled(
-                            PreviewFeature.LOGGING_EXPECTATION)))
+                    || expectationType == BaseInjectExpectation.EXPECTATION_TYPE.LOGGING)
         .findFirst();
   }
 

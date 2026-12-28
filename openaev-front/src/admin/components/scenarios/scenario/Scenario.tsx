@@ -17,7 +17,7 @@ import { type ScenariosHelper } from '../../../../actions/scenarios/scenario-hel
 import { Field, SectionBlock } from '../../../../components/common/detail/EntityDetailCommon';
 import KillChainTimeline from '../../../../components/common/detail/KillChainTimeline';
 import PostureGauges from '../../../../components/common/detail/PostureGauges';
-import samplePosture from '../../../../components/common/detail/samplePosture';
+import SAMPLE_POSTURE from '../../../../components/common/detail/samplePosture';
 import DialogConfirmation from '../../../../components/common/DialogConfirmation';
 import { initSorting } from '../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
@@ -51,7 +51,7 @@ import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { ascendBy } from '../../../../utils/Sorting';
-import { isEmptyField, useIsFeatureEnabled } from '../../../../utils/utils';
+import { isEmptyField } from '../../../../utils/utils';
 import isXtmOneAvailable from '../../ariane/xtmOneAvailability';
 import AutonomousOutcome from '../../autonomous/AutonomousOutcome';
 import { isAutonomousRunActive } from '../../autonomous/autonomousStatus';
@@ -83,7 +83,6 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
 }) => {
   const theme = useTheme();
   const { t } = useFormatter();
-  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const { scenarioId } = useParams() as { scenarioId: ScenarioType['scenario_id'] };
   const ability = useAbility();
   const xtmCounterparts = useXtmCounterparts();
@@ -252,7 +251,7 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
     dispatch(fetchScenario(scenarioId));
     onAutonomousRunCleared?.();
   };
-  const postureResults = isSample ? samplePosture(isLoggingEnabled) : lastResults;
+  const postureResults = isSample ? SAMPLE_POSTURE : lastResults;
   const showPosture = isSample || hasPosture;
   const showMitre = isSample || hasMitreResults;
 

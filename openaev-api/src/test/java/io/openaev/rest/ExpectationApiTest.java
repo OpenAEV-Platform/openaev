@@ -22,7 +22,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.*;
 import io.openaev.execution.ExecutableInject;
@@ -31,7 +30,6 @@ import io.openaev.rest.exercise.form.InjectExpectationUpdateFromUIInput;
 import io.openaev.rest.inject.form.InjectExpectationBulkUpdateInput;
 import io.openaev.rest.inject.form.InjectExpectationUpdateFromCollectorInput;
 import io.openaev.rest.inject.service.AssetToExecute;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.InjectExpectationService;
 import io.openaev.utils.fixtures.*;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -41,8 +39,6 @@ import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -68,8 +64,6 @@ class ExpectationApiTest extends IntegrationTest {
   @Autowired private InjectorContractRepository injectorContractRepository;
   @Autowired private InjectExpectationRepository injectExpectationRepository;
   @Autowired private InjectExpectationService injectExpectationService;
-  @Autowired private OpenAEVConfig openAEVConfig;
-  @Autowired private CacheManager cacheManager;
 
   // Saved entities for test setup
   private Injector savedInjector;
@@ -1244,11 +1238,8 @@ class ExpectationApiTest extends IntegrationTest {
 
     private static final String LOGGING_URI = INJECTS_EXPECTATIONS_URI + "/logging/";
 
-    private String originalDevFeatures;
-
     @BeforeEach
     void declareLoggingOnSiemCollector() {
-      originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
       // Only the SIEM collector declares Logging: the EDR one keeps the legacy behaviour.
       Collector siem =
           collectorRepository
@@ -1264,35 +1255,11 @@ class ExpectationApiTest extends IntegrationTest {
       em.clear();
     }
 
-    @AfterEach
-    void restoreDevFeatures() {
-      // The config bean is shared by the Spring context: restore the flags of the test profile
-      openAEVConfig.setEnabledDevFeatures(originalDevFeatures);
-      Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
-    }
-
     @Test
-    @DisplayName("given_flag_off_should_return_an_empty_list")
-    void given_flag_off_should_return_an_empty_list() throws Exception {
-      // Arrange
-      setLoggingFlag(false);
-      computeDetectionAndLoggingExpectations();
-
-      // Act & Assert
-      mvc.perform(
-              get(LOGGING_URI + savedSIEMCollector.getId())
-                  .accept(MediaType.APPLICATION_JSON)
-                  .with(csrf()))
-          .andExpect(status().isOk())
-          .andExpect(jsonPath("$", hasSize(0)));
-    }
-
-    @Test
-    @DisplayName("given_flag_on_should_return_only_unanswered_logging_leaves")
+    @DisplayName("given_logging_collector_should_return_only_unanswered_logging_leaves")
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
-    void given_flag_on_should_return_only_unanswered_logging_leaves() throws Exception {
+    void given_logging_collector_should_return_only_unanswered_logging_leaves() throws Exception {
       // Arrange
-      setLoggingFlag(true);
       computeDetectionAndLoggingExpectations();
 
       // Act & Assert
@@ -1317,7 +1284,6 @@ class ExpectationApiTest extends IntegrationTest {
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_logging_expectations_should_not_be_returned_by_the_assets_route() throws Exception {
       // Arrange
-      setLoggingFlag(true);
       computeDetectionAndLoggingExpectations();
 
       // Act & Assert
@@ -1337,7 +1303,6 @@ class ExpectationApiTest extends IntegrationTest {
     @DisplayName("given_collector_without_declaration_should_not_be_awaited_on_logging")
     void given_collector_without_declaration_should_not_be_awaited_on_logging() {
       // Arrange
-      setLoggingFlag(true);
       computeDetectionAndLoggingExpectations();
 
       // Act
@@ -1370,7 +1335,6 @@ class ExpectationApiTest extends IntegrationTest {
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_collector_not_awaited_should_not_receive_logging_leaves() throws Exception {
       // Arrange
-      setLoggingFlag(true);
       computeDetectionAndLoggingExpectations();
 
       // Act & Assert
@@ -1387,7 +1351,6 @@ class ExpectationApiTest extends IntegrationTest {
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_expired_logging_leaves_should_not_be_returned() throws Exception {
       // Arrange
-      setLoggingFlag(true);
       computeDetectionAndLoggingExpectations();
       backdateExpectationsOfInject();
 
@@ -1405,7 +1368,6 @@ class ExpectationApiTest extends IntegrationTest {
     @DisplayName("given_agentless_leaf_should_be_returned_only_while_not_expired")
     void given_agentless_leaf_should_be_returned_only_while_not_expired() throws Exception {
       // Arrange
-      setLoggingFlag(true);
       Endpoint agentlessEndpoint =
           endpointRepository.save(EndpointFixture.createEndpoint("agentless-endpoint"));
       ExecutableInject executableInject = newExecutableInjectWithTargets(false);
@@ -1465,12 +1427,6 @@ class ExpectationApiTest extends IntegrationTest {
           newExecutableInjectWithTargets(false), List.of(detection, logging), "implantType");
       em.flush();
       em.clear();
-    }
-
-    private void setLoggingFlag(boolean enabled) {
-      openAEVConfig.setEnabledDevFeatures(
-          enabled ? PreviewFeature.LOGGING_EXPECTATION.getValue() : "");
-      Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
     }
   }
 

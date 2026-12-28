@@ -19,7 +19,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.*;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.DocumentRepository;
@@ -32,7 +31,6 @@ import io.openaev.integration.ManagerFactory;
 import io.openaev.integration.impl.injectors.openaev.OpenaevInjectorIntegrationFactory;
 import io.openaev.rest.collector.form.CollectorCreateInput;
 import io.openaev.rest.payload.form.*;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.BuiltinConnectorRegistration;
 import io.openaev.utils.fixtures.CollectorFixture;
@@ -52,11 +50,7 @@ import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Resource;
 import java.util.*;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -86,8 +80,6 @@ class PayloadApiTest extends IntegrationTest {
   @Autowired private jakarta.persistence.EntityManager entityManager;
   @Autowired private ManagerFactory managerFactory;
   @Autowired private io.openaev.context.TenantScopedTransaction tenantScopedTransaction;
-  @Autowired private OpenAEVConfig openAEVConfig;
-  @Autowired private CacheManager cacheManager;
   @Autowired private InjectRepository injectRepository;
   @Autowired private InjectorContractContentUtils injectorContractContentUtils;
 
@@ -648,29 +640,10 @@ class PayloadApiTest extends IntegrationTest {
   @DisplayName("Logging expectation in the payload contract")
   class LoggingExpectationInContract {
 
-    private String originalDevFeatures;
-
-    @BeforeEach
-    void saveDevFeatures() {
-      originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
-    }
-
-    @AfterEach
-    void restoreDevFeatures() {
-      // The config bean is shared by the Spring context: restore the flags of the test profile
-      openAEVConfig.setEnabledDevFeatures(originalDevFeatures);
-      Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
-    }
-
-    @ParameterizedTest(name = "flag enabled: {0}")
-    @ValueSource(booleans = {true, false})
-    @DisplayName("given a payload expecting logging should offer it only while the flag is on")
-    void given_payload_expecting_logging_should_offer_it_only_while_flag_is_on(boolean flagOn)
-        throws Exception {
+    @Test
+    @DisplayName("given a payload expecting logging should offer it as predefined")
+    void given_payload_expecting_logging_should_offer_it_as_predefined() throws Exception {
       // Arrange
-      openAEVConfig.setEnabledDevFeatures(
-          flagOn ? PreviewFeature.LOGGING_EXPECTATION.getValue() : "");
-      Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
       Domain domain = domainComposer.forDomain(DomainFixture.getRandomDomain()).persist().get();
       PayloadCreateInput input =
           PayloadInputFixture.createDefaultPayloadCreateInputForCommandLine(
@@ -710,9 +683,8 @@ class PayloadApiTest extends IntegrationTest {
           logging = Optional.of(expectation);
         }
       }
-      assertEquals(flagOn, logging.isPresent());
-      logging.ifPresent(
-          expectation -> assertTrue(expectation.path("expectation_is_predefined").asBoolean()));
+      assertTrue(logging.isPresent());
+      assertTrue(logging.get().path("expectation_is_predefined").asBoolean());
     }
   }
 
@@ -732,28 +704,6 @@ class PayloadApiTest extends IntegrationTest {
       BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
       BaseInjectExpectation.EXPECTATION_TYPE.LOGGING
     };
-
-    private String originalDevFeatures;
-
-    @BeforeEach
-    void saveDevFeatures() {
-      originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
-    }
-
-    @AfterEach
-    void restoreDevFeatures() {
-      // The config bean is shared by the Spring context: restore the flags of the test profile
-      setLoggingFeature(originalDevFeatures);
-    }
-
-    private void setLoggingFeature(String devFeatures) {
-      openAEVConfig.setEnabledDevFeatures(devFeatures);
-      Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
-    }
-
-    private void setLoggingFeature(boolean on) {
-      setLoggingFeature(on ? PreviewFeature.LOGGING_EXPECTATION.getValue() : "");
-    }
 
     private PayloadUpsertInput upsertInput(
         String externalId, BaseInjectExpectation.EXPECTATION_TYPE[] expectations) {
@@ -825,7 +775,6 @@ class PayloadApiTest extends IntegrationTest {
     @DisplayName("Should add Logging to the injects when the contract newly offers it")
     void given_contractNewlyOfferingLogging_should_addLoggingToInjects() throws Exception {
       // Arrange
-      setLoggingFeature(true);
       String externalId = "logging-upsert-" + UUID.randomUUID();
       String payloadId = upsert(upsertInput(externalId, DETECTION_AND_PREVENTION));
       String injectId =
@@ -846,7 +795,6 @@ class PayloadApiTest extends IntegrationTest {
     @DisplayName("Should not give Logging back to an inject whose user removed it")
     void given_contractAlreadyOfferingLogging_should_leaveInjectsUntouched() throws Exception {
       // Arrange
-      setLoggingFeature(true);
       String externalId = "logging-upsert-" + UUID.randomUUID();
       String payloadId = upsert(upsertInput(externalId, WITH_LOGGING));
       String injectId =
@@ -857,48 +805,6 @@ class PayloadApiTest extends IntegrationTest {
 
       // Assert
       assertEquals(Set.of("DETECTION", "PREVENTION"), injectExpectationTypes(injectId));
-    }
-
-    @Test
-    @DisplayName("Should store no Logging while the preview feature is off")
-    void given_featureOff_should_storePayloadAndContractWithoutLogging() throws Exception {
-      // Arrange
-      setLoggingFeature(false);
-      String externalId = "logging-upsert-" + UUID.randomUUID();
-      String payloadId = upsert(upsertInput(externalId, DETECTION_AND_PREVENTION));
-      String injectId =
-          persistInjectStoringDetectionAndPrevention(findInjectorContractByPayloadId(payloadId));
-
-      // Act
-      upsert(upsertInput(externalId, WITH_LOGGING));
-
-      // Assert
-      Payload payload = findPayload(payloadId);
-      assertEquals(Set.of(DETECTION_AND_PREVENTION), Set.of(payload.getExpectations()));
-      assertFalse(
-          payload
-              .getExpectedSecurityPlatforms()
-              .containsKey(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING));
-      assertFalse(contractOffersLogging(payloadId));
-      assertEquals(Set.of("DETECTION", "PREVENTION"), injectExpectationTypes(injectId));
-    }
-
-    @Test
-    @DisplayName("Should add Logging at the first sync after the preview feature is turned on")
-    void given_upsertedWhileFeatureOff_should_addLoggingAtNextSyncWithFeatureOn() throws Exception {
-      // Arrange
-      setLoggingFeature(false);
-      String externalId = "logging-upsert-" + UUID.randomUUID();
-      String payloadId = upsert(upsertInput(externalId, WITH_LOGGING));
-      String injectId =
-          persistInjectStoringDetectionAndPrevention(findInjectorContractByPayloadId(payloadId));
-      setLoggingFeature(true);
-
-      // Act
-      upsert(upsertInput(externalId, WITH_LOGGING));
-
-      // Assert
-      assertEquals(Set.of("DETECTION", "PREVENTION", "LOGGING"), injectExpectationTypes(injectId));
     }
   }
 
