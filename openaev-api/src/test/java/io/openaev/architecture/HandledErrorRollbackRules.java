@@ -181,6 +181,11 @@ final class HandledErrorRollbackRules {
                   + " in the caller's transaction, so it cannot mark it rollback-only. The bytecode"
                   + " call graph follows the lambda body, not that runtime distinction"),
 
+          // --- No shared transaction: the inner boundary owns its own and rolls it back. ---
+          entry(
+              "StixApi#processBundle -> SecurityCoverageService.handleSecurityCoverageProcessing",
+              "processBundle is SUPPORTS and opens no transaction (#10784)"),
+
           // --- Known defects: the catch returns a success and the commit then fails. ---
           entry(
               "SimulationInjectApi#executeInject -> AssetGroupService.assetsFromAssetGroup",

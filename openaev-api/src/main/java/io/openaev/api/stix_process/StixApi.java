@@ -25,6 +25,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -49,9 +51,9 @@ public class StixApi extends RestBehavior {
       value = "/process-bundle",
       consumes = MediaType.APPLICATION_JSON_VALUE,
       produces = MediaType.APPLICATION_JSON_VALUE)
-  // Not @Transactional: a transaction opened here would hold its connection while the coverage
-  // waits for its lock and while OpenCTI answers. SecurityCoverageImportService opens it under the
-  // lock.
+  // Opens no transaction: it would hold its connection while the coverage waits for its lock and
+  // while OpenCTI answers. SecurityCoverageImportService opens one under the lock.
+  @Transactional(propagation = Propagation.SUPPORTS)
   @Operation(
       summary = "Process a STIX bundle",
       description =
