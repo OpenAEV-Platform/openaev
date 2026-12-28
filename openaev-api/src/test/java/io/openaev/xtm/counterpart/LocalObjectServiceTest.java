@@ -126,7 +126,7 @@ class LocalObjectServiceTest {
     assertThat(found).hasSize(1);
     assertThat(found.getFirst().key()).isEqualTo("T1059");
     assertThat(found.getFirst().url())
-        .isEqualTo("https://aev.example/admin/settings/taxonomies/attack_patterns");
+        .isEqualTo("https://aev.example/admin/settings/taxonomies/attack_patterns?search=t1059");
   }
 
   @Test
@@ -144,6 +144,9 @@ class LocalObjectServiceTest {
         service.find(CounterpartKind.VULNERABILITY, List.of("cve-2024-1234"), Access.ALL);
 
     assertThat(found).extracting(LocalObject::id).containsExactly("v-1");
+    assertThat(found.getFirst().url())
+        .isEqualTo(
+            "https://aev.example/admin/settings/taxonomies/vulnerabilities?search=CVE-2024-1234");
     assertThat(found.getFirst().facts())
         .containsExactly(new Fact("findings", "5"), new Fact("affected_assets", "2"));
   }
