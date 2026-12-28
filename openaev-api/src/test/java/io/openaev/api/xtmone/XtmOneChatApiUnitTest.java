@@ -691,7 +691,6 @@ class XtmOneChatApiUnitTest {
               eq(false),
               eq(false),
               eq(true),
-              eq(false),
               eq(CLIENT_ID),
               any());
     }
