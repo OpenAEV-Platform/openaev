@@ -200,6 +200,12 @@ describe('newsFeedUtils', () => {
       expect(ids(searchNewsFeedReleases(grouped, ' spring '))).toEqual([['Spring', ['3.260420.0']]]);
     });
 
+    it('keeps a product release listing the searched version, even without its GitHub release', () => {
+      const productOnly = groupNewsFeedReleases([product('Spring', '2026-05-01T00:00:00Z', '["3.260420.0"]')]);
+
+      expect(ids(searchNewsFeedReleases(productOnly, '3.260420.0'))).toEqual([['Spring', []]]);
+    });
+
     it('keeps everything with a blank search', () => {
       expect(searchNewsFeedReleases(grouped, ' ')).toEqual(grouped);
     });

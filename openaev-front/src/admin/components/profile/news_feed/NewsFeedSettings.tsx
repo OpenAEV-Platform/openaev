@@ -1,6 +1,7 @@
 import { Paper, Switch, Text } from '@filigran/design-system';
 // fds:keep-mui Divider has no library equivalent yet
 import { Divider } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { Fragment, useId } from 'react';
 
 import { useFormatter } from '../../../../components/i18n';
@@ -28,13 +29,14 @@ interface SettingRowProps {
 /** A label on the left, its switch on the right. The label is the switch's accessible name and toggles it. */
 const SettingRow = ({ label, checked, disabled, primary = false, onCheckedChange }: SettingRowProps) => {
   const id = useId();
+  const theme = useTheme();
 
   return (
     <div style={{
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 16,
+      gap: theme.spacing(2),
     }}
     >
       <Text
@@ -62,6 +64,7 @@ interface SettingsGroup {
 
 /** Subscriptions of the user: one switch per group of news feed types XTM Hub provisions, and one per type of a group. */
 const NewsFeedSettings = ({ settings, failed, saving, onChange }: Props) => {
+  const theme = useTheme();
   const { t } = useFormatter();
 
   if (failed) {
@@ -122,7 +125,7 @@ const NewsFeedSettings = ({ settings, failed, saving, onChange }: Props) => {
     <section style={{
       display: 'flex',
       flexDirection: 'column',
-      gap: 16,
+      gap: theme.spacing(2),
       width: '50%',
     }}
     >
@@ -131,7 +134,7 @@ const NewsFeedSettings = ({ settings, failed, saving, onChange }: Props) => {
         <div style={{
           display: 'flex',
           flexDirection: 'column',
-          gap: 16,
+          gap: theme.spacing(2),
         }}
         >
           {groups.map((group, index) => {
@@ -151,8 +154,8 @@ const NewsFeedSettings = ({ settings, failed, saving, onChange }: Props) => {
                   <div style={{
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 16,
-                    padding: '0 16px',
+                    gap: theme.spacing(2),
+                    padding: theme.spacing(0, 2),
                   }}
                   >
                     {typeSwitches.map(({ type, label }) => (

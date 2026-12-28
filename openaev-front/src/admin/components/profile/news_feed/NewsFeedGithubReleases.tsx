@@ -93,6 +93,7 @@ const ReleaseRow = ({ release, isProductRelease = false, indented = false }: Rel
  * and the GitHub releases in none, with the link to all of them on GitHub.
  */
 const NewsFeedGithubReleases = () => {
+  const theme = useTheme();
   const { t } = useFormatter();
   const [search, setSearch] = useState('');
   const { items: releases, failed } = useNewsFeedItems(NEWS_FEED_CATEGORIES.GITHUB_RELEASE, MAX_RELEASES);
@@ -112,7 +113,7 @@ const NewsFeedGithubReleases = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 16,
+          gap: theme.spacing(2),
         }}
         >
           <SearchField
@@ -157,8 +158,8 @@ const NewsFeedGithubReleases = () => {
     <div style={{
       display: 'flex',
       flexDirection: 'column',
-      gap: 24,
-      paddingBottom: 24,
+      gap: theme.spacing(3),
+      paddingBottom: theme.spacing(3),
     }}
     >
       {content}

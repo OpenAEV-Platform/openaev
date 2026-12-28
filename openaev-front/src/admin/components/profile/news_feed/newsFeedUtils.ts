@@ -145,8 +145,8 @@ export const groupNewsFeedReleases = (releases: NewsFeedItemOutput[]): NewsFeedR
 };
 
 /**
- * Keeps the releases whose title or version matches the search. A matching product release keeps all its GitHub
- * releases, a matching GitHub release keeps its product release around it.
+ * Keeps the releases whose title or version matches the search. A product release matching by title keeps all its GitHub
+ * releases; a matching GitHub release, or a version the product release lists, keeps it around its matching ones only.
  */
 export const searchNewsFeedReleases = (entries: NewsFeedReleaseEntry[], search: string): NewsFeedReleaseEntry[] => {
   const term = search.trim().toLowerCase();
@@ -160,7 +160,9 @@ export const searchNewsFeedReleases = (entries: NewsFeedReleaseEntry[], search: 
       return [entry];
     }
     const githubReleases = entry.githubReleases.filter(matches);
-    return githubReleases.length > 0
+    const listsVersion = parseNewsFeedStringList(getNewsFeedMetadataValue(entry.release.news_feed_item_metadata, NEWS_FEED_METADATA_KEYS.PRODUCT_VERSIONS))
+      .some(version => version.toLowerCase().includes(term));
+    return githubReleases.length > 0 || listsVersion
       ? [{
           ...entry,
           githubReleases,
