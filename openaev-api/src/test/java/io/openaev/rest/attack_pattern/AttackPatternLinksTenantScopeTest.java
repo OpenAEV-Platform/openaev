@@ -1,6 +1,5 @@
 package io.openaev.rest.attack_pattern;
 
-import static io.openaev.api.mitigation.MitigationApi.MITIGATION_URI;
 import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.rest.attack_pattern.AttackPatternApi.ATTACK_PATTERN_URI;
@@ -177,39 +176,21 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given an attack pattern of each tenant when updating through the header then it is refused and nothing is linked")
-    void given_attackPatternsOfTwoTenants_should_refuseAndLinkNothingThroughHeader()
+        "given an attack pattern of each tenant when updating through the tenant path then it is refused and nothing is linked")
+    void given_attackPatternsOfTwoTenants_should_refuseAndLinkNothingThroughTenantPath()
         throws Exception {
       // Arrange
       String mitigationId = seedMitigation(tenantB);
       String ownPattern = seedAttackPattern(tenantB);
       String foreignPattern = seedAttackPattern(DEFAULT_TENANT);
-      arrangeHeaderRoute();
+      assertSeededTenants();
 
       // Act
-      ResultActions result =
-          updateMitigation(mitigationId, List.of(ownPattern, foreignPattern), false);
+      ResultActions result = updateMitigation(mitigationId, List.of(ownPattern, foreignPattern));
 
       // Assert: an id of another tenant is an unknown id, refused rather than dropped
       result.andExpect(status().isNotFound());
       assertThat(patternsOf(mitigationId)).isEmpty();
-    }
-
-    @Test
-    @DisplayName(
-        "given an attack pattern of the owner's tenant when updating through the header then it is linked")
-    void given_ownAttackPattern_should_linkPatternThroughHeader() throws Exception {
-      // Arrange
-      String mitigationId = seedMitigation(tenantB);
-      String ownPattern = seedAttackPattern(tenantB);
-      arrangeHeaderRoute();
-
-      // Act
-      ResultActions result = updateMitigation(mitigationId, List.of(ownPattern), false);
-
-      // Assert
-      result.andExpect(status().isOk());
-      assertThat(patternsOf(mitigationId)).containsExactly(ownPattern);
     }
 
     @Test
@@ -222,7 +203,7 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
       assertSeededTenants();
 
       // Act
-      ResultActions result = updateMitigation(mitigationId, List.of(ownPattern), true);
+      ResultActions result = updateMitigation(mitigationId, List.of(ownPattern));
 
       // Assert
       result.andExpect(status().isOk());
@@ -231,16 +212,16 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given a null attack pattern list when updating through the header then it is refused and the link stays")
-    void given_nullAttackPatternList_should_refuseAndKeepLinkThroughHeader() throws Exception {
+        "given a null attack pattern list when updating through the tenant path then it is refused and the link stays")
+    void given_nullAttackPatternList_should_refuseAndKeepLinkThroughTenantPath() throws Exception {
       // Arrange
       String mitigationId = seedMitigation(tenantB);
       String ownPattern = seedAttackPattern(tenantB);
       linkPattern(mitigationId, ownPattern);
-      arrangeHeaderRoute();
+      assertSeededTenants();
 
       // Act
-      String outcome = outcomeOf(() -> updateMitigation(mitigationId, null, false));
+      String outcome = outcomeOf(() -> updateMitigation(mitigationId, null));
 
       // Assert
       assertEquals(NULL_LIST_OUTCOME, outcome);
@@ -280,18 +261,13 @@ class AttackPatternLinksTenantScopeTest extends IntegrationTest {
     return perform(request, body);
   }
 
-  private ResultActions updateMitigation(
-      String mitigationId, List<String> attackPatternIds, boolean tenantRoute) throws Exception {
+  private ResultActions updateMitigation(String mitigationId, List<String> attackPatternIds)
+      throws Exception {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("mitigation_name", "attack-pattern-links-" + mitigationId);
     body.put("mitigation_external_id", externalIdOf("mitigations", mitigationId));
     body.put("mitigation_attack_patterns", attackPatternIds);
-    MockHttpServletRequestBuilder request =
-        tenantRoute
-            ? put(TENANT_MITIGATION_URI + "/{mitigationId}", tenantB, mitigationId)
-            : put(MITIGATION_URI + "/{mitigationId}", mitigationId)
-                .header(TENANT_HEADER, scopeHeader());
-    return perform(request, body);
+    return perform(put(TENANT_MITIGATION_URI + "/{mitigationId}", tenantB, mitigationId), body);
   }
 
   private ResultActions perform(MockHttpServletRequestBuilder request, Map<String, Object> body)

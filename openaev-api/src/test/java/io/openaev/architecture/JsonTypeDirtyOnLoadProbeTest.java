@@ -608,8 +608,6 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
             null,
             "high",
             "stable",
-            null,
-            null,
             null));
 
     assertNoUpdateOnLoad("mitigations", mitigation, ActionMitigation.class);

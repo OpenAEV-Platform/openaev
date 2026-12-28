@@ -44,10 +44,11 @@ public class ActionMitigationApi {
   @Operation(summary = "List the mitigations of an action")
   @ApiResponses({
     @ApiResponse(responseCode = "200", description = "Action templates, then collector ones"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Action not found, or feature off")
   })
   @GetMapping(ACTION_MITIGATIONS_URL)
-  @Transactional
+  @Transactional(readOnly = true)
   @AccessControl(
       resourceId = "#actionId",
       actionPerformed = Action.READ,
@@ -66,10 +67,11 @@ public class ActionMitigationApi {
   @Operation(summary = "List the vendors a mitigation can target")
   @ApiResponses({
     @ApiResponse(responseCode = "200", description = "Security platforms of deployed collectors"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Feature off")
   })
   @GetMapping(MITIGATION_VENDORS_URL)
-  @Transactional
+  @Transactional(readOnly = true)
   @AccessControl(
       actionPerformed = Action.READ,
       resourceType = ResourceType.SECURITY_PLATFORM,
@@ -86,6 +88,7 @@ public class ActionMitigationApi {
   @ApiResponses({
     @ApiResponse(responseCode = "201", description = "Mitigation created"),
     @ApiResponse(responseCode = "400", description = "Invalid input, or an asset was sent"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Action or vendor not found, or feature off")
   })
   @PostMapping(ACTION_MITIGATIONS_URL)
@@ -111,6 +114,7 @@ public class ActionMitigationApi {
   @ApiResponses({
     @ApiResponse(responseCode = "200", description = "Mitigation updated"),
     @ApiResponse(responseCode = "400", description = "Invalid input, or an asset was sent"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Mitigation not found, or feature off")
   })
   @PutMapping(ACTION_MITIGATIONS_URL + "/{mitigationId}")
@@ -136,6 +140,7 @@ public class ActionMitigationApi {
   @Operation(summary = "Delete a mitigation of an action")
   @ApiResponses({
     @ApiResponse(responseCode = "204", description = "Mitigation deleted"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Mitigation not found, or feature off")
   })
   @DeleteMapping(ACTION_MITIGATIONS_URL + "/{mitigationId}")

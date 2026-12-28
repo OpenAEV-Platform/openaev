@@ -3028,41 +3028,6 @@ export interface CollectorCreateInput {
   collector_type: string;
 }
 
-export interface CollectorMitigation {
-  listened?: boolean;
-  mitigation_architecture?: "x86_64" | "arm64" | "Unknown";
-  mitigation_attack_patterns?: string[];
-  mitigation_content?: GuidanceContent;
-  mitigation_control_type?: "DETECTION" | "PREVENTION" | "HARDENING";
-  /** @format date-time */
-  mitigation_created_at: string;
-  mitigation_description?: string;
-  mitigation_details?: MitigationDetails;
-  /** @minLength 1 */
-  mitigation_external_id: string;
-  /** @minLength 1 */
-  mitigation_id: string;
-  /** @minLength 1 */
-  mitigation_name: string;
-  mitigation_os_version?: string;
-  mitigation_platform?:
-    | "Linux"
-    | "Windows"
-    | "MacOS"
-    | "Android"
-    | "iOS"
-    | "Container"
-    | "Service"
-    | "Generic"
-    | "Internal"
-    | "Unknown";
-  mitigation_privilege?: "admin" | "standard";
-  mitigation_security_platform?: string;
-  mitigation_source?: string;
-  /** @format date-time */
-  mitigation_updated_at: string;
-}
-
 /** Collector output */
 export interface CollectorOutput {
   /** Catalog simple output */
@@ -7389,7 +7354,15 @@ export interface GuidanceReference {
 }
 
 export interface GuidanceRule {
-  rule_content?: string;
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  rule_content: string;
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
   rule_language?: string;
 }
 
@@ -9597,8 +9570,6 @@ export interface MissingImportedAction {
 }
 
 export interface MitigationDetails {
-  mitigation_content_hash?: string;
-  mitigation_generation_id?: string;
   mitigation_log_sources?: string[];
   mitigation_logsource_category?: string;
   mitigation_logsource_product?: string;
@@ -9608,6 +9579,11 @@ export interface MitigationDetails {
   mitigation_rule_status?: string;
   mitigation_source_author?: string;
   mitigation_source_license?: string;
+  /**
+   * @minLength 0
+   * @maxLength 2048
+   * @pattern (?i)^https?://\S+$
+   */
   mitigation_source_url?: string;
   mitigation_source_version?: string;
   mitigation_stix_id?: string;
@@ -9655,17 +9631,8 @@ export interface MitigationOutput {
   mitigation_attack_patterns?: string[];
   /** Who wrote it: a person, the AI or a collector */
   mitigation_author?: "HUMAN" | "AI" | "COLLECTOR";
-  /** Rating of the weakness given by XTM One */
-  mitigation_base_criticality?:
-    | "VERY_HIGH"
-    | "HIGH"
-    | "MEDIUM"
-    | "LOW"
-    | "UNKNOWN";
   mitigation_content: GuidanceContent;
   mitigation_control_type?: "DETECTION" | "PREVENTION" | "HARDENING";
-  /** The base rating combined with the most critical asset */
-  mitigation_criticality?: "VERY_HIGH" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   mitigation_description?: string;
   mitigation_details?: MitigationDetails;
   /** Id of the mitigation in its collector; absent on other kinds */
@@ -9702,6 +9669,10 @@ export interface MitigationOutput {
 }
 
 export interface MitigationUpsertInput {
+  /**
+   * @maxItems 1000
+   * @minItems 0
+   */
   mitigations?: MitigationInput[];
 }
 
@@ -10403,25 +10374,6 @@ export interface PageCatalogScenarioOutput {
   totalPages?: number;
 }
 
-export interface PageCollectorMitigation {
-  content?: CollectorMitigation[];
-  empty?: boolean;
-  first?: boolean;
-  last?: boolean;
-  /** @format int32 */
-  number?: number;
-  /** @format int32 */
-  numberOfElements?: number;
-  pageable?: PageableObject;
-  /** @format int32 */
-  size?: number;
-  sort?: SortObject;
-  /** @format int64 */
-  totalElements?: number;
-  /** @format int32 */
-  totalPages?: number;
-}
-
 export interface PageConnectorInstanceLog {
   content?: ConnectorInstanceLog[];
   empty?: boolean;
@@ -10728,6 +10680,25 @@ export interface PageLessonsTemplate {
 
 export interface PageMarkingDefinitionOutput {
   content?: MarkingDefinitionOutput[];
+  empty?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** @format int32 */
+  number?: number;
+  /** @format int32 */
+  numberOfElements?: number;
+  pageable?: PageableObject;
+  /** @format int32 */
+  size?: number;
+  sort?: SortObject;
+  /** @format int64 */
+  totalElements?: number;
+  /** @format int32 */
+  totalPages?: number;
+}
+
+export interface PageMitigationOutput {
+  content?: MitigationOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -15735,6 +15706,15 @@ export interface VariableInput {
    */
   variable_key: string;
   variable_value?: string;
+}
+
+export interface ViolationErrorBag {
+  /** The error */
+  error?: string;
+  /** The message of the error */
+  message?: string;
+  /** The type of error */
+  type?: string;
 }
 
 /** A product affected by a vulnerability and the affected version range */

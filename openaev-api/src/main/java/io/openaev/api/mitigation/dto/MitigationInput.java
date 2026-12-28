@@ -11,6 +11,7 @@ import io.openaev.database.model.guidance.GuidanceContent;
 import io.openaev.database.model.guidance.MitigationDetails;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 
@@ -27,8 +28,8 @@ public record MitigationInput(
     @JsonProperty("mitigation_architecture") Endpoint.PLATFORM_ARCH architecture,
     @JsonProperty("mitigation_privilege") Agent.PRIVILEGE privilege,
     @JsonProperty("mitigation_os_version") String osVersion,
-    @JsonProperty("mitigation_content") GuidanceContent content,
-    @JsonProperty("mitigation_details") MitigationDetails details,
+    @Valid @JsonProperty("mitigation_content") GuidanceContent content,
+    @Valid @JsonProperty("mitigation_details") MitigationDetails details,
     @Schema(description = "Id of the asset the mitigation is about; inject mitigations only")
         @JsonProperty("mitigation_asset_id")
         String assetId,

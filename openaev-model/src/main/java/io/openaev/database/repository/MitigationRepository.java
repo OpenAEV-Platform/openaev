@@ -18,6 +18,9 @@ import org.springframework.stereotype.Repository;
 public interface MitigationRepository
     extends CrudRepository<Mitigation, String>, JpaSpecificationExecutor<Mitigation> {
 
+  // Flushed on the action templates: their unique key answers in the request, not at the commit.
+  <S extends Mitigation> S saveAndFlush(S mitigation);
+
   // -- ACTION --
 
   @Query(
@@ -65,6 +68,12 @@ public interface MitigationRepository
           + " AND m.externalId = :externalId")
   Optional<CollectorMitigation> findCollectorMitigationByExternalId(
       @Param("tenantId") String tenantId, @Param("externalId") String externalId);
+
+  @Query(
+      "SELECT m FROM CollectorMitigation m WHERE m.tenant.id = :tenantId"
+          + " AND m.externalId IN :externalIds")
+  List<CollectorMitigation> findCollectorMitigationsByExternalIds(
+      @Param("tenantId") String tenantId, @Param("externalIds") Collection<String> externalIds);
 
   @Query(
       "SELECT DISTINCT m FROM CollectorMitigation m JOIN m.attackPatterns ap"

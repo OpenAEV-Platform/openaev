@@ -31,8 +31,6 @@ public class V6_20261228110000000__Add_mitigation_types extends BaseJavaMigratio
             ADD COLUMN IF NOT EXISTS mitigation_os_version TEXT,
             ADD COLUMN IF NOT EXISTS mitigation_content JSONB NOT NULL DEFAULT '{}',
             ADD COLUMN IF NOT EXISTS mitigation_details JSONB,
-            ADD COLUMN IF NOT EXISTS mitigation_base_criticality VARCHAR(255),
-            ADD COLUMN IF NOT EXISTS mitigation_criticality VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_source VARCHAR(255),
             ADD COLUMN IF NOT EXISTS mitigation_author guidance_author_enum NOT NULL DEFAULT 'COLLECTOR',
             ADD COLUMN IF NOT EXISTS mitigation_outdated BOOLEAN NOT NULL DEFAULT false,
@@ -42,7 +40,7 @@ public class V6_20261228110000000__Add_mitigation_types extends BaseJavaMigratio
           """);
       // Action and inject mitigations have no external id: only collector ones do, which the check
       // below keeps. The STIX id, log sources and threat hunting techniques move to
-      // mitigation_details: the table was never written to, so there is nothing to copy.
+      // mitigation_details: no collector writes the table yet, so there is nothing to copy.
       statement.execute(
           """
           ALTER TABLE mitigations
@@ -105,6 +103,17 @@ public class V6_20261228110000000__Add_mitigation_types extends BaseJavaMigratio
                 AND mitigation_source IS NULL
                 AND mitigation_control_type IS NOT NULL)
             );
+          """);
+      // A template is unique per action, vendor, control type and environment, a missing part
+      // counting as a value: the same need cannot be written twice. The OS version is free text, so
+      // its hash is indexed.
+      statement.execute(
+          """
+          CREATE UNIQUE INDEX IF NOT EXISTS uk_mitigations_action_template
+            ON mitigations (tenant_id, mitigation_injector_contract_id, mitigation_security_platform,
+              mitigation_control_type, mitigation_platform, mitigation_architecture,
+              mitigation_privilege, md5(mitigation_os_version)) NULLS NOT DISTINCT
+            WHERE mitigation_type = 'ACTION';
           """);
       // One index per foreign key: a delete of the parent checks this table once per row.
       statement.execute(

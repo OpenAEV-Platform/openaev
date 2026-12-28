@@ -1,5 +1,6 @@
 package io.openaev.api.mitigation;
 
+import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -26,13 +27,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * With {@code attack_patterns} on v2 isolation, the mitigation read endpoints return the raw {@code
- * CollectorMitigation} entity and serialize its {@code mitigations_attack_patterns} lazy
- * {@code @ManyToMany} open-in-view, AFTER the controller transaction has committed. {@code
- * TenantScopeTransactionAspect} sets {@code app.current_tenants} only for the duration of that
- * transaction, so a post-commit lazy load runs unscoped and fails closed to an empty array, and an
- * in-scope link disappears from the response. {@code AttackPatternInitializer} force-initializes
- * the association inside the scoped transaction to prevent it.
+ * With {@code attack_patterns} on v2 isolation, the lazy {@code mitigations_attack_patterns}
+ * association must be read inside the controller transaction: {@code TenantScopeTransactionAspect}
+ * sets {@code app.current_tenants} only for its duration, so a load after the commit runs unscoped
+ * and fails closed to an empty array, and an in-scope link disappears from the response. The mapper
+ * to the output reads it inside the handler.
  *
  * <p>All three read shapes are covered, because they hydrate independently and the search endpoint
  * was the one that did not: the list, the paginated search, and the by-id detail.
@@ -52,6 +51,7 @@ class MitigationAttackPatternSerializationTenantScopeTest extends IntegrationTes
   @Autowired private DataSource dataSource;
 
   private JdbcTemplate jdbc;
+  private String tenantId;
   private String mitigationId;
   private String attackPatternId;
   private final List<String> seededMitigations = new ArrayList<>();
@@ -61,9 +61,9 @@ class MitigationAttackPatternSerializationTenantScopeTest extends IntegrationTes
   void seedACommittedMitigationCarryingOneAttackPattern() throws Exception {
     jdbc = new JdbcTemplate(dataSource);
     // A tenant the current user is a member of, so the request scope covers the seeded rows.
-    String tenant = tenantHelper.createTenantWithCurrentUser("mitigation-ap-sink").getId();
-    attackPatternId = seedAttackPattern(tenant);
-    mitigationId = seedMitigation(tenant);
+    tenantId = tenantHelper.createTenantWithCurrentUser("mitigation-ap-sink").getId();
+    attackPatternId = seedAttackPattern(tenantId);
+    mitigationId = seedMitigation(tenantId);
     jdbc.update(
         "INSERT INTO mitigations_attack_patterns (mitigation_id, attack_pattern_id)"
             + " VALUES (?, ?)",
@@ -89,7 +89,8 @@ class MitigationAttackPatternSerializationTenantScopeTest extends IntegrationTes
   @DisplayName("the list keeps the link after the transaction commits")
   void given_anInScopeLink_when_listingMitigations_then_theLinkSurvivesSerialization()
       throws Exception {
-    mvc.perform(get("/api/mitigations").accept(MediaType.APPLICATION_JSON).with(csrf()))
+    mvc.perform(
+            get(TENANT_MITIGATION_URI, tenantId).accept(MediaType.APPLICATION_JSON).with(csrf()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[*].mitigation_attack_patterns[*]").value(hasItem(attackPatternId)));
   }
@@ -100,7 +101,7 @@ class MitigationAttackPatternSerializationTenantScopeTest extends IntegrationTes
       throws Exception {
     String body = JsonTestUtils.asJsonString(PaginationFixture.getDefault().textSearch("").build());
     mvc.perform(
-            post("/api/mitigations/search")
+            post(TENANT_MITIGATION_URI + "/search", tenantId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body)
                 .with(csrf()))
@@ -114,7 +115,7 @@ class MitigationAttackPatternSerializationTenantScopeTest extends IntegrationTes
   void given_anInScopeLink_when_readingOneMitigation_then_theLinkSurvivesSerialization()
       throws Exception {
     mvc.perform(
-            get("/api/mitigations/{id}", mitigationId)
+            get(TENANT_MITIGATION_URI + "/{id}", tenantId, mitigationId)
                 .accept(MediaType.APPLICATION_JSON)
                 .with(csrf()))
         .andExpect(status().isOk())

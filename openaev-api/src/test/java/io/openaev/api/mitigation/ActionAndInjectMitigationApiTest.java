@@ -4,8 +4,10 @@ import static io.openaev.api.mitigation.ActionMitigationApi.ACTION_MITIGATIONS_U
 import static io.openaev.api.mitigation.InjectMitigationApi.INJECT_MITIGATIONS_URL;
 import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.database.model.MitigationControlType.DETECTION;
+import static io.openaev.database.model.MitigationControlType.PREVENTION;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
+import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationInput;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationWriteInput;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -21,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.mitigation.dto.MitigationInput;
+import io.openaev.api.mitigation.dto.MitigationUpsertInput;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.ActionMitigation;
 import io.openaev.database.model.AttackPattern;
@@ -33,8 +36,14 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.MarkingDefinition;
 import io.openaev.database.model.Mitigation;
 import io.openaev.database.model.MitigationControlType;
+import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.guidance.GuidanceAuthor;
+import io.openaev.database.model.guidance.GuidanceContent;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceRule;
+import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.guidance.MitigationDetails;
 import io.openaev.database.repository.MitigationRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.settings.PreviewFeature;
@@ -42,12 +51,14 @@ import io.openaev.utils.fixtures.DomainFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import io.openaev.utils.fixtures.composers.AttackPatternComposer;
 import io.openaev.utils.fixtures.composers.DomainComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.fixtures.composers.MarkingDefinitionComposer;
+import io.openaev.utils.fixtures.composers.SecurityPlatformComposer;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RowTenantScope;
@@ -56,6 +67,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.StringJoiner;
 import java.util.UUID;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,6 +76,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.Cache;
@@ -101,6 +115,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
   @Autowired private InjectComposer injectComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private MarkingDefinitionComposer markingDefinitionComposer;
+  @Autowired private SecurityPlatformComposer securityPlatformComposer;
   @Autowired private DataSource dataSource;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
@@ -189,7 +204,8 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"asset", "external id", "attack patterns", "no control type"})
+    @ValueSource(
+        strings = {"asset", "external id", "attack patterns", "details", "no control type"})
     @DisplayName("given a field an action template does not take, should refuse it")
     void given_fieldOfAnotherKind_should_refuse(String field) throws Exception {
       // Arrange
@@ -199,6 +215,8 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
             case "asset" -> variant(valid, endpoint.getId(), null, List.of(), DETECTION);
             case "external id" -> variant(valid, null, "M1036", List.of(), DETECTION);
             case "attack patterns" -> variant(valid, null, null, List.of("any-id"), DETECTION);
+            case "details" ->
+                withDetails(variant(valid, null, null, List.of(), DETECTION), forgedOrigin());
             default -> variant(valid, null, null, List.of(), null);
           };
 
@@ -387,6 +405,157 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
   }
 
   @Nested
+  @WithMockUser(isAdmin = true)
+  @DisplayName("Written content")
+  class WrittenContent {
+
+    static Stream<Arguments> invalidContents() {
+      GuidanceStep step = new GuidanceStep("Step", null, null, null, null);
+      return Stream.of(
+          Arguments.of(
+              "a script link in a reference",
+              content(
+                  List.of(),
+                  List.of(),
+                  List.of(new GuidanceReference("Go", "javascript:alert(1)")))),
+          Arguments.of(
+              "a blank step title",
+              content(
+                  List.of(new GuidanceStep(" ", null, null, null, null)), List.of(), List.of())),
+          Arguments.of("a null step", content(Arrays.asList(step, null), List.of(), List.of())),
+          Arguments.of(
+              "a null rule", content(List.of(), Arrays.asList((GuidanceRule) null), List.of())),
+          Arguments.of(
+              "a blank rule",
+              content(List.of(), List.of(new GuidanceRule("spl", " ")), List.of())));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidContents")
+    @DisplayName("given a content the validation refuses, should refuse it on every write route")
+    void given_invalidContent_should_refuseOnEveryWriteRoute(String label, GuidanceContent content)
+        throws Exception {
+      // Arrange
+      MitigationInput written = withContent(createMitigationWriteInput("Invalid", null), content);
+      MitigationInput collected =
+          withContent(createMitigationInput("Invalid", "M-invalid"), content);
+
+      // Act & Assert
+      write(post(actionMitigationsUri()), written).andExpect(status().isBadRequest());
+      write(post(injectMitigationsUri()), written).andExpect(status().isBadRequest());
+      write(post(upsertUri()), new MitigationUpsertInput(List.of(collected)))
+          .andExpect(status().isBadRequest());
+      assertThat(mitigationRepository.findActionMitigations(TENANT, action.getId())).isEmpty();
+      assertThat(mitigationRepository.findInjectMitigations(TENANT, inject.getId())).isEmpty();
+      assertThat(mitigationRepository.findCollectorMitigationByExternalId(TENANT, "M-invalid"))
+          .isEmpty();
+    }
+
+    @Test
+    @DisplayName("given a script link as the source of a collector mitigation, should refuse it")
+    void given_scriptLinkInDetails_should_refuseTheUpsert() throws Exception {
+      // Arrange
+      MitigationInput collected =
+          withDetails(
+              createMitigationInput("Linked", "M-linked"),
+              new MitigationDetails(
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  "javascript:alert(1)",
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null));
+
+      // Act & Assert
+      write(post(upsertUri()), new MitigationUpsertInput(List.of(collected)))
+          .andExpect(status().isBadRequest());
+    }
+  }
+
+  @Nested
+  @WithMockUser(isAdmin = true)
+  @DisplayName("Action templates are unique")
+  class UniqueTemplates {
+
+    @Test
+    @DisplayName("given the same need written twice, should refuse the second")
+    void given_sameNeedTwice_should_refuseTheSecond() throws Exception {
+      // Arrange
+      MitigationInput first = createMitigationWriteInput("First", null);
+      write(post(actionMitigationsUri()), first).andExpect(status().isCreated());
+
+      // Act & Assert: same vendor (none), control type and environment, whatever the text
+      write(post(actionMitigationsUri()), withName(first, "Second"))
+          .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("given another control type for the same need, should accept it")
+    void given_anotherControlType_should_accept() throws Exception {
+      // Arrange
+      MitigationInput first = createMitigationWriteInput("Detect", null);
+      write(post(actionMitigationsUri()), first).andExpect(status().isCreated());
+
+      // Act & Assert
+      write(post(actionMitigationsUri()), variant(first, null, null, List.of(), PREVENTION))
+          .andExpect(status().isCreated());
+    }
+  }
+
+  @Nested
+  @DisplayName("Collector upsert")
+  @WithMockUser(isAdmin = true)
+  class CollectorUpsert {
+
+    @Test
+    @DisplayName("given an external id sent twice, should keep the last one")
+    void given_externalIdTwice_should_keepTheLast() throws Exception {
+      // Arrange
+      MitigationUpsertInput batch =
+          new MitigationUpsertInput(
+              List.of(
+                  createMitigationInput("First", "M-twice"),
+                  createMitigationInput("Last", "M-twice")));
+
+      // Act
+      write(post(upsertUri()), batch)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.length()").value(1));
+
+      // Assert
+      assertThat(mitigationRepository.findCollectorMitigationByExternalId(TENANT, "M-twice"))
+          .get()
+          .extracting(Mitigation::getName)
+          .isEqualTo("Last");
+    }
+
+    @Test
+    @DisplayName("given an unknown attack pattern, should refuse the whole batch")
+    void given_unknownAttackPattern_should_saveNothing() throws Exception {
+      // Arrange
+      MitigationInput known = createMitigationInput("Known", "M-known");
+      MitigationInput unknown =
+          variant(
+              createMitigationInput("Unknown", "M-unknown"),
+              null,
+              "M-unknown",
+              List.of(UUID.randomUUID().toString()),
+              null);
+
+      // Act & Assert
+      write(post(upsertUri()), new MitigationUpsertInput(List.of(known, unknown)))
+          .andExpect(status().isNotFound());
+    }
+  }
+
+  @Nested
   @WithMockUser(withCapabilities = {Capability.ACCESS_ASSESSMENT})
   @DisplayName("Marking")
   class Marking {
@@ -398,21 +567,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
       // Arrange
       InjectMitigation onMarkedHost = createInjectMitigation("On a marked host", endpoint);
       InjectMitigation withoutHost = createInjectMitigation("No host", null);
-      MarkingDefinition red =
-          markingDefinitionComposer
-              .forMarkingDefinition(
-                  createMarkingDefinition(
-                      MarkingDefinition.TYPE_TLP, "mitigation-" + UUID.randomUUID(), 70, "#c62828"))
-              .withTenantId(TENANT)
-              .persist()
-              .get();
-      entityManager.flush();
-      new JdbcTemplate(dataSource)
-          .update(
-              "UPDATE assets SET marking_ids = ? WHERE asset_id = ?",
-              (Object) new String[] {red.getId()},
-              endpoint.getId());
-      entityManager.clear();
+      markAsRed(endpoint.getId());
 
       // Act
       String response =
@@ -427,6 +582,48 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
       assertThat(ids)
           .contains(withoutHost.getId(), collectorMitigation.getId())
           .doesNotContain(onMarkedHost.getId());
+    }
+
+    @Test
+    @DisplayName("given a template of a vendor the reader is not cleared for, should hide it")
+    void given_markedVendor_should_hideItsTemplate() throws Exception {
+      // Arrange
+      SecurityPlatform vendor = createVendor();
+      ActionMitigation ofMarkedVendor = createActionMitigation("Of a marked vendor", vendor);
+      ActionMitigation generic = createActionMitigation("Generic");
+      markAsRed(vendor.getId());
+
+      // Act
+      String response =
+          mvc.perform(get(injectMitigationsUri()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert: neither the template nor the id of its vendor surfaces
+      List<String> ids = JsonPath.read(response, "$[*].mitigation_id");
+      assertThat(ids).contains(generic.getId()).doesNotContain(ofMarkedVendor.getId());
+      assertThat(response).doesNotContain(vendor.getId());
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.MANAGE_THREAT_ARSENALS})
+    @DisplayName("given a template of a vendor the editor is not cleared for, should not find it")
+    void given_markedVendor_should_notEditItsTemplate() throws Exception {
+      // Arrange
+      SecurityPlatform vendor = createVendor();
+      ActionMitigation template = createActionMitigation("Of a marked vendor", vendor);
+      markAsRed(vendor.getId());
+
+      // Act & Assert: the edit cannot silently drop the vendor it cannot see
+      write(
+              put(actionMitigationsUri() + "/" + template.getId()),
+              createMitigationWriteInput("Edited", null))
+          .andExpect(status().isNotFound());
+      ActionMitigation stored = (ActionMitigation) readBack(template.getId());
+      assertThat(stored.getName()).isEqualTo("Of a marked vendor");
+      assertThat(stored.getSecurityPlatform().getId()).isEqualTo(vendor.getId());
     }
   }
 
@@ -448,6 +645,101 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
       // Assert
       assertThat(readBack(template.getId())).isInstanceOf(ActionMitigation.class);
     }
+  }
+
+  private SecurityPlatform createVendor() {
+    return securityPlatformComposer
+        .forSecurityPlatform(
+            SecurityPlatformFixture.createDefault("vendor-" + UUID.randomUUID(), "EDR"))
+        .persist()
+        .get();
+  }
+
+  // The asset gets a marking above the clearance of the reader.
+  private void markAsRed(String assetId) {
+    MarkingDefinition red =
+        markingDefinitionComposer
+            .forMarkingDefinition(
+                createMarkingDefinition(
+                    MarkingDefinition.TYPE_TLP, "mitigation-" + UUID.randomUUID(), 70, "#c62828"))
+            .withTenantId(TENANT)
+            .persist()
+            .get();
+    entityManager.flush();
+    new JdbcTemplate(dataSource)
+        .update(
+            "UPDATE assets SET marking_ids = ? WHERE asset_id = ?",
+            (Object) new String[] {red.getId()},
+            assetId);
+    entityManager.clear();
+  }
+
+  private String upsertUri() {
+    return tenantUri(TENANT_MITIGATION_URI) + "/upsert";
+  }
+
+  private static GuidanceContent content(
+      List<GuidanceStep> steps, List<GuidanceRule> rules, List<GuidanceReference> references) {
+    return new GuidanceContent(null, steps, rules, null, null, null, references);
+  }
+
+  private static MitigationDetails forgedOrigin() {
+    return new MitigationDetails(
+        null, null, null, "MITRE", null, null, null, null, null, null, null, null, null);
+  }
+
+  private static MitigationInput withContent(MitigationInput input, GuidanceContent content) {
+    return new MitigationInput(
+        input.name(),
+        input.description(),
+        input.controlType(),
+        input.securityPlatformId(),
+        input.platform(),
+        input.architecture(),
+        input.privilege(),
+        input.osVersion(),
+        content,
+        input.details(),
+        input.assetId(),
+        input.externalId(),
+        input.source(),
+        input.attackPatternsIds());
+  }
+
+  private static MitigationInput withDetails(MitigationInput input, MitigationDetails details) {
+    return new MitigationInput(
+        input.name(),
+        input.description(),
+        input.controlType(),
+        input.securityPlatformId(),
+        input.platform(),
+        input.architecture(),
+        input.privilege(),
+        input.osVersion(),
+        input.content(),
+        details,
+        input.assetId(),
+        input.externalId(),
+        input.source(),
+        input.attackPatternsIds());
+  }
+
+  private static MitigationInput withName(MitigationInput input, String name) {
+    return new MitigationInput(
+        name,
+        input.description(),
+        input.controlType(),
+        input.securityPlatformId(),
+        input.platform(),
+        input.architecture(),
+        input.privilege(),
+        input.osVersion(),
+        input.content(),
+        input.details(),
+        input.assetId(),
+        input.externalId(),
+        input.source(),
+        input.attackPatternsIds());
   }
 
   private String actionMitigationsUri() {
@@ -482,15 +774,20 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
         attackPatternIds);
   }
 
-  private ResultActions write(MockHttpServletRequestBuilder request, MitigationInput input)
+  private ResultActions write(MockHttpServletRequestBuilder request, Object input)
       throws Exception {
     return mvc.perform(
         request.with(csrf()).contentType(MediaType.APPLICATION_JSON).content(asJsonString(input)));
   }
 
   private ActionMitigation createActionMitigation(String name) {
+    return createActionMitigation(name, null);
+  }
+
+  private ActionMitigation createActionMitigation(String name, SecurityPlatform vendor) {
     ActionMitigation mitigation = new ActionMitigation();
     fill(mitigation, name);
+    mitigation.setSecurityPlatform(vendor);
     mitigation.setInjectorContract(action);
     rowTenantScope.write(TENANT, () -> mitigationRepository.save(mitigation));
     return mitigation;

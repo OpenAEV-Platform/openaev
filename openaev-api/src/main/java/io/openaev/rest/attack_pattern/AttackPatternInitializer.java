@@ -1,8 +1,6 @@
 package io.openaev.rest.attack_pattern;
 
-import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.InjectorContract;
-import java.util.Collection;
 import org.hibernate.Hibernate;
 
 /**
@@ -27,9 +25,5 @@ public final class AttackPatternInitializer {
 
   public static void initializeFromContracts(Iterable<InjectorContract> injectorContracts) {
     injectorContracts.forEach(AttackPatternInitializer::initializeFromContract);
-  }
-
-  public static void initializeFromMitigations(Collection<CollectorMitigation> mitigations) {
-    mitigations.forEach(mitigation -> Hibernate.initialize(mitigation.getAttackPatterns()));
   }
 }

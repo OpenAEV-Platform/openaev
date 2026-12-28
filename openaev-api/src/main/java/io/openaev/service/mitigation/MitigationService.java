@@ -4,6 +4,9 @@ import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.database.model.guidance.GuidanceAuthor.HUMAN;
 import static io.openaev.database.repository.MitigationRepository.isCollectorMitigation;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toCollection;
+import static java.util.stream.Collectors.toMap;
 
 import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.context.TxCtx;
@@ -29,8 +32,11 @@ import io.openaev.service.AssetService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -65,7 +71,7 @@ public class MitigationService {
     InjectorContract action = injectorContractService.injectorContractInTenant(actionId, tenantId);
     List<Mitigation> mitigations = new ArrayList<>();
     addActionAndCollectorMitigations(mitigations, tenantId, action);
-    return mitigations;
+    return withVisibleVendor(mitigations);
   }
 
   /**
@@ -80,7 +86,7 @@ public class MitigationService {
     inject
         .getInjectorContract()
         .ifPresent(action -> addActionAndCollectorMitigations(mitigations, tenantId, action));
-    return mitigations;
+    return withVisibleVendor(mitigations);
   }
 
   /** The vendors a mitigation can be written for: the security platforms of deployed collectors. */
@@ -129,7 +135,7 @@ public class MitigationService {
     mitigation.setTenant(action.getTenant());
     mitigation.setInjectorContract(action);
     writeContent(mitigation, input, tenantId);
-    return mitigationRepository.save(mitigation);
+    return mitigationRepository.saveAndFlush(mitigation);
   }
 
   public InjectMitigation createForInject(
@@ -148,31 +154,37 @@ public class MitigationService {
     checkCollector(input);
     CollectorMitigation mitigation = new CollectorMitigation();
     mitigation.setTenant(new Tenant(tenantId));
-    writeCollectorContent(mitigation, input, tenantId);
+    writeCollectorContent(mitigation, input, attackPatterns(List.of(input), tenantId));
     return mitigationRepository.save(mitigation);
   }
 
   /**
    * Creates or replaces each mitigation by its external id, in the given tenant: a collector
-   * imports the same catalog again and again.
+   * imports the same catalog again and again. One external id sent twice keeps the last one. An
+   * unknown attack pattern refuses the whole batch.
    */
   public List<CollectorMitigation> upsertForCollector(
       String tenantId, List<MitigationInput> inputs) {
     inputs.forEach(MitigationService::checkCollector);
+    Map<String, MitigationInput> lastByExternalId = new LinkedHashMap<>();
+    inputs.forEach(input -> lastByExternalId.put(input.externalId(), input));
+    Map<String, AttackPattern> attackPatterns = attackPatterns(lastByExternalId.values(), tenantId);
+    Map<String, CollectorMitigation> existing =
+        mitigationRepository
+            .findCollectorMitigationsByExternalIds(tenantId, lastByExternalId.keySet())
+            .stream()
+            .collect(toMap(CollectorMitigation::getExternalId, identity()));
     List<CollectorMitigation> upserted = new ArrayList<>();
-    for (MitigationInput input : inputs) {
-      CollectorMitigation mitigation =
-          mitigationRepository
-              .findCollectorMitigationByExternalId(tenantId, input.externalId())
-              .orElseGet(
-                  () -> {
-                    CollectorMitigation created = new CollectorMitigation();
-                    created.setTenant(new Tenant(tenantId));
-                    return created;
-                  });
-      writeCollectorContent(mitigation, input, tenantId);
-      upserted.add(mitigation);
-    }
+    lastByExternalId.forEach(
+        (externalId, input) -> {
+          CollectorMitigation mitigation = existing.get(externalId);
+          if (mitigation == null) {
+            mitigation = new CollectorMitigation();
+            mitigation.setTenant(new Tenant(tenantId));
+          }
+          writeCollectorContent(mitigation, input, attackPatterns);
+          upserted.add(mitigation);
+        });
     mitigationRepository.saveAll(upserted);
     return upserted;
   }
@@ -184,7 +196,7 @@ public class MitigationService {
     checkAction(input);
     ActionMitigation mitigation = actionMitigation(tenantId, actionId, mitigationId);
     writeContent(mitigation, input, tenantId);
-    return mitigationRepository.save(mitigation);
+    return mitigationRepository.saveAndFlush(mitigation);
   }
 
   public InjectMitigation updateForInject(
@@ -200,7 +212,8 @@ public class MitigationService {
   public CollectorMitigation updateForCollector(String mitigationId, MitigationInput input) {
     checkCollector(input);
     CollectorMitigation mitigation = findCollectorMitigation(mitigationId);
-    writeCollectorContent(mitigation, input, mitigation.getTenant().getId());
+    writeCollectorContent(
+        mitigation, input, attackPatterns(List.of(input), mitigation.getTenant().getId()));
     mitigation.setUpdatedAt(Instant.now());
     return mitigationRepository.save(mitigation);
   }
@@ -244,20 +257,62 @@ public class MitigationService {
     mitigation.setUpdatedAt(Instant.now());
   }
 
-  // Attack patterns are resolved in the tenant of the mitigation: an id of another tenant is an
-  // unknown id. An unknown id is refused rather than dropped: the mitigation would be saved without
-  // that technique and never shown on the actions that use it.
-  private void writeCollectorContent(
-      CollectorMitigation mitigation, MitigationInput input, String tenantId) {
-    Set<String> ids = new HashSet<>(input.attackPatternsIds());
-    List<AttackPattern> attackPatterns =
-        attackPatternService.getAttackPatternsByInternalIds(ids, tenantId);
-    if (attackPatterns.size() != ids.size()) {
-      attackPatterns.forEach(attackPattern -> ids.remove(attackPattern.getId()));
+  // Attack patterns are resolved in the tenant of the mitigation, once for all the inputs: an id of
+  // another tenant is an unknown id. An unknown id is refused rather than dropped: the mitigation
+  // would be saved without that technique and never shown on the actions that use it.
+  private Map<String, AttackPattern> attackPatterns(
+      Collection<MitigationInput> inputs, String tenantId) {
+    Set<String> ids = new HashSet<>();
+    inputs.forEach(input -> ids.addAll(input.attackPatternsIds()));
+    Map<String, AttackPattern> found =
+        attackPatternService.getAttackPatternsByInternalIds(ids, tenantId).stream()
+            .collect(toMap(AttackPattern::getId, identity()));
+    ids.removeAll(found.keySet());
+    if (!ids.isEmpty()) {
       throw new ElementNotFoundException("Attack patterns not found: " + ids);
     }
+    return found;
+  }
+
+  private void writeCollectorContent(
+      CollectorMitigation mitigation,
+      MitigationInput input,
+      Map<String, AttackPattern> attackPatterns) {
     copyContent(input, mitigation);
-    mitigation.setAttackPatterns(attackPatterns);
+    mitigation.setAttackPatterns(
+        input.attackPatternsIds().stream()
+            .distinct()
+            .map(attackPatterns::get)
+            .collect(toCollection(ArrayList::new)));
+  }
+
+  // A vendor the reader is not cleared for hides the whole mitigation: it is written for that
+  // platform, and its id must not surface (ADR-016).
+  private List<Mitigation> withVisibleVendor(List<Mitigation> mitigations) {
+    Set<String> visible = assetService.visibleAssetIds(vendorIds(mitigations));
+    return mitigations.stream()
+        .filter(mitigation -> hasVisibleVendor(mitigation, visible))
+        .toList();
+  }
+
+  private void requireVisibleVendor(Mitigation mitigation) {
+    if (!hasVisibleVendor(
+        mitigation, assetService.visibleAssetIds(vendorIds(List.of(mitigation))))) {
+      throw new ElementNotFoundException("Mitigation not found");
+    }
+  }
+
+  private static List<String> vendorIds(List<? extends Mitigation> mitigations) {
+    return mitigations.stream()
+        .map(Mitigation::getSecurityPlatform)
+        .filter(Objects::nonNull)
+        .map(SecurityPlatform::getId)
+        .toList();
+  }
+
+  private static boolean hasVisibleVendor(Mitigation mitigation, Set<String> visible) {
+    return mitigation.getSecurityPlatform() == null
+        || visible.contains(mitigation.getSecurityPlatform().getId());
   }
 
   // Not transactional, so the methods of this class can call it: a call to a @Transactional
@@ -271,15 +326,21 @@ public class MitigationService {
   // The path may name the action by its external id: the contract lookup accepts both.
   private ActionMitigation actionMitigation(String tenantId, String actionId, String mitigationId) {
     InjectorContract action = injectorContractService.injectorContractInTenant(actionId, tenantId);
-    return mitigationRepository
-        .findActionMitigation(tenantId, action.getId(), mitigationId)
-        .orElseThrow(() -> new ElementNotFoundException("Mitigation not found"));
+    ActionMitigation mitigation =
+        mitigationRepository
+            .findActionMitigation(tenantId, action.getId(), mitigationId)
+            .orElseThrow(() -> new ElementNotFoundException("Mitigation not found"));
+    requireVisibleVendor(mitigation);
+    return mitigation;
   }
 
   private InjectMitigation injectMitigation(String tenantId, String injectId, String mitigationId) {
-    return mitigationRepository
-        .findInjectMitigation(tenantId, injectId, mitigationId)
-        .orElseThrow(() -> new ElementNotFoundException("Mitigation not found"));
+    InjectMitigation mitigation =
+        mitigationRepository
+            .findInjectMitigation(tenantId, injectId, mitigationId)
+            .orElseThrow(() -> new ElementNotFoundException("Mitigation not found"));
+    requireVisibleVendor(mitigation);
+    return mitigation;
   }
 
   // Resolved in the tenant of the mitigation, under the reader's marking: an asset of another
@@ -340,6 +401,8 @@ public class MitigationService {
   private static void refuseCollectorFields(MitigationInput input) {
     refuse(input.externalId() != null, "mitigation_external_id");
     refuse(input.source() != null, "mitigation_source");
+    // The details say where a mitigation comes from: a person cannot claim an origin.
+    refuse(input.details() != null, "mitigation_details");
     refuse(
         input.attackPatternsIds() != null && !input.attackPatternsIds().isEmpty(),
         "mitigation_attack_patterns");

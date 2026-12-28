@@ -71,7 +71,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // mitigations (v2)
           "io.openaev.api.mitigation.MitigationApi#mitigations",
           "io.openaev.api.mitigation.MitigationApi#mitigation",
-          "io.openaev.api.mitigation.MitigationApi#injectorContracts",
+          "io.openaev.api.mitigation.MitigationApi#attackPatterns",
           "io.openaev.api.mitigation.MitigationApi#createMitigation",
           "io.openaev.api.mitigation.MitigationApi#updateMitigation",
           "io.openaev.api.mitigation.MitigationApi#upsertMitigation",

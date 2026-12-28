@@ -4,6 +4,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.api.mitigation.dto.MitigationInput;
+import io.openaev.api.mitigation.dto.MitigationOutput;
 import io.openaev.api.mitigation.dto.MitigationUpsertInput;
 import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.context.TxCtx;
@@ -11,13 +12,18 @@ import io.openaev.database.model.Action;
 import io.openaev.database.model.AttackPattern;
 import io.openaev.database.model.CollectorMitigation;
 import io.openaev.database.model.ResourceType;
-import io.openaev.rest.attack_pattern.AttackPatternInitializer;
+import io.openaev.rest.attack_pattern.response.AttackPatternOutput;
 import io.openaev.rest.helper.RestBehavior;
+import io.openaev.rest.kill_chain_phase.service.KillChainPhaseService;
 import io.openaev.service.mitigation.MitigationService;
 import io.openaev.utils.pagination.SearchPaginationInput;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,82 +37,104 @@ import org.springframework.web.bind.annotation.*;
  */
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({MitigationApi.MITIGATION_URI, MitigationApi.TENANT_MITIGATION_URI})
+@RequestMapping(MitigationApi.TENANT_MITIGATION_URI)
 public class MitigationApi extends RestBehavior {
 
-  public static final String MITIGATION_URI = "/api/mitigations";
   public static final String TENANT_MITIGATION_URI = TENANT_PREFIX + "/mitigations";
 
   private final MitigationService mitigationService;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final KillChainPhaseService killChainPhaseService;
 
   // -- READ --
 
+  @Operation(summary = "List the mitigations imported by collectors")
+  @ApiResponse(responseCode = "200", description = "Collector mitigations of the tenants in scope")
   @GetMapping
-  @Transactional
-  @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
-  // yet
+  @Transactional(readOnly = true)
+  @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.ATTACK_PATTERN)
   // TxCtx is resolved from the request and applied by the transaction aspect; it scopes this read
   // to the caller's tenants. The handler does not use it directly.
-  public Iterable<CollectorMitigation> mitigations(TxCtx ctx) {
-    return hydrated(mitigationService.collectorMitigations());
+  public List<MitigationOutput> mitigations(TxCtx ctx) {
+    return mitigationService.collectorMitigations().stream()
+        .map(MitigationMapper::toOutput)
+        .toList();
   }
 
+  @Operation(summary = "Search the mitigations imported by collectors")
+  @ApiResponse(responseCode = "200", description = "A page of collector mitigations")
   @PostMapping("/search")
-  @Transactional
-  @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
-  // yet
+  @Transactional(readOnly = true)
+  @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.ATTACK_PATTERN)
   // TxCtx scopes the search to the caller's tenants. The handler does not use it directly.
-  public Page<CollectorMitigation> mitigations(
+  public Page<MitigationOutput> mitigations(
       TxCtx ctx, @RequestBody @Valid final SearchPaginationInput searchPaginationInput) {
-    Page<CollectorMitigation> page =
-        mitigationService.searchCollectorMitigations(searchPaginationInput);
-    // Same reason as the list and detail reads above: attackPatterns is lazy, so without this
-    // Jackson loads it after the transaction has closed, outside the scope, and an in-scope link
-    // serializes as an empty array.
-    hydrated(page.getContent());
-    return page;
+    return mitigationService
+        .searchCollectorMitigations(searchPaginationInput)
+        .map(MitigationMapper::toOutput);
   }
 
+  @Operation(summary = "Get a collector mitigation")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The mitigation"),
+    @ApiResponse(responseCode = "404", description = "Mitigation not found")
+  })
   @GetMapping("/{mitigationId}")
-  @Transactional
-  @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
-  // yet
+  @Transactional(readOnly = true)
+  @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.ATTACK_PATTERN)
   // TxCtx scopes this read to the caller's tenants. The handler does not use it directly.
-  public CollectorMitigation mitigation(TxCtx ctx, @PathVariable String mitigationId) {
-    return hydrated(mitigationService.collectorMitigation(mitigationId));
+  public MitigationOutput mitigation(TxCtx ctx, @PathVariable String mitigationId) {
+    return MitigationMapper.toOutput(mitigationService.collectorMitigation(mitigationId));
   }
 
+  @Operation(summary = "List the attack patterns of a collector mitigation")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The attack patterns it mitigates"),
+    @ApiResponse(responseCode = "404", description = "Mitigation not found")
+  })
   @GetMapping("/{mitigationId}/attack_patterns")
-  @Transactional
-  @AccessControl(
-      skipRBAC =
-          true) // TODO: Mitigation API is not called anywhere yet (by us or opencti), so no RBAC
-  // yet
+  @Transactional(readOnly = true)
+  @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.ATTACK_PATTERN)
   // TxCtx scopes the parent lookup to the caller's tenants. The handler does not use it directly.
-  public Iterable<AttackPattern> injectorContracts(TxCtx ctx, @PathVariable String mitigationId) {
-    return mitigationService.collectorMitigationAttackPatterns(mitigationId);
+  public List<AttackPatternOutput> attackPatterns(TxCtx ctx, @PathVariable String mitigationId) {
+    List<AttackPattern> attackPatterns =
+        mitigationService.collectorMitigationAttackPatterns(mitigationId);
+    Map<String, List<String>> phaseIds =
+        killChainPhaseService.phaseIdsByAttackPatternId(
+            attackPatterns.stream().map(AttackPattern::getId).toList());
+    return attackPatterns.stream()
+        .map(
+            attackPattern ->
+                AttackPatternOutput.from(
+                    attackPattern, phaseIds.getOrDefault(attackPattern.getId(), List.of())))
+        .toList();
   }
 
   // -- CREATE --
 
+  @Operation(summary = "Create a collector mitigation")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Mitigation created"),
+    @ApiResponse(responseCode = "400", description = "Invalid input"),
+    @ApiResponse(responseCode = "404", description = "An attack pattern was not found"),
+    @ApiResponse(responseCode = "409", description = "A mitigation has this external id")
+  })
   @PostMapping
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.ATTACK_PATTERN)
   @Transactional(rollbackFor = Exception.class)
-  public CollectorMitigation createMitigation(
-      TxCtx ctx, @Valid @RequestBody MitigationInput input) {
+  public MitigationOutput createMitigation(TxCtx ctx, @Valid @RequestBody MitigationInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    return hydrated(mitigationService.createForCollector(tenantId, input));
+    return MitigationMapper.toOutput(mitigationService.createForCollector(tenantId, input));
   }
 
   // -- UPDATE --
 
+  @Operation(summary = "Update a collector mitigation")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Mitigation updated"),
+    @ApiResponse(responseCode = "400", description = "Invalid input"),
+    @ApiResponse(responseCode = "404", description = "Mitigation or attack pattern not found")
+  })
   @PutMapping("/{mitigationId}")
   @Transactional
   @AccessControl(
@@ -115,26 +143,41 @@ public class MitigationApi extends RestBehavior {
       resourceType = ResourceType.ATTACK_PATTERN)
   // TxCtx scopes the lookup and the update to the caller's tenants; a mitigation outside the scope
   // is not found, so a cross-tenant write cannot reach it. The handler does not use it directly.
-  public CollectorMitigation updateMitigation(
+  public MitigationOutput updateMitigation(
       TxCtx ctx,
       @NotBlank @PathVariable final String mitigationId,
       @Valid @RequestBody MitigationInput input) {
-    return hydrated(mitigationService.updateForCollector(mitigationId, input));
+    return MitigationMapper.toOutput(mitigationService.updateForCollector(mitigationId, input));
   }
 
   // -- UPSERT --
 
+  @Operation(summary = "Create or replace collector mitigations by external id")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "The mitigations written"),
+    @ApiResponse(responseCode = "400", description = "Invalid input"),
+    @ApiResponse(
+        responseCode = "404",
+        description = "An attack pattern was not found: nothing is saved")
+  })
   @PostMapping("/upsert")
   @AccessControl(actionPerformed = Action.CREATE, resourceType = ResourceType.ATTACK_PATTERN)
   @Transactional(rollbackFor = Exception.class)
-  public Iterable<CollectorMitigation> upsertMitigation(
+  public List<MitigationOutput> upsertMitigation(
       TxCtx ctx, @Valid @RequestBody MitigationUpsertInput input) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
-    return hydrated(mitigationService.upsertForCollector(tenantId, input.mitigations()));
+    return mitigationService.upsertForCollector(tenantId, input.mitigations()).stream()
+        .map(MitigationMapper::toOutput)
+        .toList();
   }
 
   // -- DELETE --
 
+  @Operation(summary = "Delete a collector mitigation")
+  @ApiResponses({
+    @ApiResponse(responseCode = "200", description = "Mitigation deleted"),
+    @ApiResponse(responseCode = "404", description = "Mitigation not found")
+  })
   @DeleteMapping("/{mitigationId}")
   @Transactional
   @AccessControl(
@@ -145,18 +188,5 @@ public class MitigationApi extends RestBehavior {
   // removes nothing. The handler does not use it directly.
   public void deleteMitigation(TxCtx ctx, @PathVariable String mitigationId) {
     mitigationService.deleteForCollector(mitigationId);
-  }
-
-  /**
-   * See {@link AttackPatternInitializer}: {@code mitigation_attack_patterns} is serialized after
-   * the scoped transaction closed, so the association is hydrated while the scope is still set.
-   */
-  private List<CollectorMitigation> hydrated(List<CollectorMitigation> mitigations) {
-    AttackPatternInitializer.initializeFromMitigations(mitigations);
-    return mitigations;
-  }
-
-  private CollectorMitigation hydrated(CollectorMitigation mitigation) {
-    return hydrated(List.of(mitigation)).getFirst();
   }
 }

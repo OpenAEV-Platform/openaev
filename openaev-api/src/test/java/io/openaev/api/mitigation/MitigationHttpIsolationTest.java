@@ -81,27 +81,6 @@ class MitigationHttpIsolationTest extends IntegrationTest {
   }
 
   @Test
-  @DisplayName(
-      "via the X-Tenant-Ids header (no path tenant): search returns A's mitigation and not B's")
-  void searchViaHeaderReturnsOnlyA() throws Exception {
-    String body = asJsonString(PaginationFixture.getDefault().textSearch("").build());
-    String response =
-        mvc.perform(
-                post("/api/mitigations/search")
-                    .header("X-Tenant-Ids", tenantA)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(body)
-                    .with(csrf()))
-            .andExpect(status().isOk())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    assertTrue(
-        response.contains(mitigationA), "A's mitigation must appear when A is selected via header");
-    assertFalse(response.contains(mitigationB), "B's mitigation must not appear");
-  }
-
-  @Test
   @DisplayName("under tenant A's path: search returns A's mitigation and not B's")
   void searchUnderTenantAReturnsOnlyA() throws Exception {
     String body = asJsonString(PaginationFixture.getDefault().textSearch("").build());
@@ -142,17 +121,6 @@ class MitigationHttpIsolationTest extends IntegrationTest {
                 .setParameter(1, createdId)
                 .getSingleResult();
     assertEquals(tenantA, storedTenant, "the created mitigation must belong to tenant A");
-  }
-
-  @Test
-  @DisplayName("a create with no tenant selector is refused (a single-tenant scope is required)")
-  void createWithoutSelectorIsRejected() throws Exception {
-    mvc.perform(
-            post("/api/mitigations")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(asJsonString(createMitigationInput("no-selector", "M9911")))
-                .with(csrf()))
-        .andExpect(status().isBadRequest());
   }
 
   @Test

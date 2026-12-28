@@ -17,7 +17,8 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.Type;
 import org.hibernate.annotations.UuidGenerator;
@@ -28,7 +29,8 @@ import org.hibernate.type.SqlTypes;
  * CollectorMitigation} (imported by a collector), {@link ActionMitigation} (a template on an
  * action) and {@link InjectMitigation} (written for one inject). The type column picks the class.
  */
-@Data
+@Getter
+@Setter
 @Entity
 @Table(name = "mitigations")
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
@@ -102,18 +104,6 @@ public abstract class Mitigation implements TenantBase {
   @JsonProperty("mitigation_details")
   private MitigationDetails details;
 
-  // Set by the server only, from the XTM One answer: the rating of the weakness, then that rating
-  // combined with the most critical asset, saved so it is not computed again on every read.
-  @Enumerated(EnumType.STRING)
-  @Column(name = "mitigation_base_criticality")
-  @JsonIgnore
-  private AssetCriticality baseCriticality;
-
-  @Enumerated(EnumType.STRING)
-  @Column(name = "mitigation_criticality")
-  @JsonIgnore
-  private AssetCriticality criticality;
-
   // Set by the server only: who wrote the text (a person, the AI or a collector).
   @Enumerated(EnumType.STRING)
   @JdbcTypeCode(SqlTypes.NAMED_ENUM)
@@ -142,4 +132,17 @@ public abstract class Mitigation implements TenantBase {
   @JoinColumn(name = "tenant_id", updatable = false, nullable = false)
   @JsonIgnore
   private Tenant tenant;
+
+  @Override
+  public boolean equals(Object other) {
+    return this == other
+        || (other instanceof Mitigation mitigation
+            && getId() != null
+            && getId().equals(mitigation.getId()));
+  }
+
+  @Override
+  public int hashCode() {
+    return Mitigation.class.hashCode();
+  }
 }

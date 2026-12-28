@@ -48,8 +48,6 @@ public class MitigationMapper {
         mitigation.getDetails(),
         mitigation.getAuthor(),
         mitigation.isOutdated(),
-        mitigation.getBaseCriticality(),
-        mitigation.getCriticality(),
         externalId,
         source,
         attackPatternIds,

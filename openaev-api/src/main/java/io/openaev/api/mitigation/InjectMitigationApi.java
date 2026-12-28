@@ -45,10 +45,11 @@ public class InjectMitigationApi {
   @Operation(summary = "List the mitigations of an inject")
   @ApiResponses({
     @ApiResponse(responseCode = "200", description = "Inject ones, action ones, then collector"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Inject not found, or feature off")
   })
   @GetMapping(INJECT_MITIGATIONS_URL)
-  @Transactional
+  @Transactional(readOnly = true)
   @AccessControl(
       resourceId = "#injectId",
       actionPerformed = Action.READ,
@@ -70,6 +71,7 @@ public class InjectMitigationApi {
   @ApiResponses({
     @ApiResponse(responseCode = "201", description = "Mitigation created"),
     @ApiResponse(responseCode = "400", description = "Invalid input"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Inject, asset or vendor not found")
   })
   @PostMapping(INJECT_MITIGATIONS_URL)
@@ -96,6 +98,7 @@ public class InjectMitigationApi {
   @ApiResponses({
     @ApiResponse(responseCode = "200", description = "Mitigation updated"),
     @ApiResponse(responseCode = "400", description = "Invalid input"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Mitigation, asset or vendor not found")
   })
   @PutMapping(INJECT_MITIGATIONS_URL + "/{mitigationId}")
@@ -121,6 +124,7 @@ public class InjectMitigationApi {
   @Operation(summary = "Delete a mitigation of an inject")
   @ApiResponses({
     @ApiResponse(responseCode = "204", description = "Mitigation deleted"),
+    @ApiResponse(responseCode = "403", description = "Missing right or Enterprise Edition license"),
     @ApiResponse(responseCode = "404", description = "Mitigation not found, or feature off")
   })
   @DeleteMapping(INJECT_MITIGATIONS_URL + "/{mitigationId}")

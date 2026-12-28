@@ -3,7 +3,6 @@ package io.openaev.api.mitigation.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.openaev.database.model.Agent;
-import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.MitigationControlType;
 import io.openaev.database.model.guidance.GuidanceAuthor;
@@ -37,12 +36,6 @@ public record MitigationOutput(
     @Schema(description = "Written for an earlier version of the action: it needs a check")
         @JsonProperty("mitigation_outdated")
         boolean outdated,
-    @Schema(description = "Rating of the weakness given by XTM One")
-        @JsonProperty("mitigation_base_criticality")
-        AssetCriticality baseCriticality,
-    @Schema(description = "The base rating combined with the most critical asset")
-        @JsonProperty("mitigation_criticality")
-        AssetCriticality criticality,
     @Schema(description = "Id of the mitigation in its collector; absent on other kinds")
         @JsonProperty("mitigation_external_id")
         String externalId,

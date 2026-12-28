@@ -1,6 +1,5 @@
 package io.openaev.api.mitigation;
 
-import static io.openaev.api.mitigation.MitigationApi.MITIGATION_URI;
 import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.config.TenantUriUtils.TENANT_ID_PATH_VARIABLE;
@@ -58,6 +57,8 @@ import org.springframework.transaction.annotation.Transactional;
 class MitigationApiTest extends IntegrationTest {
 
   private static final String TENANT = Tenant.DEFAULT_TENANT_UUID;
+  private static final String TENANT_URI =
+      TENANT_MITIGATION_URI.replace("{" + TENANT_ID_PATH_VARIABLE + "}", TENANT);
   private static final String NEW_NAME = "mitigation-written-by-the-request";
 
   enum Write {
@@ -65,17 +66,6 @@ class MitigationApiTest extends IntegrationTest {
     UPSERT,
     UPDATE,
     DELETE
-  }
-
-  enum UrlForm {
-    PLAIN(MITIGATION_URI),
-    TENANT_IN_PATH(TENANT_MITIGATION_URI.replace("{" + TENANT_ID_PATH_VARIABLE + "}", TENANT));
-
-    private final String base;
-
-    UrlForm(String base) {
-      this.base = base;
-    }
   }
 
   /** What the member holds besides the membership of the tenant. */
@@ -119,8 +109,7 @@ class MitigationApiTest extends IntegrationTest {
   }
 
   static Stream<Arguments> everyWrite() {
-    return Stream.of(Write.values())
-        .flatMap(write -> Stream.of(UrlForm.values()).map(form -> Arguments.of(write, form)));
+    return Stream.of(Write.values()).map(Arguments::of);
   }
 
   @Nested
@@ -128,30 +117,27 @@ class MitigationApiTest extends IntegrationTest {
   class Member {
 
     static Stream<Arguments> refusedWrites() {
-      return Stream.of(UrlForm.values())
-          .flatMap(
-              form ->
-                  Stream.of(
-                      Arguments.of(Write.CREATE, form, Holding.NOTHING),
-                      Arguments.of(Write.UPSERT, form, Holding.NOTHING),
-                      Arguments.of(Write.UPDATE, form, Holding.NOTHING),
-                      Arguments.of(Write.DELETE, form, Holding.NOTHING),
-                      Arguments.of(Write.DELETE, form, Holding.MANAGE_ONLY)));
+      return Stream.of(
+          Arguments.of(Write.CREATE, Holding.NOTHING),
+          Arguments.of(Write.UPSERT, Holding.NOTHING),
+          Arguments.of(Write.UPDATE, Holding.NOTHING),
+          Arguments.of(Write.DELETE, Holding.NOTHING),
+          Arguments.of(Write.DELETE, Holding.MANAGE_ONLY));
     }
 
-    @ParameterizedTest(name = "{0} on the {1} URL holding {2}")
+    @ParameterizedTest(name = "{0} holding {1}")
     @MethodSource("refusedWrites")
     @WithMockUser
     @DisplayName("Given a member without the capability, should refuse and leave the mitigations")
     void given_memberWithoutWriteCapability_should_refuseAndLeaveTheMitigations(
-        Write write, UrlForm form, Holding holding) throws Exception {
+        Write write, Holding holding) throws Exception {
       // Arrange
       grantToCaller(holding);
       Stored before = readStored();
       assertThat(before).isEqualTo(new Stored(seededName, seededId, false));
 
       // Act
-      int status = perform(write, form);
+      int status = perform(write);
 
       // Assert
       Stored after = readStored();
@@ -162,17 +148,16 @@ class MitigationApiTest extends IntegrationTest {
           });
     }
 
-    @ParameterizedTest(name = "{0} on the {1} URL")
+    @ParameterizedTest(name = "{0}")
     @MethodSource("io.openaev.api.mitigation.MitigationApiTest#everyWrite")
     @WithMockUser
     @DisplayName("Given a member with the capability, should apply the write")
-    void given_memberWithWriteCapability_should_applyTheWrite(Write write, UrlForm form)
-        throws Exception {
+    void given_memberWithWriteCapability_should_applyTheWrite(Write write) throws Exception {
       // Arrange
       grantToCaller(Holding.WRITE_CAPABILITIES);
 
       // Act
-      int status = perform(write, form);
+      int status = perform(write);
 
       // Assert
       assertThat(status).isEqualTo(200);
@@ -184,16 +169,16 @@ class MitigationApiTest extends IntegrationTest {
   @DisplayName("An administrator")
   class Administrator {
 
-    @ParameterizedTest(name = "{0} on the {1} URL")
+    @ParameterizedTest(name = "{0}")
     @MethodSource("io.openaev.api.mitigation.MitigationApiTest#everyWrite")
     @WithMockUser(isAdmin = true)
     @DisplayName("Given an administrator, should apply the write")
-    void given_administrator_should_applyTheWrite(Write write, UrlForm form) throws Exception {
+    void given_administrator_should_applyTheWrite(Write write) throws Exception {
       // Arrange
       grantToCaller(Holding.NOTHING);
 
       // Act
-      int status = perform(write, form);
+      int status = perform(write);
 
       // Assert
       assertThat(status).isEqualTo(200);
@@ -205,8 +190,8 @@ class MitigationApiTest extends IntegrationTest {
     tenantHelper.grantCapabilitiesInTenant(TENANT, holding.inTenant);
   }
 
-  private int perform(Write write, UrlForm form) throws Exception {
-    return mvc.perform(buildRequest(write, form.base).with(csrf()))
+  private int perform(Write write) throws Exception {
+    return mvc.perform(buildRequest(write, TENANT_URI).with(csrf()))
         .andReturn()
         .getResponse()
         .getStatus();
