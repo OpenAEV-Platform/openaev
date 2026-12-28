@@ -316,4 +316,28 @@ class ScenarioToExerciseServiceTest extends IntegrationTest {
             .map(SecretReference::getId)
             .toList());
   }
+
+  @DisplayName("Scenario to Exercise links each inject to the scenario inject it copies")
+  @Test
+  void given_scenarioInject_should_linkExerciseInjectToIt() {
+    // Arrange
+    Scenario scenarioSaved = this.scenarioService.createScenario(ScenarioFixture.getScenario());
+    Inject inject =
+        getInjectForEmailContract(injectorContractFixture.getWellKnownSingleEmailContract());
+    inject.setScenario(scenarioSaved);
+    this.injectRepository.save(inject);
+    scenarioSaved.setInjects(new HashSet<>(Set.of(inject)));
+
+    // Act
+    Exercise exercise = this.scenarioToExerciseService.toExercise(scenarioSaved, null, false, null);
+    entityManager.flush();
+    entityManager.clear();
+
+    // Assert
+    List<InjectRepository.ScenarioInjectLink> links =
+        this.injectRepository.findScenarioInjectLinksByExerciseId(exercise.getId());
+    assertEquals(1, links.size());
+    assertEquals(inject.getId(), links.getFirst().getScenarioInjectId());
+    assertNotEquals(inject.getId(), links.getFirst().getId());
+  }
 }

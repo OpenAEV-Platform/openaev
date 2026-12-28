@@ -138,6 +138,13 @@ public interface InjectRepository
     String getContractId();
   }
 
+  /** A simulation inject's id and the id of the scenario inject it was copied from. */
+  interface ScenarioInjectLink {
+    String getId();
+
+    String getScenarioInjectId();
+  }
+
   /** The raw content of an injector contract. */
   interface ContractContent {
     String getId();
@@ -234,6 +241,13 @@ public interface InjectRepository
           + " FROM Inject i"
           + " LEFT JOIN i.injectorContract ic WHERE i.exercise.id = :exerciseId")
   List<InjectContractRef> findContractRefsByExerciseId(
+      @Param("exerciseId") @NotNull String exerciseId);
+
+  /** The injects of a simulation copied from a scenario inject, with the id of that inject. */
+  @Query(
+      "SELECT i.id AS id, i.scenarioInjectId AS scenarioInjectId FROM Inject i"
+          + " WHERE i.exercise.id = :exerciseId AND i.scenarioInjectId IS NOT NULL")
+  List<ScenarioInjectLink> findScenarioInjectLinksByExerciseId(
       @Param("exerciseId") @NotNull String exerciseId);
 
   /**
