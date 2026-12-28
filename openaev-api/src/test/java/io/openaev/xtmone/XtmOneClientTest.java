@@ -657,6 +657,70 @@ class XtmOneClientTest {
   }
 
   @Nested
+  @DisplayName("cancelChatTurn")
+  class CancelChatTurn {
+
+    @Test
+    @DisplayName("Given XTM One answers 202 should return the payload and send body and client id")
+    @SuppressWarnings("unchecked")
+    void given_returns202_should_returnPayload() throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      ArgumentCaptor<Object> requestCaptor = mockExchange(202);
+      ArgumentCaptor<Map<String, Object>> bodyCaptor = ArgumentCaptor.forClass(Map.class);
+      when(objectMapper.writeValueAsString(bodyCaptor.capture())).thenReturn("{}");
+      Map<String, Object> payload = Map.of("turn", "none");
+      when(objectMapper.readValue(anyString(), any(Class.class))).thenReturn(payload);
+
+      // -- ACT --
+      Map<String, Object> result = xtmOneClient.cancelChatTurn("conv-1", true, "panel-1");
+
+      // -- ASSERT --
+      assertEquals(payload, result);
+      assertEquals(
+          Map.of("conversation_id", "conv-1", "awaiting_send", true), bodyCaptor.getValue());
+      org.apache.hc.core5.http.ClassicHttpRequest request =
+          (org.apache.hc.core5.http.ClassicHttpRequest) requestCaptor.getValue();
+      assertTrue(request.getUri().toString().endsWith("/api/v1/platform/chat/messages/cancel"));
+      assertEquals("panel-1", request.getFirstHeader(CHAT_CLIENT_ID_HEADER).getValue());
+    }
+
+    @ParameterizedTest(name = "Given XTM One returns {0} should keep that status")
+    @ValueSource(ints = {404, 409, 503})
+    void given_upstreamError_should_preserveStatusCode(int status) throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      mockExchange(status);
+      when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+      // -- ACT & ASSERT --
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
+      assertEquals(status, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Given supportsCancel on a send should declare it upstream")
+    @SuppressWarnings("unchecked")
+    void given_supportsCancelOnSend_should_declareIt() throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      mockExchange(200);
+      ArgumentCaptor<Map<String, Object>> bodyCaptor = ArgumentCaptor.forClass(Map.class);
+      when(objectMapper.writeValueAsString(bodyCaptor.capture())).thenReturn("{}");
+
+      // -- ACT --
+      xtmOneClient.streamChatMessage(
+          "hello", "conv-1", null, null, false, false, true, "panel-1", stream -> {});
+
+      // -- ASSERT --
+      assertEquals(true, bodyCaptor.getValue().get("supports_cancel"));
+    }
+  }
+
+  @Nested
   @DisplayName("streamConversationEvents")
   class StreamConversationEvents {
 
@@ -781,7 +845,7 @@ class XtmOneClientTest {
 
       // -- ACT --
       xtmOneClient.streamChatMessage(
-          "hello", null, "agent-1", null, false, false, "panel-1", stream -> {});
+          "hello", null, "agent-1", null, false, false, false, "panel-1", stream -> {});
 
       // -- ASSERT --
       org.apache.hc.core5.http.ClassicHttpRequest request =

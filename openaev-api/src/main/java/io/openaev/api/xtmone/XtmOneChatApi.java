@@ -173,6 +173,37 @@ public class XtmOneChatApi extends RestBehavior {
         client.steerChatMessage(content, conversationId, validClientIdOrNull(clientId)));
   }
 
+  /**
+   * Stops the conversation's running turn. A refusal carries the upstream {@code detail}: the
+   * chatbot shows it, or closes its stream when XTM One has no such route.
+   */
+  @PostMapping(XTM_ONE_URI + "/chat/messages/cancel")
+  @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: see listSessions - per-user scoping is enforced upstream by the minted JWT.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
+  public ResponseEntity<Map<String, Object>> cancelTurn(
+      TxCtx ctx,
+      @RequestBody Map<String, Object> body,
+      @RequestHeader(value = XtmOneClient.CHAT_CLIENT_ID_HEADER, required = false)
+          String clientId) {
+    if (!config.isConfigured()) {
+      return ResponseEntity.badRequest().build();
+    }
+    String conversationId =
+        body.get("conversation_id") != null ? body.get("conversation_id").toString() : null;
+    if (conversationId == null || !CONVERSATION_ID_PATTERN.matcher(conversationId).matches()) {
+      return ResponseEntity.badRequest().build();
+    }
+    boolean awaitingSend = Boolean.TRUE.equals(body.get("awaiting_send"));
+    try {
+      return ResponseEntity.accepted()
+          .body(client.cancelChatTurn(conversationId, awaitingSend, validClientIdOrNull(clientId)));
+    } catch (ResponseStatusException e) {
+      String reason = e.getReason() != null ? e.getReason() : "";
+      return ResponseEntity.status(e.getStatusCode()).body(Map.of("detail", reason));
+    }
+  }
+
   @PostMapping(XTM_ONE_URI + "/chat/messages/approve")
   @Transactional(propagation = Propagation.NEVER)
   // skipRBAC: see listSessions — per-user scoping is enforced upstream by the minted JWT.
@@ -400,6 +431,8 @@ public class XtmOneChatApi extends RestBehavior {
     boolean supportsToolApproval = Boolean.TRUE.equals(body.get("supports_tool_approval"));
     // The chatbot renders the decks, reports and videos of the answer itself.
     boolean supportsArtifacts = Boolean.TRUE.equals(body.get("supports_artifacts"));
+    // The chatbot stops a turn through cancelTurn: a closed stream is then a lost connection.
+    boolean supportsCancel = Boolean.TRUE.equals(body.get("supports_cancel"));
     String panelClientId = validClientIdOrNull(clientId);
 
     StreamingResponseBody responseBody =
@@ -412,6 +445,7 @@ public class XtmOneChatApi extends RestBehavior {
                 context,
                 supportsToolApproval,
                 supportsArtifacts,
+                supportsCancel,
                 panelClientId,
                 SseRelay.to(outputStream, response));
           } catch (ResponseStatusException e) {
