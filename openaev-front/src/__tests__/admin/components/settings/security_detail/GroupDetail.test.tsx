@@ -5,12 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import GroupDetail from '../../../../../admin/components/settings/security_detail/GroupDetail';
 
-const { USERS, STORE, mockScope } = vi.hoisted(() => {
+const { USERS, mockScope } = vi.hoisted(() => {
   const users = [
     {
       user_id: 'standard-1',
       user_email: 'standard@filigran.io',
       user_type: 'STANDARD',
+      user_admin: true,
     },
     {
       user_id: 'service-1',
@@ -20,20 +21,13 @@ const { USERS, STORE, mockScope } = vi.hoisted(() => {
   ];
   return {
     USERS: users,
-    // Same reference on every render, as the store returns: a new map each time loops forever.
-    STORE: {
-      usersMap: Object.fromEntries(users.map(user => [user.user_id, user])),
-      // Read by the pagination toolbar.
-      killChainPhases: [],
-    },
     mockScope: vi.fn(),
   };
 });
 
 vi.mock('../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
-vi.mock('../../../../../store', () => ({ useHelper: () => STORE }));
-vi.mock('../../../../../utils/hooks', () => ({ useAppDispatch: () => vi.fn() }));
-vi.mock('../../../../../utils/hooks/useDataLoader', () => ({ default: () => {} }));
+// Read by the pagination toolbar.
+vi.mock('../../../../../store', () => ({ useHelper: () => ({ killChainPhases: [] }) }));
 vi.mock('../../../../../utils/utils', async importOriginal => ({
   ...await importOriginal<object>(),
   useIsFeatureEnabled: () => false,
@@ -50,6 +44,7 @@ vi.mock('../../../../../actions/security/securityDetail-actions', () => ({
   }),
   fetchAllRoles: () => Promise.resolve({ data: [] }),
 }));
+vi.mock('../../../../../actions/users/User', () => ({ findUsers: () => Promise.resolve({ data: USERS }) }));
 vi.mock('../../../../../actions/platform/platform-group/platform-group-action', () => ({
   fetchPlatformGroupById: () => Promise.resolve({
     data: {
@@ -114,6 +109,15 @@ describe('GroupDetail members', () => {
       const serviceRow = await findMemberRow('service@filigran.io');
       expect(within(standardRow).getByRole('img', { name: 'Standard user' })).toBeTruthy();
       expect(within(serviceRow).getByRole('img', { name: 'Service account' })).toBeTruthy();
+    });
+
+    it('given_an_administrator_member_should_flag_its_row', async () => {
+      // Act
+      renderGroupDetail();
+
+      // Assert
+      const standardRow = await findMemberRow('standard@filigran.io');
+      expect(within(standardRow).getByText('Administrator')).toBeTruthy();
     });
 
     it('given_members_should_link_each_row_to_the_user_details', async () => {

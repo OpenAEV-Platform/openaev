@@ -4,7 +4,6 @@ import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Skelet
 import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import type { UserHelper } from '../../../../actions/helper';
 import {
   fetchPlatformGroupById,
   fetchPlatformGroupRoleIds,
@@ -13,7 +12,7 @@ import {
 import { findPlatformRoles } from '../../../../actions/platform/platform-role/platform-role-action';
 import { findPlatformUsers } from '../../../../actions/platform/users/platform-user-action';
 import { fetchAllRoles, fetchGroupById } from '../../../../actions/security/securityDetail-actions';
-import { fetchUsers } from '../../../../actions/users/User';
+import { findUsers } from '../../../../actions/users/User';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import { DetailHero, DetailSections, Field, InformationGrid, Section, SectionLabel } from '../../../../components/common/detail/EntityDetailCommon';
 import PaginatedList from '../../../../components/common/list/PaginatedList';
@@ -29,10 +28,7 @@ import ItemMarkings from '../../../../components/ItemMarkings';
 import Loader from '../../../../components/Loader';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import { GROUP_BASE_URL, ROLE_BASE_URL, USER_BASE_URL } from '../../../../constants/BaseUrls';
-import { useHelper } from '../../../../store';
 import { type PlatformGroupOutput, type RoleOutput, type SearchPaginationInput, type TenantGroupOutput, type UserOutput } from '../../../../utils/api-types';
-import { useAppDispatch } from '../../../../utils/hooks';
-import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import { CAPABILITY_SCOPES } from '../../../../utils/permissions/types';
 import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { SETTINGS_LABEL } from '../../nav/config/settings.config';
@@ -49,17 +45,6 @@ interface RelatedItem {
   name: string;
 }
 
-// Unified member row shared by the tenant scope (Redux users map) and the
-// platform scope (UserOutput list), so the members list renders one way.
-interface MemberRow {
-  user_id: string;
-  user_email: string;
-  user_firstname?: string;
-  user_lastname?: string;
-  user_admin?: boolean;
-  user_type: UserOutput['user_type'];
-}
-
 const memberInlineStyles: Record<string, CSSProperties> = {
   user_email: { width: '35%' },
   user_firstname: { width: '22%' },
@@ -69,7 +54,6 @@ const memberInlineStyles: Record<string, CSSProperties> = {
 
 const GroupDetail = () => {
   const { t } = useFormatter();
-  const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { groupId } = useParams() as { groupId: string };
   const { scope } = useSecurityScope();
@@ -80,30 +64,19 @@ const GroupDetail = () => {
   const [platformGroup, setPlatformGroup] = useState<PlatformGroupOutput | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [roles, setRoles] = useState<RoleOutput[]>([]);
-  const [platformMembers, setPlatformMembers] = useState<UserOutput[]>([]);
+  const [members, setMembers] = useState<UserOutput[]>([]);
   const [platformRoles, setPlatformRoles] = useState<RoleOutput[]>([]);
-  // In platform scope the members and roles resolve through two chained calls
+  // The members and the platform roles resolve through two chained calls
   // (ids first, details later): gate the empty states on these flags so the
   // lists show skeletons instead of flashing "No member/role" while loading.
-  const [platformMembersReady, setPlatformMembersReady] = useState(false);
+  const [membersReady, setMembersReady] = useState(false);
   const [platformRolesReady, setPlatformRolesReady] = useState(false);
-
-  const { usersMap } = useHelper((helper: UserHelper) => ({ usersMap: helper.getUsersMap() }));
-  // Until the users are loaded, a service account cannot be told apart from a standard user.
-  const [tenantUsersLoaded, setTenantUsersLoaded] = useState(false);
-  useDataLoader(() => {
-    if (!isPlatform) {
-      dispatch(fetchUsers())
-        .catch(() => {})
-        .finally(() => setTenantUsersLoaded(true));
-    }
-  });
 
   useEffect(() => {
     setGroup(null);
     setPlatformGroup(null);
     setNotFound(false);
-    setPlatformMembersReady(!isPlatform);
+    setMembersReady(false);
     setPlatformRolesReady(!isPlatform);
     if (isPlatform) {
       fetchPlatformGroupById(groupId)
@@ -113,13 +86,13 @@ const GroupDetail = () => {
         .then((response) => {
           const ids = (response.data ?? []) as string[];
           if (ids.length === 0) {
-            setPlatformMembers([]);
+            setMembers([]);
             return undefined;
           }
-          return findPlatformUsers(ids).then(usersResponse => setPlatformMembers((usersResponse.data ?? []) as UserOutput[]));
+          return findPlatformUsers(ids).then(usersResponse => setMembers((usersResponse.data ?? []) as UserOutput[]));
         })
         .catch(() => {})
-        .finally(() => setPlatformMembersReady(true));
+        .finally(() => setMembersReady(true));
       fetchPlatformGroupRoleIds(groupId)
         .then((response) => {
           const ids = (response.data ?? []) as string[];
@@ -139,44 +112,29 @@ const GroupDetail = () => {
     }
   }, [groupId, isPlatform]);
 
+  // Reloads the tenant members when the group changes, e.g. after "Manage users".
+  useEffect(() => {
+    if (isPlatform || !group) {
+      return;
+    }
+    findUsers(group.group_users ?? [])
+      .then(response => setMembers((response.data ?? []) as UserOutput[]))
+      .catch(() => {})
+      .finally(() => setMembersReady(true));
+  }, [isPlatform, group?.group_users]);
+
   const rolesMap = useMemo(
     () => Object.fromEntries(roles.map(role => [role.role_id, role.role_name])),
     [roles],
   );
 
-  const members: MemberRow[] = useMemo(() => {
-    if (isPlatform) {
-      return platformMembers.map(member => ({
-        user_id: member.user_id,
-        user_email: member.user_email,
-        user_firstname: member.user_firstname,
-        user_lastname: member.user_lastname,
-        user_admin: member.user_admin,
-        user_type: member.user_type,
-      }));
-    }
-    return (group?.group_users ?? []).map((memberId) => {
-      const user = usersMap[memberId];
-      return {
-        user_id: memberId,
-        user_email: user?.user_email ?? memberId,
-        user_firstname: user?.user_firstname,
-        user_lastname: user?.user_lastname,
-        user_admin: user?.user_admin,
-        user_type: user?.user_type ?? 'STANDARD',
-      };
-    });
-  }, [isPlatform, platformMembers, group, usersMap]);
-
   // Members list: standard toolbar (search + sortable columns + pagination)
   // paginated client-side - the membership is already fully loaded for both
   // scopes and users are not server-searchable by group.
-  const [memberRows, setMemberRows] = useState<MemberRow[]>([]);
+  const [memberRows, setMemberRows] = useState<UserOutput[]>([]);
   const [membersPageLoading, setMembersPageLoading] = useState(true);
   const { queryableHelpers, searchPaginationInput } = useQueryable(buildSearchPagination({ sorts: initSorting('user_email') }));
-  const awaitsTenantUsers = !isPlatform && !tenantUsersLoaded
-    && (group?.group_users ?? []).some(memberId => !usersMap[memberId]);
-  const membersLoading = membersPageLoading || !platformMembersReady || awaitsTenantUsers;
+  const membersLoading = membersPageLoading || !membersReady;
 
   // The members source resolves asynchronously (group ids first, user details
   // later), so re-run the client-side fetch whenever it actually changes -
@@ -186,14 +144,14 @@ const GroupDetail = () => {
     setMembersVersion(version => version + 1);
   }, [members]);
 
-  const fetchMembers = useCallback((input: SearchPaginationInput): Promise<{ data: Page<MemberRow> }> => {
+  const fetchMembers = useCallback((input: SearchPaginationInput): Promise<{ data: Page<UserOutput> }> => {
     const search = (input.textSearch ?? '').trim().toLowerCase();
     const filtered = search
       ? members.filter(member => [member.user_email, member.user_firstname, member.user_lastname]
           .some(value => value?.toLowerCase().includes(search)))
       : members;
     const sort = input.sorts?.[0];
-    const property = (sort?.property ?? 'user_email') as keyof MemberRow;
+    const property = (sort?.property ?? 'user_email') as keyof UserOutput;
     const direction = sort?.direction === 'DESC' ? -1 : 1;
     const sorted = [...filtered].sort((a, b) => direction * String(a[property] ?? '').localeCompare(String(b[property] ?? '')));
     const page = input.page ?? 0;
@@ -204,7 +162,7 @@ const GroupDetail = () => {
         totalElements: sorted.length,
         totalPages: size > 0 ? Math.ceil(sorted.length / size) : 0,
         pageable: { pageNumber: page },
-      } as Page<MemberRow>,
+      } as Page<UserOutput>,
     });
   }, [members]);
 
@@ -214,7 +172,7 @@ const GroupDetail = () => {
       field: 'user_admin',
       label: 'Administrator',
       isSortable: true,
-      value: (member: MemberRow) => (member.user_admin
+      value: (member: UserOutput) => (member.user_admin
         ? <Chip label={t('Administrator')} severity="info" />
         : <>-</>),
     },
@@ -386,7 +344,7 @@ const GroupDetail = () => {
                 <PaginatedListLoader Icon={PermIdentityOutlined} headers={memberHeaders} headerStyles={memberInlineStyles} number={5} />
               )}
               {!membersLoading && (
-                <PaginatedList<MemberRow>
+                <PaginatedList<UserOutput>
                   renderIcon={member => <UserIcon user={member} standardIcon={PermIdentityOutlined} />}
                   secondaryAction={() => <KeyboardArrowRight color="action" />}
                   headers={memberHeaders}
