@@ -1,5 +1,7 @@
+import { CellTowerOutlined, IntegrationInstructionsOutlined } from '@mui/icons-material';
+
 import type { NewsFeedCategory } from '../../../../actions/news_feed/news-feed-actions';
-import type { NewsFeedItemMetadataOutput } from '../../../../utils/api-types';
+import type { NewsFeedItemMetadataOutput, NewsFeedItemOutput } from '../../../../utils/api-types';
 import { XTM_HUB_DEFAULT_URL } from '../../../../utils/Environment';
 
 /** The news feed type of the blogposts. */
@@ -11,10 +13,16 @@ export const NEWS_FEED_GITHUB_RELEASE_TYPE = 'GITHUB_RELEASE';
 /** The news feed type of the OpenAEV product releases. */
 export const NEWS_FEED_PRODUCT_RELEASE_TYPE = 'PRODUCT_RELEASE';
 
+/** The icon of each release type, the same wherever a release shows. */
+export const NEWS_FEED_RELEASE_ICONS = {
+  [NEWS_FEED_GITHUB_RELEASE_TYPE]: IntegrationInstructionsOutlined,
+  [NEWS_FEED_PRODUCT_RELEASE_TYPE]: CellTowerOutlined,
+} as const;
+
 /** The releases page of OpenAEV on GitHub: not a link of XTM Hub, it does not go through the redirect. */
 export const NEWS_FEED_GITHUB_RELEASES_URL = 'https://github.com/OpenAEV-Platform/openaev/releases';
 
-/** The categories the items are read, and counted unread, by: not types, RESOURCE gathers every other type. */
+/** The categories the items are read, and counted unread, by: not types, GITHUB_RELEASE gathers both release types and RESOURCE every other type. */
 export const NEWS_FEED_CATEGORIES = {
   BLOG_POST: 'BLOG_POST',
   GITHUB_RELEASE: 'GITHUB_RELEASE',
@@ -54,7 +62,7 @@ export const buildHubRedirectUrl = (urlPath: string | undefined, configuredHubUr
   return url.toString();
 };
 
-/** The metadata of a blogpost or a GitHub release that XTM Hub sends, and the card or the table displays. */
+/** The metadata of a blogpost or a release that XTM Hub sends, and the card or the table displays. */
 export const NEWS_FEED_METADATA_KEYS = {
   DESCRIPTION: 'description',
   IMAGE_URL: 'image_url',
@@ -62,6 +70,7 @@ export const NEWS_FEED_METADATA_KEYS = {
   AUTHOR_NAMES: 'author_names',
   READ_MINUTES: 'read_minutes',
   PRODUCT_VERSION: 'product_version',
+  PRODUCT_VERSIONS: 'product_versions',
 } as const;
 
 /** The value of a metadata, `undefined` when it is missing or empty: every metadata is optional. */
@@ -73,25 +82,91 @@ export const getNewsFeedMetadataValue = (metadata: NewsFeedItemMetadataOutput[] 
 };
 
 /**
- * `author_names` is a JSON array of names serialized as a string by XTM Hub.
- * Anything that is not a JSON array (invalid JSON, an object, a string...) gives no author.
+ * A JSON array of strings serialized as a string by XTM Hub (`author_names`, `product_versions`).
+ * Anything that is not a JSON array (invalid JSON, an object, a string...) gives no entry.
  */
-export const parseNewsFeedAuthorNames = (rawAuthorNames: string | undefined): string[] => {
-  if (!rawAuthorNames) {
+export const parseNewsFeedStringList = (rawList: string | undefined): string[] => {
+  if (!rawList) {
     return [];
   }
   try {
-    const parsed: unknown = JSON.parse(rawAuthorNames);
+    const parsed: unknown = JSON.parse(rawList);
     if (!Array.isArray(parsed)) {
       return [];
     }
     return parsed
-      .filter((name): name is string => typeof name === 'string')
-      .map(name => name.trim())
-      .filter(name => name.length > 0);
+      .filter((entry): entry is string => typeof entry === 'string')
+      .map(entry => entry.trim())
+      .filter(entry => entry.length > 0);
   } catch {
     return [];
   }
+};
+
+export interface NewsFeedReleaseEntry {
+  release: NewsFeedItemOutput;
+  /** The GitHub releases a product release groups, none for a GitHub release listed on its own. */
+  githubReleases: NewsFeedItemOutput[];
+}
+
+export const isNewsFeedProductRelease = (release: NewsFeedItemOutput): boolean => release.news_feed_item_type === NEWS_FEED_PRODUCT_RELEASE_TYPE;
+
+const getReleaseVersion = (release: NewsFeedItemOutput): string | undefined => (
+  getNewsFeedMetadataValue(release.news_feed_item_metadata, NEWS_FEED_METADATA_KEYS.PRODUCT_VERSION)?.trim()
+);
+
+/**
+ * Groups each GitHub release under the newest product release listing its version. The releases are given newest first:
+ * the product releases and the GitHub releases none of them lists keep that order, as do the releases of a group.
+ */
+export const groupNewsFeedReleases = (releases: NewsFeedItemOutput[]): NewsFeedReleaseEntry[] => {
+  const groupByVersion = new Map<string, NewsFeedReleaseEntry>();
+  const entries = releases.map((release) => {
+    const entry: NewsFeedReleaseEntry = {
+      release,
+      githubReleases: [],
+    };
+    if (isNewsFeedProductRelease(release)) {
+      parseNewsFeedStringList(getNewsFeedMetadataValue(release.news_feed_item_metadata, NEWS_FEED_METADATA_KEYS.PRODUCT_VERSIONS))
+        .filter(version => !groupByVersion.has(version))
+        .forEach(version => groupByVersion.set(version, entry));
+    }
+    return entry;
+  });
+  return entries.filter(({ release }) => {
+    if (isNewsFeedProductRelease(release)) {
+      return true;
+    }
+    const version = getReleaseVersion(release);
+    const group = version ? groupByVersion.get(version) : undefined;
+    group?.githubReleases.push(release);
+    return !group;
+  });
+};
+
+/**
+ * Keeps the releases whose title or version matches the search. A matching product release keeps all its GitHub
+ * releases, a matching GitHub release keeps its product release around it.
+ */
+export const searchNewsFeedReleases = (entries: NewsFeedReleaseEntry[], search: string): NewsFeedReleaseEntry[] => {
+  const term = search.trim().toLowerCase();
+  if (!term) {
+    return entries;
+  }
+  const matches = (release: NewsFeedItemOutput) => [release.news_feed_item_title, getReleaseVersion(release)]
+    .some(text => text?.toLowerCase().includes(term));
+  return entries.flatMap((entry) => {
+    if (matches(entry.release)) {
+      return [entry];
+    }
+    const githubReleases = entry.githubReleases.filter(matches);
+    return githubReleases.length > 0
+      ? [{
+          ...entry,
+          githubReleases,
+        }]
+      : [];
+  });
 };
 
 /** `read_minutes` is serialized as a string by XTM Hub: only a positive integer is displayed. */

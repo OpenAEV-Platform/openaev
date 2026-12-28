@@ -6,19 +6,14 @@ import { buildSearchPagination } from '../../../../components/common/queryable/Q
 import type { NewsFeedItemOutput } from '../../../../utils/api-types';
 import useNewsFeedStreamRefresh from './useNewsFeedStreamRefresh';
 
-// XTM Hub provisions the latest items only: a safety net, not a pagination.
-const MAX_ITEMS = 50;
-
-const NEWEST_FIRST_SEARCH = buildSearchPagination({
-  size: MAX_ITEMS,
-  sorts: initSorting('news_feed_item_creation_date', 'DESC'),
-});
+const DEFAULT_SIZE = 50;
 
 /**
  * The items of a category XTM Hub provisioned for the user, newest first: `null` until the first load, `failed` when
- * the load failed. An item the collector created, changed or deleted is shown without a reload.
+ * the load failed. An item the collector created, changed or deleted is shown without a reload. XTM Hub provisions the
+ * latest items only: `size` is a safety net, not a pagination.
  */
-const useNewsFeedItems = (category: NewsFeedCategory) => {
+const useNewsFeedItems = (category: NewsFeedCategory, size = DEFAULT_SIZE) => {
   const [items, setItems] = useState<NewsFeedItemOutput[] | null>(null);
   const [failed, setFailed] = useState(false);
   // Only the latest request counts: a slower older one must not put back the items a newer one removed.
@@ -27,7 +22,11 @@ const useNewsFeedItems = (category: NewsFeedCategory) => {
 
   const loadItems = () => {
     const requestId = ++latestRequest.current;
-    searchMyNewsFeedItems(NEWEST_FIRST_SEARCH, false, category)
+    const newestFirstSearch = buildSearchPagination({
+      size,
+      sorts: initSorting('news_feed_item_creation_date', 'DESC'),
+    });
+    searchMyNewsFeedItems(newestFirstSearch, false, category)
       .then(({ data }) => {
         if (mounted.current && requestId === latestRequest.current) {
           setItems(data.content);
