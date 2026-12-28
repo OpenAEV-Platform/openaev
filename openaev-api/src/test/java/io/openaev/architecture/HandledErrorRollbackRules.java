@@ -183,9 +183,6 @@ final class HandledErrorRollbackRules {
 
           // --- Known defects: the catch returns a success and the commit then fails. ---
           entry(
-              "StixApi#processBundle -> SecurityCoverageService.handleSecurityCoverageProcessing",
-              "known defect #8102, fix in progress on the inner boundary"),
-          entry(
               "SimulationInjectApi#executeInject -> AssetGroupService.assetsFromAssetGroup",
               "known defect, reported by the #8102 sweep"),
           entry(
@@ -285,8 +282,8 @@ final class HandledErrorRollbackRules {
    * through non-transactional beans as well as direct ones.
    *
    * <p>Depth matters: on the instance this guard was written for (#8102), {@code
-   * StixApi.processBundle} catches around {@code StixService.processBundle}, which carries no
-   * {@code @Transactional} at all and simply forwards to {@code
+   * StixApi.processBundle} was transactional and caught around {@code StixService.processBundle},
+   * which carries no {@code @Transactional} at all and simply forwarded to {@code
    * SecurityCoverageService.handleSecurityCoverageProcessing}, which does. A rule that looked only
    * at the call in the try block would have missed the very site it exists for.
    *
