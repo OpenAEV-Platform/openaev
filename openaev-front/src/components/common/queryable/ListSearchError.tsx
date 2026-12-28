@@ -16,6 +16,11 @@ const ListSearchError: FunctionComponent<Props> = ({ title, onRetry }) => {
       severity="error"
       title={title}
       action={<Button type="button" priority="secondary" size="sm" onClick={onRetry}>{t('Retry')}</Button>}
+      // As wide as its content: Retry stays in view when the page is wider than the window.
+      style={{
+        width: 'fit-content',
+        maxWidth: '100%',
+      }}
     />
   );
 };
