@@ -103,6 +103,7 @@ import io.openaev.database.repository.PayloadRepository;
 import io.openaev.database.repository.PhishingEmailTemplateRepository;
 import io.openaev.database.repository.PhishingLandingPageRepository;
 import io.openaev.database.repository.PhishingResultRepository;
+import io.openaev.database.repository.RemediationRepository;
 import io.openaev.database.repository.ReportingGenerationRepository;
 import io.openaev.database.repository.ReportingRepository;
 import io.openaev.database.repository.ReportingScheduleRepository;
@@ -320,6 +321,7 @@ import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.stix.SecurityCoverageInjectService;
 import io.openaev.service.stix.SecurityCoverageService;
 import io.openaev.service.targets.search.AgentTargetSearchAdaptor;
+import io.openaev.service.threat_arsenal.RemediationService;
 import io.openaev.service.threat_arsenal.ThreatArsenalImportService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.telemetry.metric_collectors.CredentialMetricCollector;
@@ -473,6 +475,7 @@ class TenantActiveTableAccessArchTest {
           "phishing_landing_pages",
           "attackpath_execution_collector",
           "attackpath_execution_remediation",
+          "remediations",
           "asset_agent_jobs",
           "payloads",
           "vulnerabilities",
@@ -2387,6 +2390,22 @@ class TenantActiveTableAccessArchTest {
               "attackpath_execution_remediation is tenant-active: an accessor without a tenant"
                   + " scope silently reads zero rows. New accessors must carry a scope and be"
                   + " allowlisted here");
+
+  @ArchTest
+  static final ArchRule remediations_repository_access_is_reviewed =
+      noClasses()
+          .that()
+          .doNotBelongToAnyOf(
+              // Called only by ThreatArsenalApi and ThreatArsenalService, whose entrypoints carry
+              // TxCtx (TenantScopedEntrypointsTxCtxArchTest); every query names its tenant too:
+              RemediationService.class)
+          .should()
+          .dependOnClassesThat()
+          .areAssignableTo(RemediationRepository.class)
+          .because(
+              "remediations is tenant-active: an accessor without a tenant scope"
+                  + " silently reads zero rows. New accessors must carry a scope and be allowlisted"
+                  + " here");
 
   @ArchTest
   static final ArchRule payloads_repository_access_is_reviewed =

@@ -106,4 +106,7 @@ public record ThreatArsenalActionFullOutput(
         // Omitted (not an explicit JSON null) when absent, so the generated optional TypeScript
         // type (action_expectation_details?: ...) is exactly what clients observe on the wire.
         @JsonInclude(JsonInclude.Include.NON_NULL)
-        List<ThreatArsenalExpectationDetail> expectationDetails) {}
+        List<ThreatArsenalExpectationDetail> expectationDetails,
+    @Schema(description = "Remediation of the action, null when it has none")
+        @JsonProperty("action_remediation")
+        ThreatArsenalRemediationOutput remediation) {}

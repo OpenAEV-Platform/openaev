@@ -209,7 +209,8 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
         action.getAttackPatterns().stream().map(AttackPattern::getId).toList(),
         null,
         null,
-        action.getDomains().stream().map(Domain::getId).toList());
+        action.getDomains().stream().map(Domain::getId).toList(),
+        null);
   }
 
   private Payload payload(String payloadId) {

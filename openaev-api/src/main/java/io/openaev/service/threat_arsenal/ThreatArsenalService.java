@@ -16,6 +16,7 @@ import io.openaev.database.model.Payload;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.User;
+import io.openaev.database.model.remediation.Remediation;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.injector_contract.InjectorContractService;
@@ -62,6 +63,7 @@ public class ThreatArsenalService {
   private final InjectorContractService injectorContractService;
   private final PayloadUsageService payloadUsageService;
   private final ThreatArsenalMapper threatArsenalMapper;
+  private final RemediationService remediationService;
   private final DetectionRemediationService detectionRemediationService;
   private final BulkDeleteExecutor bulkDeleteExecutor;
   private final ProvidingFilterSpecificationBuilder providingFilterSpecificationBuilder;
@@ -96,9 +98,12 @@ public class ThreatArsenalService {
    */
   public ThreatArsenalActionFullOutput findById(String actionId) {
     InjectorContract injectorContract = injectorContractService.injectorContract(actionId);
+    Remediation remediation =
+        remediationService.findVisibleForAction(injectorContract).orElse(null);
     return threatArsenalMapper.toThreatArsenalActionFullOutput(
         injectorContract,
-        payloadService.findPayloadWithRelatedEntities(injectorContract).orElse(null));
+        payloadService.findPayloadWithRelatedEntities(injectorContract).orElse(null),
+        remediation);
   }
 
   /**
@@ -258,6 +263,7 @@ public class ThreatArsenalService {
         convertActionCreateInputToPayloadCreateInput(actionInput);
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadCreationService.createPayload(ctx, payloadCreateInput);
+    remediationService.saveForAction(result.injectorContract(), actionInput.remediation());
     return threatArsenalMapper.toThreatArsenalAction(result.injectorContract());
   }
 
@@ -277,14 +283,15 @@ public class ThreatArsenalService {
     // resolve the payload ID from the injector contract
     InjectorContract injectorContract = injectorContractService.injectorContract(actionId);
 
-    if (injectorContract.getPayload() == null) {
-      return updateActionNotPayloadBased(injectorContract, actionInput);
-    }
-
-    return updateActionPayloadBased(injectorContract, actionInput);
+    InjectorContract updated =
+        injectorContract.getPayload() == null
+            ? updateActionNotPayloadBased(injectorContract, actionInput)
+            : updateActionPayloadBased(injectorContract, actionInput);
+    remediationService.saveForAction(updated, actionInput.remediation());
+    return threatArsenalMapper.toThreatArsenalAction(updated);
   }
 
-  private ThreatArsenalAction updateActionPayloadBased(
+  private InjectorContract updateActionPayloadBased(
       InjectorContract injectorContract, ThreatArsenalActionUpdateInput actionInput) {
     // Missing required fields are a client mistake, not a server fault: raise the domain
     // BadRequestException (400) so the caller gets an actionable message it can auto-correct,
@@ -303,18 +310,15 @@ public class ThreatArsenalService {
     PayloadCreationService.PayloadInjectorContractCreationResult result =
         this.payloadUpdateService.updatePayload(
             injectorContract.getPayload().getId(), payloadInput);
-    // convert to ThreatArsenalAction
-    return threatArsenalMapper.toThreatArsenalAction(result.injectorContract());
+    return result.injectorContract();
   }
 
-  private ThreatArsenalAction updateActionNotPayloadBased(
+  private InjectorContract updateActionNotPayloadBased(
       InjectorContract injectorContract, ThreatArsenalActionUpdateInput actionInput) {
     InjectorContractUpdateMappingInput injectorContractInput =
         getInjectorContractUpdateMappingInputFromActionInput(actionInput);
-    InjectorContract injectorContractUpdated =
-        injectorContractService.updateInjectorContractTTPDomainsAndTags(
-            injectorContract, injectorContractInput);
-    return threatArsenalMapper.toThreatArsenalAction(injectorContractUpdated);
+    return injectorContractService.updateInjectorContractTTPDomainsAndTags(
+        injectorContract, injectorContractInput);
   }
 
   private InjectorContractUpdateMappingInput getInjectorContractUpdateMappingInputFromActionInput(
