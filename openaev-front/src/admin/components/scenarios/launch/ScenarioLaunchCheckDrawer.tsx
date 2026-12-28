@@ -82,6 +82,7 @@ const ScenarioLaunchCheckDrawer: FunctionComponent<Props> = ({ scenario, onLaunc
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
+                  gap: theme.spacing(1),
                 }}
                 >
                   <div style={{

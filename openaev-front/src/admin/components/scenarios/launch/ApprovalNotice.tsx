@@ -23,8 +23,8 @@ const ApprovalNotice: FunctionComponent<{ scenario: LaunchTarget }> = ({ scenari
       fld,
     });
     return recurrence
-      ? t('By launching, you approve this scenario. The first simulation starts now, then runs on this schedule: {recurrence}.', { recurrence })
-      : t('By launching, you approve this scenario. The first simulation starts now, then runs on its schedule.');
+      ? t('By launching, you approve this scenario. The first simulation starts now, then the scenario runs on this schedule: {recurrence}.', { recurrence })
+      : t('By launching, you approve this scenario. The first simulation starts now, then the scenario runs on its schedule.');
   };
 
   return (

@@ -11,6 +11,7 @@ import { useHelper } from '../../../../store';
 import { type Domain, type ScenarioCatalogStateOutput } from '../../../../utils/api-types';
 import { domainsOf } from '../../../../utils/domains/domainUtils';
 import useScenarioPermissions from '../../../../utils/permissions/useScenarioPermissions';
+import { toLaunchTarget } from '../launch/launchTarget';
 import useScenarioLaunch from '../launch/useScenarioLaunch';
 import ScenarioPopover from '../scenario/ScenarioPopover';
 import ScenarioStatus from '../scenario/ScenarioStatus';
@@ -107,15 +108,7 @@ const ScenarioCard: FunctionComponent<Props> = ({ scenario, newerVersion, catalo
             {canLaunch && (
               <Button
                 size="sm"
-                onClick={() => launch({
-                  scenarioId: scenario.scenario_id,
-                  name: scenario.scenario_name,
-                  type: scenarioTypeOf(scenario),
-                  isAwaitingApproval: scenario.scenario_awaiting_approval,
-                  recurrence: scenario.scenario_recurrence,
-                  recurrenceStartDate: scenario.scenario_recurrence_start,
-                  recurrenceEndDate: scenario.scenario_recurrence_end,
-                })}
+                onClick={() => launch(toLaunchTarget(scenario, scenarioTypeOf(scenario)))}
               >
                 {t('Launch')}
               </Button>

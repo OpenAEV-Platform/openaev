@@ -57,6 +57,7 @@ const renderDrawer = (check: ScenarioLaunchCheckOutput, healthchecks: HealthChec
           scenarioId: 'phishing',
           name: 'Phishing',
           type: SCENARIO_TYPE_TIME_BASED,
+          isAwaitingApproval: false,
         }}
         onLaunch={onLaunch}
         onClose={vi.fn()}
@@ -171,6 +172,7 @@ describe('ScenarioLaunchCheckDrawer', () => {
             scenarioId: 'phishing',
             name: 'Phishing',
             type: SCENARIO_TYPE_TIME_BASED,
+            isAwaitingApproval: false,
           }}
           onLaunch={vi.fn()}
           onClose={vi.fn()}
@@ -212,18 +214,18 @@ describe('ScenarioLaunchCheckDrawer', () => {
 
     it.each<[string, Partial<LaunchTarget>, string]>([
       ['noSchedule', {}, `${APPROVE} The simulation starts now.`],
-      ['anUnreadableSchedule', { recurrence: 'P1DT12H' }, `${APPROVE} The first simulation starts now, then runs on its schedule.`],
-      ['noStartDate', { recurrence: 'P2D' }, `${APPROVE} The first simulation starts now, then runs on this schedule: every_masc_plural 2 days_plural recurrence_starting_from 2026-12-23.`],
+      ['anUnreadableSchedule', { recurrence: 'P1DT12H' }, `${APPROVE} The first simulation starts now, then the scenario runs on its schedule.`],
+      ['noStartDate', { recurrence: 'P2D' }, `${APPROVE} The first simulation starts now, then the scenario runs on this schedule: every_masc_plural 2 days_plural recurrence_starting_from 2026-12-23.`],
       ['aPastStartDate', {
         recurrence: 'P1D',
         recurrenceStartDate: '2026-12-01T12:00:00Z',
         recurrenceEndDate: '2026-12-31T12:00:00Z',
-      }, `${APPROVE} The first simulation starts now, then runs on this schedule: every_masc_singular days_singular recurrence_from 2026-12-23 recurrence_to 2027-01-22.`],
+      }, `${APPROVE} The first simulation starts now, then the scenario runs on this schedule: every_masc_singular days_singular recurrence_from 2026-12-23 recurrence_to 2027-01-22.`],
       ['aFutureStartDate', {
         recurrence: 'P1D',
         recurrenceStartDate: '2027-01-05T12:00:00Z',
         recurrenceEndDate: '2027-01-31T12:00:00Z',
-      }, `${APPROVE} The first simulation starts now, then runs on this schedule: every_masc_singular days_singular recurrence_from 2027-01-05 recurrence_to 2027-01-31.`],
+      }, `${APPROVE} The first simulation starts now, then the scenario runs on this schedule: every_masc_singular days_singular recurrence_from 2027-01-05 recurrence_to 2027-01-31.`],
     ])('given_%s_should_tellWhatTheLaunchSchedules', async (_case, schedule, description) => {
       // Act
       renderAwaitingApproval(schedule);
@@ -252,8 +254,8 @@ describe('ScenarioLaunchCheckDrawer', () => {
 
     // The hour depends on the time zone of the machine, so it is not asserted.
     it.each<[string, string, RegExp]>([
-      ['aDailyCron', '0 0 9 * * *', /then runs on this schedule: every_masc_singular days_singular at /],
-      ['aWeeklyCron', '0 0 9 * * 1', /then runs on this schedule: at .*, only on Monday /],
+      ['aDailyCron', '0 0 9 * * *', /then the scenario runs on this schedule: every_masc_singular days_singular at /],
+      ['aWeeklyCron', '0 0 9 * * 1', /then the scenario runs on this schedule: at .*, only on Monday /],
     ])('given_%s_should_sayHowOftenItRuns', async (_case, recurrence, sentence) => {
       // Act
       renderAwaitingApproval({ recurrence });
