@@ -3,7 +3,8 @@ import { Typography } from '@mui/material';
 import { type FunctionComponent, type MouseEvent, useEffect, useState } from 'react';
 
 import { getAlertLinksCount } from '../../../../../actions/atomic_testings/atomic-testing-actions';
-import { type InjectExpectationResult } from '../../../../../utils/api-types';
+import { type InjectExpectationResult, type InjectExpectationTraceCountOutput } from '../../../../../utils/api-types';
+import { formatTraceCount } from './expectationTraceLabels';
 
 interface Props {
   injectExpectationId: string;
@@ -21,19 +22,22 @@ const TargetResultAlertNumber: FunctionComponent<Props> = ({
   showLabel,
   onShowAlerts,
 }) => {
-  const [alertLinksNumber, setAlertLinksNumber] = useState<number | null>(0);
+  const [traceCount, setTraceCount] = useState<InjectExpectationTraceCountOutput>();
 
   useEffect(() => {
     getAlertLinksCount(
       injectExpectationId, expectationResult.sourceId,
       expectationResult.sourceType)
-      .then((result: { data: number }) => setAlertLinksNumber(result.data ?? 0));
+      .then((result: { data: InjectExpectationTraceCountOutput }) => setTraceCount(result.data));
   }, [injectExpectationId, expectationResult.sourceId, expectationResult.sourceType]);
 
   const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     onShowAlerts?.();
   };
+
+  const alertLinksNumber = traceCount?.expectation_trace_count ?? 0;
+  const label = formatTraceCount(alertLinksNumber, traceCount?.expectation_trace_count_truncated);
 
   if (!alertLinksNumber || !onShowAlerts) {
     return (
@@ -42,7 +46,7 @@ const TargetResultAlertNumber: FunctionComponent<Props> = ({
         fontVariantNumeric: 'tabular-nums',
       }}
       >
-        {alertLinksNumber ?? 0}
+        {label}
       </Typography>
     );
   }
@@ -51,7 +55,7 @@ const TargetResultAlertNumber: FunctionComponent<Props> = ({
     <Tooltip>
       <TooltipTrigger asChild>
         <Button type="button" size="sm" onClick={handleClick} style={{ minWidth: 32 }}>
-          {alertLinksNumber}
+          {label}
         </Button>
       </TooltipTrigger>
       <TooltipContent>{showLabel}</TooltipContent>

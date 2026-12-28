@@ -1220,6 +1220,7 @@ export interface AttackPathAlertDTO {
   id?: string;
   link?: string;
   title?: string;
+  truncated?: boolean;
 }
 
 export interface AttackPathAttackPatternDTO {
@@ -7945,6 +7946,16 @@ export interface InjectExpectationTrace {
 
 export interface InjectExpectationTraceBulkInsertInput {
   expectation_traces: InjectExpectationTraceInput[];
+}
+
+export interface InjectExpectationTraceCountOutput {
+  /**
+   * Number of distinct traces
+   * @format int64
+   */
+  expectation_trace_count: number;
+  /** True when the collector found more events than it sent */
+  expectation_trace_count_truncated: boolean;
 }
 
 export interface InjectExpectationTraceInput {

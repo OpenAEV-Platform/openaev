@@ -12,6 +12,11 @@ const MATCH_TYPE_LABELS: Record<TraceMatchType, string> = {
 export const traceMatchTypeLabelKey = (matchType: InjectExpectationTrace['inject_expectation_trace_match_type']): string | undefined =>
   (matchType ? MATCH_TYPE_LABELS[matchType] : undefined);
 
+// The collector sends a limited number of traces and flags them when it found more.
+export const isTruncatedTrace = (trace: InjectExpectationTrace): boolean => trace.inject_expectation_trace_metadata?.truncated === 'true';
+
+export const formatTraceCount = (count: number, truncated?: boolean): string => (truncated ? `${count}+` : `${count}`);
+
 // Collector results that come with traces: the security platform recorded the attack.
 const RESULTS_WITH_TRACES = ['prevented', 'detected', 'logged'];
 

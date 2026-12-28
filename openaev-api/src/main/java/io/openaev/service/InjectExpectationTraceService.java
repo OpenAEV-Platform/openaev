@@ -16,6 +16,7 @@ import io.openaev.database.repository.InjectExpectationTraceRepository;
 import io.openaev.database.repository.InjectExpectationTraceRepository.AlertInjectRow;
 import io.openaev.database.repository.SecurityPlatformRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceCountOutput;
 import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceInput;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
 import jakarta.validation.constraints.NotNull;
@@ -46,13 +47,13 @@ public class InjectExpectationTraceService {
             resolveAlertExpectationIds(injectExpectationId), sourceId));
   }
 
-  public long getAlertLinksNumber(
+  public InjectExpectationTraceCountOutput getAlertLinksNumber(
       @NotNull String injectExpectationId,
       @NotNull String sourceId,
       String expectationResultSourceType) {
     // An expectation outside the scope of the request answers like an unknown one: no alert.
     if (!injectExpectationService.isInjectExpectationInScope(injectExpectationId)) {
-      return 0;
+      return new InjectExpectationTraceCountOutput(0, false);
     }
     String securityPlatformId;
     if (expectationResultSourceType.equalsIgnoreCase(COLLECTOR)) {
@@ -64,10 +65,13 @@ public class InjectExpectationTraceService {
     } else {
       securityPlatformId = sourceId;
     }
-    return deduplicateByAlertIdentity(
-            this.injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
-                resolveAlertExpectationIds(injectExpectationId), securityPlatformId))
-        .size();
+    List<InjectExpectationTrace> traces =
+        this.injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
+            resolveAlertExpectationIds(injectExpectationId), securityPlatformId);
+    // Read before deduplication, which may keep the copy of an alert that carries no flag
+    return new InjectExpectationTraceCountOutput(
+        deduplicateByAlertIdentity(traces).size(),
+        traces.stream().anyMatch(InjectExpectationTrace::isTruncated));
   }
 
   /**

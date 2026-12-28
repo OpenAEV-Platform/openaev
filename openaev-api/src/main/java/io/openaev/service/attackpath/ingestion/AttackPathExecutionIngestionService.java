@@ -1046,7 +1046,9 @@ public class AttackPathExecutionIngestionService {
               ? "Alert"
               : trace.getAlertName();
       String date = trace.getAlertDate() == null ? null : trace.getAlertDate().toString();
-      alerts.add(new AttackPathAlertDTO(trace.getId(), title, date, trace.getAlertLink()));
+      alerts.add(
+          new AttackPathAlertDTO(
+              trace.getId(), title, date, trace.getAlertLink(), trace.isTruncated()));
     }
     return alerts;
   }

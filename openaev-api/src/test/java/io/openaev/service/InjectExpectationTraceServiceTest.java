@@ -17,6 +17,7 @@ import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.InjectExpectationRepository;
 import io.openaev.database.repository.InjectExpectationTraceRepository;
 import io.openaev.database.repository.SecurityPlatformRepository;
+import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceCountOutput;
 import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceInput;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
 import java.time.Instant;
@@ -27,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -127,14 +129,36 @@ class InjectExpectationTraceServiceTest {
             List.of(injectExpectationTrace, buildTrace("Other Alert", "http://other-link.com")));
 
     // Act
-    long result =
+    InjectExpectationTraceCountOutput result =
         injectExpectationTraceService.getAlertLinksNumber(
             injectExpectationId, securityPlatformId, expectationResultSourceType);
 
     // Assert
-    assertEquals(2L, result);
+    assertEquals(2L, result.count());
     verify(injectExpectationTraceRepository)
         .findByExpectationsAndSecurityPlatform(List.of(injectExpectationId), securityPlatformId);
+  }
+
+  @Test
+  @DisplayName("given a truncated duplicate should flag the count as truncated")
+  void given_truncatedDuplicateTrace_should_flagTheCountAsTruncated() {
+    // Arrange
+    InjectExpectationTrace older = buildTrace("Alert", "http://link.com");
+    older.setAlertDate(Instant.now().minusSeconds(60));
+    older.setMetadata(Map.of("truncated", "true"));
+    when(injectExpectationService.isInjectExpectationInScope(injectExpectationId)).thenReturn(true);
+    when(injectExpectationRepository.findById(injectExpectationId)).thenReturn(Optional.empty());
+    when(injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
+            anyCollection(), anyString()))
+        .thenReturn(List.of(buildTrace("Alert", "http://link.com"), older));
+
+    // Act
+    InjectExpectationTraceCountOutput result =
+        injectExpectationTraceService.getAlertLinksNumber(
+            injectExpectationId, securityPlatformId, expectationResultSourceType);
+
+    // Assert
+    assertEquals(new InjectExpectationTraceCountOutput(1, true), result);
   }
 
   @Test
@@ -147,12 +171,12 @@ class InjectExpectationTraceServiceTest {
         .thenReturn(Collections.emptyList());
 
     // Act
-    long result =
+    InjectExpectationTraceCountOutput result =
         injectExpectationTraceService.getAlertLinksNumber(
             injectExpectationId, securityPlatformId, expectationResultSourceType);
 
     // Assert
-    assertEquals(0L, result);
+    assertEquals(0L, result.count());
     verify(injectExpectationTraceRepository)
         .findByExpectationsAndSecurityPlatform(List.of(injectExpectationId), securityPlatformId);
   }
@@ -171,12 +195,12 @@ class InjectExpectationTraceServiceTest {
         .thenReturn(List.of(injectExpectationTrace));
 
     // Act
-    long result =
+    InjectExpectationTraceCountOutput result =
         injectExpectationTraceService.getAlertLinksNumber(
             injectExpectationId, collectorId, "collector");
 
     // Assert: the trace query receives the resolved security platform id, not the collector id
-    assertEquals(1L, result);
+    assertEquals(1L, result.count());
     verify(injectExpectationTraceRepository)
         .findByExpectationsAndSecurityPlatform(List.of(injectExpectationId), securityPlatformId);
   }
@@ -207,13 +231,13 @@ class InjectExpectationTraceServiceTest {
                 buildTrace("Other Alert", "http://other-link.com")));
 
     // Act
-    long result =
+    InjectExpectationTraceCountOutput result =
         injectExpectationTraceService.getAlertLinksNumber(
             injectExpectationId, securityPlatformId, expectationResultSourceType);
 
     // Assert: the trace query receives the asset expectation id plus both child agent ids,
     // and the per-agent duplicate of the shared alert is counted once
-    assertEquals(2L, result);
+    assertEquals(2L, result.count());
     verify(injectExpectationTraceRepository)
         .findByExpectationsAndSecurityPlatform(
             List.of(injectExpectationId, "agent-expectation-1", "agent-expectation-2"),
@@ -259,12 +283,12 @@ class InjectExpectationTraceServiceTest {
         .thenReturn(List.of(injectExpectationTrace));
 
     // Act
-    long result =
+    InjectExpectationTraceCountOutput result =
         injectExpectationTraceService.getAlertLinksNumber(
             injectExpectationId, securityPlatformId, expectationResultSourceType);
 
     // Assert
-    assertEquals(1L, result);
+    assertEquals(1L, result.count());
     verify(injectExpectationTraceRepository)
         .findByExpectationsAndSecurityPlatform(List.of(injectExpectationId), securityPlatformId);
     verify(injectExpectationRepository, never())
