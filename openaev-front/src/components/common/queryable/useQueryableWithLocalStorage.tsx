@@ -141,10 +141,23 @@ const sanitizeForStorage = (input: SearchPaginationInput): SearchPaginationInput
   page: 0,
 });
 
-export const useQueryableWithLocalStorage = (localStorageKey: string, initSearchPaginationInput: Partial<SearchPaginationInput>) => {
+const filterCriteria = (input?: Partial<SearchPaginationInput>) => JSON.stringify(
+  (input?.filterGroup?.filters ?? []).map(({ key, operator, values }) => [key, operator, values]),
+);
+
+// `linkedSearchPaginationInput` is the state asked by the link that opened the page (e.g. a pivot from
+// another product). It wins over the stored state, but is not a default: clearing the filters shows the
+// whole list. Nothing is stored while the linked filters are in place, so following a link does not
+// replace the user's preferences on that list.
+export const useQueryableWithLocalStorage = (
+  localStorageKey: string,
+  initSearchPaginationInput: Partial<SearchPaginationInput>,
+  linkedSearchPaginationInput?: Partial<SearchPaginationInput>,
+) => {
   const [searchParams] = useSearchParams();
   const finalSearchPaginationInput: SearchPaginationInput = buildSearchPagination(initSearchPaginationInput);
-  const searchPaginationInputFromUri = retrieveFromUri(localStorageKey, searchParams);
+  const searchPaginationInputFromUri = retrieveFromUri(localStorageKey, searchParams)
+    ?? (linkedSearchPaginationInput ? buildSearchPagination(linkedSearchPaginationInput) : null);
 
   // The key carries a hash of the list's defaults: a default changed in a
   // later version gives a new key, so it reaches every user and the entries
@@ -175,6 +188,9 @@ export const useQueryableWithLocalStorage = (localStorageKey: string, initSearch
   const pendingInputRef = useRef(searchPaginationInput);
   pendingInputRef.current = searchPaginationInput;
 
+  // Read once, on mount: the list then rewrites the URL that carried the link.
+  const linkedCriteriaRef = useRef(linkedSearchPaginationInput ? filterCriteria(linkedSearchPaginationInput) : null);
+
   // Always write to both states together to keep them in sync
   const updateSearchPaginationInput = useCallback(
     (value: SetStateAction<SearchPaginationInput>) => {
@@ -186,8 +202,11 @@ export const useQueryableWithLocalStorage = (localStorageKey: string, initSearch
         return;
       }
       pendingInputRef.current = newInput;
-      isInternalUpdate.current = true;
       setSearchPaginationInput(newInput);
+      if (filterCriteria(newInput) === linkedCriteriaRef.current) {
+        return;
+      }
+      isInternalUpdate.current = true;
       setSearchPaginationInputFromLocalStorage(sanitizeForStorage(newInput));
     },
     [setSearchPaginationInputFromLocalStorage],
@@ -197,7 +216,11 @@ export const useQueryableWithLocalStorage = (localStorageKey: string, initSearch
   // (URI deep link wins, page index stripped for storage): only react to
   // storage changes happening after mount (e.g. another tab).
   const isFirstRun = useRef(true);
+  const lastStored = useRef(JSON.stringify(searchPaginationInputFromLocalStorage));
   useEffect(() => {
+    const stored = JSON.stringify(searchPaginationInputFromLocalStorage);
+    const isSameContent = stored === lastStored.current;
+    lastStored.current = stored;
     if (isFirstRun.current) {
       isFirstRun.current = false;
       return;
@@ -207,8 +230,9 @@ export const useQueryableWithLocalStorage = (localStorageKey: string, initSearch
       isInternalUpdate.current = false;
       return;
     }
-    // Only react to external changes (e.g. another tab updating localStorage)
-    if (JSON.stringify(searchPaginationInputFromLocalStorage) !== JSON.stringify(sanitizeForStorage(searchPaginationInput))) {
+    // Only react to external changes (e.g. another tab updating localStorage),
+    // not to useLocalStorage reading the same content again after mount.
+    if (!isSameContent && stored !== JSON.stringify(sanitizeForStorage(searchPaginationInput))) {
       setSearchPaginationInput(searchPaginationInputFromLocalStorage);
     }
   }, [searchPaginationInputFromLocalStorage]);
