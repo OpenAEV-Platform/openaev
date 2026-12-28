@@ -5,6 +5,7 @@
 | Status | Proposed |
 | Related | https://github.com/OpenAEV-Platform/openaev/issues/8362 (backend), https://github.com/OpenAEV-Platform/openaev/issues/8363 (visibility), https://github.com/OpenAEV-Platform/openaev/issues/8639 (collectors and injectors) |
 | Feature flag | `LOGGING_EXPECTATION` |
+| Amended | https://github.com/OpenAEV-Platform/openaev/pull/10753: §4.5 copies the contract's LOGGING expectation instead of Detection's score and group, and covers chaining step templates |
 
 ## 1. Context
 
@@ -184,15 +185,17 @@ Version mix:
 
 Product decision: existing injects get LOGGING by default; past results are never modified.
 
-- An inject gets LOGGING only once **its contract offers it**. The platform then adds a LOGGING
-  expectation to every inject of that contract that has Detection or Prevention: score and group copied
-  from its Detection expectation, expected platforms from the contract. Injects that already have
-  LOGGING are skipped.
+- An inject gets LOGGING only once **its contract offers it**. The platform then adds the contract's
+  LOGGING expectation to every inject of that contract that has Detection or Prevention, and to the
+  chaining step templates that carry such an inject, with a score of 100 like every expectation
+  inherited from a contract. Copying Detection's group instead would make the inject differ from its
+  contract, and drift detection would flag it at once. Injects that already have LOGGING are skipped.
 - Three triggers, each firing when a contract **newly** offers LOGGING:
   - a one-shot `RuntimeMigration` per tenant for payload contracts, whose `doMigrate` returns `false`
     while the flag is off so that it only completes once the flag is on;
   - injector registration (`InjectorService`, where the contract content is replaced);
-  - payload upsert, when the regenerated contract gains LOGGING.
+  - payload upsert, when the regenerated contract gains LOGGING: a contract that already offered it
+    triggers nothing.
 - Injects of finished or canceled simulations are not modified: they never run again.
 - Writes are batched. A user who removes LOGGING from an inject does not get it back, since the
   triggers only fire on a contract change. After the backfill, injects and contracts agree, so drift

@@ -464,18 +464,15 @@ public class PlayerWriteStreamEventTest extends IntegrationTest {
   class UserFanOut {
 
     private UserInput userInput(String email, String organizationId) {
-      return new UserInput(
-          email,
-          "Changed",
-          "User",
-          UserFixture.RAW_PASSWORD,
-          null,
-          null,
-          null,
-          organizationId,
-          List.of(),
-          false,
-          List.of());
+      return UserInput.builder()
+          .email(email)
+          .firstname("Changed")
+          .lastname("User")
+          .plainPassword(UserFixture.RAW_PASSWORD)
+          .organizationId(organizationId)
+          .tagIds(List.of())
+          .tenantIds(List.of())
+          .build();
     }
 
     @Test

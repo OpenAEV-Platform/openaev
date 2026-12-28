@@ -9,6 +9,7 @@ import io.openaev.rest.asset.endpoint.form.EndpointSimple;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import lombok.Builder;
@@ -43,6 +44,12 @@ public record FindingSimple(
                     + " the order of their first detection")
         @JsonProperty("finding_sources")
         List<InjectorSimple> sources,
+    @Schema(
+            description =
+                "CVSS v3.1 score of the CVE, null when the finding is not a CVE or the platform has"
+                    + " no score for it")
+        @JsonProperty("finding_cvss_score")
+        BigDecimal cvssScore,
     @JsonProperty("finding_first_seen") @NotNull Instant firstSeen,
     @JsonProperty("finding_last_seen") @NotNull Instant lastSeen,
     @Schema(

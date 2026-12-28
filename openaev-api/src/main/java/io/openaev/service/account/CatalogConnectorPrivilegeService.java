@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Slf4j
-public class CatalogConnectorPrivilegeService extends AbstractPrivilegeService {
+public class CatalogConnectorPrivilegeService extends ServiceAccountPrivilegeService {
   private static final String CATALOG_CONNECTOR_FIRSTNAME = "Catalog connectors";
 
   /**
@@ -81,27 +81,24 @@ public class CatalogConnectorPrivilegeService extends AbstractPrivilegeService {
     Group group = ensureWellKnownGroupWithRole(ensureWellKnownRole(ctx, tenantId), tenantId);
 
     Optional<User> existingUser = userService.findByEmailIgnoreCase(email);
-    if (existingUser.isEmpty()) {
-      String token = UUID.randomUUID().toString();
-      User user = userService.createInternalUser(email, CATALOG_CONNECTOR_FIRSTNAME, null, token);
-      joinGroupAsNewAccount(user, group);
-      tenantUserService.attachToTenant(user.getId(), tenantId);
-      userService.saveUser(user);
-      return token;
+    if (existingUser.isPresent()) {
+      User user = existingUser.get();
+      Optional<String> existingToken = user.getTokens().stream().findFirst().map(Token::getValue);
+      if (existingToken.isPresent()) {
+        return existingToken.get();
+      }
+      log.warn(
+          "User with email {} already exists, but no token found. Reusing existing user.",
+          user.getEmail());
     }
-
-    User user = existingUser.get();
-    Optional<String> existingToken = user.getTokens().stream().findFirst().map(Token::getValue);
-    if (existingToken.isPresent()) {
-      return existingToken.get();
-    }
-    log.warn(
-        "User with email {} already exists, but no token found. Reusing existing user.",
-        user.getEmail());
-    applyUserServiceAttributes(user, CATALOG_CONNECTOR_FIRSTNAME, null, email, group);
-    String token = userService.createUserToken(user, UUID.randomUUID().toString()).getValue();
-    tenantUserService.attachToTenant(user.getId(), tenantId);
-    userService.saveUser(user);
+    String token = UUID.randomUUID().toString();
+    provisionAccount(
+        tenantId,
+        group,
+        new AccountIdentity(email, CATALOG_CONNECTOR_FIRSTNAME, null),
+        existingUser,
+        token,
+        TokenPolicy.ADD);
     return token;
   }
 

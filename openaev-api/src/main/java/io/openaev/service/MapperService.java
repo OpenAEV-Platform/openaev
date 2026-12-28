@@ -19,8 +19,10 @@ import io.openaev.database.repository.InjectorContractRepository;
 import io.openaev.database.specification.InjectorContractSpecification;
 import io.openaev.helper.ObjectMapperHelper;
 import io.openaev.rest.asset.endpoint.form.EndpointExportImport;
+import io.openaev.rest.exception.AccessForbiddenException;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.exception.TenantScopeForbiddenException;
 import io.openaev.rest.injector_contract.form.InjectorContractExport;
 import io.openaev.rest.mapper.export.MapperExportMixins;
 import io.openaev.rest.mapper.form.*;
@@ -56,7 +58,7 @@ public class MapperService {
   private final EndpointRepository endpointRepository;
   private final MarkingDefinitionService markingDefinitionService;
   private final PreviewFeatureService previewFeatureService;
-  private final UserService userService;
+  private final PermissionService permissionService;
 
   private final ObjectMapper objectMapper;
 
@@ -325,38 +327,63 @@ public class MapperService {
   /**
    * Export CSV with options and return the file
    *
+   * @param ctx the tenants and markings the caller reads, which scope the exported rows
    * @param csvType used to know which entity list we want to export
    * @param input used to know which filter we want to apply to get the entity list to export
-   * @param ctx the tenants and markings the caller reads, which scope the exported rows
+   * @param caller the authenticated user the export is for
    * @param response used to return the file
+   * @throws AccessForbiddenException for endpoints, when the caller lacks the asset search right in
+   *     every tenant of {@code ctx}
+   * @throws TenantScopeForbiddenException for endpoints, when the caller holds the asset search
+   *     right in some tenants of {@code ctx} only
    */
+  @Transactional(readOnly = true)
   public void exportMappersCsv(
-      CsvType csvType, SearchPaginationInput input, TxCtx ctx, HttpServletResponse response) {
-    CsvExportConfig<?> exportConfig = resolveCsvExportConfig(csvType);
+      TxCtx ctx,
+      CsvType csvType,
+      SearchPaginationInput input,
+      User caller,
+      HttpServletResponse response) {
+    CsvExportConfig<?> exportConfig = resolveCsvExportConfig(ctx, csvType, caller);
     exportMappersCsv(exportConfig, input, ctx, response);
   }
 
-  private CsvExportConfig<?> resolveCsvExportConfig(CsvType csvType) {
+  private CsvExportConfig<?> resolveCsvExportConfig(TxCtx ctx, CsvType csvType, User caller) {
     return switch (csvType) {
-      case ENDPOINTS ->
-          new CsvExportConfig<>(
-              "Endpoints",
-              EndpointExportImport.class,
-              this::getEndpointsToExport,
-              previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
-                  ? List.of()
-                  : List.of(FIELD_MARKING_DEFINITIONS));
+      case ENDPOINTS -> {
+        requireAssetSearchInScope(ctx, caller);
+        yield new CsvExportConfig<>(
+            "Endpoints",
+            EndpointExportImport.class,
+            this::getEndpointsToExport,
+            previewFeatureService.isFeatureEnabled(PreviewFeature.MARKING)
+                ? List.of()
+                : List.of(FIELD_MARKING_DEFINITIONS));
+      }
       case INJECTOR_CONTRACTS ->
           // User-facing filename: threat arsenal wording, never the technical
           // "injector contract" name.
           new CsvExportConfig<>(
               "ThreatArsenalItems",
               InjectorContractExport.class,
-              this::getInjectorContractsToExport,
+              (searchInput, scope) -> getInjectorContractsToExport(searchInput, caller),
               List.of());
       default ->
           throw new BadRequestException("CSV type " + csvType + " for CSV export is not supported");
     };
+  }
+
+  // Endpoints can come from any tenant of the scope, so the right is checked in each, with the
+  // answers of the endpoint search route.
+  private void requireAssetSearchInScope(TxCtx ctx, User caller) {
+    PermissionService.TenantDecision decision =
+        permissionService.decideInEachTenant(ctx, caller, permissionService::canSearchAssets);
+    if (decision.nowhere()) {
+      throw new AccessForbiddenException("The caller may not search the assets of this scope");
+    }
+    if (!decision.everywhere()) {
+      throw new TenantScopeForbiddenException();
+    }
   }
 
   private <T> void exportMappersCsv(
@@ -449,7 +476,7 @@ public class MapperService {
   }
 
   private List<InjectorContractExport> getInjectorContractsToExport(
-      SearchPaginationInput input, TxCtx ctx) {
+      SearchPaginationInput input, User caller) {
     SearchPaginationInput translated = ThreatArsenalFilterUtils.translateSearchInput(input);
     Specification<InjectorContract> filterSpecifications =
         computeFilterGroupJpa(translated.getFilterGroup());
@@ -457,7 +484,7 @@ public class MapperService {
     // One row per contract id, from the same ranked copy the search lists: the best-ranked copy
     // the caller can see
     Specification<InjectorContract> visible =
-        InjectorContractSpecification.hasAccessToInjectorContract(userService.currentUser());
+        InjectorContractSpecification.hasAccessToInjectorContract(caller);
     Specification<InjectorContract> onePerId =
         filterSpecifications
             .and(visible)

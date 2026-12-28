@@ -7,6 +7,7 @@ import static io.openaev.utils.fixtures.payload_fixture.RegexGroupInputFixture.c
 import static io.openaev.utils.fixtures.payload_fixture.RegexGroupInputFixture.createDefaultRegexGroupInputIPV6;
 
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionCreateInput;
+import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
 import io.openaev.database.model.*;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.model.Payload.PAYLOAD_EXECUTION_ARCH;
@@ -46,7 +47,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createDefaultExecutableAction(
@@ -74,7 +76,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createDefaultFileDropAction(
@@ -102,7 +105,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithOutputParser(
@@ -137,7 +141,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         Set.of(outputParserInput),
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithCredentialsOutputParser(
@@ -172,7 +177,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         Set.of(outputParserInput),
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithDetectionRemediation(
@@ -200,7 +206,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         PayloadInputFixture.buildDetectionRemediations(securityPlatformIds),
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithCleanup(
@@ -228,7 +235,8 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
   }
 
   public static ThreatArsenalActionCreateInput createCommandLineActionWithTargetedAsset(
@@ -262,6 +270,42 @@ public class ThreatArsenalInputFixture {
         Collections.emptyList(),
         null,
         null,
-        domainIds);
+        domainIds,
+        null);
+  }
+
+  public static ThreatArsenalActionCreateInput createCommandLineActionWithRemediation(
+      List<String> domainIds) {
+    return createCommandLineActionWithRemediation(
+        domainIds, RemediationFixture.createDefaultRemediationInput());
+  }
+
+  public static ThreatArsenalActionCreateInput createCommandLineActionWithRemediation(
+      List<String> domainIds, ThreatArsenalRemediationInput remediation) {
+    return new ThreatArsenalActionCreateInput(
+        Command.COMMAND_TYPE,
+        "Command line payload",
+        PAYLOAD_SOURCE.MANUAL,
+        PAYLOAD_STATUS.VERIFIED,
+        new Endpoint.PLATFORM_TYPE[] {Endpoint.PLATFORM_TYPE.Linux},
+        PAYLOAD_EXECUTION_ARCH.ALL_ARCHITECTURES,
+        new EXPECTATION_TYPE[] {},
+        Collections.emptyMap(),
+        "This does something, maybe",
+        "bash",
+        "echo hello",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        Collections.emptyList(),
+        Collections.emptyList(),
+        null,
+        null,
+        domainIds,
+        remediation);
   }
 }

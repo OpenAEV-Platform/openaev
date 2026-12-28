@@ -5483,6 +5483,12 @@ export interface EntitiesPaginationInput {
   parameters?: Record<string, string>;
 }
 
+export interface ErrorMessage {
+  /** @format uuid */
+  id?: string;
+  message?: string;
+}
+
 export interface EsAsset {
   asset_category?: string;
   asset_criticality?: string;
@@ -6941,6 +6947,8 @@ export interface FindingSimple {
    * @format date-time
    */
   finding_created_at?: string;
+  /** CVSS v3.1 score of the CVE, null when the finding is not a CVE or the platform has no score for it */
+  finding_cvss_score?: number;
   /** @format date-time */
   finding_first_seen: string;
   /** @minLength 1 */
@@ -7292,6 +7300,77 @@ export interface GroupUpdateRolesInput {
 
 export interface GroupUpdateUsersInput {
   group_users?: string[];
+}
+
+export interface GuidanceContent {
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  guidance_impact?: string;
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
+  guidance_prerequisites?: string[];
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
+  guidance_references?: GuidanceReference[];
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  guidance_rollback?: string;
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
+  guidance_steps?: GuidanceStep[];
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  guidance_summary?: string;
+}
+
+export interface GuidanceReference {
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  reference_label?: string;
+  /**
+   * @minLength 0
+   * @maxLength 2048
+   * @pattern (?i)^https?://\S+$
+   */
+  reference_url: string;
+}
+
+export interface GuidanceStep {
+  step_change_risk?: "LOW" | "MEDIUM" | "HIGH";
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  step_change_risk_reason?: string;
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  step_command?: string;
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  step_description?: string;
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  step_title: string;
 }
 
 export type Hash = Value & {
@@ -8175,6 +8254,8 @@ export interface InjectResultOverviewOutput {
    * @format date-time
    */
   inject_recurrence_start?: string;
+  /** Remediation of the inject's action; empty without an Enterprise Edition license or while the MITIGATION_REMEDIATION preview feature is off */
+  inject_remediation?: ThreatArsenalRemediationOutput;
   /** User who last configured this inject's recurrence */
   inject_scheduled_by_user?: UserSimple;
   /** status */
@@ -11774,6 +11855,7 @@ export interface PlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
+    | "MITIGATION_REMEDIATION"
     | "OCTI_APPROVAL_SCENARIO_PROCESS"
   )[];
   /** True if the Tanium Executor is enabled */
@@ -12188,6 +12270,7 @@ export interface PublicPlatformSettings {
     | "BULK_SNAPSHOT_EXPORT"
     | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
+    | "MITIGATION_REMEDIATION"
     | "OCTI_APPROVAL_SCENARIO_PROCESS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
@@ -12275,6 +12358,7 @@ export interface RawPaginationImportMapper {
 
 export interface RawPaginationScenario {
   scenario_author_name?: string;
+  scenario_awaiting_approval?: boolean;
   scenario_category?: string;
   scenario_description?: string;
   /** @uniqueItems true */
@@ -12636,7 +12720,6 @@ export interface RoleInput {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   role_description?: string;
   /** @minLength 1 */
@@ -12724,7 +12807,6 @@ export interface RoleOutput {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   role_description?: string;
   /** @minLength 1 */
@@ -12813,6 +12895,7 @@ export interface Scenario {
   scenario_all_users_number?: number;
   scenario_articles?: string[];
   scenario_autonomous?: boolean;
+  scenario_awaiting_approval?: boolean;
   scenario_category?: string;
   /** @format int64 */
   scenario_communications_number?: number;
@@ -12997,6 +13080,8 @@ export interface ScenarioOutput {
   scenario_all_users_number?: number;
   /** Whether the scenario is an autonomous (AI-driven) attack-path scenario */
   scenario_autonomous?: boolean;
+  /** Whether the scenario waits for a SOC approval: nothing starts it until a Launch */
+  scenario_awaiting_approval?: boolean;
   /** Category of the scenario */
   scenario_category?: string;
   /**
@@ -14783,6 +14868,8 @@ export interface ThreatArsenalActionCreateInput {
     | "Unknown"
   )[];
   action_prerequisites?: PayloadPrerequisite[];
+  /** Remediation of the action (Enterprise Edition) */
+  action_remediation?: ThreatArsenalRemediationInput;
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   action_tags?: string[];
@@ -14904,6 +14991,8 @@ export interface ThreatArsenalActionFullOutput {
     | "kerberoastable_account"
     | "expectation_signature"
   )[];
+  /** Remediation of the action, null when it has none */
+  action_remediation?: ThreatArsenalRemediationOutput;
   /** Action source origin */
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   /** Current action lifecycle status */
@@ -14994,6 +15083,8 @@ export interface ThreatArsenalActionUpdateInput {
     | "Unknown"
   )[];
   action_prerequisites?: PayloadPrerequisite[];
+  /** Remediation of the action (Enterprise Edition). Absent or null: unchanged. Sent, even unchanged: marks it as reviewed */
+  action_remediation?: ThreatArsenalRemediationInput;
   action_tags?: string[];
   command_content?: string | null;
   command_executor?: string | null;
@@ -15082,6 +15173,51 @@ export interface ThreatArsenalFacetCountsOutput {
   platforms?: Record<string, number>;
   /** Number of contracts per payload status under the current filters */
   statuses?: Record<string, number>;
+}
+
+export interface ThreatArsenalRemediationInput {
+  threat_arsenal_remediation_base_criticality?:
+    | "VERY_HIGH"
+    | "HIGH"
+    | "MEDIUM"
+    | "LOW"
+    | "UNKNOWN";
+  threat_arsenal_remediation_content?: GuidanceContent;
+  /**
+   * Why there is no patch: required with NO_PATCH, refused otherwise
+   * @minLength 0
+   * @maxLength 10000
+   */
+  threat_arsenal_remediation_no_patch_reason?: string;
+  /** PATCH by default */
+  threat_arsenal_remediation_patch_status?: "PATCH" | "NO_PATCH";
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  threat_arsenal_remediation_title: string;
+}
+
+export interface ThreatArsenalRemediationOutput {
+  /** Who wrote it: a person, XTM One or a collector */
+  threat_arsenal_remediation_author: "HUMAN" | "AI" | "COLLECTOR";
+  threat_arsenal_remediation_base_criticality:
+    | "VERY_HIGH"
+    | "HIGH"
+    | "MEDIUM"
+    | "LOW"
+    | "UNKNOWN";
+  threat_arsenal_remediation_content: GuidanceContent;
+  /** @minLength 1 */
+  threat_arsenal_remediation_id: string;
+  threat_arsenal_remediation_no_patch_reason?: string;
+  /** Written for an earlier version of the action: it needs a check */
+  threat_arsenal_remediation_outdated: boolean;
+  threat_arsenal_remediation_patch_status: "PATCH" | "NO_PATCH";
+  /** @minLength 1 */
+  threat_arsenal_remediation_title: string;
+  /** @format date-time */
+  threat_arsenal_remediation_updated_at: string;
 }
 
 export type TimeBasedScenarioInstallInput = CatalogScenarioInstallInput & {
@@ -15295,7 +15431,6 @@ export interface User {
     | "SYNC_CATALOG"
     | "MANAGE_STIX_BUNDLE"
     | "AGENT_RUNTIME_ACCESS"
-    | "AGENT_DOCUMENT_ACCESS"
   )[];
   /** City of the user */
   user_city?: string;
@@ -15359,6 +15494,8 @@ export interface User {
   user_teams?: string[];
   /** Theme of the user */
   user_theme?: string;
+  /** Type of the user: a person (STANDARD) or a service account (SERVICE) */
+  user_type: "STANDARD" | "SERVICE";
   /**
    * Update date of the user
    * @format date-time
@@ -15396,6 +15533,7 @@ export interface UserInput {
   user_plain_password?: string;
   user_tags?: string[];
   user_tenants?: string[];
+  user_type?: "STANDARD" | "SERVICE";
 }
 
 export interface UserOutput {
@@ -15417,6 +15555,7 @@ export interface UserOutput {
   /** @uniqueItems true */
   user_tags?: string[];
   user_tenants?: UserTenantOutput[];
+  user_type: "STANDARD" | "SERVICE";
 }
 
 export interface UserSimple {

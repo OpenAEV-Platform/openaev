@@ -1079,8 +1079,8 @@
                         "writeOnly": true
                     },
                     "SCENARIOS_DRY_RUN": {
-                        "default": true,
-                        "description": "Check each release and say what would be sent, sending nothing. Set to false to send it to the platform's catalogue, which needs a platform that receives catalogue releases.",
+                        "default": false,
+                        "description": "Set to true to check each release and say what would be sent, sending nothing to the platform's catalogue.",
                         "type": "boolean"
                     }
                 },

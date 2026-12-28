@@ -313,12 +313,15 @@ public class Scenario extends ModelBehaviour
   @Schema(implementation = String.class)
   private User scheduledBy;
 
+  public static final String AWAITING_APPROVAL = "scenario_awaiting_approval";
+
   /**
    * Set only by the OpenCTI import when the SOC approval rule applies, cleared only by the Launch:
-   * nothing starts the scenario on its own while it is true. Never read from client JSON.
+   * nothing starts the scenario on its own while it is true. Read-only: never taken from client
+   * JSON.
    */
-  @Column(name = "scenario_awaiting_approval")
-  @JsonIgnore
+  @Column(name = AWAITING_APPROVAL)
+  @JsonProperty(value = AWAITING_APPROVAL, access = JsonProperty.Access.READ_ONLY)
   private boolean awaitingApproval;
 
   // -- AUTHOR --

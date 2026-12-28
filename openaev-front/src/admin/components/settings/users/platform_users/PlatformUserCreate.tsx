@@ -31,7 +31,7 @@ const PlatformUserCreate: FunctionComponent<Props> = ({ onCreate }) => {
   return (
     <UserCreate
       onSubmit={handleSubmit}
-      type="PLATFORM"
+      scope="PLATFORM"
     />
   );
 };
