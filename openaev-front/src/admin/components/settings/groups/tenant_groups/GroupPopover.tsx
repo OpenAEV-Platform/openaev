@@ -1,13 +1,11 @@
 import { type FunctionComponent, useState } from 'react';
 
 import { deleteGroup, fetchGroup, updateGroupInformation, updateGroupMarkings, updateGroupRoles, updateGroupUsers } from '../../../../../actions/Group';
-import { type UserHelper } from '../../../../../actions/helper';
-import { fetchUsers } from '../../../../../actions/users/User';
+import { findUsers } from '../../../../../actions/users/User';
 import ButtonPopover, { type VariantButtonPopover } from '../../../../../components/common/ButtonPopover';
 import Drawer from '../../../../../components/common/Drawer';
 import { useFormatter } from '../../../../../components/i18n';
-import { useHelper } from '../../../../../store';
-import { type TenantGroupOutput } from '../../../../../utils/api-types';
+import { type TenantGroupOutput, type UserOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import { pick } from '../../../../../utils/object';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
@@ -52,10 +50,9 @@ const GroupPopover: FunctionComponent<Props> = ({
   const { t } = useFormatter();
   const dispatch = useAppDispatch();
   const ability = useAbility();
-  const { usersMap } = useHelper((helper: UserHelper) => ({ usersMap: helper.getUsersMap() }));
 
   const [openDelete, setOpenDelete] = useState(false);
-  const [usersLoaded, setUsersLoaded] = useState(false);
+  const [members, setMembers] = useState<UserOutput[] | null>(null);
   const [openEdit, setOpenEdit] = useState(false);
   const [openUsers, setOpenUsers] = useState(false);
   const [openRoles, setOpenRoles] = useState(false);
@@ -80,13 +77,13 @@ const GroupPopover: FunctionComponent<Props> = ({
     setOpenMarkings(true);
   };
 
-  // Loaded on each opening: the Groups list does not load the users, and they may have changed.
+  // Loaded on each opening: the members may have changed.
   const handleOpenDelete = () => {
-    setUsersLoaded(false);
+    setMembers(null);
     setOpenDelete(true);
-    dispatch(fetchUsers())
-      .then(() => setUsersLoaded(true))
-      // Already notified by the action: the deletion is just not offered.
+    findUsers(groupUsersIds)
+      .then(response => setMembers(response.data as UserOutput[]))
+      // Already notified by the call: the deletion is just not offered.
       .catch(() => {});
   };
 
@@ -181,7 +178,7 @@ const GroupPopover: FunctionComponent<Props> = ({
       <GroupDeleteDialog
         open={openDelete}
         groupName={group.group_name}
-        members={usersLoaded ? groupUsersIds.flatMap(userId => usersMap[userId] ?? []) : null}
+        members={members}
         confirmationText={t('Do you want to delete this group?')}
         confirmationColor="error"
         onClose={() => setOpenDelete(false)}
