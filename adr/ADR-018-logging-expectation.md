@@ -4,9 +4,9 @@
 | --- | --- |
 | Status | Proposed |
 | Related | https://github.com/OpenAEV-Platform/openaev/issues/8362 (backend), https://github.com/OpenAEV-Platform/openaev/issues/8363 (visibility), https://github.com/OpenAEV-Platform/openaev/issues/8639 (collectors and injectors) |
-| Feature flag | `LOGGING_EXPECTATION`, until <PR link> removed it |
+| Feature flag | `LOGGING_EXPECTATION`, until https://github.com/OpenAEV-Platform/openaev/pull/10780 removed it |
 | Amended | https://github.com/OpenAEV-Platform/openaev/pull/10753: §4.5 copies the contract's LOGGING expectation instead of Detection's score and group, and covers chaining step templates |
-| Amended | <PR link>: the `LOGGING_EXPECTATION` flag is removed and the Logging expectation is generally available |
+| Amended | https://github.com/OpenAEV-Platform/openaev/pull/10780: the `LOGGING_EXPECTATION` flag is removed and the Logging expectation is generally available |
 
 ## 1. Context
 
@@ -222,7 +222,7 @@ Logging appears wherever Detection appears, with the same layout:
 
 ### 4.7 Feature flag and rollout
 
-Until <PR link>, the `LOGGING_EXPECTATION` flag (`PreviewFeature`,
+Until https://github.com/OpenAEV-Platform/openaev/pull/10780, the `LOGGING_EXPECTATION` flag (`PreviewFeature`,
 `isFeatureEnabled('LOGGING_EXPECTATION')` in the frontend) guarded the feature. While it was off: no
 LOGGING was created or offered, execution ignored LOGGING found in inject content, the collector
 endpoint returned an empty list, the payload upsert dropped LOGGING, nothing was sent to OpenCTI,

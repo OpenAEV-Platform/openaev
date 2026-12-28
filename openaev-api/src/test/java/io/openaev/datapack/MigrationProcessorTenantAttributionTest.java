@@ -10,7 +10,6 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.processor.MigrationProcessor;
 import io.openaev.processor.core.RuntimeMigration;
-import io.openaev.processor.core.V20261119_Add_logging_expectation_to_manual_payloads;
 import io.openaev.processor.datapack.DataPack;
 import io.openaev.processor.datapack.V20260101_Starter_pack;
 import io.openaev.utils.TenantIsolationTestHelper;
@@ -204,19 +203,10 @@ class MigrationProcessorTenantAttributionTest extends IntegrationTest {
     }
   }
 
-  /**
-   * Every processable of the context but the logging expectation migration, which waits for a
-   * preview feature that the test profile leaves off and is recorded once it runs.
-   */
   private List<String> processables() {
     return Stream.concat(
             packs.stream().map(DataPack::getPackId),
-            migrations.stream()
-                .filter(
-                    migration ->
-                        !(AopTestUtils.getTargetObject(migration)
-                            instanceof V20261119_Add_logging_expectation_to_manual_payloads))
-                .map(RuntimeMigration::getMigrationId))
+            migrations.stream().map(RuntimeMigration::getMigrationId))
         .toList();
   }
 
