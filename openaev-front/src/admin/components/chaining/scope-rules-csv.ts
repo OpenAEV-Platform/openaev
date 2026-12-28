@@ -32,12 +32,12 @@ const normalizeType = (raw: string): ScopeCsvType | null => {
   return TYPE_MAP[raw.trim().toLowerCase()] ?? null;
 };
 
-const isIp = (value: string): boolean => {
+export const isIp = (value: string): boolean => {
   if (!value.includes('.') && !value.includes(':')) return false;
   return ipaddr.isValid(value);
 };
 
-const isIpSubnet = (value: string): boolean => {
+export const isIpSubnet = (value: string): boolean => {
   try {
     ipaddr.parseCIDR(value);
     return true;
