@@ -4,5 +4,6 @@ package io.openaev.database.model;
 public enum NewsFeedType {
   RESOURCE_SCENARIO,
   BLOG_POST,
-  GITHUB_RELEASE
+  GITHUB_RELEASE,
+  PRODUCT_RELEASE
 }

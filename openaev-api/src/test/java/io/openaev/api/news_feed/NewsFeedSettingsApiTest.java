@@ -109,7 +109,8 @@ class NewsFeedSettingsApiTest extends IntegrationTest {
       // Assert
       assertThatJson(response)
           .node(SUBSCRIBED_TYPES_FIELD)
-          .isEqualTo("[\"RESOURCE_SCENARIO\", \"BLOG_POST\", \"GITHUB_RELEASE\"]");
+          .isEqualTo(
+              "[\"RESOURCE_SCENARIO\", \"BLOG_POST\", \"GITHUB_RELEASE\", \"PRODUCT_RELEASE\"]");
       assertThatJson(response).node(HUB_REGISTERED_FIELD).isEqualTo(true);
       assertThatJson(response).node(HUB_CONNECTED_FIELD).isEqualTo(true);
     }
@@ -192,15 +193,44 @@ class NewsFeedSettingsApiTest extends IntegrationTest {
       putSettings().andExpect(status().isOk());
 
       // Act
-      putSettings("RESOURCE_SCENARIO", "BLOG_POST", "GITHUB_RELEASE").andExpect(status().isOk());
+      putSettings("RESOURCE_SCENARIO", "BLOG_POST", "GITHUB_RELEASE", "PRODUCT_RELEASE")
+          .andExpect(status().isOk());
 
       // Assert
       assertThatJson(getSettings())
           .node(SUBSCRIBED_TYPES_FIELD)
-          .isEqualTo("[\"RESOURCE_SCENARIO\", \"BLOG_POST\", \"GITHUB_RELEASE\"]");
+          .isEqualTo(
+              "[\"RESOURCE_SCENARIO\", \"BLOG_POST\", \"GITHUB_RELEASE\", \"PRODUCT_RELEASE\"]");
       assertThat(userRepository.findById(userId).orElseThrow())
           .extracting(User::getUnsubscribedNewsFeedTypes)
           .isEqualTo(new String[0]);
+    }
+
+    @Test
+    @DisplayName(
+        "Given GitHub releases unticked, should stay subscribed to the product releases, and the"
+            + " reverse")
+    void given_oneReleaseTypeUnticked_should_keepTheOtherOne() throws Exception {
+      // Arrange
+      registerTenant(tenantId, XtmHubRegistrationStatus.REGISTERED);
+
+      // Act
+      String withoutGithub =
+          putSettings("PRODUCT_RELEASE")
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      String withoutProduct =
+          putSettings("GITHUB_RELEASE")
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThatJson(withoutGithub).node(SUBSCRIBED_TYPES_FIELD).isEqualTo("[\"PRODUCT_RELEASE\"]");
+      assertThatJson(withoutProduct).node(SUBSCRIBED_TYPES_FIELD).isEqualTo("[\"GITHUB_RELEASE\"]");
     }
 
     @Test
