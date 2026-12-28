@@ -1,4 +1,4 @@
-import { Box, List, ListItem, ListItemIcon, ListItemSecondaryAction, ListItemText } from '@mui/material';
+import { Box, List, ListItem, ListItemIcon, ListItemText } from '@mui/material';
 import { LockPattern } from 'mdi-material-ui';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -38,18 +38,18 @@ const useStyles = makeStyles()(() => ({
 
 const inlineStyles = {
   kill_chain_phase: {
-    flex: '2 1 0',
-    minWidth: 220,
+    flex: '4 1 0',
+    minWidth: 0,
     cursor: 'default',
   },
-  attack_pattern_external_id: { flex: '0 0 130px' },
+  attack_pattern_external_id: { flex: '0 0 clamp(110px, 15%, 190px)' },
   attack_pattern_name: {
-    flex: '3 1 0',
+    flex: '5 1 0',
     minWidth: 0,
   },
-  // Fixed: a full date and time is never cut, whatever the width of the page.
-  attack_pattern_created_at: { flex: '0 0 185px' },
-  attack_pattern_updated_at: { flex: '0 0 185px' },
+  // Wide enough for a full date and time: 215px in the longest language (Korean), 185px in the others.
+  attack_pattern_created_at: { flex: '0 0 clamp(185px, 18%, 215px)' },
+  attack_pattern_updated_at: { flex: '0 0 clamp(185px, 18%, 215px)' },
 };
 
 const availableFilterNames = ['attack_pattern_external_id'];
@@ -170,6 +170,7 @@ const AttackPatterns = () => {
             classes={{ root: classes.itemHead }}
             divider={false}
             style={{ paddingTop: 0 }}
+            secondaryAction={<>&nbsp;</>}
           >
             <ListItemIcon>
               <span
@@ -191,7 +192,6 @@ const AttackPatterns = () => {
                 />
               )}
             />
-            <ListItemSecondaryAction> &nbsp; </ListItemSecondaryAction>
           </ListItem>
           {loading && <PaginatedListLoader Icon={LockPattern} headers={headers} headerStyles={inlineStyles} />}
           {!loading && !failed && attackPatterns.map(attackPattern => (
@@ -199,6 +199,17 @@ const AttackPatterns = () => {
               key={attackPattern.attack_pattern_id}
               classes={{ root: classes.item }}
               divider={true}
+              secondaryAction={(
+                <AttackPatternPopover
+                  killChainPhasesMap={killChainPhasesMap}
+                  attackPattern={attackPattern}
+                  onUpdate={result => setAttackPatterns(attackPatterns.map(a => (a.attack_pattern_id !== result.attack_pattern_id ? a : result)))}
+                  onDelete={(result) => {
+                    setAttackPatterns(attackPatterns.filter(a => (a.attack_pattern_id !== result)));
+                    queryableHelpers.paginationHelpers.incrementTotalElements(-1);
+                  }}
+                />
+              )}
             >
               <ListItemIcon>
                 <LockPattern color="primary" />
@@ -246,29 +257,18 @@ const AttackPatterns = () => {
                       ...inlineStyles.attack_pattern_created_at,
                     }}
                     >
-                      {nsdt(attackPattern.attack_pattern_created_at)}
+                      <EllipsisTooltip>{nsdt(attackPattern.attack_pattern_created_at)}</EllipsisTooltip>
                     </div>
                     <div style={{
                       ...bodyItemsStyles.bodyItem,
                       ...inlineStyles.attack_pattern_updated_at,
                     }}
                     >
-                      {nsdt(attackPattern.attack_pattern_updated_at)}
+                      <EllipsisTooltip>{nsdt(attackPattern.attack_pattern_updated_at)}</EllipsisTooltip>
                     </div>
                   </div>
                 )}
               />
-              <ListItemSecondaryAction>
-                <AttackPatternPopover
-                  killChainPhasesMap={killChainPhasesMap}
-                  attackPattern={attackPattern}
-                  onUpdate={result => setAttackPatterns(attackPatterns.map(a => (a.attack_pattern_id !== result.attack_pattern_id ? a : result)))}
-                  onDelete={(result) => {
-                    setAttackPatterns(attackPatterns.filter(a => (a.attack_pattern_id !== result)));
-                    queryableHelpers.paginationHelpers.incrementTotalElements(-1);
-                  }}
-                />
-              </ListItemSecondaryAction>
             </ListItem>
           ))}
         </List>
