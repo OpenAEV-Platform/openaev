@@ -8,20 +8,23 @@ import { searchVulnerabilities } from '../../../../actions/vulnerability-actions
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import Drawer from '../../../../components/common/Drawer';
 import { buildExternalIdSearch } from '../../../../components/common/queryable/filter/FilterUtils';
+import ListSearchError from '../../../../components/common/queryable/ListSearchError';
 import { initSorting } from '../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
 import SortHeadersComponentV2 from '../../../../components/common/queryable/sort/SortHeadersComponentV2';
 import useBodyItemsStyles from '../../../../components/common/queryable/style/style';
+import useListSearch from '../../../../components/common/queryable/useListSearch';
 import { useQueryableWithLocalStorage } from '../../../../components/common/queryable/useQueryableWithLocalStorage';
 import { type Header } from '../../../../components/common/SortHeadersList';
 import CVSSBadge from '../../../../components/CvssBadge';
+import Empty from '../../../../components/Empty';
 import { useFormatter } from '../../../../components/i18n';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import XtmCounterpartsEmblem from '../../../../components/xtm/XtmCounterpartsEmblem';
 import { OpenCrqRowMark } from '../../../../components/xtm/XtmOpenCrq';
 import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
-import { type SearchPaginationInput, type VulnerabilitySimple } from '../../../../utils/api-types';
+import { type VulnerabilitySimple } from '../../../../utils/api-types';
 import { Can } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { SETTINGS_LABEL } from '../../nav/config/settings.config';
@@ -45,7 +48,6 @@ const Vulnerabilities = () => {
   const { fldt, t } = useFormatter();
   const { classes } = useStyles();
   const bodyItemsStyles = useBodyItemsStyles();
-  const [loading, setLoading] = useState<boolean>(true);
   const [selectedVulnerability, setSelectedVulnerability] = useState<VulnerabilitySimple | null>(null);
   // Filter
   const availableFilterNames = [
@@ -65,12 +67,7 @@ const Vulnerabilities = () => {
     buildExternalIdSearch(searchParams, 'vulnerability_external_id', defaultSearch),
   );
 
-  const searchVulnerabilitiesToload = (input: SearchPaginationInput) => {
-    setLoading(true);
-    return searchVulnerabilities(input).finally(() => {
-      setLoading(false);
-    });
-  };
+  const { loading, failed, retry, paginationProps } = useListSearch<VulnerabilitySimple>(searchVulnerabilities);
 
   const headers: Header[] = useMemo(() => [
     {
@@ -121,7 +118,7 @@ const Vulnerabilities = () => {
           }]}
         />
         <PaginationComponentV2
-          fetch={searchVulnerabilitiesToload}
+          {...paginationProps}
           searchPaginationInput={searchPaginationInput}
           setContent={setVulnerabilities}
           availableFilterNames={availableFilterNames}
@@ -156,7 +153,8 @@ const Vulnerabilities = () => {
             />
           </ListItem>
 
-          {loading ? <PaginatedListLoader Icon={BugReportOutlined} headers={headers} headerStyles={inlineStyles} /> : vulnerabilities.map(vulnerability => (
+          {loading && <PaginatedListLoader Icon={BugReportOutlined} headers={headers} headerStyles={inlineStyles} />}
+          {!loading && !failed && vulnerabilities.map(vulnerability => (
             <ListItem
               key={vulnerability.vulnerability_id}
               divider
@@ -200,6 +198,8 @@ const Vulnerabilities = () => {
             </ListItem>
           ))}
         </List>
+        {!loading && !failed && vulnerabilities.length === 0 && <Empty message={t('No results found')} />}
+        {!loading && failed && <ListSearchError title={t('The vulnerabilities could not be loaded.')} onRetry={retry} />}
         <Drawer
           open={!!selectedVulnerability}
           handleClose={() => setSelectedVulnerability(null)}

@@ -6,15 +6,20 @@ import { makeStyles } from 'tss-react/mui';
 
 import { searchAttackPatterns } from '../../../../actions/AttackPattern';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
+import EllipsisTooltip from '../../../../components/common/EllipsisTooltip';
 import ExportButton from '../../../../components/common/ExportButton';
 import { buildExternalIdSearch } from '../../../../components/common/queryable/filter/FilterUtils';
+import ListSearchError from '../../../../components/common/queryable/ListSearchError';
 import { initSorting } from '../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
 import SortHeadersComponentV2 from '../../../../components/common/queryable/sort/SortHeadersComponentV2';
 import useBodyItemsStyles from '../../../../components/common/queryable/style/style';
+import useListSearch from '../../../../components/common/queryable/useListSearch';
 import { useQueryableWithLocalStorage } from '../../../../components/common/queryable/useQueryableWithLocalStorage';
+import Empty from '../../../../components/Empty';
 import { useFormatter } from '../../../../components/i18n';
+import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
 import { useHelper } from '../../../../store';
 import { Can } from '../../../../utils/permissions/permissionsContext';
@@ -25,25 +30,26 @@ import CreateAttackPattern from './CreateAttackPattern';
 
 const useStyles = makeStyles()(() => ({
   itemHead: {
-    paddingLeft: 10,
     textTransform: 'uppercase',
     cursor: 'pointer',
   },
-  item: {
-    paddingLeft: 10,
-    height: 50,
-  },
+  item: { height: 50 },
 }));
 
 const inlineStyles = {
   kill_chain_phase: {
-    width: '20%',
+    flex: '2 1 0',
+    minWidth: 220,
     cursor: 'default',
   },
-  attack_pattern_external_id: { width: '15%' },
-  attack_pattern_name: { width: '35%' },
-  attack_pattern_created_at: { width: '12%' },
-  attack_pattern_updated_at: { width: '12%' },
+  attack_pattern_external_id: { flex: '0 0 130px' },
+  attack_pattern_name: {
+    flex: '3 1 0',
+    minWidth: 0,
+  },
+  // Fixed: a full date and time is never cut, whatever the width of the page.
+  attack_pattern_created_at: { flex: '0 0 185px' },
+  attack_pattern_updated_at: { flex: '0 0 185px' },
 };
 
 const availableFilterNames = ['attack_pattern_external_id'];
@@ -93,6 +99,15 @@ const AttackPatterns = () => {
     buildExternalIdSearch(searchParams, 'attack_pattern_external_id', defaultSearch),
   );
 
+  const { loading, failed, retry, paginationProps } = useListSearch(searchAttackPatterns);
+
+  const killChainPhaseLabel = (attackPattern) => {
+    const phaseId = attackPattern.attack_pattern_kill_chain_phases.at(0);
+    return phaseId
+      ? `[${killChainPhasesMap[phaseId]?.phase_kill_chain_name}] ${killChainPhasesMap[phaseId]?.phase_name}`
+      : '-';
+  };
+
   // Export
   const exportProps = {
     exportType: 'attack_patterns',
@@ -121,7 +136,7 @@ const AttackPatterns = () => {
           }]}
         />
         <PaginationComponentV2
-          fetch={searchAttackPatterns}
+          {...paginationProps}
           searchPaginationInput={searchPaginationInput}
           setContent={setAttackPatterns}
           entityPrefix="attack_pattern"
@@ -178,7 +193,8 @@ const AttackPatterns = () => {
             />
             <ListItemSecondaryAction> &nbsp; </ListItemSecondaryAction>
           </ListItem>
-          {attackPatterns.map(attackPattern => (
+          {loading && <PaginatedListLoader Icon={LockPattern} headers={headers} headerStyles={inlineStyles} />}
+          {!loading && !failed && attackPatterns.map(attackPattern => (
             <ListItem
               key={attackPattern.attack_pattern_id}
               classes={{ root: classes.item }}
@@ -195,11 +211,7 @@ const AttackPatterns = () => {
                       ...inlineStyles.kill_chain_phase,
                     }}
                     >
-                      {
-                        attackPattern.attack_pattern_kill_chain_phases.at(0)
-                          ? `[${killChainPhasesMap[attackPattern.attack_pattern_kill_chain_phases.at(0)]?.phase_kill_chain_name}] ${killChainPhasesMap[attackPattern.attack_pattern_kill_chain_phases.at(0)]?.phase_name}`
-                          : '-'
-                      }
+                      <EllipsisTooltip>{killChainPhaseLabel(attackPattern)}</EllipsisTooltip>
                     </div>
                     <div style={{
                       ...bodyItemsStyles.bodyItem,
@@ -207,12 +219,18 @@ const AttackPatterns = () => {
                     }}
                     >
                       <span style={{
-                        display: 'inline-flex',
+                        display: 'flex',
                         alignItems: 'center',
                         gap: 6,
                       }}
                       >
-                        {attackPattern.attack_pattern_external_id}
+                        <EllipsisTooltip style={{
+                          width: 'auto',
+                          minWidth: 0,
+                        }}
+                        >
+                          {attackPattern.attack_pattern_external_id}
+                        </EllipsisTooltip>
                         <OpenCtiRowMark kind="attack-patterns" objectKey={attackPattern.attack_pattern_external_id} />
                       </span>
                     </div>
@@ -221,14 +239,13 @@ const AttackPatterns = () => {
                       ...inlineStyles.attack_pattern_name,
                     }}
                     >
-                      {attackPattern.attack_pattern_name}
+                      <EllipsisTooltip>{attackPattern.attack_pattern_name}</EllipsisTooltip>
                     </div>
                     <div style={{
                       ...bodyItemsStyles.bodyItem,
                       ...inlineStyles.attack_pattern_created_at,
                     }}
                     >
-                      {' '}
                       {nsdt(attackPattern.attack_pattern_created_at)}
                     </div>
                     <div style={{
@@ -255,6 +272,8 @@ const AttackPatterns = () => {
             </ListItem>
           ))}
         </List>
+        {!loading && !failed && attackPatterns.length === 0 && <Empty message={t('No results found')} />}
+        {!loading && failed && <ListSearchError title={t('The attack patterns could not be loaded.')} onRetry={retry} />}
       </div>
       <TaxonomiesMenu />
     </div>
