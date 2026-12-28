@@ -15,15 +15,16 @@ import { type UserOutput } from '../../../../../utils/api-types';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, PERMISSION_REQUIRED, SUBJECTS } from '../../../../../utils/permissions/types';
 import UserIcon from '../UserIcon';
+import {
+  ENTITY_USER_PREFIX,
+  getUserHeaders,
+  LOCAL_STORAGE_KEY_TENANT_USER,
+  TENANT_USER_SORTS,
+  USER_FILTERS,
+  USER_INLINE_STYLES,
+} from '../users.queryable';
 import CreateUser from './CreateUser';
 import useTenantUsers from './hooks/useTenantUsers';
-import {
-  ENTITY_TENANT_USER_PREFIX,
-  getTenantUserHeaders,
-  LOCAL_STORAGE_KEY_TENANT_USER,
-  TENANT_USER_FILTERS, TENANT_USER_INLINE_STYLES,
-  TENANT_USER_SORTS,
-} from './tenantUsers.queryable';
 import UserPopover from './UserPopover';
 
 const TenantUsersTab = () => {
@@ -47,7 +48,7 @@ const TenantUsersTab = () => {
     queryableHelpers,
     searchPaginationInput,
   } = useQueryableWithLocalStorage(LOCAL_STORAGE_KEY_TENANT_USER, buildSearchPagination({ sorts: TENANT_USER_SORTS }));
-  const headers = useMemo(() => getTenantUserHeaders(t), [t]);
+  const headers = useMemo(() => getUserHeaders(t), [t]);
 
   return (
     <>
@@ -55,8 +56,8 @@ const TenantUsersTab = () => {
         fetch={fetchUsers}
         searchPaginationInput={searchPaginationInput}
         setContent={setUserList}
-        entityPrefix={ENTITY_TENANT_USER_PREFIX}
-        availableFilterNames={TENANT_USER_FILTERS}
+        entityPrefix={ENTITY_USER_PREFIX}
+        availableFilterNames={USER_FILTERS}
         queryableHelpers={queryableHelpers}
         topBarButtons={(
           <CreateUser
@@ -82,13 +83,13 @@ const TenantUsersTab = () => {
               <SortHeadersComponentV2
                 headers={headers}
                 sortHelpers={queryableHelpers.sortHelpers}
-                inlineStylesHeaders={TENANT_USER_INLINE_STYLES}
+                inlineStylesHeaders={USER_INLINE_STYLES}
               />
             )}
           />
         </ListItem>
         {loading
-          ? <PaginatedListLoader Icon={PersonOutlined} headers={headers} headerStyles={TENANT_USER_INLINE_STYLES} />
+          ? <PaginatedListLoader Icon={PersonOutlined} headers={headers} headerStyles={USER_INLINE_STYLES} />
           : (
               <PaginatedList<UserOutput>
                 renderIcon={user => <UserIcon user={user} standardIcon={PersonOutlined} />}
@@ -109,7 +110,7 @@ const TenantUsersTab = () => {
                 items={users}
                 rowKey="user_id"
                 onRowClick={user => navigate(`${USER_BASE_URL}/${user.user_id}`)}
-                itemWidth={TENANT_USER_INLINE_STYLES}
+                itemWidth={USER_INLINE_STYLES}
               />
             )}
       </List>

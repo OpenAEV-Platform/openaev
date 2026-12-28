@@ -39,8 +39,8 @@ import { SETTINGS_LABEL } from '../../nav/config/settings.config';
 import PlatformGroupPopover from '../groups/platform_groups/PlatformGroupPopover';
 import GroupPopover from '../groups/tenant_groups/GroupPopover';
 import SecurityMenu from '../SecurityMenu';
-import { getTenantUserHeaders } from '../users/tenant_users/tenantUsers.queryable';
 import UserIcon from '../users/UserIcon';
+import { getUserHeaders } from '../users/users.queryable';
 import useSecurityScope from '../useSecurityScope';
 import { SecurityDetailNotFound } from './SecurityDetailNotFound';
 
@@ -209,7 +209,7 @@ const GroupDetail = () => {
   }, [members]);
 
   const memberHeaders: Header[] = useMemo(() => [
-    ...getTenantUserHeaders(t),
+    ...getUserHeaders(t),
     {
       field: 'user_admin',
       label: 'Administrator',
