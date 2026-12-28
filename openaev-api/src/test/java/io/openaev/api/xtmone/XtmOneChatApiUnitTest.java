@@ -749,6 +749,53 @@ class XtmOneChatApiUnitTest {
     }
 
     @Test
+    @DisplayName("Given no conversation id on a Stop should answer 400 without a call")
+    void given_cancelWithoutConversation_should_answer400() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(true);
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(TxCtx.missing(), Map.of("awaiting_send", true), CLIENT_ID);
+
+      // -- ASSERT --
+      assertEquals(400, response.getStatusCode().value());
+      verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("Given XTM One not configured should refuse a Stop without a call")
+    void given_notConfigured_should_refuseCancel() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(false);
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(TxCtx.missing(), Map.of("conversation_id", CONVERSATION_ID), CLIENT_ID);
+
+      // -- ASSERT --
+      assertEquals(400, response.getStatusCode().value());
+      verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("Given XTM One refuses a Stop without a reason should answer an empty detail")
+    void given_refusedCancelWithoutReason_should_answerEmptyDetail() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(true);
+      when(client.cancelChatTurn(CONVERSATION_ID, false, CLIENT_ID))
+          .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT));
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(TxCtx.missing(), Map.of("conversation_id", CONVERSATION_ID), CLIENT_ID);
+
+      // -- ASSERT --
+      assertEquals(409, response.getStatusCode().value());
+      assertEquals("", response.getBody().get("detail"));
+    }
+
+    @Test
     @DisplayName("Given X-Chat-Client-Id on a steer should forward it upstream")
     void given_clientIdOnSteer_should_forwardIt() {
       // -- ARRANGE --

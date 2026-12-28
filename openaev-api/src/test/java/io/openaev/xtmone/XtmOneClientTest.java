@@ -43,6 +43,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 @ExtendWith(MockitoExtension.class)
@@ -661,13 +662,13 @@ class XtmOneClientTest {
   @DisplayName("cancelChatTurn")
   class CancelChatTurn {
 
-    @Test
-    @DisplayName("Given XTM One answers 202 should return the payload and send body and client id")
+    @ParameterizedTest(name = "Given XTM One answers {0} should return the payload it sent")
+    @ValueSource(ints = {200, 202})
     @SuppressWarnings("unchecked")
-    void given_returns202_should_returnPayload() throws Exception {
+    void given_accepted_should_returnPayload(int status) throws Exception {
       // -- ARRANGE --
       configureClientCommon();
-      ArgumentCaptor<Object> requestCaptor = mockExchange(202);
+      ArgumentCaptor<Object> requestCaptor = mockExchange(status);
       ArgumentCaptor<Map<String, Object>> bodyCaptor = ArgumentCaptor.forClass(Map.class);
       when(objectMapper.writeValueAsString(bodyCaptor.capture())).thenReturn("{}");
       Map<String, Object> payload = Map.of("turn", "none");
@@ -700,6 +701,54 @@ class XtmOneClientTest {
               ResponseStatusException.class,
               () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
       assertEquals(status, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Given not configured should throw SERVICE_UNAVAILABLE")
+    void given_notConfigured_should_throwServiceUnavailable() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(false);
+
+      // -- ACT & ASSERT --
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
+      assertEquals(503, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Given the connection fails should throw INTERNAL_SERVER_ERROR")
+    void given_connectionFails_should_throwInternalServerError() throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+      when(httpClient.execute(any(), any(HttpClientResponseHandler.class)))
+          .thenThrow(new IOException("Connection refused"));
+
+      // -- ACT & ASSERT --
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
+      assertEquals(500, ex.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Given the HTTP client wraps an upstream refusal should keep its status")
+    void given_wrappedUpstreamError_should_preserveStatusCode() throws Exception {
+      // -- ARRANGE --
+      configureClientCommon();
+      when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+      when(httpClient.execute(any(), any(HttpClientResponseHandler.class)))
+          .thenThrow(new IOException(new ResponseStatusException(HttpStatus.NOT_FOUND)));
+
+      // -- ACT & ASSERT --
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> xtmOneClient.cancelChatTurn("conv-1", false, null));
+      assertEquals(404, ex.getStatusCode().value());
     }
 
     @Test
