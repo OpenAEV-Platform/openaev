@@ -3,11 +3,15 @@ package io.openaev.api.users.dto;
 import static io.openaev.config.AppConfig.EMAIL_FORMAT;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.openaev.database.model.UserType;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Set;
+import lombok.Builder;
 
+@Builder
 public record UserOutput(
     @JsonProperty(ALIAS_ID) @NotBlank String id,
     @JsonProperty(ALIAS_EMAIL) @NotBlank @Email(message = EMAIL_FORMAT) String email,
@@ -20,6 +24,7 @@ public record UserOutput(
     @JsonProperty(ALIAS_ORGANIZATION_NAME) String organizationName,
     @JsonProperty(ALIAS_TAGS) Set<String> tags,
     @JsonProperty(ALIAS_ADMIN) boolean admin,
+    @JsonProperty(ALIAS_TYPE) @NotNull UserType type,
     @JsonProperty(ALIAS_TENANTS) List<UserTenantOutput> tenants) {
 
   public record UserTenantOutput(
@@ -30,6 +35,7 @@ public record UserOutput(
   public static final String ALIAS_FIRSTNAME = "user_firstname";
   public static final String ALIAS_LASTNAME = "user_lastname";
   public static final String ALIAS_ADMIN = "user_admin";
+  public static final String ALIAS_TYPE = "user_type";
   public static final String ALIAS_PGP_KEY = "user_pgp_key";
   public static final String ALIAS_PHONE = "user_phone";
   public static final String ALIAS_PHONE2 = "user_phone2";

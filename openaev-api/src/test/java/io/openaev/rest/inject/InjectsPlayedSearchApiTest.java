@@ -13,28 +13,40 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Endpoint;
+import io.openaev.database.model.ExecutionTrace;
+import io.openaev.database.model.ExecutionTraceAction;
+import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.database.model.Grant;
+import io.openaev.utils.fixtures.AgentFixture;
 import io.openaev.utils.fixtures.AssetGroupFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectStatusFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.TeamFixture;
+import io.openaev.utils.fixtures.composers.AgentComposer;
 import io.openaev.utils.fixtures.composers.AssetGroupComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
+import io.openaev.utils.fixtures.composers.ExecutionTraceComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectExpectationComposer;
+import io.openaev.utils.fixtures.composers.InjectStatusComposer;
 import io.openaev.utils.fixtures.composers.ScenarioComposer;
 import io.openaev.utils.fixtures.composers.TeamComposer;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -42,9 +54,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Integration tests for the "Injects played" search endpoints of the entity detail pages (assets,
- * asset groups, teams): scope correctness (direct targeting, group membership and
- * expectation-evidence targeting, scenario template exclusion) and grant-based RBAC restriction of
- * the returned injects.
+ * asset groups, teams): scope correctness (direct targeting, group membership and expectation or
+ * trace evidence, scenario template exclusion) and grant-based RBAC restriction of the returned
+ * injects.
  */
 @TestInstance(PER_CLASS)
 @Transactional
@@ -60,6 +72,9 @@ class InjectsPlayedSearchApiTest extends IntegrationTest {
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private ScenarioComposer scenarioComposer;
   @Autowired private InjectExpectationComposer injectExpectationComposer;
+  @Autowired private InjectStatusComposer injectStatusComposer;
+  @Autowired private ExecutionTraceComposer executionTraceComposer;
+  @Autowired private AgentComposer agentComposer;
 
   @BeforeEach
   void setup() {
@@ -70,6 +85,9 @@ class InjectsPlayedSearchApiTest extends IntegrationTest {
     exerciseComposer.reset();
     scenarioComposer.reset();
     injectExpectationComposer.reset();
+    injectStatusComposer.reset();
+    executionTraceComposer.reset();
+    agentComposer.reset();
   }
 
   private void searchAndExpectInjects(String uri, String... expectedInjectIds) throws Exception {
@@ -148,7 +166,7 @@ class InjectsPlayedSearchApiTest extends IntegrationTest {
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     void given_simulation_inject_with_expectation_evidence_should_return_inject() throws Exception {
       // The inject does NOT target the asset directly: only the expectation persisted at
-      // execution time references it (dynamic asset-group membership case).
+      // execution time references it.
       EndpointComposer.Composer endpoint =
           endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist();
       ExerciseComposer.Composer exercise =
@@ -190,6 +208,232 @@ class InjectsPlayedSearchApiTest extends IntegrationTest {
       entityManager.flush();
 
       searchAndExpectInjects(ASSET_URI + "/" + endpoint.get().getId() + "/injects/search");
+    }
+  }
+
+  @Nested
+  @DisplayName("Asset scope, inject without expectations evidenced by its execution traces")
+  @WithMockUser(isAdmin = true)
+  class AssetTraceEvidence {
+
+    private static final String HOSTNAME = "injects-played-scanned-host";
+
+    @Test
+    @DisplayName(
+        "A scan of a dynamic group is returned for a member it ran on, not for another asset")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_scan_of_dynamic_group_should_return_inject_for_scanned_asset_only()
+        throws Exception {
+      // Arrange
+      EndpointComposer.Composer scanned = persistEndpoint(HOSTNAME);
+      EndpointComposer.Composer outside = persistEndpoint("outside-the-group");
+      InjectComposer.Composer inject =
+          persistInjectOnDynamicGroup(
+              agentlessTrace(
+                  scanned, ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.EXECUTED));
+
+      // Act + Assert
+      searchAndExpectInjects(injectsPlayedOn(scanned), inject.get().getId());
+      searchAndExpectInjects(injectsPlayedOn(outside));
+    }
+
+    @Test
+    @DisplayName("An asset that joined the group after the run is not returned the inject")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_asset_that_joined_group_after_the_run_should_return_empty_page() throws Exception {
+      // Arrange
+      EndpointComposer.Composer scanned = persistEndpoint(HOSTNAME);
+      persistInjectOnDynamicGroup(
+          agentlessTrace(scanned, ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.EXECUTED));
+      EndpointComposer.Composer late = persistEndpoint(HOSTNAME);
+      entityManager.flush();
+
+      // Act + Assert
+      searchAndExpectInjects(injectsPlayedOn(late));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ExecutionTraceStatus.class,
+        names = {"EXECUTED", "EXECUTED_WITH_CLEANUP_FAILURE", "WARNING", "ACCESS_DENIED"})
+    @DisplayName("An inject completed by an agent of the asset is returned")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_successful_agent_completion_should_return_inject(ExecutionTraceStatus status)
+        throws Exception {
+      // Arrange
+      AgentComposer.Composer agent =
+          agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+      EndpointComposer.Composer endpoint =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(agent).persist();
+      InjectComposer.Composer inject =
+          persistInjectOnDynamicGroup(agentTrace(agent, ExecutionTraceAction.COMPLETE, status));
+
+      // Act + Assert
+      searchAndExpectInjects(injectsPlayedOn(endpoint), inject.get().getId());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ExecutionTraceStatus.class,
+        mode = EnumSource.Mode.EXCLUDE,
+        names = {"EXECUTED", "EXECUTED_WITH_CLEANUP_FAILURE"})
+    @DisplayName("An asset an injector completed without an answer is not returned the inject")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_asset_not_reached_by_injector_should_return_empty_page(ExecutionTraceStatus status)
+        throws Exception {
+      // Arrange
+      EndpointComposer.Composer endpoint = persistEndpoint(HOSTNAME);
+      persistInjectOnDynamicGroup(agentlessTrace(endpoint, ExecutionTraceAction.COMPLETE, status));
+
+      // Act + Assert
+      searchAndExpectInjects(injectsPlayedOn(endpoint));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ExecutionTraceStatus.class,
+        mode = EnumSource.Mode.EXCLUDE,
+        names = {"EXECUTED", "EXECUTED_WITH_CLEANUP_FAILURE", "WARNING", "ACCESS_DENIED"})
+    @DisplayName("An asset whose agent was skipped or failed is not returned the inject")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_agent_skipped_or_failed_should_return_empty_page(ExecutionTraceStatus status)
+        throws Exception {
+      // Arrange
+      AgentComposer.Composer agent =
+          agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+      EndpointComposer.Composer endpoint =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(agent).persist();
+      persistInjectOnDynamicGroup(agentTrace(agent, ExecutionTraceAction.COMPLETE, status));
+
+      // Act + Assert
+      searchAndExpectInjects(injectsPlayedOn(endpoint));
+    }
+
+    @Test
+    @DisplayName("Traces that do not close the run on the asset are not evidence")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_only_intermediate_traces_should_return_empty_page() throws Exception {
+      // Arrange
+      AgentComposer.Composer agent =
+          agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+      EndpointComposer.Composer endpoint =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(agent).persist();
+      persistInjectOnDynamicGroup(
+          agentlessTrace(endpoint, ExecutionTraceAction.START, ExecutionTraceStatus.INFO),
+          agentTrace(
+              agent, ExecutionTraceAction.PREREQUISITE_CHECK, ExecutionTraceStatus.EXECUTED));
+
+      // Act + Assert
+      searchAndExpectInjects(injectsPlayedOn(endpoint));
+    }
+
+    @Test
+    @DisplayName("An inject matched by every predicate is returned and counted once")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_inject_matched_by_every_predicate_should_return_it_once() throws Exception {
+      // Arrange
+      AgentComposer.Composer agent =
+          agentComposer.forAgent(AgentFixture.createDefaultAgentService());
+      EndpointComposer.Composer endpoint =
+          endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).withAgent(agent).persist();
+      AssetGroupComposer.Composer staticGroup =
+          assetGroupComposer
+              .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("injects-played-static"))
+              .withAsset(endpoint)
+              .persist();
+      InjectComposer.Composer inject =
+          injectWithTraces(
+                  agentTrace(agent, ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.EXECUTED),
+                  agentlessTrace(
+                      endpoint, ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.EXECUTED),
+                  agentlessTrace(
+                      endpoint, ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.EXECUTED))
+              .withEndpoint(endpoint)
+              .withAssetGroup(staticGroup)
+              .withExpectation(
+                  injectExpectationComposer
+                      .forExpectation(detectionExpectation())
+                      .withEndpoint(endpoint))
+              .persist();
+      entityManager.flush();
+
+      // Act + Assert
+      searchAndExpectInjects(injectsPlayedOn(endpoint), inject.get().getId());
+    }
+
+    @Test
+    @DisplayName("Without a grant on the simulation, the inject stays hidden")
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_ASSETS},
+        autoJoinDefaultTenant = true)
+    void given_grant_on_one_simulation_should_return_only_its_inject() throws Exception {
+      // Arrange
+      EndpointComposer.Composer endpoint = persistEndpoint(HOSTNAME);
+      persistInjectOnDynamicGroup(
+          agentlessTrace(endpoint, ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.EXECUTED));
+      InjectComposer.Composer granted =
+          persistInjectOnDynamicGroup(
+              agentlessTrace(
+                  endpoint, ExecutionTraceAction.COMPLETE, ExecutionTraceStatus.EXECUTED));
+      addGrantToCurrentUser(
+          Grant.GRANT_RESOURCE_TYPE.SIMULATION,
+          Grant.GRANT_TYPE.OBSERVER,
+          granted.get().getExercise().getId());
+
+      // Act + Assert
+      searchAndExpectInjects(injectsPlayedOn(endpoint), granted.get().getId());
+    }
+
+    // -- HELPERS --
+
+    private String injectsPlayedOn(EndpointComposer.Composer endpoint) {
+      return ASSET_URI + "/" + endpoint.get().getId() + "/injects/search";
+    }
+
+    private EndpointComposer.Composer persistEndpoint(String hostname) {
+      Endpoint endpoint = EndpointFixture.createEndpoint();
+      endpoint.setHostname(hostname);
+      return endpointComposer.forEndpoint(endpoint).persist();
+    }
+
+    private ExecutionTraceComposer.Composer agentlessTrace(
+        EndpointComposer.Composer endpoint,
+        ExecutionTraceAction action,
+        ExecutionTraceStatus status) {
+      return executionTraceComposer.forExecutionTrace(
+          new ExecutionTrace(
+              null, status, List.of(endpoint.get().getId()), "trace", action, null, null));
+    }
+
+    private ExecutionTraceComposer.Composer agentTrace(
+        AgentComposer.Composer agent, ExecutionTraceAction action, ExecutionTraceStatus status) {
+      return executionTraceComposer
+          .forExecutionTrace(new ExecutionTrace(null, status, null, "trace", action, null, null))
+          .withAgent(agent);
+    }
+
+    private InjectComposer.Composer persistInjectOnDynamicGroup(
+        ExecutionTraceComposer.Composer... traces) {
+      AssetGroupComposer.Composer dynamicGroup =
+          assetGroupComposer
+              .forAssetGroup(
+                  AssetGroupFixture.createAssetGroupOnHostname("injects-played-dynamic", HOSTNAME))
+              .persist();
+      InjectComposer.Composer inject =
+          injectWithTraces(traces).withAssetGroup(dynamicGroup).persist();
+      entityManager.flush();
+      return inject;
+    }
+
+    private InjectComposer.Composer injectWithTraces(ExecutionTraceComposer.Composer... traces) {
+      return injectComposer
+          .forInject(InjectFixture.getDefaultInject())
+          .withExercise(
+              exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise()).persist())
+          .withInjectStatus(
+              injectStatusComposer
+                  .forInjectStatus(InjectStatusFixture.createSuccessStatus())
+                  .withExecutionTraces(List.of(traces)));
     }
   }
 

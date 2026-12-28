@@ -4669,14 +4669,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"axios@npm:1.22.0":
-  version: 1.22.0
-  resolution: "axios@npm:1.22.0"
+"axios@npm:1.23.0":
+  version: 1.23.0
+  resolution: "axios@npm:1.23.0"
   dependencies:
     follow-redirects: "npm:^1.16.2"
     form-data: "npm:^4.0.6"
     https-proxy-agent: "npm:^5.0.1"
-  checksum: 10c0/6005369fc75b99c53502c773c4576a33a4419800841060cb0e7b3e29c076cad0f1863eeab0924e507723194d539b6e1ed5879e1d2c75af7877627eea15a334db
+  checksum: 10c0/2a77b3eafb1499abc60edb3b506f572f17bfccaade4100d96c3a8a1589e907e65c0b26525cff1e9ecb125508cfe8118015ba5ad895b2edcb0884d9e9cef12fda
   languageName: node
   linkType: hard
 
@@ -5654,7 +5654,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dompurify@npm:3.5.1, dompurify@npm:^3.4.11":
+"dompurify@npm:3.5.2":
+  version: 3.5.2
+  resolution: "dompurify@npm:3.5.2"
+  dependencies:
+    "@types/trusted-types": "npm:^2.0.7"
+  dependenciesMeta:
+    "@types/trusted-types":
+      optional: true
+  checksum: 10c0/58f591f15cda318f66917d35844ec119b99e00d03b0f3d1de28caf9f36baa36462fdc70199e1bdad321b7a6cce91db6197f7ea50d58292f9cf76de0ecc0c816c
+  languageName: node
+  linkType: hard
+
+"dompurify@npm:^3.4.11":
   version: 3.5.1
   resolution: "dompurify@npm:3.5.1"
   dependencies:
@@ -10020,12 +10032,12 @@ __metadata:
     "@vitest/eslint-plugin": "npm:1.6.28"
     "@xyflow/react": "npm:12.12.1"
     apexcharts: "npm:4.7.0"
-    axios: "npm:1.22.0"
+    axios: "npm:1.23.0"
     cronstrue: "npm:3.70.0"
     cross-env: "npm:10.1.0"
     date-fns: "npm:4.4.0"
     dependency-cruiser: "npm:18.9.1"
-    dompurify: "npm:3.5.1"
+    dompurify: "npm:3.5.2"
     eslint: "npm:10.17.0"
     eslint-plugin-custom-rules: "workspace:*"
     eslint-plugin-i18next: "npm:6.1.5"

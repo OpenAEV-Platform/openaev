@@ -8,6 +8,7 @@ import io.openaev.database.audit.AuditLogContext;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.EventStatus;
 import io.openaev.database.model.ResourceType;
+import io.openaev.rest.exception.AccessForbiddenException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -362,6 +363,9 @@ public class AccessControlAuditLogAspect {
   }
 
   private boolean isRbacDeniedException(Throwable exception) {
+    if (exception instanceof AccessForbiddenException) {
+      return true;
+    }
     try {
       return exception instanceof ResponseStatusException rse
           && HttpStatus.FORBIDDEN.equals(rse.getStatusCode());

@@ -15,6 +15,7 @@ import io.openaev.opencti.client.mutations.Ping;
 import io.openaev.opencti.client.mutations.RegisterConnector;
 import io.openaev.opencti.connectors.ConnectorBase;
 import io.openaev.service.account.AbstractPrivilegeService;
+import io.openaev.service.account.OpenCTIConnectorPrivilegeService;
 import io.openaev.utils.fixtures.opencti.ResponseFixture;
 import java.io.IOException;
 import java.util.UUID;

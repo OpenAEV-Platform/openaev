@@ -24,6 +24,7 @@ public class RawPaginationScenario {
   private String scenario_author_name;
   private String scenario_version;
   private Instant scenario_last_run_at;
+  private boolean scenario_awaiting_approval;
 
   public RawPaginationScenario(
       String id,
@@ -39,7 +40,8 @@ public class RawPaginationScenario {
       String workflowId,
       String authorName,
       String version,
-      Instant lastRunAt) {
+      Instant lastRunAt,
+      boolean awaitingApproval) {
     this.scenario_id = id;
     this.scenario_name = name;
     this.scenario_description = description;
@@ -54,6 +56,7 @@ public class RawPaginationScenario {
     this.scenario_author_name = authorName;
     this.scenario_version = version;
     this.scenario_last_run_at = lastRunAt;
+    this.scenario_awaiting_approval = awaitingApproval;
   }
 
   private static Set<String> toSet(String[] values) {

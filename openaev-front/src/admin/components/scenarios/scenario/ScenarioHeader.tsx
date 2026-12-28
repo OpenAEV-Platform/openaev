@@ -98,6 +98,7 @@ import {
 import ScenarioConfiguration from './ScenarioConfiguration';
 import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 import ScenarioPopover from './ScenarioPopover';
+import ScenarioStatus, { SCENARIO_NOT_SCHEDULED_STATUS } from './ScenarioStatus';
 import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
 
 interface ScenarioHeaderProps {
@@ -731,7 +732,7 @@ const ScenarioHeader = ({
     return sentence;
   };
 
-  const scheduleLabel = cronObject?.isValid() ? humanReadableScheduling() : t('Not scheduled');
+  const scheduleLabel = cronObject?.isValid() ? humanReadableScheduling() : t(SCENARIO_NOT_SCHEDULED_STATUS);
 
   return (
     <>
@@ -751,11 +752,14 @@ const ScenarioHeader = ({
               )}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Chip label={isScheduled ? t('Scheduled') : t('Not scheduled')} severity="low" />
+                  {/* ScenarioStatus forwards no ref, which the trigger needs. */}
+                  <span>
+                    <ScenarioStatus scenario={scenario} />
+                  </span>
                 </TooltipTrigger>
                 {(scheduleLabel ?? '') && <TooltipContent>{scheduleLabel ?? ''}</TooltipContent>}
               </Tooltip>
-              {scheduledByName && (
+              {isScheduled && scheduledByName && !scenario.scenario_awaiting_approval && (
                 <Chip
                   startIcon={<PersonOutlined sx={{ fontSize: 14 }} />}
                   label={`${t('Scheduled by')} ${scheduledByName}`}

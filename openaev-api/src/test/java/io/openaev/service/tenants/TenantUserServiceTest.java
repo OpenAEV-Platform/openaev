@@ -567,18 +567,19 @@ class TenantUserServiceTest extends IntegrationTest {
       entityManager.flush();
       UserInput base = getUserInput("cross-tenant@test.invalid", "Cross", "Tenant");
       UserInput input =
-          new UserInput(
-              base.email(),
-              base.firstname(),
-              base.lastname(),
-              base.plainPassword(),
-              base.pgpKey(),
-              base.phone(),
-              base.phone2(),
-              base.organizationId(),
-              base.tagIds(),
-              base.admin(),
-              List.of(otherTenant.getId()));
+          UserInput.builder()
+              .email(base.email())
+              .firstname(base.firstname())
+              .lastname(base.lastname())
+              .plainPassword(base.plainPassword())
+              .pgpKey(base.pgpKey())
+              .phone(base.phone())
+              .phone2(base.phone2())
+              .organizationId(base.organizationId())
+              .tagIds(base.tagIds())
+              .admin(base.admin())
+              .tenantIds(List.of(otherTenant.getId()))
+              .build();
 
       // -- ACT --
       UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);

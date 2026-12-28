@@ -20,6 +20,8 @@ interface Props<T> {
   renderItem: (item: T) => ReactNode;
   emptyState: ReactNode;
   loading?: boolean;
+  // Narrowest card of the grid, in px: raise it for a card footer that needs more room.
+  minCardWidth?: number;
 }
 
 const MarketplaceSections = <T, >({
@@ -28,6 +30,7 @@ const MarketplaceSections = <T, >({
   renderItem,
   emptyState,
   loading = false,
+  minCardWidth,
 }: Props<T>) => {
   const { t } = useFormatter();
   const theme = useTheme();
@@ -51,7 +54,7 @@ const MarketplaceSections = <T, >({
     return <>{emptyState}</>;
   }
   if (!sections) {
-    return <MarketplaceGrid>{items.map(renderItem)}</MarketplaceGrid>;
+    return <MarketplaceGrid minCardWidth={minCardWidth}>{items.map(renderItem)}</MarketplaceGrid>;
   }
   return (
     <div style={{
@@ -70,7 +73,7 @@ const MarketplaceSections = <T, >({
           }}
         >
           <MarketplaceSectionHeader icon={sections.sectionIcon(section.key)} label={sections.sectionLabel(section.key)} count={section.items.length} />
-          <MarketplaceGrid>{section.items.map(renderItem)}</MarketplaceGrid>
+          <MarketplaceGrid minCardWidth={minCardWidth}>{section.items.map(renderItem)}</MarketplaceGrid>
         </section>
       ))}
     </div>

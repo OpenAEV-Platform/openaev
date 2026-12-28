@@ -128,18 +128,14 @@ class UserOrganizationPerTenantTest extends IntegrationTest {
   private MockHttpServletRequestBuilder linkRequest(
       Tenant tenant, User player, String organizationId) {
     UserInput input =
-        new UserInput(
-            player.getEmail(),
-            player.getFirstname(),
-            player.getLastname(),
-            null,
-            null,
-            null,
-            null,
-            organizationId,
-            List.of(),
-            false,
-            List.of());
+        UserInput.builder()
+            .email(player.getEmail())
+            .firstname(player.getFirstname())
+            .lastname(player.getLastname())
+            .organizationId(organizationId)
+            .tagIds(List.of())
+            .tenantIds(List.of())
+            .build();
     return put(tenantUri(tenant, USER_URI) + "/" + player.getId())
         .contentType(MediaType.APPLICATION_JSON)
         .content(asJsonString(input))

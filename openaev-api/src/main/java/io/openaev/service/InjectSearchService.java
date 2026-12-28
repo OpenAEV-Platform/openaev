@@ -358,11 +358,11 @@ public class InjectSearchService {
   //
   // Search every inject that concerns a given entity, whatever the inject scope (atomic testing
   // or simulation inject) and targeting mode (configured targeting or the execution evidence left
-  // by the expectations persisted when the inject was played). Scenario template injects are
-  // excluded: they are never played themselves. Each targetsXxx specification covers the same
-  // population the posture/expectation KPIs of the page are computed from, keeping the "Injects
-  // played" list consistent with the expectation counters. Results are restricted by the caller's
-  // grants (OBSERVER or higher).
+  // when the inject was played: its expectations and, for an asset, its execution traces).
+  // Scenario template injects are excluded: they are never played themselves. The list of an
+  // asset also holds injects without expectations, so it can be longer than the population of the
+  // posture/expectation KPIs of the page. Results are restricted by the caller's grants (OBSERVER
+  // or higher).
 
   public Page<InjectResultOutput> getPageOfInjectResultsForAsset(
       @NotNull final TxCtx ctx,

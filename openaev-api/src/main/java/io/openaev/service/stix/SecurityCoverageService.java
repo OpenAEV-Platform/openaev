@@ -152,7 +152,7 @@ public class SecurityCoverageService {
     Scenario scenario =
         buildScenarioFromSecurityCoverage(
             ctx, securityCoverage, isAutomatic(securityCoverageObj), caller);
-    // Telemetry: a scenario was generated from the coverage.
+    // Telemetry: a scenario was created or updated from the coverage.
     resultsMetricCollector.recordCoverageScenarioGenerated();
 
     // FIXME: extract this behaviour into an async worker
@@ -490,7 +490,9 @@ public class SecurityCoverageService {
             && tenantSettingsService.isSocApprovalRequired(
                 ctx, securityCoverage.getTenant().getId()));
     updatePropertiesFromSecurityCoverage(ctx, scenario, securityCoverage, true, caller);
-    return scenarioService.createScenario(scenario, caller);
+    Scenario created = scenarioService.createScenario(scenario, caller);
+    resultsMetricCollector.recordCoverageScenarioCreated();
+    return created;
   }
 
   /** A waiting scenario is not scheduled by an update: its schedule is the one of its import. */

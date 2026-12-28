@@ -1,6 +1,6 @@
 import { type User } from '../../utils/api-types';
 
-export type UserType = 'PLATFORM' | 'TENANT';
+export type UserScope = 'PLATFORM' | 'TENANT';
 
 export interface UserResult {
   entities: { users: Record<string, User> };

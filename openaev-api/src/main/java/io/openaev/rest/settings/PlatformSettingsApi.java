@@ -80,6 +80,9 @@ public class PlatformSettingsApi extends RestBehavior {
   @Operation(summary = "List caldera settings", description = "Return the settings")
   @Transactional
   @Deprecated
+  // skipRBAC: kept readable by any signed-in user, as before; it holds no secret (instance id,
+  // enabled flag, public URL).
+  @AccessControl(skipRBAC = true)
   public List<CalderaSettings> getCalderaSettings(TxCtx ctx) {
     return calderaSettingsService.getCalderaSettings();
   }

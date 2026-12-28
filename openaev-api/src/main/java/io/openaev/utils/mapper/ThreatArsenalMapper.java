@@ -1,10 +1,13 @@
 package io.openaev.utils.mapper;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.openaev.api.threat_arsenal.ThreatArsenalRemediationMapper;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalAction;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalActionFullOutput;
 import io.openaev.api.threat_arsenal.dto.ThreatArsenalExpectationDetail;
+import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationOutput;
 import io.openaev.database.model.*;
+import io.openaev.database.model.remediation.Remediation;
 import io.openaev.rest.payload.service.PayloadService.PayloadWithRelatedEntities;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.annotation.Nullable;
@@ -114,11 +117,14 @@ public class ThreatArsenalMapper {
    * Maps a contract from its payload when it has one, from the contract itself otherwise.
    *
    * @param payload the contract's payload with its related ids, {@code null} when it has none
+   * @param remediation the remediation of the action, or null when it has none
    */
   public ThreatArsenalActionFullOutput toThreatArsenalActionFullOutput(
-      InjectorContract injectorContract, @Nullable PayloadWithRelatedEntities payload) {
+      InjectorContract injectorContract,
+      @Nullable PayloadWithRelatedEntities payload,
+      @Nullable Remediation remediation) {
     if (payload == null) {
-      return toThreatArsenalActionFullOutput(injectorContract);
+      return toThreatArsenalActionFullOutput(injectorContract, remediation);
     }
     return toThreatArsenalActionFullOutput(
         payload.payload(),
@@ -126,11 +132,12 @@ public class ThreatArsenalMapper {
         injectorContract.getLabels(),
         payload.attackPatternIds(),
         payload.domainIds(),
-        payload.tagIds());
+        payload.tagIds(),
+        remediation);
   }
 
   public ThreatArsenalActionFullOutput toThreatArsenalActionFullOutput(
-      InjectorContract injectorContract) {
+      InjectorContract injectorContract, Remediation remediation) {
     return new ThreatArsenalActionFullOutput(
         injectorContract.getId(),
         injectorContract.getInjectorType(),
@@ -161,7 +168,8 @@ public class ThreatArsenalMapper {
         injectorContract.getCreatedAt(),
         injectorContract.getUpdatedAt(),
         injectorContract.getProviding(),
-        toExpectationDetails(injectorContract));
+        toExpectationDetails(injectorContract),
+        toRemediationOutput(remediation));
   }
 
   /**
@@ -226,6 +234,7 @@ public class ThreatArsenalMapper {
    * @param attackPatternIds attack-pattern IDs linked through the injector contract
    * @param domainIds domain IDs linked through the injector contract
    * @param tagIds tag IDs linked through the injector contract
+   * @param remediation the remediation of the action, or null when it has none
    * @return the fully populated action output DTO
    */
   public ThreatArsenalActionFullOutput toThreatArsenalActionFullOutput(
@@ -234,7 +243,8 @@ public class ThreatArsenalMapper {
       @NotNull Map<String, String> labels,
       List<String> attackPatternIds,
       List<String> domainIds,
-      List<String> tagIds) {
+      List<String> tagIds,
+      Remediation remediation) {
 
     String commandExecutor = null;
     String commandContent = null;
@@ -296,6 +306,11 @@ public class ThreatArsenalMapper {
         providing,
         // Payloads declare expectations by type only (no per-expectation name/description/order),
         // so there are no details to expose - readers fall back to action_expectations.
-        null);
+        null,
+        toRemediationOutput(remediation));
+  }
+
+  private static ThreatArsenalRemediationOutput toRemediationOutput(Remediation remediation) {
+    return remediation == null ? null : ThreatArsenalRemediationMapper.toOutput(remediation);
   }
 }

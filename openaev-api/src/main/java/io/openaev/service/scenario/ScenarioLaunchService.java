@@ -19,6 +19,7 @@ import io.openaev.service.catalog.scenario.targeting.CatalogScenarioTargets;
 import io.openaev.service.catalog.scenario.targeting.TargetChoice;
 import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,6 +73,7 @@ public class ScenarioLaunchService {
     // cleared for, which the dispatch will not execute. The copy starts from a cleared persistence
     // context, so the scenario and the launcher are reloaded inside it; the caller then reads the
     // simulation back under the user's clearance.
+    Instant launchedAt = now();
     return faithfulCopy.execute(
         ctx,
         () -> {
@@ -95,6 +97,9 @@ public class ScenarioLaunchService {
                 () ->
                     workflowService.startWorkflowByScenarioIdAndSimulation(scenarioId, simulation));
           }
+          // In the transaction of the Launch: a failed Launch keeps the scenario waiting.
+          this.scenarioService.releaseFromApproval(
+              ctx, scenario.getTenant().getId(), scenarioId, launchedAt);
           return simulation.getId();
         });
   }

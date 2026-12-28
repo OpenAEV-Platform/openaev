@@ -2,6 +2,7 @@ package io.openaev.api.xtmone;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -37,6 +39,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
@@ -1143,5 +1146,78 @@ class XtmOneChatApiTest extends IntegrationTest {
         + "/messages/"
         + messageId
         + "/feedback";
+  }
+
+  @Nested
+  @DisplayName("Without an Enterprise Edition license")
+  class WithoutLicense {
+
+    private static final String FILE_ID = "33333333-3333-3333-3333-333333333333";
+
+    private void givenNoLicense() {
+      when(xtmOneConfig.isConfigured()).thenReturn(true);
+      when(enterpriseEditionService.isEnterpriseLicenseInactive(any())).thenReturn(true);
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("Given no license, listing the agents should be refused")
+    void given_noLicense_should_refuseListingAgents() throws Exception {
+      // Arrange
+      givenNoLicense();
+
+      // Act & Assert
+      mvc.perform(get(CHAT_AGENTS_URL)).andExpect(status().isForbidden());
+      verifyNoInteractions(xtmOneClient);
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("Given no license, creating a session should be refused")
+    void given_noLicense_should_refuseCreatingSession() throws Exception {
+      // Arrange
+      givenNoLicense();
+
+      // Act & Assert
+      mvc.perform(
+              post(CHAT_SESSIONS_URL)
+                  .with(csrf())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{}"))
+          .andExpect(status().isForbidden());
+      verifyNoInteractions(xtmOneClient);
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("Given no license, uploading files should be refused")
+    void given_noLicense_should_refuseUploadingFiles() throws Exception {
+      // Arrange
+      givenNoLicense();
+
+      // Act & Assert
+      mvc.perform(
+              multipart("/api/xtmone/chat/upload")
+                  .file(
+                      new MockMultipartFile(
+                          "files", "a.txt", MediaType.TEXT_PLAIN_VALUE, "a".getBytes()))
+                  .param("conversation_id", CONVERSATION_ID)
+                  .with(csrf()))
+          .andExpect(status().isForbidden());
+      verifyNoInteractions(xtmOneClient);
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("Given no license, downloading a file should be refused")
+    void given_noLicense_should_refuseDownloadingFile() throws Exception {
+      // Arrange
+      givenNoLicense();
+
+      // Act & Assert
+      mvc.perform(get("/api/xtmone/chat/files/" + FILE_ID + "/download"))
+          .andExpect(status().isForbidden());
+      verifyNoInteractions(xtmOneClient);
+    }
   }
 }

@@ -194,16 +194,13 @@ class DocumentApiTest extends IntegrationTest {
     }
 
     /**
-     * #294 behaviour change (closes the vector on the ORIGINAL route): the service-account holds
-     * only {AGENT_RUNTIME_ACCESS, AGENT_DOCUMENT_ACCESS} and no longer ACCESS_DOCUMENTS, so the
-     * legacy human route /documents/{id}/file (gated by ACCESS_DOCUMENTS/READ) now returns 403 for
-     * it. This test is what concretely proves the old route is no longer reachable with the
-     * service-account capability set.
+     * The implant service account reads a document only with the inject's authorisation code
+     * (RESOLVE_INJECT_DOCUMENT), never by its id alone.
      */
     @Test
     @DisplayName("Given a service-account capability set should no longer download via /file")
     @WithMockUser(
-        withCapabilities = {Capability.AGENT_RUNTIME_ACCESS, Capability.AGENT_DOCUMENT_ACCESS},
+        withCapabilities = {Capability.AGENT_RUNTIME_ACCESS, Capability.RESOLVE_INJECT_DOCUMENT},
         autoJoinDefaultTenant = true)
     void given_service_account_token_should_no_longer_download_via_original_endpoint()
         throws Exception {

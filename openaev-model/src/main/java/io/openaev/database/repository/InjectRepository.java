@@ -24,6 +24,7 @@ import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.Assert;
 
 /**
  * Repository interface for {@link Inject} entities.
@@ -104,10 +105,28 @@ public interface InjectRepository
     String getId();
 
     ObjectNode getContent();
+
+    Instant getUpdatedAt();
+  }
+
+  /** The injects among the given ids that belong to the given tenant. */
+  @NotNull
+  List<Inject> findAllByIdInAndTenantId(@NotNull Collection<String> ids, @NotNull String tenantId);
+
+  /**
+   * The injects among the given ids that belong to the given tenant. Refuses a null id list, as
+   * {@code findAllById} does.
+   */
+  @NotNull
+  default List<Inject> findAllByIdInTenant(Collection<String> ids, @NotNull String tenantId) {
+    Assert.notNull(ids, "Ids must not be null");
+    return findAllByIdInAndTenantId(ids, tenantId);
   }
 
   /** The content of the given injects, without loading their associations. */
-  @Query("SELECT i.id AS id, i.content AS content FROM Inject i WHERE i.id IN :ids")
+  @Query(
+      "SELECT i.id AS id, i.content AS content, i.updatedAt AS updatedAt FROM Inject i"
+          + " WHERE i.id IN :ids")
   List<InjectContent> findContentsByIds(@Param("ids") Collection<String> ids);
 
   /** An inject's id, content and the id of its injector contract, null when it has none. */
@@ -156,6 +175,22 @@ public interface InjectRepository
   int updateContent(
       @Param("id") @NotNull String id,
       @Param("content") ObjectNode content,
+      @Param("updatedAt") Instant updatedAt);
+
+  /**
+   * {@link #updateContent} only while the inject's {@code updated_at} is still {@code
+   * readUpdatedAt}: every save of the inject moves it, so a content computed from an earlier read
+   * never overwrites a newer edit. Returns 0 when the inject was saved since.
+   */
+  @Modifying
+  @Query(
+      "UPDATE Inject i SET i.content = :content, i.updatedAt = :updatedAt"
+          + " WHERE i.id = :id AND i.updatedAt = :readUpdatedAt")
+  @Transactional
+  int updateContentIfNotSavedSince(
+      @Param("id") @NotNull String id,
+      @Param("content") ObjectNode content,
+      @Param("readUpdatedAt") @NotNull Instant readUpdatedAt,
       @Param("updatedAt") Instant updatedAt);
 
   /**
@@ -781,6 +816,16 @@ public interface InjectRepository
           + " AND i.injectorContract.compositeId.id = :injectorContractId AND i.exercise IS NULL")
   List<Inject> findAllOutsideSimulationsByTenantIdAndInjectorContractId(
       @Param("tenantId") String tenantId, @Param("injectorContractId") String injectorContractId);
+
+  /** Ids of the injects of these contracts, except those of finished or canceled simulations. */
+  @Query(
+      "SELECT i.id FROM Inject i LEFT JOIN i.exercise e WHERE i.tenant.id = :tenantId"
+          + " AND i.injectorContract.compositeId.id IN :contractIds"
+          + " AND (e IS NULL OR e.status NOT IN ("
+          + "io.openaev.database.model.ExerciseStatus.FINISHED,"
+          + " io.openaev.database.model.ExerciseStatus.CANCELED))")
+  List<String> findInjectIdsByTenantIdAndInjectorContractIdsOutsideEndedSimulations(
+      @Param("tenantId") String tenantId, @Param("contractIds") Collection<String> contractIds);
 
   /** The scenario injects, atomic testings and chained scenario steps running these actions. */
   String USAGES_OF_ACTIONS =
