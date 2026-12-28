@@ -15,6 +15,8 @@ import io.openaev.rest.vulnerability.service.VulnerabilityService;
 import io.openaev.service.AssetService;
 import io.openaev.service.InjectExpectationTraceService;
 import io.openaev.service.scenario.ScenarioService;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -192,7 +194,7 @@ public class LocalObjectService {
               ap.getId(),
               "attack_pattern",
               ap.getName(),
-              link("/admin/settings/taxonomies/attack_patterns")));
+              searchLink("/admin/settings/taxonomies/attack_patterns", ap.getExternalId())));
     }
     return new ArrayList<>(byKey.values());
   }
@@ -223,7 +225,7 @@ public class LocalObjectService {
                   v.getId(),
                   "vulnerability",
                   v.getExternalId(),
-                  link("/admin/settings/taxonomies/vulnerabilities"),
+                  searchLink("/admin/settings/taxonomies/vulnerabilities", v.getExternalId()),
                   showFindings
                       ? List.of(
                           new Fact(
@@ -302,6 +304,11 @@ public class LocalObjectService {
     return row.getExerciseId() == null
         ? access.canReadAtomicTesting(row.getInjectId())
         : access.canReadSimulation(row.getExerciseId());
+  }
+
+  /** The list filtered on the object, for a kind that has no page of its own. */
+  private String searchLink(String path, String search) {
+    return link(path + "?search=" + URLEncoder.encode(search, StandardCharsets.UTF_8));
   }
 
   private String link(String path) {

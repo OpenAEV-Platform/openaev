@@ -1,6 +1,7 @@
 import { List, ListItem, ListItemIcon, ListItemSecondaryAction, ListItemText } from '@mui/material';
 import { LockPattern } from 'mdi-material-ui';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { makeStyles } from 'tss-react/mui';
 
 import { searchAttackPatterns } from '../../../../actions/AttackPattern';
@@ -78,7 +79,12 @@ const AttackPatterns = () => {
   ];
 
   const [attackPatterns, setAttackPatterns] = useState([]);
-  const [searchPaginationInput, setSearchPaginationInput] = useState({ sorts: initSorting('attack_pattern_external_id') });
+  const [searchParams] = useSearchParams();
+  const [search] = searchParams.getAll('search');
+  const [searchPaginationInput, setSearchPaginationInput] = useState({
+    sorts: initSorting('attack_pattern_external_id'),
+    textSearch: search,
+  });
 
   // Export
   const exportProps = {
