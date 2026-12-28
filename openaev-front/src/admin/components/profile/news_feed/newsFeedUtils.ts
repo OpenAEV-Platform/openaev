@@ -8,6 +8,9 @@ export const NEWS_FEED_BLOG_POST_TYPE = 'BLOG_POST';
 /** The news feed type of the OpenAEV GitHub releases. */
 export const NEWS_FEED_GITHUB_RELEASE_TYPE = 'GITHUB_RELEASE';
 
+/** The news feed type of the OpenAEV product releases. */
+export const NEWS_FEED_PRODUCT_RELEASE_TYPE = 'PRODUCT_RELEASE';
+
 /** The releases page of OpenAEV on GitHub: not a link of XTM Hub, it does not go through the redirect. */
 export const NEWS_FEED_GITHUB_RELEASES_URL = 'https://github.com/OpenAEV-Platform/openaev/releases';
 

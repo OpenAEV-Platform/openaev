@@ -9637,7 +9637,11 @@ export interface NewsFeedItemOutput {
    */
   news_feed_item_title: string;
   /** Type of the item, absent when OpenAEV no longer knows its type */
-  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST" | "GITHUB_RELEASE";
+  news_feed_item_type?:
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE";
   /** Path of the item in XTM Hub, to append to the XTM Hub URL, absent when XTM Hub sent none */
   news_feed_item_url_path?: string;
 }
@@ -9652,6 +9656,7 @@ export interface NewsFeedSettingsInput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
 }
 
@@ -9661,6 +9666,7 @@ export interface NewsFeedSettingsOutput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
   /** Whether a tenant in scope is registered on XTM Hub and has not lost its connectivity. A registered tenant that lost it still gets its news feed, but should be invited to reconnect */
   news_feed_settings_hub_connected: boolean;
@@ -9671,6 +9677,7 @@ export interface NewsFeedSettingsOutput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
 }
 
