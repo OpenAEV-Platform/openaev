@@ -1,4 +1,4 @@
-import { List, ListItem, ListItemIcon, ListItemSecondaryAction, ListItemText } from '@mui/material';
+import { Box, List, ListItem, ListItemIcon, ListItemSecondaryAction, ListItemText } from '@mui/material';
 import { LockPattern } from 'mdi-material-ui';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -6,10 +6,14 @@ import { makeStyles } from 'tss-react/mui';
 
 import { searchAttackPatterns } from '../../../../actions/AttackPattern';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
-import PaginationComponent from '../../../../components/common/pagination/PaginationComponent';
-import SortHeadersComponent from '../../../../components/common/pagination/SortHeadersComponent';
+import ExportButton from '../../../../components/common/ExportButton';
+import { buildExternalIdSearch } from '../../../../components/common/queryable/filter/FilterUtils';
 import { initSorting } from '../../../../components/common/queryable/Page';
+import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
+import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
+import SortHeadersComponentV2 from '../../../../components/common/queryable/sort/SortHeadersComponentV2';
 import useBodyItemsStyles from '../../../../components/common/queryable/style/style';
+import { useQueryableWithLocalStorage } from '../../../../components/common/queryable/useQueryableWithLocalStorage';
 import { useFormatter } from '../../../../components/i18n';
 import { OpenCtiRowMark } from '../../../../components/xtm/XtmPivot';
 import { useHelper } from '../../../../store';
@@ -41,6 +45,9 @@ const inlineStyles = {
   attack_pattern_created_at: { width: '12%' },
   attack_pattern_updated_at: { width: '12%' },
 };
+
+const availableFilterNames = ['attack_pattern_external_id'];
+const defaultSearch = buildSearchPagination({ sorts: initSorting('attack_pattern_external_id') });
 
 const AttackPatterns = () => {
   // Standard hooks
@@ -80,11 +87,11 @@ const AttackPatterns = () => {
 
   const [attackPatterns, setAttackPatterns] = useState([]);
   const [searchParams] = useSearchParams();
-  const [search] = searchParams.getAll('search');
-  const [searchPaginationInput, setSearchPaginationInput] = useState({
-    sorts: initSorting('attack_pattern_external_id'),
-    textSearch: search,
-  });
+  const { queryableHelpers, searchPaginationInput } = useQueryableWithLocalStorage(
+    'attack-patterns',
+    defaultSearch,
+    buildExternalIdSearch(searchParams, 'attack_pattern_external_id', defaultSearch),
+  );
 
   // Export
   const exportProps = {
@@ -113,17 +120,34 @@ const AttackPatterns = () => {
             current: true,
           }]}
         />
-        <PaginationComponent
+        <PaginationComponentV2
           fetch={searchAttackPatterns}
           searchPaginationInput={searchPaginationInput}
           setContent={setAttackPatterns}
-          exportProps={exportProps}
-          createButton={(
-            <Can I={ACTIONS.MANAGE} a={SUBJECTS.TENANT_SETTINGS}>
-              <CreateAttackPattern
-                onCreate={result => setAttackPatterns([result, ...attackPatterns])}
+          entityPrefix="attack_pattern"
+          availableFilterNames={availableFilterNames}
+          queryableHelpers={queryableHelpers}
+          topBarButtons={(
+            <Box
+              sx={{
+                display: 'flex',
+                gap: 1,
+                alignItems: 'center',
+              }}
+            >
+              <ExportButton
+                totalElements={queryableHelpers.paginationHelpers.getTotalElements()}
+                exportProps={exportProps}
               />
-            </Can>
+              <Can I={ACTIONS.MANAGE} a={SUBJECTS.TENANT_SETTINGS}>
+                <CreateAttackPattern
+                  onCreate={(result) => {
+                    setAttackPatterns([result, ...attackPatterns]);
+                    queryableHelpers.paginationHelpers.incrementTotalElements(1);
+                  }}
+                />
+              </Can>
+            </Box>
           )}
         />
         <List>
@@ -145,11 +169,10 @@ const AttackPatterns = () => {
             </ListItemIcon>
             <ListItemText
               primary={(
-                <SortHeadersComponent
+                <SortHeadersComponentV2
                   headers={headers}
                   inlineStylesHeaders={inlineStyles}
-                  searchPaginationInput={searchPaginationInput}
-                  setSearchPaginationInput={setSearchPaginationInput}
+                  sortHelpers={queryableHelpers.sortHelpers}
                 />
               )}
             />
@@ -223,7 +246,10 @@ const AttackPatterns = () => {
                   killChainPhasesMap={killChainPhasesMap}
                   attackPattern={attackPattern}
                   onUpdate={result => setAttackPatterns(attackPatterns.map(a => (a.attack_pattern_id !== result.attack_pattern_id ? a : result)))}
-                  onDelete={result => setAttackPatterns(attackPatterns.filter(a => (a.attack_pattern_id !== result)))}
+                  onDelete={(result) => {
+                    setAttackPatterns(attackPatterns.filter(a => (a.attack_pattern_id !== result)));
+                    queryableHelpers.paginationHelpers.incrementTotalElements(-1);
+                  }}
                 />
               </ListItemSecondaryAction>
             </ListItem>

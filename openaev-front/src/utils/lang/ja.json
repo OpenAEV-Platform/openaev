@@ -581,6 +581,7 @@
   "Attack step": "攻撃ステップ",
   "Attack timeline": "攻撃タイムライン",
   "Attack Unblocked": "攻撃未ブロック",
+  "attack_pattern_external_id": "外部ID",
   "attack-scenario": "攻撃シナリオ",
   "AttackPatterns": "AttackPatterns",
   "Attempts used out of the maximum": "最大試行回数のうち使用済みの回数",

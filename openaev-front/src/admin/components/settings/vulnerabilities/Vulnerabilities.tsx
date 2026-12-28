@@ -7,6 +7,7 @@ import { makeStyles } from 'tss-react/mui';
 import { searchVulnerabilities } from '../../../../actions/vulnerability-actions';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import Drawer from '../../../../components/common/Drawer';
+import { buildExternalIdSearch } from '../../../../components/common/queryable/filter/FilterUtils';
 import { initSorting } from '../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
@@ -54,10 +55,15 @@ const Vulnerabilities = () => {
   const [vulnerabilities, setVulnerabilities] = useState<VulnerabilitySimple[]>([]);
   const [searchParams] = useSearchParams();
   const [search] = searchParams.getAll('search');
-  const { queryableHelpers, searchPaginationInput } = useQueryableWithLocalStorage('vulnerability', buildSearchPagination({
+  const defaultSearch = buildSearchPagination({
     sorts: initSorting('vulnerability_created_at', 'DESC'),
     textSearch: search,
-  }));
+  });
+  const { queryableHelpers, searchPaginationInput } = useQueryableWithLocalStorage(
+    'vulnerability',
+    defaultSearch,
+    buildExternalIdSearch(searchParams, 'vulnerability_external_id', defaultSearch),
+  );
 
   const searchVulnerabilitiesToload = (input: SearchPaginationInput) => {
     setLoading(true);

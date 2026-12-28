@@ -194,7 +194,7 @@ public class LocalObjectService {
               ap.getId(),
               "attack_pattern",
               ap.getName(),
-              searchLink("/admin/settings/taxonomies/attack_patterns", ap.getExternalId())));
+              externalIdLink("/admin/settings/taxonomies/attack_patterns", ap.getExternalId())));
     }
     return new ArrayList<>(byKey.values());
   }
@@ -225,7 +225,7 @@ public class LocalObjectService {
                   v.getId(),
                   "vulnerability",
                   v.getExternalId(),
-                  searchLink("/admin/settings/taxonomies/vulnerabilities", v.getExternalId()),
+                  externalIdLink("/admin/settings/taxonomies/vulnerabilities", v.getExternalId()),
                   showFindings
                       ? List.of(
                           new Fact(
@@ -306,9 +306,9 @@ public class LocalObjectService {
         : access.canReadSimulation(row.getExerciseId());
   }
 
-  /** The list filtered on the object, for a kind that has no page of its own. */
-  private String searchLink(String path, String search) {
-    return link(path + "?search=" + URLEncoder.encode(search, StandardCharsets.UTF_8));
+  /** The list filtered on exactly that object, for a kind that has no page of its own. */
+  private String externalIdLink(String path, String externalId) {
+    return link(path + "?external_id=" + URLEncoder.encode(externalId, StandardCharsets.UTF_8));
   }
 
   private String link(String path) {
