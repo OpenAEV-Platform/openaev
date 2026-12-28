@@ -4680,6 +4680,7 @@
   "The MAC addresses must be a JSON list, as the endpoint export writes them.": "Die MAC-Adressen müssen eine JSON-Liste sein, so wie sie vom Endpunkt-Export geschrieben werden.",
   "The main command executed successfully, but the cleanup step failed. Check cleanup prerequisites and logs on the target.": "Der Hauptbefehl wurde erfolgreich ausgeführt, aber der Bereinigungsschritt ist fehlgeschlagen. Überprüfen Sie die Bereinigungsvoraussetzungen und Protokolle auf dem Ziel.",
   "The markings must be a JSON list, as the endpoint export writes them.": "Die Markierungen müssen eine JSON-Liste sein, so wie sie vom Endpunkt-Export geschrieben werden.",
+  "The members of this group could not be loaded.": "Die Mitglieder dieser Gruppe konnten nicht geladen werden.",
   "The most critical chain of the estate: the attack path with the most failed steps, or the asset with the most failed expectations, with its findings, asset groups and identity. Double-click a node to expand it.": "Die kritischste Kette des Bestands: der Attack Path mit den meisten fehlgeschlagenen Schritten oder das Asset mit den meisten fehlgeschlagenen Erwartungen, mit seinen Befunden, Asset-Gruppen und seiner Identität. Doppelklicken Sie auf einen Knoten, um ihn zu erweitern.",
   "The name of the endpoint is required.": "Der Name des Endpunkts ist erforderlich.",
   "The new users will automatically be assigned to this group.": "Die neuen Benutzer werden automatisch dieser Gruppe zugewiesen.",

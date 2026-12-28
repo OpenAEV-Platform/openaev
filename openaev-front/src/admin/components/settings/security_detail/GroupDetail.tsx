@@ -70,29 +70,18 @@ const GroupDetail = () => {
   // (ids first, details later): gate the empty states on these flags so the
   // lists show skeletons instead of flashing "No member/role" while loading.
   const [membersReady, setMembersReady] = useState(false);
+  const [membersFailed, setMembersFailed] = useState(false);
   const [platformRolesReady, setPlatformRolesReady] = useState(false);
 
   useEffect(() => {
     setGroup(null);
     setPlatformGroup(null);
     setNotFound(false);
-    setMembersReady(false);
     setPlatformRolesReady(!isPlatform);
     if (isPlatform) {
       fetchPlatformGroupById(groupId)
         .then(response => setPlatformGroup(response.data as PlatformGroupOutput))
         .catch(() => setNotFound(true));
-      fetchPlatformGroupUserIds(groupId)
-        .then((response) => {
-          const ids = (response.data ?? []) as string[];
-          if (ids.length === 0) {
-            setMembers([]);
-            return undefined;
-          }
-          return findPlatformUsers(ids).then(usersResponse => setMembers((usersResponse.data ?? []) as UserOutput[]));
-        })
-        .catch(() => {})
-        .finally(() => setMembersReady(true));
       fetchPlatformGroupRoleIds(groupId)
         .then((response) => {
           const ids = (response.data ?? []) as string[];
@@ -112,16 +101,40 @@ const GroupDetail = () => {
     }
   }, [groupId, isPlatform]);
 
-  // Reloads the tenant members when the group changes, e.g. after "Manage users".
+  // Also reloads the tenant members when the group changes, e.g. after "Manage users".
   useEffect(() => {
-    if (isPlatform || !group) {
-      return;
+    // Nothing of the previous source is kept: it would read as the current members.
+    let superseded = false;
+    setMembers([]);
+    setMembersReady(false);
+    setMembersFailed(false);
+    if (!isPlatform && !group) {
+      return undefined;
     }
-    findUsers(group.group_users ?? [])
-      .then(response => setMembers((response.data ?? []) as UserOutput[]))
-      .catch(() => {})
-      .finally(() => setMembersReady(true));
-  }, [isPlatform, group?.group_users]);
+    const loadMembers = async () => {
+      const ids = isPlatform
+        ? ((await fetchPlatformGroupUserIds(groupId)).data ?? []) as string[]
+        : group!.group_users ?? [];
+      if (ids.length === 0) {
+        return [];
+      }
+      const { data } = await (isPlatform ? findPlatformUsers(ids) : findUsers(ids));
+      return (data ?? []) as UserOutput[];
+    };
+    loadMembers()
+      .then((loaded) => {
+        if (!superseded) setMembers(loaded);
+      })
+      .catch(() => {
+        if (!superseded) setMembersFailed(true);
+      })
+      .finally(() => {
+        if (!superseded) setMembersReady(true);
+      });
+    return () => {
+      superseded = true;
+    };
+  }, [groupId, isPlatform, group?.group_id, group?.group_users]);
 
   const rolesMap = useMemo(
     () => Object.fromEntries(roles.map(role => [role.role_id, role.role_name])),
@@ -236,7 +249,7 @@ const GroupDetail = () => {
             title={title}
             chips={(
               <>
-                <Chip label={String(t('{count} members', { count: members.length }))} />
+                {!membersFailed && <Chip label={String(t('{count} members', { count: members.length }))} />}
                 <Chip label={String(t('{count} roles', { count: roleItems.length }))} />
               </>
             )}
@@ -354,7 +367,9 @@ const GroupDetail = () => {
                   itemWidth={memberInlineStyles}
                 />
               )}
-              {!membersLoading && memberRows.length === 0 && <Empty message={t('No member in this group.')} />}
+              {!membersLoading && memberRows.length === 0 && (
+                <Empty message={membersFailed ? t('The members of this group could not be loaded.') : t('No member in this group.')} />
+              )}
             </List>
           </div>
         </Box>

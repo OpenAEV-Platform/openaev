@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import GroupPopover from '../../../../../../admin/components/settings/groups/tenant_groups/GroupPopover';
 
-const { mockDeleteGroup, mockFindUsers, USERS, GROUP } = vi.hoisted(() => ({
+const { mockDeleteGroup, mockFetchGroup, mockFindUsers, USERS, GROUP } = vi.hoisted(() => ({
   mockDeleteGroup: vi.fn(),
+  mockFetchGroup: vi.fn(),
   mockFindUsers: vi.fn(),
   USERS: [
     {
@@ -44,6 +45,7 @@ vi.mock('../../../../../../actions/Group', () => ({
   updateGroupMarkings: vi.fn(),
   deleteGroup: mockDeleteGroup,
 }));
+vi.mock('../../../../../../actions/security/securityDetail-actions', () => ({ fetchGroupById: mockFetchGroup }));
 vi.mock('../../../../../../actions/users/User', () => ({ findUsers: mockFindUsers }));
 vi.mock('../../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (message: string, values?: Record<string, ReactNode>) => !values ? message : message.split(/\{(\w+)\}/).map((part, index) => <Fragment key={part}>{index % 2 ? values?.[part] : part}</Fragment>) }) }));
 vi.mock('../../../../../../utils/permissions/permissionsContext', () => ({ useAbility: () => ({ can: () => true }) }));
@@ -54,12 +56,18 @@ vi.mock('../../../../../../admin/components/settings/groups/GroupManageUsers', (
 vi.mock('../../../../../../admin/components/settings/groups/GroupManageRoles', () => ({ default: () => null }));
 vi.mock('../../../../../../admin/components/settings/groups/tenant_groups/grants/GroupManageGrants', () => ({ default: () => null }));
 
-const openDeleteDialog = (memberIds: string[]) => {
+const openDeleteDialog = (memberIds: string[], idsOnThePage: string[] = memberIds) => {
+  mockFetchGroup.mockResolvedValue({
+    data: {
+      ...GROUP,
+      group_users: memberIds,
+    },
+  });
   const store = createStore((state: object = {}) => state, applyMiddleware(thunk));
   render(
     <Provider store={store}>
       <TooltipProvider>
-        <GroupPopover group={GROUP} groupUsersIds={memberIds} groupRolesIds={[]} groupMarkingIds={[]} />
+        <GroupPopover group={GROUP} groupUsersIds={idsOnThePage} groupRolesIds={[]} groupMarkingIds={[]} />
       </TooltipProvider>
     </Provider>,
   );
@@ -113,6 +121,16 @@ describe('GroupPopover deletion', () => {
       // Assert
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(mockDeleteGroup).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when a service account joined the group after the page was loaded', () => {
+    it('given_outdated_member_ids_should_still_warn', async () => {
+      // Act
+      const dialog = openDeleteDialog(['standard-1', 'service-1'], ['standard-1']);
+
+      // Assert
+      expect(await within(dialog).findByRole('button', { name: 'Delete anyway' })).toBeTruthy();
     });
   });
 

@@ -4680,6 +4680,7 @@
   "The MAC addresses must be a JSON list, as the endpoint export writes them.": "MAC 주소는 엔드포인트 내보내기 기능이 이를 작성하는 방식에 따라 JSON 목록이어야 합니다.",
   "The main command executed successfully, but the cleanup step failed. Check cleanup prerequisites and logs on the target.": "메인 명령은 성공적으로 실행되었으나, 정리 단계에서 오류가 발생했습니다. 대상 시스템의 정리 전제 조건과 로그를 확인하십시오.",
   "The markings must be a JSON list, as the endpoint export writes them.": "마킹은 엔드포인트 내보내기 기능이 작성하는 형식과 동일하게 JSON 목록이어야 합니다.",
+  "The members of this group could not be loaded.": "이 그룹의 구성원을 불러올 수 없습니다.",
   "The most critical chain of the estate: the attack path with the most failed steps, or the asset with the most failed expectations, with its findings, asset groups and identity. Double-click a node to expand it.": "자산 전체에서 가장 중요한 체인: 실패한 단계가 가장 많은 Attack path 또는 실패한 기대치가 가장 많은 자산과 그 발견 사항, 자산 그룹, ID. 노드를 두 번 클릭하면 확장됩니다.",
   "The name of the endpoint is required.": "엔드포인트 이름은 필수 항목입니다.",
   "The new users will automatically be assigned to this group.": "새 사용자는 이 그룹에 자동으로 할당됩니다.",

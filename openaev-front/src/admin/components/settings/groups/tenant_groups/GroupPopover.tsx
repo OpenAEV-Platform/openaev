@@ -1,6 +1,7 @@
 import { type FunctionComponent, useState } from 'react';
 
 import { deleteGroup, fetchGroup, updateGroupInformation, updateGroupMarkings, updateGroupRoles, updateGroupUsers } from '../../../../../actions/Group';
+import { fetchGroupById } from '../../../../../actions/security/securityDetail-actions';
 import { findUsers } from '../../../../../actions/users/User';
 import ButtonPopover, { type VariantButtonPopover } from '../../../../../components/common/ButtonPopover';
 import Drawer from '../../../../../components/common/Drawer';
@@ -52,7 +53,6 @@ const GroupPopover: FunctionComponent<Props> = ({
   const ability = useAbility();
 
   const [openDelete, setOpenDelete] = useState(false);
-  const [members, setMembers] = useState<UserOutput[] | null>(null);
   const [openEdit, setOpenEdit] = useState(false);
   const [openUsers, setOpenUsers] = useState(false);
   const [openRoles, setOpenRoles] = useState(false);
@@ -77,14 +77,11 @@ const GroupPopover: FunctionComponent<Props> = ({
     setOpenMarkings(true);
   };
 
-  // Loaded on each opening: the members may have changed.
-  const handleOpenDelete = () => {
-    setMembers(null);
-    setOpenDelete(true);
-    findUsers(groupUsersIds)
-      .then(response => setMembers(response.data as UserOutput[]))
-      // Already notified by the call: the deletion is just not offered.
-      .catch(() => {});
+  // The group is read again: `groupUsersIds` dates from the last load of the page.
+  const loadMembers = async () => {
+    const { data } = await fetchGroupById(group.group_id);
+    const userIds = (data as TenantGroupOutput).group_users ?? [];
+    return userIds.length > 0 ? (await findUsers(userIds)).data as UserOutput[] : [];
   };
 
   const fetchAndUpdateGroup = () => {
@@ -163,7 +160,7 @@ const GroupPopover: FunctionComponent<Props> = ({
       : []),
     {
       label: 'Delete',
-      action: handleOpenDelete,
+      action: () => setOpenDelete(true),
       disabled: !canDelete,
     },
   ].map(entry => ({
@@ -178,7 +175,7 @@ const GroupPopover: FunctionComponent<Props> = ({
       <GroupDeleteDialog
         open={openDelete}
         groupName={group.group_name}
-        members={members}
+        loadMembers={loadMembers}
         confirmationText={t('Do you want to delete this group?')}
         confirmationColor="error"
         onClose={() => setOpenDelete(false)}

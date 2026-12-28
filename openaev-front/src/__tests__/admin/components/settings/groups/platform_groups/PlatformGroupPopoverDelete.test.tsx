@@ -1,5 +1,5 @@
 import { TooltipProvider } from '@filigran/design-system';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PlatformGroupPopover from '../../../../../../admin/components/settings/groups/platform_groups/PlatformGroupPopover';
@@ -68,6 +68,28 @@ describe('PlatformGroupPopover deletion', () => {
 
     fireEvent.click(deleteAnyway);
     expect(mockDelete).toHaveBeenCalledWith(GROUP.platform_group_id);
+  });
+
+  it('given_a_lookup_of_an_earlier_opening_should_ignore_its_result', async () => {
+    // Arrange
+    let answerFirst: (response: unknown) => void = () => {};
+    mockFindUsers
+      .mockReturnValueOnce(new Promise((resolve) => {
+        answerFirst = resolve;
+      }))
+      .mockReturnValue(new Promise(() => {}));
+    const dialog = openDeleteDialog();
+    await waitFor(() => expect(mockFindUsers).toHaveBeenCalledTimes(1));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+    // Act
+    await act(async () => answerFirst(member('STANDARD')));
+
+    // Assert
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 
   it('given_no_service_account_should_show_the_usual_confirmation', async () => {

@@ -4680,6 +4680,7 @@
   "The MAC addresses must be a JSON list, as the endpoint export writes them.": "The MAC addresses must be a JSON list, as the endpoint export writes them.",
   "The main command executed successfully, but the cleanup step failed. Check cleanup prerequisites and logs on the target.": "The main command executed successfully, but the cleanup step failed. Check cleanup prerequisites and logs on the target.",
   "The markings must be a JSON list, as the endpoint export writes them.": "The markings must be a JSON list, as the endpoint export writes them.",
+  "The members of this group could not be loaded.": "The members of this group could not be loaded.",
   "The most critical chain of the estate: the attack path with the most failed steps, or the asset with the most failed expectations, with its findings, asset groups and identity. Double-click a node to expand it.": "The most critical chain of the estate: the attack path with the most failed steps, or the asset with the most failed expectations, with its findings, asset groups and identity. Double-click a node to expand it.",
   "The name of the endpoint is required.": "The name of the endpoint is required.",
   "The new users will automatically be assigned to this group.": "The new users will automatically be assigned to this group.",

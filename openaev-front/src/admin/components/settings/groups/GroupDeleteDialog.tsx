@@ -1,7 +1,7 @@
 import { PersonOutlined } from '@mui/icons-material';
 import { DialogContentText } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent } from 'react';
+import { type FunctionComponent, useEffect, useState } from 'react';
 
 import DialogConfirmation from '../../../../components/common/DialogConfirmation';
 import { useFormatter } from '../../../../components/i18n';
@@ -13,8 +13,8 @@ type Member = Pick<UserOutput, 'user_id' | 'user_email' | 'user_firstname' | 'us
 interface Props {
   open: boolean;
   groupName: string;
-  /** `null` while the members are loading, or when they could not be loaded: no deletion is offered. */
-  members: Member[] | null;
+  /** Called on each opening: the members may have changed. No deletion is offered until it succeeds. */
+  loadMembers: () => Promise<Member[]>;
   /** Confirmation of a group that holds no service account. */
   confirmationText: string;
   /** Tone of the delete button of that confirmation. */
@@ -23,9 +23,25 @@ interface Props {
   onDelete: () => void | Promise<void>;
 }
 
-const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, members, confirmationText, confirmationColor, onClose, onDelete }) => {
+const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, loadMembers, confirmationText, confirmationColor, onClose, onDelete }) => {
   const { t } = useFormatter();
   const theme = useTheme();
+  const [members, setMembers] = useState<Member[] | null>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    // A lookup of an earlier opening must not stand for the current members.
+    let superseded = false;
+    setMembers(null);
+    loadMembers()
+      .then((loaded) => {
+        if (!superseded) setMembers(loaded);
+      })
+      // Already notified by the call: the deletion is just not offered.
+      .catch(() => undefined);
+    return () => {
+      superseded = true;
+    };
+  }, [open]);
   const serviceAccounts = (members ?? []).filter(member => member.user_type === 'SERVICE');
   const hasServiceAccounts = serviceAccounts.length > 0;
   return (

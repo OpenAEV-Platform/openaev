@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import GroupDetail from '../../../../../admin/components/settings/security_detail/GroupDetail';
 
-const { USERS, mockScope } = vi.hoisted(() => {
+const { USERS, mockScope, mockFindUsers } = vi.hoisted(() => {
   const users = [
     {
       user_id: 'standard-1',
@@ -22,6 +22,7 @@ const { USERS, mockScope } = vi.hoisted(() => {
   return {
     USERS: users,
     mockScope: vi.fn(),
+    mockFindUsers: vi.fn(),
   };
 });
 
@@ -44,7 +45,7 @@ vi.mock('../../../../../actions/security/securityDetail-actions', () => ({
   }),
   fetchAllRoles: () => Promise.resolve({ data: [] }),
 }));
-vi.mock('../../../../../actions/users/User', () => ({ findUsers: () => Promise.resolve({ data: USERS }) }));
+vi.mock('../../../../../actions/users/User', () => ({ findUsers: mockFindUsers }));
 vi.mock('../../../../../actions/platform/platform-group/platform-group-action', () => ({
   fetchPlatformGroupById: () => Promise.resolve({
     data: {
@@ -55,12 +56,12 @@ vi.mock('../../../../../actions/platform/platform-group/platform-group-action', 
   fetchPlatformGroupUserIds: () => Promise.resolve({ data: USERS.map(user => user.user_id) }),
   fetchPlatformGroupRoleIds: () => Promise.resolve({ data: [] }),
 }));
-vi.mock('../../../../../actions/platform/users/platform-user-action', () => ({ findPlatformUsers: () => Promise.resolve({ data: USERS }) }));
+vi.mock('../../../../../actions/platform/users/platform-user-action', () => ({ findPlatformUsers: mockFindUsers }));
 vi.mock('../../../../../actions/platform/platform-role/platform-role-action', () => ({ findPlatformRoles: vi.fn() }));
 
 vi.mock('../../../../../components/Breadcrumbs', () => ({ default: () => null }));
 // Vitest resolves this import to the empty Empty.jsx, the app build to Empty.tsx.
-vi.mock('../../../../../components/Empty', () => ({ default: () => null }));
+vi.mock('../../../../../components/Empty', () => ({ default: ({ message }: { message: string }) => <p>{message}</p> }));
 vi.mock('../../../../../admin/components/settings/SecurityMenu', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/settings/groups/tenant_groups/GroupPopover', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/settings/groups/platform_groups/PlatformGroupPopover', () => ({ default: () => null }));
@@ -80,6 +81,7 @@ const findMemberRow = async (email: string) => (await screen.findByText(email)).
 describe('GroupDetail members', () => {
   beforeEach(() => {
     localStorage.clear();
+    mockFindUsers.mockReset().mockResolvedValue({ data: USERS });
   });
 
   afterEach(() => {
@@ -109,6 +111,18 @@ describe('GroupDetail members', () => {
       const serviceRow = await findMemberRow('service@filigran.io');
       expect(within(standardRow).getByRole('img', { name: 'Standard user' })).toBeTruthy();
       expect(within(serviceRow).getByRole('img', { name: 'Service account' })).toBeTruthy();
+    });
+
+    it('given_members_that_fail_to_load_should_say_so', async () => {
+      // Arrange
+      mockFindUsers.mockRejectedValue(new Error('unavailable'));
+
+      // Act
+      renderGroupDetail();
+
+      // Assert
+      expect(await screen.findByText('The members of this group could not be loaded.')).toBeTruthy();
+      expect(screen.queryByText('{count} members')).toBeNull();
     });
 
     it('given_an_administrator_member_should_flag_its_row', async () => {

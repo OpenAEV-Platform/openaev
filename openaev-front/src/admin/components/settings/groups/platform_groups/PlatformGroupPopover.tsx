@@ -9,7 +9,7 @@ import {
 import { findPlatformUsers } from '../../../../../actions/platform/users/platform-user-action';
 import ButtonPopover from '../../../../../components/common/ButtonPopover';
 import { useFormatter } from '../../../../../components/i18n';
-import type { PlatformGroupOutput, UserOutput } from '../../../../../utils/api-types';
+import type { PlatformGroupOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
@@ -49,18 +49,13 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
   }, []);
 
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [members, setMembers] = useState<UserOutput[] | null>(null);
-  // Loaded on each opening: the members may have changed.
-  const handleOpenDelete = useCallback(async () => {
-    setMembers(null);
+  const handleOpenDelete = useCallback(() => {
     setIsDeleteOpen(true);
-    try {
-      const { data: userIds } = await fetchPlatformGroupUserIds(platformGroup.platform_group_id);
-      setMembers(userIds.length > 0 ? (await findPlatformUsers(userIds)).data : []);
-    } catch {
-      // Already notified by the call: the deletion is just not offered.
-    }
-  }, [platformGroup.platform_group_id]);
+  }, []);
+  const loadMembers = async () => {
+    const { data: userIds } = await fetchPlatformGroupUserIds(platformGroup.platform_group_id);
+    return userIds.length > 0 ? (await findPlatformUsers(userIds)).data : [];
+  };
   const handleCloseDelete = useCallback(() => {
     setIsDeleteOpen(false);
   }, []);
@@ -165,7 +160,7 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
           <GroupDeleteDialog
             open={isDeleteOpen}
             groupName={platformGroup.platform_group_name}
-            members={members}
+            loadMembers={loadMembers}
             confirmationText={t('Do you want to delete this platform group?')}
             onClose={handleCloseDelete}
             onDelete={handleDelete}
