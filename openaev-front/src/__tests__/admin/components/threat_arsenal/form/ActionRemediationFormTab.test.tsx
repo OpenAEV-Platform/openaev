@@ -20,6 +20,7 @@ const SAVED: ThreatArsenalRemediationOutput = {
   threat_arsenal_remediation_base_criticality: 'HIGH',
   threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
   threat_arsenal_remediation_content: {},
+  threat_arsenal_remediation_outdated: false,
 };
 
 const Form = ({ remediation, children }: {

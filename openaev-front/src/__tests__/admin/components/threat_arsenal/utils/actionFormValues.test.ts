@@ -34,6 +34,7 @@ const anAction = (overrides: Partial<ThreatArsenalActionFullOutput> = {}) => ({
 const aSavedRemediation = (overrides: Partial<ThreatArsenalRemediationOutput> = {}): ThreatArsenalRemediationOutput => ({
   threat_arsenal_remediation_id: 'remediation-1',
   threat_arsenal_remediation_author: 'AI',
+  threat_arsenal_remediation_outdated: false,
   threat_arsenal_remediation_updated_at: '2026-12-01T00:00:00Z',
   threat_arsenal_remediation_patch_status: 'PATCH',
   threat_arsenal_remediation_base_criticality: 'HIGH',

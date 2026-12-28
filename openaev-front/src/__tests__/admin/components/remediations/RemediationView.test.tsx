@@ -15,6 +15,7 @@ const aRemediation = (overrides: Partial<ThreatArsenalRemediationOutput> = {}): 
   threat_arsenal_remediation_base_criticality: 'HIGH',
   threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
   threat_arsenal_remediation_content: {},
+  threat_arsenal_remediation_outdated: false,
   ...overrides,
 });
 
