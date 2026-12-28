@@ -83,7 +83,15 @@ public class TenantUserApi extends RestBehavior {
     return tenantUserService.find(ctx, userIds);
   }
 
-  @Operation(summary = "List users")
+  /**
+   * @deprecated returns every user of the tenant without pagination: use {@link #find} or {@link
+   *     #search}.
+   */
+  @Deprecated
+  @Operation(
+      summary = "List users",
+      description = "Deprecated: use /users/find with the ids, or /users/search for a list.",
+      deprecated = true)
   @Transactional
   @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "The list of users")})
   @GetMapping

@@ -1,6 +1,5 @@
 package io.openaev.database.raw;
 
-import io.openaev.database.model.UserType;
 import io.openaev.helper.UserHelper;
 import java.util.List;
 
@@ -51,8 +50,6 @@ public interface RawUser {
    * @return the email address
    */
   String getUser_email();
-
-  UserType getUser_type();
 
   /**
    * Returns the user's phone number.
