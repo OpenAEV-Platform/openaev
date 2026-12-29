@@ -1,6 +1,5 @@
 package io.openaev.api.expectations;
 
-import static io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE.LOGGING;
 import static io.openaev.database.model.InjectorContract.CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS;
 import static io.openaev.utils.mapper.InjectExpectationMapper.NODE_EXPECTATION_TYPE;
 
@@ -21,8 +20,6 @@ import io.openaev.database.repository.InjectRepository.ContractContent;
 import io.openaev.database.repository.InjectRepository.InjectContractRef;
 import io.openaev.database.repository.ScenarioRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.utils.BulkDeleteChunkRunner;
 import io.openaev.service.utils.BulkOperationMonitor;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
@@ -78,7 +75,6 @@ public class ExpectationsDriftService {
   private final BulkOperationMonitor bulkOperationMonitor;
   private final BulkDeleteChunkRunner chunkRunner;
   private final ObjectMapper mapper;
-  private final PreviewFeatureService previewFeatureService;
 
   // -- DETECTION --
 
@@ -198,7 +194,7 @@ public class ExpectationsDriftService {
   }
 
   private boolean hasDrift(ObjectNode injectContent, ContractTemplate template) {
-    List<String> injectSignatures = injectExpectationSignatures(injectContent, template);
+    List<String> injectSignatures = injectExpectationSignatures(injectContent);
     if (injectSignatures == null) {
       // No stored expectations field: the inject inherits the contract's predefined expectations
       // dynamically at execution time, so it always follows the current template.
@@ -213,9 +209,8 @@ public class ExpectationsDriftService {
    */
   private Map<String, ContractTemplate> templates(List<ContractContent> contracts) {
     Map<String, ContractTemplate> templates = new HashMap<>();
-    LoggingFeature loggingFeature = new LoggingFeature();
     for (ContractContent contract : contracts) {
-      templates.put(contract.getId(), template(contract.getContent(), loggingFeature));
+      templates.put(contract.getId(), template(contract.getContent()));
     }
     return templates;
   }
@@ -232,33 +227,17 @@ public class ExpectationsDriftService {
         .map(
             contract ->
                 templateCache.computeIfAbsent(
-                    contract.getId(), id -> template(contract.getContent(), new LoggingFeature())))
+                    contract.getId(), id -> template(contract.getContent())))
         .orElse(null);
   }
 
-  private ContractTemplate template(String rawContent, LoggingFeature loggingFeature) {
+  private ContractTemplate template(String rawContent) {
     JsonNode content = injectorContractContentUtils.readContent(rawContent);
     return new ContractTemplate(
         content,
         injectorContractContentUtils
             .fields(content)
-            .containsKey(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS),
-        loggingFeature);
-  }
-
-  /**
-   * The LOGGING_EXPECTATION preview feature, read at most once per walk and only when a Logging
-   * expectation shows up: most contracts and injects carry none.
-   */
-  private final class LoggingFeature {
-    private Boolean enabled;
-
-    boolean enabled() {
-      if (enabled == null) {
-        enabled = previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION);
-      }
-      return enabled;
-    }
+            .containsKey(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS));
   }
 
   /**
@@ -268,14 +247,11 @@ public class ExpectationsDriftService {
   private final class ContractTemplate {
     private final JsonNode content;
     private final boolean declaresExpectations;
-    private final LoggingFeature loggingFeature;
     private List<String> signatures;
 
-    private ContractTemplate(
-        JsonNode content, boolean declaresExpectations, LoggingFeature loggingFeature) {
+    private ContractTemplate(JsonNode content, boolean declaresExpectations) {
       this.content = content;
       this.declaresExpectations = declaresExpectations;
-      this.loggingFeature = loggingFeature;
     }
 
     boolean declaresExpectations() {
@@ -283,18 +259,7 @@ public class ExpectationsDriftService {
     }
 
     List<JsonNode> predefinedExpectations() {
-      return injectorContractContentUtils.getPredefinedExpectationNodes(content).stream()
-          .filter(this::counts)
-          .toList();
-    }
-
-    /**
-     * Whether an expectation takes part in the drift. A Logging expectation counts only while its
-     * preview feature is on: otherwise new injects do not get it and execution does not create it.
-     */
-    boolean counts(JsonNode expectation) {
-      return !LOGGING.name().equals(expectation.path(NODE_EXPECTATION_TYPE).asText())
-          || loggingFeature.enabled();
+      return injectorContractContentUtils.getPredefinedExpectationNodes(content);
     }
 
     List<String> signatures() {
@@ -315,7 +280,7 @@ public class ExpectationsDriftService {
    * explicit empty array yields an empty signature list: the user deliberately removed every
    * expectation, which counts as drift against a contract that declares predefined ones.
    */
-  private List<String> injectExpectationSignatures(ObjectNode content, ContractTemplate template) {
+  private List<String> injectExpectationSignatures(ObjectNode content) {
     if (content == null) {
       return null;
     }
@@ -325,9 +290,7 @@ public class ExpectationsDriftService {
     }
     List<String> signatures = new ArrayList<>();
     for (JsonNode expectation : expectations) {
-      if (template.counts(expectation)) {
-        signatures.add(signature(expectation));
-      }
+      signatures.add(signature(expectation));
     }
     Collections.sort(signatures);
     return signatures;
@@ -496,12 +459,6 @@ public class ExpectationsDriftService {
       expectations.add(aligned);
     }
     // A drifted inject always stores an expectations array, so its content is never null.
-    // Expectations left out of the drift (Logging while its preview feature is off) stay as stored.
-    for (JsonNode expectation : injectContent.get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS)) {
-      if (!template.counts(expectation)) {
-        expectations.add(expectation.deepCopy());
-      }
-    }
     ObjectNode content = injectContent.deepCopy();
     content.set(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS, expectations);
     return content;

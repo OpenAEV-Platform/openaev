@@ -55,18 +55,18 @@ class PreviewFeatureServiceTest extends IntegrationTest {
   }
 
   @Test
-  void should_enable_logging_expectation_only_when_configured() {
+  void should_enable_a_feature_only_when_configured() {
     // ARRANGE
     openAEVConfig.setEnabledDevFeatures(MARKING.getValue());
 
     // ACT & ASSERT
-    assertFalse(previewFeatureService.isFeatureEnabled(LOGGING_EXPECTATION));
+    assertFalse(previewFeatureService.isFeatureEnabled(BULK_SNAPSHOT_EXPORT));
 
     // ARRANGE
     cacheManager.getCache("global").clear();
-    openAEVConfig.setEnabledDevFeatures(LOGGING_EXPECTATION.getValue());
+    openAEVConfig.setEnabledDevFeatures(BULK_SNAPSHOT_EXPORT.getValue());
 
     // ACT & ASSERT
-    assertTrue(previewFeatureService.isFeatureEnabled(LOGGING_EXPECTATION));
+    assertTrue(previewFeatureService.isFeatureEnabled(BULK_SNAPSHOT_EXPORT));
   }
 }

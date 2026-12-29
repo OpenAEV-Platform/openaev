@@ -189,7 +189,6 @@ class InjectServiceTest {
             new ExecutorUtils(assetAgentJobRepository, runtimeSettingsService),
             stepTargetingService,
             conditionService,
-            previewFeatureService,
             payloadRevocationService,
             injectorContractContentUtils));
     ReflectionTestUtils.setField(
@@ -204,7 +203,6 @@ class InjectServiceTest {
                 new ExecutorUtils(assetAgentJobRepository, runtimeSettingsService),
                 stepTargetingService,
                 conditionService,
-                previewFeatureService,
                 payloadRevocationService,
                 injectorContractContentUtils),
             mapper,
