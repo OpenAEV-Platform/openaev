@@ -10,6 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.util.AssertionErrors.assertNotEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -50,6 +53,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestExecutionListeners;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -72,6 +76,7 @@ public class ExerciseApiTest extends IntegrationTest {
   @Autowired private InjectStatusComposer injectStatusComposer;
   @Autowired private InjectExpectationComposer injectExpectationComposer;
   @Autowired private ExecutorFixture executorFixture;
+  @MockitoSpyBean private InjectExpectationRepository injectExpectationRepository;
 
   @Autowired private ExerciseRepository exerciseRepository;
   @Autowired private UserRepository userRepository;
@@ -222,6 +227,7 @@ public class ExerciseApiTest extends IntegrationTest {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$[?(@.exercise_id == '" + exerciseId + "')]").isNotEmpty())
           .andExpect(jsonPath(scores).isEmpty());
+      verify(injectExpectationRepository, never()).rawForComputeGlobalByExerciseIds(anySet());
       mvc.perform(
               post(EXERCISE_URI + "/search-by-id")
                   .content(asJsonString(Map.of("exercise_ids", List.of(exerciseId))))
@@ -229,6 +235,7 @@ public class ExerciseApiTest extends IntegrationTest {
                   .with(csrf()))
           .andExpect(status().isOk())
           .andExpect(jsonPath(scores).isNotEmpty());
+      verify(injectExpectationRepository).rawForComputeGlobalByExerciseIds(anySet());
     }
 
     @Test
