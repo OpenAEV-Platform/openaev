@@ -656,11 +656,11 @@ public class ExerciseService {
   // -- EXERCISES --
   /**
    * The simulations the caller reads: every simulation of a tenant where it holds the access right,
-   * and the simulations it holds a grant on.
+   * and the simulations it holds a grant on. Their global score is not computed.
    */
   public List<ExerciseSimple> exercises(@NotNull final TxCtx ctx) {
     User currentUser = userService.currentUser();
-    return exerciseMapper.getExerciseSimples(
+    return exerciseMapper.getExerciseSimplesWithoutGlobalScore(
         readableInEachTenant(
             ctx,
             currentUser,

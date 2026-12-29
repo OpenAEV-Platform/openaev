@@ -70,6 +70,7 @@ public class ExerciseApiTest extends IntegrationTest {
   @Autowired private InjectorContractComposer injectorContractComposer;
   @Autowired private InjectComposer injectComposer;
   @Autowired private InjectStatusComposer injectStatusComposer;
+  @Autowired private InjectExpectationComposer injectExpectationComposer;
   @Autowired private ExecutorFixture executorFixture;
 
   @Autowired private ExerciseRepository exerciseRepository;
@@ -194,6 +195,42 @@ public class ExerciseApiTest extends IntegrationTest {
   @Nested
   @DisplayName("Retrieving exercise informations")
   class RetrievingExercises {
+    @Test
+    @DisplayName("given a scored simulation should list it without its global score")
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    void given_scoredSimulation_should_listItWithoutGlobalScore() throws Exception {
+      // Arrange
+      ExerciseComposer.Composer exercise =
+          exerciseComposer.forExercise(ExerciseFixture.createDefaultExercise());
+      BaseInjectExpectation expectation =
+          InjectExpectationFixture.createExpectationWithTypeAndStatus(
+              BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+              BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS);
+      expectation.setExercise(exercise.get());
+      injectComposer
+          .forInject(InjectFixture.getDefaultInject())
+          .withExercise(exercise)
+          .withExpectation(injectExpectationComposer.forExpectation(expectation))
+          .persist();
+      String exerciseId = exercise.get().getId();
+      entityManager.flush();
+      entityManager.clear();
+      String scores = "$[?(@.exercise_id == '" + exerciseId + "')].exercise_global_score[*]";
+
+      // Act & Assert
+      mvc.perform(get(EXERCISE_URI))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$[?(@.exercise_id == '" + exerciseId + "')]").isNotEmpty())
+          .andExpect(jsonPath(scores).isEmpty());
+      mvc.perform(
+              post(EXERCISE_URI + "/search-by-id")
+                  .content(asJsonString(Map.of("exercise_ids", List.of(exerciseId))))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath(scores).isNotEmpty());
+    }
+
     @Test
     @DisplayName("Retrieving players by exercise")
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
