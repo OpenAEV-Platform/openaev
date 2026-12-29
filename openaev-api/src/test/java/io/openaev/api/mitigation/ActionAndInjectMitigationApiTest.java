@@ -1,6 +1,7 @@
 package io.openaev.api.mitigation;
 
 import static io.openaev.api.mitigation.ActionMitigationApi.ACTION_MITIGATIONS_URL;
+import static io.openaev.api.mitigation.ActionMitigationApi.MITIGATION_VENDORS_URL;
 import static io.openaev.api.mitigation.InjectMitigationApi.INJECT_MITIGATIONS_URL;
 import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
 import static io.openaev.database.model.MitigationControlType.DETECTION;
@@ -47,12 +48,14 @@ import io.openaev.database.model.guidance.MitigationDetails;
 import io.openaev.database.repository.MitigationRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.utils.fixtures.CollectorFixture;
 import io.openaev.utils.fixtures.DomainFixture;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.InjectFixture;
 import io.openaev.utils.fixtures.InjectorContractFixture;
 import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import io.openaev.utils.fixtures.composers.AttackPatternComposer;
+import io.openaev.utils.fixtures.composers.CollectorComposer;
 import io.openaev.utils.fixtures.composers.DomainComposer;
 import io.openaev.utils.fixtures.composers.EndpointComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
@@ -116,6 +119,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private MarkingDefinitionComposer markingDefinitionComposer;
   @Autowired private SecurityPlatformComposer securityPlatformComposer;
+  @Autowired private CollectorComposer collectorComposer;
   @Autowired private DataSource dataSource;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
@@ -135,6 +139,7 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
     injectComposer.reset();
     endpointComposer.reset();
     markingDefinitionComposer.reset();
+    collectorComposer.reset();
 
     originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
     enableDevFeatures(PreviewFeature.MITIGATION_REMEDIATION);
@@ -608,6 +613,28 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
     }
 
     @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_SECURITY_PLATFORMS})
+    @DisplayName(
+        "given a vendor platform the reader is not cleared for, should list only the others")
+    void given_markedPlatform_should_notListItAsVendor() throws Exception {
+      // Arrange
+      SecurityPlatform visible = createVendorOfCollector();
+      SecurityPlatform marked = createVendorOfCollector();
+      markAsRed(marked.getId());
+
+      // Act
+      String response =
+          mvc.perform(get(tenantUri(MITIGATION_VENDORS_URL)))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThat(response).contains(visible.getId()).doesNotContain(marked.getId());
+    }
+
+    @Test
     @WithMockUser(withCapabilities = {Capability.MANAGE_THREAT_ARSENALS})
     @DisplayName("given a template of a vendor the editor is not cleared for, should not find it")
     void given_markedVendor_should_notEditItsTemplate() throws Exception {
@@ -653,6 +680,18 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
             SecurityPlatformFixture.createDefault("vendor-" + UUID.randomUUID(), "EDR"))
         .persist()
         .get();
+  }
+
+  private SecurityPlatform createVendorOfCollector() {
+    SecurityPlatformComposer.Composer platform =
+        securityPlatformComposer.forSecurityPlatform(
+            SecurityPlatformFixture.createDefault("vendor-" + UUID.randomUUID(), "EDR"));
+    return collectorComposer
+        .forCollector(CollectorFixture.createDefaultCollector("collector-" + UUID.randomUUID()))
+        .withSecurityPlatform(platform)
+        .persist()
+        .get()
+        .getSecurityPlatform();
   }
 
   // The asset gets a marking above the clearance of the reader.

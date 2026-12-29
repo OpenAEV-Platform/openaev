@@ -7,7 +7,6 @@ import io.openaev.database.model.Mitigation;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
@@ -81,9 +80,4 @@ public interface MitigationRepository
   List<CollectorMitigation> findCollectorMitigationsByAttackPatterns(
       @Param("tenantId") String tenantId,
       @Param("attackPatternIds") Collection<String> attackPatternIds);
-
-  /** Keeps a search on the collector mitigations only. */
-  static Specification<Mitigation> isCollectorMitigation() {
-    return (root, query, cb) -> cb.equal(root.type(), CollectorMitigation.class);
-  }
 }

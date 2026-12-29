@@ -75,6 +75,7 @@ import io.openaev.database.repository.CatalogItemRepository;
 import io.openaev.database.repository.CatalogReleaseRepository;
 import io.openaev.database.repository.ChallengeRepository;
 import io.openaev.database.repository.ChannelRepository;
+import io.openaev.database.repository.CollectorMitigationRepository;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.CollectorTypeRepository;
 import io.openaev.database.repository.ConditionRepository;
@@ -794,8 +795,9 @@ class TenantActiveTableAccessArchTest {
               // entrypoints carry TxCtx (TenantScopedEntrypointsTxCtxArchTest):
               MitigationService.class)
           .should()
-          .dependOnClassesThat()
-          .areAssignableTo(MitigationRepository.class)
+          .dependOnClassesThat(
+              JavaClass.Predicates.assignableTo(MitigationRepository.class)
+                  .or(JavaClass.Predicates.assignableTo(CollectorMitigationRepository.class)))
           .because(
               "mitigations is tenant-active: an accessor without a tenant scope silently reads"
                   + " zero rows. New accessors must carry a scope and be allowlisted here");

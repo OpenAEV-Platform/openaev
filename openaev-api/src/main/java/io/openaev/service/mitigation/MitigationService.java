@@ -2,8 +2,8 @@ package io.openaev.service.mitigation;
 
 import static io.openaev.api.mitigation.MitigationMapper.copyContent;
 import static io.openaev.database.model.guidance.GuidanceAuthor.HUMAN;
-import static io.openaev.database.repository.MitigationRepository.isCollectorMitigation;
-import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
+import static io.openaev.utils.pagination.PaginationUtils.buildPageable;
+import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toMap;
@@ -21,6 +21,7 @@ import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Mitigation;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.CollectorMitigationRepository;
 import io.openaev.database.repository.MitigationRepository;
 import io.openaev.rest.attack_pattern.service.AttackPatternService;
 import io.openaev.rest.collector.service.CollectorService;
@@ -29,6 +30,7 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.injector_contract.InjectorContractService;
 import io.openaev.service.AssetService;
+import io.openaev.utils.FilterUtilsJpa;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -41,6 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class MitigationService {
 
   private final MitigationRepository mitigationRepository;
+  private final CollectorMitigationRepository collectorMitigationRepository;
   private final InjectorContractService injectorContractService;
   private final InjectService injectService;
   private final AssetService assetService;
@@ -92,9 +96,17 @@ public class MitigationService {
   /** The vendors a mitigation can be written for: the security platforms of deployed collectors. */
   @Transactional(readOnly = true)
   public List<SecurityPlatform> vendors(String tenantId) {
-    return collectorService.securityPlatformCollectors(tenantId).stream()
-        .map(Collector::getSecurityPlatform)
-        .filter(Objects::nonNull)
+    List<SecurityPlatform> platforms =
+        collectorService.securityPlatformCollectors(tenantId).stream()
+            .map(Collector::getSecurityPlatform)
+            .filter(Objects::nonNull)
+            .toList();
+    // A collector is not hidden by the markings of its platform: keep only the platforms the
+    // reader is cleared for, before anything reads them.
+    Set<String> visible =
+        assetService.visibleAssetIds(platforms.stream().map(SecurityPlatform::getId).toList());
+    return platforms.stream()
+        .filter(platform -> visible.contains(platform.getId()))
         .distinct()
         .toList();
   }
@@ -118,12 +130,11 @@ public class MitigationService {
 
   @Transactional(readOnly = true)
   public Page<CollectorMitigation> searchCollectorMitigations(SearchPaginationInput input) {
-    return buildPaginationJPA(
-            (specification, pageable) ->
-                mitigationRepository.findAll(specification.and(isCollectorMitigation()), pageable),
-            input,
-            Mitigation.class)
-        .map(CollectorMitigation.class::cast);
+    Specification<CollectorMitigation> specification =
+        FilterUtilsJpa.<CollectorMitigation>computeFilterGroupJpa(input.getFilterGroup())
+            .and(computeSearchJpa(input.getTextSearch()));
+    return collectorMitigationRepository.findAll(
+        specification, buildPageable(input, CollectorMitigation.class));
   }
 
   // -- CREATE --
