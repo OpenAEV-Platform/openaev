@@ -225,7 +225,12 @@ public class LocalObjectService {
                   v.getId(),
                   "vulnerability",
                   v.getExternalId(),
-                  externalIdLink("/admin/settings/taxonomies/vulnerabilities", v.getExternalId()),
+                  // The findings behind the count, never an empty findings list.
+                  externalIdLink(
+                      row == null
+                          ? "/admin/settings/taxonomies/vulnerabilities"
+                          : "/admin/findings",
+                      v.getExternalId()),
                   showFindings
                       ? List.of(
                           new Fact(
@@ -306,7 +311,7 @@ public class LocalObjectService {
         : access.canReadSimulation(row.getExerciseId());
   }
 
-  /** The list filtered on exactly that object, for a kind that has no page of its own. */
+  /** The list filtered on exactly that object: the link of a kind that has no page of its own. */
   private String externalIdLink(String path, String externalId) {
     return link(path + "?external_id=" + URLEncoder.encode(externalId, StandardCharsets.UTF_8));
   }

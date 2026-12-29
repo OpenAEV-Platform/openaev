@@ -131,8 +131,8 @@ class LocalObjectServiceTest {
   }
 
   @Test
-  @DisplayName("a vulnerability matches its CVE id")
-  void vulnerabilityByCve() {
+  @DisplayName("a vulnerability with findings opens the findings filtered on its CVE id")
+  void vulnerabilityWithFindings() {
     Vulnerability v = new Vulnerability();
     v.setId("v-1");
     v.setExternalId("CVE-2024-1234");
@@ -146,10 +146,30 @@ class LocalObjectServiceTest {
 
     assertThat(found).extracting(LocalObject::id).containsExactly("v-1");
     assertThat(found.getFirst().url())
-        .isEqualTo(
-            "https://aev.example/admin/settings/taxonomies/vulnerabilities?external_id=CVE-2024-1234");
+        .isEqualTo("https://aev.example/admin/findings?external_id=CVE-2024-1234");
     assertThat(found.getFirst().facts())
         .containsExactly(new Fact("findings", "5"), new Fact("affected_assets", "2"));
+  }
+
+  @Test
+  @DisplayName("a vulnerability without findings opens the vulnerability itself")
+  void vulnerabilityWithoutFindings() {
+    Vulnerability v = new Vulnerability();
+    v.setId("v-1");
+    v.setExternalId("CVE-2024-1234");
+    when(vulnerabilities.getVulnerabilitiesByExternalIds(any())).thenReturn(Set.of(v));
+    when(findings.countCveFindingsByIdIn(any())).thenReturn(List.of());
+
+    LocalObject found =
+        service
+            .find(CounterpartKind.VULNERABILITY, List.of("CVE-2024-1234"), Access.ALL)
+            .getFirst();
+
+    assertThat(found.url())
+        .isEqualTo(
+            "https://aev.example/admin/settings/taxonomies/vulnerabilities?external_id=CVE-2024-1234");
+    assertThat(found.facts())
+        .containsExactly(new Fact("findings", "0"), new Fact("affected_assets", "0"));
   }
 
   @Test
@@ -310,12 +330,14 @@ class LocalObjectServiceTest {
     assertThat(
             service.find(CounterpartKind.ASSET, List.of("web-01"), noFindings).getFirst().facts())
         .isEmpty();
-    assertThat(
-            service
-                .find(CounterpartKind.VULNERABILITY, List.of("CVE-2024-1234"), noFindings)
-                .getFirst()
-                .facts())
-        .isEmpty();
+    LocalObject vulnerability =
+        service
+            .find(CounterpartKind.VULNERABILITY, List.of("CVE-2024-1234"), noFindings)
+            .getFirst();
+    assertThat(vulnerability.facts()).isEmpty();
+    assertThat(vulnerability.url())
+        .isEqualTo(
+            "https://aev.example/admin/settings/taxonomies/vulnerabilities?external_id=CVE-2024-1234");
     verify(findings, never()).countFindingsByAssetIdIn(any());
     verify(findings, never()).countCveFindingsByIdIn(any());
   }
