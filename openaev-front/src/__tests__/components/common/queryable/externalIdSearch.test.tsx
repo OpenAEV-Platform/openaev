@@ -69,6 +69,27 @@ describe('a list opened on one object', () => {
     expect(new URLSearchParams(result.current.location.search).has('external_id')).toBe(false);
   });
 
+  it('given_return_to_a_linked_list_should_not_store_the_filter_of_the_link', () => {
+    // Arrange: the list rewrites its URL, the user opens an object and comes back to that URL
+    const visit = renderHook(() => ({
+      list: useList(),
+      location: useLocation(),
+    }), { wrapper: ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={['/list?external_id=CVE-2024-1234']}>{children}</MemoryRouter> });
+    act(() => visit.result.current.list.queryableHelpers.uriHelpers?.updateUri());
+    const { pathname, search } = visit.result.current.location;
+    expect(new URLSearchParams(search).has('query')).toBe(true);
+    visit.unmount();
+
+    // Act
+    const back = openAt(`${pathname}${search}`);
+    act(() => back.result.current.queryableHelpers.paginationHelpers.handleChangePage(1));
+    expect(back.result.current.searchPaginationInput.filterGroup?.filters).toHaveLength(1);
+    back.unmount();
+
+    // Assert
+    expect(openAt('/list').result.current.searchPaginationInput.filterGroup?.filters ?? []).toEqual([]);
+  });
+
   it('given_link_visit_should_not_change_the_stored_preferences', () => {
     // Arrange
     const visit = openAt('/list');

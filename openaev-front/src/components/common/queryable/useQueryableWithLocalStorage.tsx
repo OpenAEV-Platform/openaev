@@ -17,6 +17,7 @@ const useQueryableHelpers = (
   initSearchPaginationInput: Partial<SearchPaginationInput>,
   searchPaginationInput: SearchPaginationInput,
   setSearchPaginationInput: Dispatch<SetStateAction<SearchPaginationInput>>,
+  isLinkedInput: (input: SearchPaginationInput) => boolean = () => false,
 ) => {
   // All the onChange callbacks below use FUNCTIONAL updates (returning `prev`
   // untouched when nothing changed): several state hooks can propagate in the
@@ -105,6 +106,7 @@ const useQueryableHelpers = (
       searchPaginationInput,
       (input: SearchPaginationInput) => setSearchPaginationInput(input),
       initSearchPaginationInput,
+      isLinkedInput(searchPaginationInput),
     );
   }
 
@@ -188,8 +190,9 @@ export const useQueryableWithLocalStorage = (
   const pendingInputRef = useRef(searchPaginationInput);
   pendingInputRef.current = searchPaginationInput;
 
-  // Read once, on mount: the list then rewrites the URL that carried the link.
+  // Read once, on mount: the URL drops the link as soon as its filters change.
   const linkedCriteriaRef = useRef(linkedSearchPaginationInput ? filterCriteria(linkedSearchPaginationInput) : null);
+  const isLinkedInput = useCallback((input: SearchPaginationInput) => filterCriteria(input) === linkedCriteriaRef.current, []);
 
   // Always write to both states together to keep them in sync
   const updateSearchPaginationInput = useCallback(
@@ -203,13 +206,13 @@ export const useQueryableWithLocalStorage = (
       }
       pendingInputRef.current = newInput;
       setSearchPaginationInput(newInput);
-      if (filterCriteria(newInput) === linkedCriteriaRef.current) {
+      if (isLinkedInput(newInput)) {
         return;
       }
       isInternalUpdate.current = true;
       setSearchPaginationInputFromLocalStorage(sanitizeForStorage(newInput));
     },
-    [setSearchPaginationInputFromLocalStorage],
+    [setSearchPaginationInputFromLocalStorage, isLinkedInput],
   );
 
   // On mount the stored value can legitimately differ from the adopted input
@@ -242,5 +245,6 @@ export const useQueryableWithLocalStorage = (
     initSearchPaginationInput,
     searchPaginationInput,
     updateSearchPaginationInput,
+    isLinkedInput,
   );
 };

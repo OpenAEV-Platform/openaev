@@ -37,11 +37,15 @@ export const buildFilter = (key: string, values: string[], operator: Filter['ope
 
 export const EXTERNAL_ID_PARAM = 'external_id';
 
-/** The state of a list opened on one object: `?external_id=<id>`, matched exactly. */
+/**
+ * The state of a list opened on one object: `?external_id=<id>`, matched exactly. `scope` holds the filters
+ * the id needs to name that object only, e.g. the type of a finding.
+ */
 export const buildExternalIdSearch = (
   searchParams: URLSearchParams,
   key: string,
   defaults: Partial<SearchPaginationInput>,
+  scope: Filter[] = [],
 ): Partial<SearchPaginationInput> | undefined => {
   const externalId = searchParams.get(EXTERNAL_ID_PARAM);
   if (!externalId) {
@@ -51,7 +55,7 @@ export const buildExternalIdSearch = (
     ...defaults,
     filterGroup: {
       mode: 'and',
-      filters: [buildFilter(key, [externalId], 'eq')],
+      filters: [...scope, buildFilter(key, [externalId], 'eq')],
     },
   };
 };
