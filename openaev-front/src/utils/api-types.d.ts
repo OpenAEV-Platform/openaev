@@ -15708,15 +15708,6 @@ export interface VariableInput {
   variable_value?: string;
 }
 
-export interface ViolationErrorBag {
-  /** The error */
-  error?: string;
-  /** The message of the error */
-  message?: string;
-  /** The type of error */
-  type?: string;
-}
-
 /** A product affected by a vulnerability and the affected version range */
 export interface VulnerabilityAffectedProductInput {
   /**

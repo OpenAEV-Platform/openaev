@@ -49,7 +49,7 @@ import org.springframework.web.bind.annotation.RestController;
 class ShortWriteRoutesInventoryTest {
 
   private static final String EXEMPTIONS_FILE = "short-write-route-exemptions.txt";
-  private static final int EXEMPTIONS_SIZE = 502;
+  private static final int EXEMPTIONS_SIZE = 497;
 
   /** The most lines each reason may hold: lower a cap with the line you remove, never raise it. */
   private static final Map<String, Integer> REASON_CAPS =
