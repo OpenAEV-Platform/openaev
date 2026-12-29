@@ -1,4 +1,4 @@
-import { Button, Chip, IconButton, Text } from '@filigran/design-system';
+import { Alert, Button, Chip, IconButton, Text } from '@filigran/design-system';
 import { Add, DeleteOutlined } from '@mui/icons-material';
 import { useTheme } from '@mui/material/styles';
 import { CheckIndeterminateIcon } from 'filigran-icon';
@@ -14,6 +14,7 @@ import { type ThreatArsenalRemediationInput, type ThreatArsenalRemediationOutput
 import { criticalityItems } from '../../assets/asset-categories';
 import InjectFormSection from '../../common/injects/form/InjectFormSection';
 import RemediationAuthorChip from '../../remediations/RemediationAuthorChip';
+import RemediationSteps from '../../remediations/RemediationSteps';
 import { EMPTY_REMEDIATION } from '../utils/actionFormValues';
 import useArgumentRowStyles from './useArgumentRowStyles';
 
@@ -68,6 +69,9 @@ const ActionRemediationFormTab = ({ actionId, savedRemediation, onDeleted }: Pro
     onDeleted();
   };
 
+  const savedSteps = savedRemediation?.threat_arsenal_remediation_content.guidance_steps ?? [];
+  const savedNoPatch = savedRemediation?.threat_arsenal_remediation_patch_status === 'NO_PATCH';
+
   const deleteCell = (label: string, onClick: () => void) => (
     <div className={classes.deleteCell}>
       <span aria-hidden className={classes.deleteLabelSpacer}>&nbsp;</span>
@@ -117,6 +121,7 @@ const ActionRemediationFormTab = ({ actionId, savedRemediation, onDeleted }: Pro
           }}
           >
             <RemediationAuthorChip author={savedRemediation.threat_arsenal_remediation_author} />
+            <Chip label={savedNoPatch ? t('No patch') : t('Patch')} />
             {savedRemediation.threat_arsenal_remediation_outdated && (
               <Chip startIcon={<CheckIndeterminateIcon fontSize="small" />} label={t('Outdated, needs review')} severity="medium" />
             )}
@@ -130,6 +135,17 @@ const ActionRemediationFormTab = ({ actionId, savedRemediation, onDeleted }: Pro
         </div>
       )}
 
+      {savedNoPatch && (
+        <Alert
+          severity="warning"
+          title={t('There is no patch or fix for this action.')}
+          description={[
+            savedRemediation?.threat_arsenal_remediation_no_patch_reason,
+            t('Changing this remediation makes it a patch and removes this reason.'),
+          ].filter(Boolean).join(' ')}
+        />
+      )}
+
       <div style={{
         display: 'grid',
         gridTemplateColumns: '2fr 1fr',
@@ -140,6 +156,12 @@ const ActionRemediationFormTab = ({ actionId, savedRemediation, onDeleted }: Pro
         <SelectFieldController name={`${FIELD}.threat_arsenal_remediation_base_criticality`} label={t('Criticality')} items={criticalityItems(t)} required />
       </div>
       <TextFieldController name={`${CONTENT}.guidance_summary`} label={t('Summary')} multiline rows={3} />
+
+      {savedSteps.length > 0 && (
+        <InjectFormSection title={t('Steps')} helper={t('The steps come from XTM One: they are kept as they are.')}>
+          <RemediationSteps steps={savedSteps} />
+        </InjectFormSection>
+      )}
 
       <InjectFormSection title={t('Prerequisites')} helper={t('What must be true before applying the remediation.')}>
         {/* Plain strings: useFieldArray only handles objects, so the list is edited by index. */}

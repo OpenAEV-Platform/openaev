@@ -138,6 +138,7 @@ vi.mock('../../../../admin/components/threat_arsenal/ThreatArsenalInformationDra
     </div>
   ),
 }));
+vi.mock('../../../../admin/components/threat_arsenal/ThreatArsenalActionEditDrawer', () => ({ default: () => null }));
 vi.mock('../../../../admin/components/threat_arsenal/ThreatArsenalEmptyState', () => ({ default: () => <p>{EMPTY_STATE}</p> }));
 vi.mock('../../../../admin/components/threat_arsenal/utils/actionDomains', () => ({ default: () => [] }));
 vi.mock('../../../../admin/components/common/domains/DomainsIcons', () => ({ DOMAIN_ICON_MAP: {} }));

@@ -160,6 +160,34 @@ describe('actionFormValues', () => {
       expect(values.action_remediation).toBeUndefined();
     });
 
+    // The API sends null, not an absent key, when no remediation is visible (none, no license, flag off).
+    it('given an action whose remediation is null should leave the form empty', () => {
+      // Act
+      const values = buildInitialValues(anAction({ action_remediation: null as unknown as undefined }), 'An action');
+
+      // Assert
+      expect(values.action_remediation).toBeUndefined();
+    });
+
+    it('given a changed remediation with empty text should send them absent, as XTM One stores them', () => {
+      // Arrange
+      const saved = aSavedRemediation();
+      const data = buildInitialValues(anAction({ action_remediation: saved }), 'An action') as ThreatArsenalActionCreateCustomInput;
+
+      // Act
+      const input = withRemediationIf(data, {
+        changed: true,
+        reviewed: false,
+      });
+
+      // Assert
+      const content = input.action_remediation?.threat_arsenal_remediation_content;
+      expect(content?.guidance_summary).toBeUndefined();
+      expect(content?.guidance_impact).toBeUndefined();
+      expect(content?.guidance_rollback).toBeUndefined();
+      expect(content?.guidance_steps).toEqual([{ step_title: 'Set AES only' }]);
+    });
+
     it('given a remediation not to send should drop it', () => {
       // Arrange
       const data = withRemediation({ threat_arsenal_remediation_title: 'Disable RC4 for Kerberos' });

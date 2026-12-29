@@ -1,8 +1,7 @@
 import { Button } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { type SyntheticEvent, useEffect, useState } from 'react';
+import { type SyntheticEvent, useEffect } from 'react';
 import { type FieldValues, FormProvider, type Resolver, type SubmitHandler, useForm, useWatch } from 'react-hook-form';
 import { z, type ZodTypeAny } from 'zod';
 
@@ -11,10 +10,9 @@ import useTabs from '../../../components/common/tabs/useTabs';
 import { useFormatter } from '../../../components/i18n';
 import { type DetectionRemediationInput, type ThreatArsenalRemediationOutput } from '../../../utils/api-types';
 import { type ThreatArsenalActionCreateCustomInput } from '../../../utils/api-types-custom';
-import useEnterpriseEdition from '../../../utils/hooks/useEnterpriseEdition';
 import { useIsFeatureEnabled } from '../../../utils/utils';
-import { CRITICALITY_OPTIONS } from '../assets/asset-categories';
-import EEChip from '../common/entreprise_edition/EEChip';
+import TabLabelWithEE from '../common/entreprise_edition/TabLabelWithEE';
+import useEnterpriseTabGuard from '../common/entreprise_edition/useEnterpriseTabGuard';
 import { DEFAULT_PAYLOAD_EXPECTATIONS } from '../common/injects/expectations/Expectation';
 import { CONTRACT_OUTPUT_ELEMENT_TYPE_KEYS } from '../findings/ContractOutputElementType';
 import { hasSpecificDirtyFieldAI, trackedFields } from '../payloads/utils/payloadFormToPayloadInput';
@@ -25,13 +23,17 @@ import CommandsFormTab from './form/CommandsFormTab';
 import GeneralFormTab from './form/GeneralFormTab';
 import OutputFormTab from './form/OutputFormTab';
 import RemediationFormTabs from './form/RemediationFormTabs';
-import { type ActionFormValues, isRemediationReviewed, withRemediationIf } from './utils/actionFormValues';
+import useRemediationTab, { REMEDIATION_TAB } from './hook/useRemediationTab';
+import { type ActionFormValues } from './utils/actionFormValues';
+import remediationSchema from './utils/remediationSchema';
 import { useSnapshotRemediation } from './utils/useSnapshotRemediation';
 
 interface Props {
   onSubmit: SubmitHandler<ThreatArsenalActionCreateCustomInput>;
   handleClose: () => void;
   editing: boolean;
+  // The tab to open on; the first one by default.
+  initialTab?: string;
   initialValues?: ActionFormValues;
   // A customized copy: only what it may change stays editable.
   filigranValues?: ActionFormValues;
@@ -43,6 +45,7 @@ const ThreatArsenalActionForm = ({
   onSubmit,
   handleClose,
   editing,
+  initialTab,
   filigranValues,
   savedRemediation: initialSavedRemediation,
   initialValues = {
@@ -72,15 +75,8 @@ const ThreatArsenalActionForm = ({
 }: Props) => {
   const { t } = useFormatter();
   const theme = useTheme();
-  const {
-    isValidated: isValidatedEnterpriseEdition,
-    openDialog: openEnterpriseEditionDialog,
-    setEEFeatureDetectedInfo,
-  } = useEnterpriseEdition();
   const { snapshot } = useSnapshotRemediation();
   const isRemediationEnabled = useIsFeatureEnabled('MITIGATION_REMEDIATION');
-  const [savedRemediation, setSavedRemediation] = useState(initialSavedRemediation);
-  const [remediationOpened, setRemediationOpened] = useState(false);
   type ThreatArsenalActionCreateInput = z.infer<typeof schema>;
 
   const regexGroupObject = z.object({
@@ -127,33 +123,7 @@ const ThreatArsenalActionForm = ({
     },
   );
 
-  const remediationSchema = z.object({
-    threat_arsenal_remediation_patch_status: z.enum(['PATCH', 'NO_PATCH']),
-    threat_arsenal_remediation_base_criticality: z.enum(CRITICALITY_OPTIONS),
-    threat_arsenal_remediation_title: z.string().min(1, { error: t('Should not be empty') }),
-    threat_arsenal_remediation_no_patch_reason: z.string().optional(),
-    threat_arsenal_remediation_content: z.object({
-      guidance_summary: z.string().optional(),
-      // Steps come from XTM One, which leaves their details null.
-      guidance_steps: z.array(z.object({
-        step_title: z.string().min(1, { error: t('Should not be empty') }),
-        step_description: z.string().nullish(),
-        step_command: z.string().nullish(),
-        step_change_risk: z.enum(['LOW', 'MEDIUM', 'HIGH']).nullish(),
-        step_change_risk_reason: z.string().nullish(),
-      })).optional(),
-      guidance_prerequisites: z.string().min(1, { error: t('Should not be empty') }).array().optional(),
-      guidance_impact: z.string().optional(),
-      guidance_rollback: z.string().optional(),
-      guidance_references: z.array(z.object({
-        reference_label: z.string().nullish(),
-        reference_url: z.url({
-          protocol: /^https?$/,
-          error: t('Invalid URL'),
-        }),
-      })).optional(),
-    }).optional(),
-  });
+  const remediationFields = remediationSchema(t);
 
   const baseSchema = {
     action_name: z.string().min(1, { error: t('Should not be empty') }).describe('General-tab'),
@@ -196,7 +166,7 @@ const ThreatArsenalActionForm = ({
     action_prerequisites: z.array(prerequisiteZodObject).optional().describe('Commands-tab'),
     action_output_parsers: z.array(outputParserObject).optional().describe('Output-tab'),
     remediations: z.any().optional(),
-    action_remediation: remediationSchema.optional().describe('Remediation-tab'),
+    action_remediation: remediationFields.optional().describe('Remediation-tab'),
   };
 
   const commandSchema = z.object({
@@ -252,32 +222,11 @@ const ThreatArsenalActionForm = ({
     return fieldSchema?.description?.replace('-tab', '');
   };
 
-  // The theme lowercases MuiTab labels and re-capitalises via ::first-letter,
-  // which only works on block containers: this flex label silently rendered
-  // in lowercase. Neutralise the transform, the i18n key is capitalised.
-  const enterpriseTabLabel = (label: string) => (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        textTransform: 'none',
-      }}
-    >
-      {label}
-      {!isValidatedEnterpriseEdition && (
-        <EEChip
-          style={{ marginLeft: theme.spacing(1) }}
-          clickable
-          featureDetectedInfo={label}
-        />
-      )}
-    </Box>
-  );
   // Detection rules are mitigations once remediations exist.
   const detectionRulesLabel = isRemediationEnabled ? t('Mitigation') : t('Remediation');
   const enterpriseTabs: Record<string, string> = {
     DetectionRules: detectionRulesLabel,
-    ...(isRemediationEnabled && { Remediation: t('Remediation') }),
+    ...(isRemediationEnabled && { [REMEDIATION_TAB]: t('Remediation') }),
   };
 
   const tabEntries: TabsEntry[] = [{
@@ -291,18 +240,19 @@ const ThreatArsenalActionForm = ({
     label: 'Output',
   }, ...Object.entries(enterpriseTabs).map(([key, label]) => ({
     key,
-    label: enterpriseTabLabel(label),
+    label: <TabLabelWithEE label={label} />,
   }))];
-  const { currentTab, handleChangeTab } = useTabs(tabEntries[0].key);
-  useEffect(() => {
-    if (currentTab === 'Remediation' && isValidatedEnterpriseEdition) {
-      setRemediationOpened(true);
-    }
-  }, [currentTab, isValidatedEnterpriseEdition]);
-  const reviewsRemediation = isRemediationReviewed({
+  const { currentTab, handleChangeTab } = useTabs(initialTab ?? tabEntries[0].key);
+  const {
+    saved: savedRemediation,
+    setSaved: setSavedRemediation,
+    reviews: reviewsRemediation,
+    toInput: withRemediation,
+  } = useRemediationTab({
     enabled: isRemediationEnabled,
-    outdated: !!savedRemediation?.threat_arsenal_remediation_outdated,
-    opened: remediationOpened,
+    currentTab,
+    dirty: !!dirtyFields.action_remediation,
+    initialSaved: initialSavedRemediation,
   });
 
   const focusFirstErrorTab = () => {
@@ -317,7 +267,8 @@ const ThreatArsenalActionForm = ({
 
     const rootField = String(firstErrorField).split('.')[0];
     const tabName = getTabForField(rootField);
-    if (!tabName) return;
+    // A field of a tab that is not shown (the remediation with its flag off) has no tab to open.
+    if (!tabName || !tabEntries.some(entry => entry.key === tabName)) return;
 
     handleChangeTab(tabName);
   };
@@ -328,13 +279,7 @@ const ThreatArsenalActionForm = ({
       focusFirstErrorTab();
       return;
     }
-    const submitChanged: SubmitHandler<ThreatArsenalActionCreateCustomInput> = data => onSubmit(
-      withRemediationIf(data, {
-        changed: isRemediationEnabled && !!dirtyFields.action_remediation,
-        reviewed: reviewsRemediation,
-        saved: savedRemediation,
-      }),
-    );
+    const submitChanged: SubmitHandler<ThreatArsenalActionCreateCustomInput> = data => onSubmit(withRemediation(data));
     await handleSubmit(submitChanged as SubmitHandler<FieldValues>)(e);
   };
 
@@ -361,13 +306,7 @@ const ThreatArsenalActionForm = ({
     });
   }, [trackedUseWatch]);
 
-  useEffect(() => {
-    if (enterpriseTabs[currentTab] && !isValidatedEnterpriseEdition) {
-      handleChangeTab('General');
-      setEEFeatureDetectedInfo(enterpriseTabs[currentTab]);
-      openEnterpriseEditionDialog();
-    }
-  }, [currentTab, isValidatedEnterpriseEdition]);
+  useEnterpriseTabGuard(currentTab, enterpriseTabs, () => handleChangeTab('General'));
 
   return (
     <>
@@ -405,7 +344,7 @@ const ThreatArsenalActionForm = ({
               <LockedFields><RemediationFormTabs actionId={initialValues?.action_id} /></LockedFields>
             )}
 
-            {currentTab === 'Remediation' && (
+            {currentTab === REMEDIATION_TAB && isRemediationEnabled && (
               <LockedFields>
                 <ActionRemediationFormTab
                   actionId={initialValues?.action_id || undefined}

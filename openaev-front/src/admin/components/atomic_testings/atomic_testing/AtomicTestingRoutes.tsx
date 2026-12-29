@@ -27,7 +27,7 @@ const AtomicTestingRoutes = ({ injectResultOverview }: Props) => {
         {hasTechnicalAction(injectResultOverview) && (
           <Route path="findings" element={errorWrapper(AtomicTestingFindings)()} />
         )}
-        {isRemediationEnabled && hasTechnicalAction(injectResultOverview) && (
+        {isRemediationEnabled && (
           <Route path="remediation" element={errorWrapper(AtomicTestingRemediation)()} />
         )}
         {injectResultOverview.inject_injector_contract?.injector_contract_payload && (

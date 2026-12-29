@@ -31,10 +31,10 @@ const Form = ({ remediation, children }: {
   return <FormProvider {...methods}>{children}</FormProvider>;
 };
 
-const renderTab = (remediation?: ThreatArsenalRemediationInput, onDeleted = vi.fn()) => render(
+const renderTab = (remediation?: ThreatArsenalRemediationInput, onDeleted = vi.fn(), saved: ThreatArsenalRemediationOutput = SAVED) => render(
   <ThemeProvider theme={createTheme()}>
     <Form remediation={remediation}>
-      <ActionRemediationFormTab actionId="action-1" savedRemediation={remediation && SAVED} onDeleted={onDeleted} />
+      <ActionRemediationFormTab actionId="action-1" savedRemediation={remediation && saved} onDeleted={onDeleted} />
     </Form>
   </ThemeProvider>,
 );
@@ -72,5 +72,61 @@ describe('ActionRemediationFormTab', () => {
     await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
     expect(deleteThreatArsenalActionRemediation).toHaveBeenCalledWith('action-1');
     expect(screen.getByRole('button', { name: 'Add a remediation' })).toBeTruthy();
+  });
+
+  // The form edits neither the steps nor the patch status: it shows them, so the user sees what a save keeps.
+  it('given a saved no patch remediation should show its reason and warn that a change makes it a patch', () => {
+    // Arrange
+    const saved: ThreatArsenalRemediationOutput = {
+      ...SAVED,
+      threat_arsenal_remediation_patch_status: 'NO_PATCH',
+      threat_arsenal_remediation_no_patch_reason: 'The vendor no longer supports this product',
+    };
+
+    // Act
+    renderTab({
+      ...EMPTY_REMEDIATION,
+      threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
+    }, vi.fn(), saved);
+
+    // Assert
+    expect(screen.getByText('No patch')).toBeTruthy();
+    expect(screen.getByText(/The vendor no longer supports this product/)).toBeTruthy();
+    expect(screen.getByText(/Changing this remediation makes it a patch/)).toBeTruthy();
+  });
+
+  it('given saved steps should show them read only', () => {
+    // Arrange
+    const saved: ThreatArsenalRemediationOutput = {
+      ...SAVED,
+      threat_arsenal_remediation_content: {
+        guidance_steps: [{
+          step_title: 'Set AES only',
+          step_command: 'reg add ...',
+        }],
+      },
+    };
+
+    // Act
+    renderTab({
+      ...EMPTY_REMEDIATION,
+      threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
+    }, vi.fn(), saved);
+
+    // Assert
+    expect(screen.getByText('Set AES only')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /Set AES only/ })).toBeNull();
+  });
+
+  it('given a saved patch remediation without steps should show no steps section', () => {
+    // Act
+    renderTab({
+      ...EMPTY_REMEDIATION,
+      threat_arsenal_remediation_title: 'Disable RC4 for Kerberos',
+    });
+
+    // Assert
+    expect(screen.queryByText('Steps')).toBeNull();
+    expect(screen.queryByText(/Changing this remediation makes it a patch/)).toBeNull();
   });
 });

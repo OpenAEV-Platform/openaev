@@ -46,7 +46,7 @@ const AtomicTestingTabs = ({ injectResultOverview }: Props) => {
             <Link to={`${base}/findings`} aria-current={current(`${base}/findings`)}>{t('Findings')}</Link>
           </TabsTrigger>
         )}
-        {isRemediationEnabled && hasTechnicalAction(injectResultOverview) && (
+        {isRemediationEnabled && (
           <TabsTrigger value={`${base}/remediation`} asChild>
             <Link
               to={`${base}/remediation`}

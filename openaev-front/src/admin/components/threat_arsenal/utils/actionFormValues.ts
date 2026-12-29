@@ -43,14 +43,17 @@ const toContentFormValues = (content: GuidanceContent): GuidanceContent => ({
   guidance_references: content.guidance_references ?? [],
 });
 
-const toRemediationFormValues = (remediation?: ThreatArsenalRemediationOutput): ThreatArsenalRemediationInput | undefined => (
-  remediation && {
-    threat_arsenal_remediation_patch_status: remediation.threat_arsenal_remediation_patch_status,
-    threat_arsenal_remediation_base_criticality: remediation.threat_arsenal_remediation_base_criticality,
-    threat_arsenal_remediation_title: remediation.threat_arsenal_remediation_title,
-    threat_arsenal_remediation_no_patch_reason: remediation.threat_arsenal_remediation_no_patch_reason ?? '',
-    threat_arsenal_remediation_content: toContentFormValues(remediation.threat_arsenal_remediation_content),
-  }
+// The API sends null, not an absent key, for an action without a visible remediation.
+export const toRemediationFormValues = (remediation?: ThreatArsenalRemediationOutput | null): ThreatArsenalRemediationInput | undefined => (
+  remediation
+    ? {
+        threat_arsenal_remediation_patch_status: remediation.threat_arsenal_remediation_patch_status,
+        threat_arsenal_remediation_base_criticality: remediation.threat_arsenal_remediation_base_criticality,
+        threat_arsenal_remediation_title: remediation.threat_arsenal_remediation_title,
+        threat_arsenal_remediation_no_patch_reason: remediation.threat_arsenal_remediation_no_patch_reason ?? '',
+        threat_arsenal_remediation_content: toContentFormValues(remediation.threat_arsenal_remediation_content),
+      }
+    : undefined
 );
 
 export const buildInitialValues
@@ -153,10 +156,10 @@ const toRemediationInput = (saved: ThreatArsenalRemediationOutput): ThreatArsena
 
 // A write needs Enterprise Edition, and a change of content makes the remediation the user's:
 // it is sent only when the user changed or reviewed it.
-export const withRemediationIf = (
-  data: ThreatArsenalActionCreateCustomInput,
+export const withRemediationIf = <T extends { action_remediation?: ThreatArsenalRemediationInput }>(
+  data: T,
   { changed, reviewed, saved }: RemediationChange,
-): ThreatArsenalActionCreateCustomInput => {
+): T => {
   const { action_remediation: remediation, ...rest } = data;
   if (changed && remediation) {
     return {
@@ -167,8 +170,15 @@ export const withRemediationIf = (
         // and the backend refuses a reason when a patch exists.
         threat_arsenal_remediation_patch_status: 'PATCH',
         threat_arsenal_remediation_no_patch_reason: undefined,
+        threat_arsenal_remediation_content: {
+          ...remediation.threat_arsenal_remediation_content,
+          // The form holds empty strings for what XTM One leaves null: one representation is stored.
+          guidance_summary: remediation.threat_arsenal_remediation_content?.guidance_summary || undefined,
+          guidance_impact: remediation.threat_arsenal_remediation_content?.guidance_impact || undefined,
+          guidance_rollback: remediation.threat_arsenal_remediation_content?.guidance_rollback || undefined,
+        },
       },
-    };
+    } as T;
   }
   if (reviewed && saved) {
     // Sent as saved, not as the form fills it (empty strings for nulls): the backend sees no change
@@ -176,7 +186,7 @@ export const withRemediationIf = (
     return {
       ...rest,
       action_remediation: toRemediationInput(saved),
-    } as ThreatArsenalActionCreateCustomInput;
+    } as unknown as T;
   }
-  return rest as ThreatArsenalActionCreateCustomInput;
+  return rest as unknown as T;
 };

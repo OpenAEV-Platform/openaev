@@ -59,7 +59,7 @@ const InjectIndexTabs = ({ injectResultOverview, exercise, backlabel, backuri }:
             <Link to={computePath(`${base}/findings`)} aria-current={current(`${base}/findings`)}>{t('Findings')}</Link>
           </TabsTrigger>
         )}
-        {isRemediationEnabled && hasTechnicalAction(injectResultOverview) && (
+        {isRemediationEnabled && (
           <TabsTrigger value={`${base}/remediation`} asChild>
             <Link
               to={computePath(`${base}/remediation`)}
