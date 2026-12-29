@@ -11,7 +11,7 @@ import ItemSecurityPlatformType from '../../../../../components/ItemSecurityPlat
 import { OpenCtiRowMark } from '../../../../../components/xtm/XtmPivot';
 import type { InjectExpectationResult, InjectExpectationTrace } from '../../../../../utils/api-types';
 import { type InjectExpectationsStore } from '../../../common/injects/expectations/Expectation';
-import { traceMatchTypeLabelKey, traceWording } from './expectationTraceLabels';
+import { formatTraceCount, isTruncatedTrace, traceMatchTypeLabelKey, traceWording } from './expectationTraceLabels';
 import useExpectationSourceLogo from './useExpectationSourceLogo';
 
 interface Props {
@@ -83,10 +83,9 @@ const TargetResultAlertsDialog: FunctionComponent<Props> = ({
     if (loading) {
       return null;
     }
-    if (sortedTraces.length === 1) {
-      return `1 ${t(wording.one)}`;
-    }
-    return `${sortedTraces.length} ${t(wording.many)}`;
+    const truncated = sortedTraces.some(isTruncatedTrace);
+    const label = sortedTraces.length === 1 && !truncated ? wording.one : wording.many;
+    return `${formatTraceCount(sortedTraces.length, truncated)} ${t(label)}`;
   })();
 
   return (

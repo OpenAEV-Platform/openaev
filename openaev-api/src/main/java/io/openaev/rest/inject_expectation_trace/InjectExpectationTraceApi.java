@@ -17,6 +17,7 @@ import io.openaev.database.repository.InjectExpectationTraceRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceBulkInsertInput;
+import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceCountOutput;
 import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceInput;
 import io.openaev.service.InjectExpectationTraceService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -138,7 +139,7 @@ public class InjectExpectationTraceApi extends RestBehavior {
   @GetMapping("/count")
   @AccessControl(actionPerformed = Action.READ, resourceType = ResourceType.SIMULATION)
   // TxCtx scopes the query to the caller's tenants.
-  public long getAlertLinksNumber(
+  public InjectExpectationTraceCountOutput getAlertLinksNumber(
       TxCtx ctx,
       @RequestParam String injectExpectationId,
       @RequestParam String sourceId,
