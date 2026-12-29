@@ -2,12 +2,12 @@ import { type FunctionComponent, useCallback, useMemo } from 'react';
 
 import ButtonPopover from '../../../../components/common/ButtonPopover';
 import useDialog from '../../../../components/common/dialog/useDialog';
-import DialogDelete from '../../../../components/common/DialogDelete';
 import { useFormatter } from '../../../../components/i18n';
 import type { RoleOutput } from '../../../../utils/api-types';
 import { useAppDispatch } from '../../../../utils/hooks';
 import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS } from '../../../../utils/permissions/types';
+import ServiceAccountDeleteDialog from '../ServiceAccountDeleteDialog';
 import { useRoleScope } from './RoleScopeContext';
 import RoleUpdate from './RoleUpdate';
 
@@ -32,7 +32,7 @@ const RolePopover: FunctionComponent<Props> = ({
   const { t } = useFormatter();
   const dispatch = useAppDispatch();
   const ability = useAbility();
-  const { remove, subject } = useRoleScope();
+  const { remove, subject, findServiceAccounts } = useRoleScope();
 
   const editDialog = useDialog();
   const deleteDialog = useDialog();
@@ -76,10 +76,13 @@ const RolePopover: FunctionComponent<Props> = ({
         )}
       {actions.includes('Delete')
         && (
-          <DialogDelete
-            {...deleteDialog.dialogProps}
-            handleSubmit={handleDelete}
-            text={`${t('Do you want to delete the role:')} ${role.role_name}?`}
+          <ServiceAccountDeleteDialog
+            open={deleteDialog.open}
+            name={role.role_name}
+            loadUsers={() => findServiceAccounts(role.role_id)}
+            confirmationText={`${t('Do you want to delete the role:')} ${role.role_name}?`}
+            onClose={deleteDialog.handleClose}
+            onDelete={handleDelete}
           />
         )}
     </>
