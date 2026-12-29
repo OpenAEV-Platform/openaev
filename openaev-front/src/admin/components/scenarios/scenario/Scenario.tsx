@@ -1,8 +1,8 @@
 import { Button, IconButton, Paper, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { AutoAwesome, LayersClearOutlined, PlayArrowOutlined, RocketLaunchOutlined } from '@mui/icons-material';
+import { AutoAwesome, LayersClearOutlined, RocketLaunchOutlined } from '@mui/icons-material';
 import { Avatar, Box, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
 import { convertAutonomousRunToManual } from '../../../../actions/autonomous/autonomous-actions';
@@ -62,11 +62,13 @@ import ExercisePopover from '../../simulations/simulation/ExercisePopover';
 import SimulationList from '../../simulations/SimulationList';
 import { CONTEXTUAL_POSTURE_WIDGET_ID, contextualResultsUrl } from '../../workspaces/custom_dashboards/results/contextualWidgets';
 import SamplePreview from '../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
+import { toLaunchTarget } from '../launch/launchTarget';
+import ScenarioLaunchButton from '../launch/ScenarioLaunchButton';
 import ScenarioDistributionByExercise from './ScenarioDistributionByExercise';
 import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
+import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
 
-const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, onAutonomousRunCleared, timelineEvents }: {
-  setOpenInstantiateSimulationAndStart: Dispatch<SetStateAction<boolean>>;
+const Scenario = ({ autonomousRun = null, onAutonomousRunCleared, timelineEvents }: {
   // The autonomous run owning this scenario, if any - ACTIVE (the orchestrator is planning / driving)
   // or SETTLED (planned / done). The AI outcome (mission, decision timeline, capability gaps, proofs)
   // renders as a layer ON TOP of the full normal overview, never replacing it: building with AI is
@@ -425,16 +427,13 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
               flexWrap: 'wrap',
             }}
             >
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Box component="span" sx={{ display: 'inline-flex' }}>
-                    <Button type="button" startIcon={<PlayArrowOutlined fontSize="small" />} disabled={isScopeMissing} onClick={() => setOpenInstantiateSimulationAndStart(true)}>
-                      {t('Normal')}
-                    </Button>
-                  </Box>
-                </TooltipTrigger>
-                <TooltipContent>{isScopeMissing ? t('A chained scenario requires a defined scope.') : t('Launch a normal, operator-driven simulation from this scenario')}</TooltipContent>
-              </Tooltip>
+              <ScenarioLaunchButton
+                scenario={toLaunchTarget(scenario, SCENARIO_TYPE_CHAINED)}
+                label={t('Normal')}
+                tooltip={isScopeMissing ? t('A chained scenario requires a defined scope.') : t('Launch a normal, operator-driven simulation from this scenario')}
+                disabled={isScopeMissing}
+                onLaunched={onAutonomousRunCleared}
+              />
               {/* Autonomous is an XTM One-driven EE feature: hidden when XTM One is unavailable (only
                   the Normal CTA remains), and an EE call-to-action when the platform is not
                   Enterprise (EE chip + EE dialog instead of routing to the launch drawer). */}
@@ -475,9 +474,11 @@ const Scenario = ({ setOpenInstantiateSimulationAndStart, autonomousRun = null, 
             </Box>
           )}
           {canLaunch && !isRunActive && !isScenarioChaining && (
-            <Button type="button" startIcon={<PlayArrowOutlined fontSize="small" />} onClick={() => setOpenInstantiateSimulationAndStart(true)}>
-              {t('Launch simulation now')}
-            </Button>
+            <ScenarioLaunchButton
+              scenario={toLaunchTarget(scenario, SCENARIO_TYPE_TIME_BASED)}
+              label={t('Launch simulation now')}
+              onLaunched={onAutonomousRunCleared}
+            />
           )}
         </Paper>
       )}

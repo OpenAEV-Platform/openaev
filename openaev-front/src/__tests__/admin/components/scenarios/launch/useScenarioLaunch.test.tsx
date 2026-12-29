@@ -38,6 +38,7 @@ const Opener = () => {
           scenarioId: 'scenario-1',
           name: 'Phishing',
           type: SCENARIO_TYPE_TIME_BASED,
+          isAwaitingApproval: false,
         })}
       >
         {LAUNCH}
