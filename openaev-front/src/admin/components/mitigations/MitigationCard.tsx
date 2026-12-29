@@ -1,7 +1,6 @@
 import { Alert, Button, Chip, Link, Paper, Text } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
 
-import { criticalitySeverity } from '../../../components/criticalityColor';
 import { useFormatter } from '../../../components/i18n';
 import { type MitigationOutput } from '../../../utils/api-types';
 import { humanizeEnum } from '../assets/asset-categories';
@@ -27,7 +26,6 @@ const MitigationCard = ({ mitigation, onEdit, onDelete }: Props) => {
   const { t } = useFormatter();
   const theme = useTheme();
 
-  const criticality = mitigation.mitigation_criticality ?? mitigation.mitigation_base_criticality;
   const details = mitigation.mitigation_details;
   const fromCollector = mitigation.mitigation_type === 'COLLECTOR';
   const environment = [
@@ -67,9 +65,6 @@ const MitigationCard = ({ mitigation, onEdit, onDelete }: Props) => {
       >
         <div style={row}>
           {mitigation.mitigation_control_type && <Chip label={t(CONTROL_TYPE_LABEL[mitigation.mitigation_control_type])} />}
-          {criticality && criticality !== 'UNKNOWN' && (
-            <Chip severity={criticalitySeverity(criticality)} label={t('Criticality: {criticality}', { criticality: t(humanizeEnum(criticality)) })} />
-          )}
           {environment.map(value => <Chip key={value} label={value} />)}
           {mitigation.mitigation_author && <RemediationAuthorChip author={mitigation.mitigation_author} />}
           {mitigation.mitigation_type === 'INJECT' && <Chip severity="info" label={t('Written for this result')} />}
