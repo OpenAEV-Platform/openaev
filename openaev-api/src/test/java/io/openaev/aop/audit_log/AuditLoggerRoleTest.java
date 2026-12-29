@@ -5,6 +5,8 @@ import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -187,6 +189,48 @@ class AuditLoggerRoleTest extends IntegrationTest {
 
       assertThat(secondUpdateLog).doesNotContainPattern("\\\"old_value\\\"\\s*:\\s*\\[\\s*\\d");
       assertThat(secondUpdateLog).doesNotContainPattern("\\\"new_value\\\"\\s*:\\s*\\[\\s*\\d");
+    }
+
+    @Test
+    @WithMockUser(
+        autoJoinDefaultTenant = true,
+        withCapabilities = {Capability.DELETE_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Creating and deleting a role is audited, listing its service accounts is not")
+    void given_roleCreationAndDeletion_should_logOneEventEach() throws Exception {
+      // -- ARRANGE --
+      String roleName = "audit-role-" + UUID.randomUUID();
+      RoleInput input = new RoleInput(roleName, null, Set.of());
+
+      // -- ACT --
+      long createSizeBefore = Files.size(AUDIT_LOG_FILE);
+      String createResponse =
+          mvc.perform(
+                  post(ROLE_URI)
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -- ASSERT --
+      assertThat(readNewAuditLogContent(createSizeBefore, "\"event_scope\" : \"create\""))
+          .contains(roleName);
+
+      // -- ACT --
+      String roleId = JsonPath.read(createResponse, "$.role_id");
+      long deleteSizeBefore = Files.size(AUDIT_LOG_FILE);
+      mvc.perform(get(tenantUri("/api/tenants/{tenantId}/roles/") + roleId + "/service-accounts"))
+          .andExpect(status().isOk());
+      mvc.perform(delete(ROLE_URI + "/" + roleId).with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      // -- ASSERT --
+      String deleteLog =
+          readNewAuditLogContent(deleteSizeBefore, "\"event_scope\" : \"delete\"", roleId);
+      assertThat(deleteLog).containsOnlyOnce("\"event_scope\" : \"delete\"");
     }
 
     @Test
