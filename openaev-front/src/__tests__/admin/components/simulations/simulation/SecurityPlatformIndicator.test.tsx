@@ -24,7 +24,7 @@ vi.mock('../../../../../actions/assets/securityPlatform-actions', () => ({ fetch
 
 vi.mock('../../../../../actions/chaining/workflow-actions', () => ({ fetchWorkflowConfiguration: () => ({ type: 'fetchWorkflowConfiguration' }) }));
 
-// A launched run whose frozen snapshot holds one platform: it must stay visible without the capability.
+// A launched run whose frozen snapshot holds two platforms: they must stay visible without the capability.
 vi.mock('../../../../../store', () => ({
   useHelper: (selector: (helper: unknown) => unknown) => selector({
     getSecurityPlatforms: () => [],
@@ -32,6 +32,10 @@ vi.mock('../../../../../store', () => ({
       workflow_security_platforms: [{
         security_platform_snapshot_id: 'platform-1',
         security_platform_snapshot_name: 'Platform 1',
+        security_platform_snapshot_status: 'RESOLVED',
+      }, {
+        security_platform_snapshot_id: 'platform-2',
+        security_platform_snapshot_name: 'Platform 2',
         security_platform_snapshot_status: 'RESOLVED',
       }],
     }),
