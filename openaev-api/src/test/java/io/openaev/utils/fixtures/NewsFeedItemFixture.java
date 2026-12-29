@@ -43,7 +43,17 @@ public class NewsFeedItemFixture {
     item.setType(NewsFeedType.GITHUB_RELEASE);
     item.setTags(new String[0]);
     item.setUrlPath("/redirect/release/" + hubItemId);
-    item.getMetadata().put("product_version", "2.4.0");
+    item.getMetadata().put("product_version", "3.260310.0");
+    return item;
+  }
+
+  public static NewsFeedItem createProductRelease(User user, String hubItemId) {
+    NewsFeedItem item = createNewsFeedItem(user, hubItemId);
+    item.setTitle("Product release " + hubItemId);
+    item.setType(NewsFeedType.PRODUCT_RELEASE);
+    item.setTags(new String[0]);
+    item.setUrlPath("/redirect/news-feed/" + hubItemId);
+    item.getMetadata().put("product_versions", "[\"3.260310.0\"]");
     return item;
   }
 }

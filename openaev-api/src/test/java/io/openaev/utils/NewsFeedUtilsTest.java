@@ -130,7 +130,8 @@ class NewsFeedUtilsTest {
     void given_typeUnsubscribed_should_notSubscribeToIt() {
       // Act & Assert
       assertThat(NewsFeedUtils.subscribedTypes(new String[] {"RESOURCE_SCENARIO"}))
-          .containsExactly(NewsFeedType.BLOG_POST, NewsFeedType.GITHUB_RELEASE);
+          .containsExactly(
+              NewsFeedType.BLOG_POST, NewsFeedType.GITHUB_RELEASE, NewsFeedType.PRODUCT_RELEASE);
     }
 
     @Test

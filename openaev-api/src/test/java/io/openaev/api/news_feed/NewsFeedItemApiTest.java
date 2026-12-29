@@ -158,7 +158,7 @@ class NewsFeedItemApiTest extends IntegrationTest {
           .isEqualTo(
               """
               [{"news_feed_item_metadata_key":"product_version",
-                "news_feed_item_metadata_value":"2.4.0"}]
+                "news_feed_item_metadata_value":"3.260310.0"}]
               """);
       assertThatJson(blogPosts).node("totalElements").isEqualTo(1);
       assertThatJson(blogPosts).node("content[0].news_feed_item_type").isEqualTo("BLOG_POST");
@@ -186,6 +186,40 @@ class NewsFeedItemApiTest extends IntegrationTest {
       assertThat(unreadCountInCategory("GITHUB_RELEASE")).isEqualTo("1");
       assertThat(unreadCountInCategory("RESOURCE")).isEqualTo("1");
       assertThat(unreadCount()).isEqualTo("3");
+    }
+
+    @Test
+    @DisplayName(
+        "Given a product release, should search, count and read it with the GitHub releases, not"
+            + " with the resources")
+    void given_productRelease_should_belongToTheReleaseCategory() throws Exception {
+      // Arrange
+      NewsFeedItem productRelease =
+          newsFeedItemRepository.save(
+              NewsFeedItemFixture.createProductRelease(
+                  userService.currentUser(), "hub-product-release"));
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      String releases = searchInCategory("GITHUB_RELEASE");
+      String resources = searchInCategory("RESOURCE");
+      String releasesCount = unreadCountInCategory("GITHUB_RELEASE");
+      String resourcesCount = unreadCountInCategory("RESOURCE");
+      mvc.perform(put(READ_ALL_URI, tenantId).param("category", "GITHUB_RELEASE").with(csrf()))
+          .andExpect(status().isNoContent());
+      entityManager.flush();
+      entityManager.clear();
+
+      // Assert
+      assertThatJson(releases).node("totalElements").isEqualTo(2);
+      assertThatJson(resources).node("totalElements").isEqualTo(1);
+      assertThat(releasesCount).isEqualTo("2");
+      assertThat(resourcesCount).isEqualTo("1");
+      assertThat(isRead(productRelease)).isTrue();
+      assertThat(isRead(githubRelease)).isTrue();
+      assertThat(isRead(scenario)).isFalse();
+      assertThat(isRead(blogPost)).isFalse();
     }
 
     @Test

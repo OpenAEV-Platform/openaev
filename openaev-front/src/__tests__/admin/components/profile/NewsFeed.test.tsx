@@ -61,7 +61,9 @@ const { default: NewsFeed } = await import('../../../../admin/components/profile
 const { MESSAGING$ } = await import('../../../../utils/Environment');
 
 const DISCONNECTED = 'XTM Hub is disconnected';
-const ENABLE_ALL = 'Enable News Feed notifications';
+const ENABLE_HUB = 'Enable XTM Hub News Feed notifications';
+const ENABLE_RELEASES = 'Enable Last releases notifications';
+const ENABLE_BLOG_POSTS = 'Enable Blogposts notifications';
 const TOP_BAR_LINK = 'Top bar icon';
 
 const buildSettings = (overrides: Partial<NewsFeedSettingsOutput> = {}): NewsFeedSettingsOutput => ({
@@ -165,15 +167,15 @@ describe('NewsFeed page', () => {
 
     it('does not mark anything read when navigating to the page under the Settings tab', async () => {
       renderPage('settings');
-      await screen.findByRole('switch', { name: ENABLE_ALL });
+      await screen.findByRole('switch', { name: ENABLE_HUB });
       fireEvent.click(screen.getByRole('link', { name: TOP_BAR_LINK }));
-      await screen.findByRole('switch', { name: ENABLE_ALL });
+      await screen.findByRole('switch', { name: ENABLE_HUB });
       expect(mockMarkAllRead).not.toHaveBeenCalled();
     });
 
     it('does not mark anything read under the Settings tab', async () => {
       renderPage('settings');
-      await screen.findByRole('switch', { name: ENABLE_ALL });
+      await screen.findByRole('switch', { name: ENABLE_HUB });
       expect(mockMarkAllRead).not.toHaveBeenCalled();
     });
 
@@ -225,7 +227,7 @@ describe('NewsFeed page', () => {
   describe('settings outline', () => {
     it('titles the settings under the page title, as a level 2 heading', async () => {
       renderPage('settings');
-      await screen.findByRole('switch', { name: ENABLE_ALL });
+      await screen.findByRole('switch', { name: ENABLE_HUB });
       expect(screen.getByRole('heading', {
         level: 1,
         name: 'XTM Hub News Feed',
@@ -285,6 +287,12 @@ describe('NewsFeed page', () => {
       expect(mockUnreadCount).toHaveBeenCalledWith('BLOG_POST', true);
     });
 
+    it('has the Last releases tab when XTM Hub provisions product releases only', async () => {
+      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['BLOG_POST', 'PRODUCT_RELEASE'] }) });
+      renderPage('github_releases');
+      expect(await screen.findByTestId('news-feed-github-releases')).toBeInTheDocument();
+    });
+
     it('has no Last releases tab when XTM Hub provisions no release, and shows the blogposts instead of its page', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
       renderPage('github_releases');
@@ -304,7 +312,7 @@ describe('NewsFeed page', () => {
     it('falls back to the settings, without a Blogpost tab, when XTM Hub provisions no blogpost', async () => {
       mockFetchSettings.mockResolvedValue({ data: WITHOUT_BLOG_POSTS });
       renderPage('blog_posts');
-      expect(await screen.findByRole('switch', { name: ENABLE_ALL })).toBeInTheDocument();
+      expect(await screen.findByRole('switch', { name: ENABLE_HUB })).toBeInTheDocument();
       expect(screen.queryByRole('tab', { name: /Blogpost/ })).not.toBeInTheDocument();
       expect(screen.queryByTestId('news-feed-blog-posts')).not.toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
@@ -320,7 +328,7 @@ describe('NewsFeed page', () => {
 
     it('shows the settings, not the blogposts, under the Settings tab', async () => {
       renderPage('settings');
-      expect(await screen.findByRole('switch', { name: ENABLE_ALL })).toBeInTheDocument();
+      expect(await screen.findByRole('switch', { name: ENABLE_HUB })).toBeInTheDocument();
       expect(screen.queryByTestId('news-feed-blog-posts')).not.toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     });
@@ -391,129 +399,150 @@ describe('NewsFeed page', () => {
   });
 
   describe('settings', () => {
-    it('shows the type the user is subscribed to as enabled', async () => {
-      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
-      renderPage('settings');
-      expect(await screen.findByRole('switch', { name: 'Blogpost' })).toBeChecked();
-      expect(screen.getByRole('switch', { name: ENABLE_ALL })).toBeChecked();
-    });
-
-    it('has no switch for the scenarios, which XTM Hub provisions and the user stays subscribed to', async () => {
-      renderPage('settings');
-      expect(await screen.findByRole('switch', { name: 'Blogpost' })).not.toBeChecked();
-      expect(screen.queryByRole('switch', { name: 'Scenario' })).not.toBeInTheDocument();
-      expect(screen.getByRole('switch', { name: ENABLE_ALL })).toBeChecked();
-    });
-
-    it('lists every known type but the scenarios until XTM Hub told which types it provisions', async () => {
-      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: [] }) });
-      renderPage('settings');
-      expect(await screen.findByRole('switch', { name: 'Blogpost' })).not.toBeChecked();
-      expect(screen.queryByRole('switch', { name: 'Scenario' })).not.toBeInTheDocument();
-    });
-
-    it('turns the global switch off when the user is subscribed to none of the listed types', async () => {
+    it('shows one switch per group, and one per resource and release type', async () => {
       mockFetchSettings.mockResolvedValue({
         data: buildSettings({
-          news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO'],
-          news_feed_settings_available_types: ['BLOG_POST'],
+          news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'PRODUCT_RELEASE'],
+          news_feed_settings_available_types: ['RESOURCE_SCENARIO', 'BLOG_POST', 'GITHUB_RELEASE', 'PRODUCT_RELEASE'],
         }),
       });
       renderPage('settings');
-      expect(await screen.findByRole('switch', { name: 'Blogpost' })).not.toBeChecked();
-      expect(screen.getByRole('switch', { name: ENABLE_ALL })).not.toBeChecked();
+      await screen.findByRole('switch', { name: ENABLE_HUB });
+      const switches = screen.getAllByRole('switch');
+      expect(switches.map(element => element.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'true', 'false', 'false']);
+      [ENABLE_HUB, 'Scenario', ENABLE_RELEASES, 'Product release', 'GitHub release', ENABLE_BLOG_POSTS]
+        .forEach((name, index) => expect(switches[index]).toHaveAccessibleName(name));
     });
 
-    it('lists only the types XTM Hub provisions, the scenarios apart', async () => {
+    it('unsubscribes from the scenarios with their switch', async () => {
+      renderPage('settings');
+      fireEvent.click(await screen.findByRole('switch', { name: 'Scenario' }));
+      await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: [] }, false));
+    });
+
+    it('lists every known type but the product releases until XTM Hub told which types it provisions', async () => {
+      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: [] }) });
+      renderPage('settings');
+      expect(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS })).not.toBeChecked();
+      expect(screen.getByRole('switch', { name: 'GitHub release' })).toBeInTheDocument();
+      expect(screen.queryByRole('switch', { name: 'Product release' })).not.toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'Scenario' })).toBeInTheDocument();
+    });
+
+    it('turns a group switch off when the user is subscribed to none of its listed types', async () => {
+      mockFetchSettings.mockResolvedValue({
+        data: buildSettings({
+          news_feed_settings_subscribed_types: ['PRODUCT_RELEASE'],
+          news_feed_settings_available_types: ['GITHUB_RELEASE'],
+        }),
+      });
+      renderPage('settings');
+      expect(await screen.findByRole('switch', { name: ENABLE_RELEASES })).not.toBeChecked();
+    });
+
+    it('lists only the groups of the types XTM Hub provisions', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['BLOG_POST'] }) });
       renderPage('settings');
-      expect(await screen.findByRole('switch', { name: 'Blogpost' })).toBeInTheDocument();
-      expect(screen.queryByRole('switch', { name: 'Scenario' })).not.toBeInTheDocument();
+      expect(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS })).toBeInTheDocument();
+      expect(screen.getAllByRole('switch')).toHaveLength(1);
     });
 
     it('subscribes to the blogposts when their switch is turned on', async () => {
       renderPage('settings');
-      fireEvent.click(await screen.findByRole('switch', { name: 'Blogpost' }));
+      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS }));
       await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }, false));
     });
 
     it('shows nothing as enabled when the user unsubscribed from everything', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: [] }) });
       renderPage('settings');
-      expect(await screen.findByRole('switch', { name: 'Blogpost' })).not.toBeChecked();
-      expect(screen.getByRole('switch', { name: ENABLE_ALL })).not.toBeChecked();
+      await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS });
+      screen.getAllByRole('switch').forEach(element => expect(element).not.toBeChecked());
     });
 
     it('unsubscribes from a type when its switch is turned off, and keeps the scenarios', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
       renderPage('settings');
-      fireEvent.click(await screen.findByRole('switch', { name: 'Blogpost' }));
+      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS }));
       await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO'] }, false));
-      await waitFor(() => expect(screen.getByRole('switch', { name: 'Blogpost' })).not.toBeChecked());
+      await waitFor(() => expect(screen.getByRole('switch', { name: ENABLE_BLOG_POSTS })).not.toBeChecked());
     });
 
     it('unsubscribes from a type when its label is clicked', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
       renderPage('settings');
-      await screen.findByRole('switch', { name: 'Blogpost' });
-      fireEvent.click(screen.getByText('Blogpost', { selector: 'label' }));
+      await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS });
+      fireEvent.click(screen.getByText(ENABLE_BLOG_POSTS, { selector: 'label' }));
       await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO'] }, false));
     });
 
-    it('unsubscribes from everything when the label of the global switch is clicked', async () => {
+    it('unsubscribes from the types of a group when its label is clicked', async () => {
       renderPage('settings');
-      await screen.findByRole('switch', { name: ENABLE_ALL });
-      fireEvent.click(screen.getByText(ENABLE_ALL));
+      await screen.findByRole('switch', { name: ENABLE_HUB });
+      fireEvent.click(screen.getByText(ENABLE_HUB));
       await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: [] }, false));
     });
 
     it('subscribes to a type again when its switch is turned back on', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: [] }) });
       renderPage('settings');
-      fireEvent.click(await screen.findByRole('switch', { name: 'Blogpost' }));
+      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS }));
       await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['BLOG_POST'] }, false));
-      await waitFor(() => expect(screen.getByRole('switch', { name: 'Blogpost' })).toBeChecked());
+      await waitFor(() => expect(screen.getByRole('switch', { name: ENABLE_BLOG_POSTS })).toBeChecked());
     });
 
-    it('unsubscribes from everything with the global switch', async () => {
+    it('unsubscribes from both release types with the Last releases switch, and keeps the other groups', async () => {
+      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST', 'GITHUB_RELEASE', 'PRODUCT_RELEASE'] }) });
       renderPage('settings');
-      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_ALL }));
-      await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: [] }, false));
+      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_RELEASES }));
+      await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }, false));
     });
 
-    it('subscribes to every type with the global switch', async () => {
+    it('subscribes to both release types with the Last releases switch, and to nothing else', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: [] }) });
       renderPage('settings');
-      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_ALL }));
-      await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST', 'GITHUB_RELEASE'] }, false));
+      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_RELEASES }));
+      await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['PRODUCT_RELEASE', 'GITHUB_RELEASE'] }, false));
+    });
+
+    it('unsubscribes from one release type with its own switch', async () => {
+      mockFetchSettings.mockResolvedValue({
+        data: buildSettings({
+          news_feed_settings_subscribed_types: ['GITHUB_RELEASE', 'PRODUCT_RELEASE'],
+          news_feed_settings_available_types: ['GITHUB_RELEASE', 'PRODUCT_RELEASE'],
+        }),
+      });
+      renderPage('settings');
+      fireEvent.click(await screen.findByRole('switch', { name: 'Product release' }));
+      await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['GITHUB_RELEASE'] }, false));
     });
 
     it('keeps the previous state when the save fails', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
       mockUpdateSettings.mockRejectedValue(new Error('boom'));
       renderPage('settings');
-      fireEvent.click(await screen.findByRole('switch', { name: 'Blogpost' }));
+      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS }));
       await waitFor(() => expect(mockUpdateSettings).toHaveBeenCalled());
-      await waitFor(() => expect(screen.getByRole('switch', { name: 'Blogpost' })).not.toBeDisabled());
-      expect(screen.getByRole('switch', { name: 'Blogpost' })).toBeChecked();
+      await waitFor(() => expect(screen.getByRole('switch', { name: ENABLE_BLOG_POSTS })).not.toBeDisabled());
+      expect(screen.getByRole('switch', { name: ENABLE_BLOG_POSTS })).toBeChecked();
     });
 
     it('explains that the product is no longer connected when the save is refused with a 403', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
       mockUpdateSettings.mockRejectedValue({ status: 403 });
       renderPage('settings');
-      fireEvent.click(await screen.findByRole('switch', { name: 'Blogpost' }));
+      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS }));
       await waitFor(() => expect(mockNotifyError).toHaveBeenCalledWith('Your OpenAEV product is no longer connected to XTM Hub'));
       expect(mockUpdateSettings).toHaveBeenCalledWith({ news_feed_settings_subscribed_types: ['RESOURCE_SCENARIO'] }, false);
       expect(mockNotifyErrorHandler).not.toHaveBeenCalled();
-      expect(screen.getByRole('switch', { name: 'Blogpost' })).toBeChecked();
+      expect(screen.getByRole('switch', { name: ENABLE_BLOG_POSTS })).toBeChecked();
     });
 
     it('lets the generic handler notify any other save failure', async () => {
       const error = new Error('boom');
       mockUpdateSettings.mockRejectedValue(error);
       renderPage('settings');
-      fireEvent.click(await screen.findByRole('switch', { name: 'Blogpost' }));
+      fireEvent.click(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS }));
       await waitFor(() => expect(mockNotifyErrorHandler).toHaveBeenCalledWith(error));
       expect(mockNotifyError).not.toHaveBeenCalled();
     });
@@ -526,8 +555,8 @@ describe('NewsFeed page', () => {
         }),
       });
       renderPage('settings');
-      expect(await screen.findByRole('switch', { name: 'Blogpost' })).toBeDisabled();
-      expect(screen.getByRole('switch', { name: ENABLE_ALL })).toBeDisabled();
+      expect(await screen.findByRole('switch', { name: ENABLE_BLOG_POSTS })).toBeDisabled();
+      expect(screen.getByRole('switch', { name: ENABLE_HUB })).toBeDisabled();
     });
 
     it('shows an error when the settings cannot be loaded', async () => {
