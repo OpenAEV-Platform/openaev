@@ -13927,6 +13927,16 @@ export interface Series {
   name?: string;
 }
 
+export interface ServiceAccountOutput {
+  /** @minLength 1 */
+  user_email: string;
+  user_firstname?: string;
+  /** @minLength 1 */
+  user_id: string;
+  user_lastname?: string;
+  user_type: "STANDARD" | "SERVICE";
+}
+
 export interface SessionOutput {
   /**
    * Session creation time

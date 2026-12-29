@@ -9,6 +9,7 @@ import io.openaev.database.model.Capability;
 import io.openaev.database.model.CapabilityScope;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.raw.RawServiceAccount;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
@@ -93,6 +94,13 @@ public class TenantRoleService {
     return roleRepository
         .findByIdAndTenantIdIn(roleId, tenantIds)
         .orElseThrow(() -> new ElementNotFoundException("Role not found with id: " + roleId));
+  }
+
+  @Transactional(readOnly = true)
+  public List<RawServiceAccount> findServiceAccounts(
+      @NotBlank final String roleId, @NotNull final Collection<String> tenantIds) {
+    loadInTenants(roleId, tenantIds);
+    return userService.findServiceAccountsOfRole(roleId);
   }
 
   @Transactional(readOnly = true)
