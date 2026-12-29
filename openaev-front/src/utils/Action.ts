@@ -161,7 +161,14 @@ export const putReferential = (schema: Schema, uri: string, data: unknown, defau
     });
 };
 
-export const postReferential = (schema: Schema | null, uri: string, data: unknown, config?: AxiosRequestConfig, defaultSuccessBehavior: boolean = true) => (dispatch: Dispatch) => {
+export const postReferential = (
+  schema: Schema | null,
+  uri: string,
+  data: unknown,
+  config?: AxiosRequestConfig,
+  defaultSuccessBehavior: boolean = true,
+  defaultErrorBehavior: boolean = true,
+) => (dispatch: Dispatch) => {
   dispatch({ type: Constants.DATA_FETCH_SUBMITTED });
   return api(schema)
     .post(buildUri(uri), data, config)
@@ -180,6 +187,10 @@ export const postReferential = (schema: Schema | null, uri: string, data: unknow
         type: Constants.DATA_FETCH_ERROR,
         payload: error,
       });
+      if (!defaultErrorBehavior) {
+        // The caller handles the error.
+        throw error;
+      }
       notifyErrorHandler(error);
       return buildError(error);
     });

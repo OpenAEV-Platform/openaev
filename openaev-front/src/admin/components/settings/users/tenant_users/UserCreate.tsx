@@ -9,7 +9,10 @@ import { type UserInput } from '../../../../../utils/api-types';
 import UserForm from './UserForm';
 
 interface UserCreateProps {
-  onSubmit: (data: UserInput) => Promise<void> | void;
+  /** Resolves with false to keep the form open. */
+  onSubmit: (data: UserInput) => Promise<boolean | void> | void;
+  onClose?: () => void;
+  errorMessage?: string | null;
   scope: UserScope;
   disabled?: boolean;
   disabledMessage?: string;
@@ -17,6 +20,8 @@ interface UserCreateProps {
 
 const UserCreate: FunctionComponent<UserCreateProps> = ({
   onSubmit,
+  onClose,
+  errorMessage,
   scope,
   disabled,
   disabledMessage,
@@ -24,14 +29,18 @@ const UserCreate: FunctionComponent<UserCreateProps> = ({
   const { t } = useFormatter();
   const { open, handleOpen, handleClose } = useDialog();
 
+  const handleDrawerClose = useCallback(() => {
+    onClose?.();
+    handleClose();
+  }, [onClose, handleClose]);
+
   const handleSubmit = useCallback(
     (data: UserInput) => {
-      return Promise.resolve(onSubmit(data)).then((result) => {
-        handleClose();
-        return result;
+      return Promise.resolve(onSubmit(data)).then((shouldClose) => {
+        if (shouldClose !== false) handleDrawerClose();
       });
     },
-    [onSubmit, handleClose],
+    [onSubmit, handleDrawerClose],
   );
 
   return (
@@ -39,13 +48,14 @@ const UserCreate: FunctionComponent<UserCreateProps> = ({
       <ButtonCreate onClick={handleOpen} disabled={disabled} disabledMessage={disabledMessage} />
       <Drawer
         open={open}
-        handleClose={handleClose}
+        handleClose={handleDrawerClose}
         title={scope === 'TENANT' ? t('Create a new user') : t('Create a platform user')}
       >
         <UserForm
           editing={false}
           onSubmit={handleSubmit}
-          handleClose={handleClose}
+          handleClose={handleDrawerClose}
+          errorMessage={errorMessage}
           initialValues={{
             user_tags: [],
             user_type: 'STANDARD',

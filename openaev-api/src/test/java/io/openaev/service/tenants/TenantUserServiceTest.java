@@ -113,7 +113,8 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("newuser@test.invalid", "Elliot", "Alderson");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
+      UserOutput result =
+          tenantUserService.createOrAttach(ctx(), userService.currentUser(), input, false);
 
       // -- ASSERT --
       assertThat(result).isNotNull();
@@ -136,7 +137,8 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("existing@test.invalid", "Darlene", "Alderson");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
+      UserOutput result =
+          tenantUserService.createOrAttach(ctx(), userService.currentUser(), input, false);
 
       // -- ASSERT --
       assertThat(result).isNotNull();
@@ -287,7 +289,8 @@ class TenantUserServiceTest extends IntegrationTest {
           tenantUserService.createOrAttach(
               ctx(),
               userService.currentUser(),
-              getUserInput("tenant-detach@test.invalid", "Detach", "Tenant"));
+              getUserInput("tenant-detach@test.invalid", "Detach", "Tenant"),
+              false);
       entityManager.flush();
       entityManager.clear();
       assertThat(groupRepository.findById(autoGroup.getId()).orElseThrow().getUsers())
@@ -354,7 +357,7 @@ class TenantUserServiceTest extends IntegrationTest {
       // -- ACT --
       tenantUserService.detach(ctx(), userService.currentUser(), user.getId());
       UserOutput reattached =
-          tenantUserService.createOrAttach(ctx(), userService.currentUser(), reAttachInput);
+          tenantUserService.createOrAttach(ctx(), userService.currentUser(), reAttachInput, false);
 
       // -- ASSERT --
       entityManager.flush();
@@ -479,7 +482,8 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("tenant-auto@test.invalid", "TenantAuto", "Assign");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
+      UserOutput result =
+          tenantUserService.createOrAttach(ctx(), userService.currentUser(), input, false);
 
       // -- ASSERT --
       entityManager.flush();
@@ -500,7 +504,8 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("tenant-noauto@test.invalid", "NoAuto", "Tenant");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
+      UserOutput result =
+          tenantUserService.createOrAttach(ctx(), userService.currentUser(), input, false);
 
       // -- ASSERT --
       entityManager.flush();
@@ -524,7 +529,7 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("existing-auto@test.invalid", "Existing", "User");
 
       // -- ACT --
-      tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
+      tenantUserService.createOrAttach(ctx(), userService.currentUser(), input, false);
 
       // -- ASSERT --
       entityManager.flush();
@@ -548,7 +553,8 @@ class TenantUserServiceTest extends IntegrationTest {
       UserInput input = getUserInput("tenant-scoped@test.invalid", "Tenant", "Scoped");
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
+      UserOutput result =
+          tenantUserService.createOrAttach(ctx(), userService.currentUser(), input, false);
 
       // -- ASSERT --
       entityManager.flush();
@@ -582,7 +588,8 @@ class TenantUserServiceTest extends IntegrationTest {
               .build();
 
       // -- ACT --
-      UserOutput result = tenantUserService.createOrAttach(ctx(), userService.currentUser(), input);
+      UserOutput result =
+          tenantUserService.createOrAttach(ctx(), userService.currentUser(), input, false);
 
       // -- ASSERT --
       entityManager.flush();

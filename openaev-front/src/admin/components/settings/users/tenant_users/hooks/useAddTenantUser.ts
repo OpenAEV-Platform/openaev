@@ -1,0 +1,86 @@
+import { useCallback, useState } from 'react';
+
+import { addTenantUser } from '../../../../../../actions/users/User';
+import { type UserResult } from '../../../../../../actions/users/users-helper';
+import { type User, type UserInput } from '../../../../../../utils/api-types';
+import { notifyErrorHandler } from '../../../../../../utils/error/errorHandlerUtil';
+import { useAppDispatch } from '../../../../../../utils/hooks';
+
+const OUTSIDE_TENANT = 'USER_EXISTS_OUTSIDE_TENANT';
+const REFUSAL_MESSAGES: Record<string, string> = {
+  'USER_ALREADY_MEMBER': 'A user with this email already exists.',
+  'USER_TYPE_MISMATCH': 'This email is already used by an account of another type. Change the account type to add it.',
+  // The 403 of an account outside the tenant, whose message is its only code.
+  'This account can only be added to this tenant or changed by a platform administrator.':
+    'This account can only be added to this tenant or changed by a platform administrator.',
+};
+
+interface Confirmation {
+  data: UserInput;
+  close: (added: boolean) => void;
+}
+
+/**
+ * Adds a user to the tenant, asking the API to refuse an existing account so that nobody is attached
+ * without being told. `submit` resolves with whether the creation form can close: for an account
+ * outside the tenant, only once the confirmation is answered.
+ */
+const useAddTenantUser = (onCreate?: (user: User) => void) => {
+  const dispatch = useAppDispatch();
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
+  const add = useCallback(async (data: UserInput, rejectExisting: boolean) => {
+    const result: UserResult = await dispatch(addTenantUser(data, rejectExisting));
+    onCreate?.(result.entities.users[result.result]);
+  }, [dispatch, onCreate]);
+
+  const submit = useCallback(async (data: UserInput): Promise<boolean> => {
+    setErrorMessage(null);
+    try {
+      await add(data, true);
+      return true;
+    } catch (error) {
+      const code = (error as Error).message;
+      if (code === OUTSIDE_TENANT) {
+        return new Promise<boolean>(close => setConfirmation({
+          data,
+          close,
+        }));
+      }
+      if (REFUSAL_MESSAGES[code]) {
+        setErrorMessage(REFUSAL_MESSAGES[code]);
+      } else {
+        notifyErrorHandler(error as Parameters<typeof notifyErrorHandler>[0]);
+      }
+      return false;
+    }
+  }, [add]);
+
+  const answer = useCallback((added: boolean) => {
+    confirmation?.close(added);
+    setConfirmation(null);
+  }, [confirmation]);
+
+  const confirm = useCallback(async () => {
+    if (!confirmation) return;
+    try {
+      await add(confirmation.data, false);
+      answer(true);
+    } catch (error) {
+      notifyErrorHandler(error as Parameters<typeof notifyErrorHandler>[0]);
+      answer(false);
+    }
+  }, [add, answer, confirmation]);
+
+  return {
+    submit,
+    confirm,
+    cancel: useCallback(() => answer(false), [answer]),
+    clearError: useCallback(() => setErrorMessage(null), []),
+    errorMessage,
+    confirmationOpen: confirmation !== null,
+  };
+};
+
+export default useAddTenantUser;

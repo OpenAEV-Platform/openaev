@@ -1,3 +1,4 @@
+import { Alert } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ManageAccounts, PersonOutlined } from '@mui/icons-material';
 // fds:keep-mui the text-labelled ToggleButtonGroup stays on MUI: the library ButtonGroup items are icon-only (LIBRARY-FEEDBACK #57)
@@ -19,11 +20,12 @@ import { type UserInput } from '../../../../../utils/api-types';
 import { PHONE_REGEX, zodImplement } from '../../../../../utils/Zod';
 
 interface UserFormProps {
-  onSubmit: (data: UserInput) => void;
+  onSubmit: (data: UserInput) => Promise<unknown> | void;
   initialValues?: Partial<UserInput>;
   editing: boolean;
   handleClose: () => void;
   scope: UserScope;
+  errorMessage?: string | null;
 }
 
 const UserForm: FunctionComponent<UserFormProps> = ({
@@ -45,6 +47,7 @@ const UserForm: FunctionComponent<UserFormProps> = ({
   editing,
   handleClose,
   scope,
+  errorMessage,
 }) => {
   const { t } = useFormatter();
   const theme = useTheme();
@@ -142,6 +145,7 @@ const UserForm: FunctionComponent<UserFormProps> = ({
           label={t('Email address')}
           disabled={editing}
         />
+        {errorMessage && <Alert severity="error" title={errorMessage} />}
         <TextFieldController name="user_firstname" label={t('Firstname')} />
         <TextFieldController name="user_lastname" label={t('Lastname')} />
         {scope === 'PLATFORM' && <TenantFieldController name="user_tenants" label={t('Tenants')} />}

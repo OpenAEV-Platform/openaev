@@ -48,7 +48,15 @@ export const searchPlayerByIdAsOption = (ids: User['user_id'][]) => {
   return simplePostCall('/api/players/options', ids);
 };
 
-export const addUser = (data: UserInput) => (dispatch: Dispatch) => postReferential(schema.user, '/api/users', data)(dispatch);
+// With rejectExisting, an existing account is refused with a 409 whose code the caller handles.
+export const addTenantUser = (data: UserInput, rejectExisting: boolean) => (dispatch: Dispatch) => postReferential(
+  schema.user,
+  '/api/users',
+  data,
+  { params: { reject_existing: rejectExisting } },
+  true,
+  false,
+)(dispatch);
 
 export const updateUser = (userId: User['user_id'], data: UserInput) => (dispatch: Dispatch) => putReferential(schema.user, `/api/users/${userId}`, data)(dispatch);
 

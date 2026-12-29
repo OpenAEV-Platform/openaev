@@ -379,7 +379,8 @@ class ExistingAccountWriteDuringPromotionTest extends IntegrationTest {
               SCOPE,
               manager,
               UserFixture.getUserInputWithTenants(
-                  target.getEmail(), RENAMED, "Lastname", null, List.of(DEFAULT_TENANT_UUID)));
+                  target.getEmail(), RENAMED, "Lastname", null, List.of(DEFAULT_TENANT_UUID)),
+              false);
     }
   }
 
