@@ -4,6 +4,7 @@ import { adHocSeries } from '../../../actions/dashboards/dashboard-action';
 import { generateFilterId } from '../../../components/common/queryable/filter/FilterUtils';
 import { type EsSeries, type Filter, type FilterGroup, type Widget } from '../../../utils/api-types';
 import { POSTURE_EXPECTATION_TYPES } from '../common/injects/expectations/Expectation';
+import expectationOutcomeFilters from './expectationOutcomeFilters';
 
 export interface PostureBreakdownEntry {
   key: string;
@@ -64,7 +65,6 @@ const useExpectationPosture = (
     setSeries(null);
     const expectation = (extra: Filter[]) => group(
       filter('base_entity', ['expectation-inject']),
-      filter(scopeField, [entityId], scopeOperator),
       ...extra,
     );
     const config = {
@@ -72,11 +72,11 @@ const useExpectationPosture = (
       field: 'inject_expectation_type',
       // Explicit per-type series, so the totals never depend on how the engine keys a
       // structural breakdown.
-      series: POSTURE_EXPECTATION_TYPES.flatMap(type => ['SUCCESS', 'FAILED'].map(status => ({
+      series: POSTURE_EXPECTATION_TYPES.flatMap(type => (['SUCCESS', 'FAILED'] as const).map(status => ({
         name: `${type}_${status}`,
         filter: expectation([
           filter('inject_expectation_type', [type]),
-          filter('inject_expectation_status', [status]),
+          ...expectationOutcomeFilters(scopeField, entityId, scopeOperator, status),
         ]),
       }))),
       mode: 'structural',

@@ -267,6 +267,8 @@ const useRetrieveOptions = () => {
         }
         break;
       case 'base_security_platforms_side':
+      case 'base_security_platforms_succeeded_side':
+      case 'base_security_platforms_failed_side':
         searchSecurityPlatformByIdAsOption(ids).then((response) => {
           setOptions(response.data);
         });

@@ -112,4 +112,12 @@ public class EsInjectExpectation extends EsTenantBase {
   @Queryable(label = "security platform", filterable = true, dynamicValues = true)
   @EsQueryable(keyword = true)
   private Set<String> base_security_platforms_side; // Must finish by _side
+
+  @Queryable(label = "succeeded security platform", filterable = true, dynamicValues = true)
+  @EsQueryable(keyword = true)
+  private Set<String> base_security_platforms_succeeded_side; // Must finish by _side
+
+  @Queryable(label = "failed security platform", filterable = true, dynamicValues = true)
+  @EsQueryable(keyword = true)
+  private Set<String> base_security_platforms_failed_side; // Must finish by _side
 }

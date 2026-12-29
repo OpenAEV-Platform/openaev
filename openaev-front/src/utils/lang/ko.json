@@ -690,6 +690,8 @@
   "base_scenario_side": "시나리오",
   "base_security_domains_side": "보안 도메인",
   "base_security_platforms_side": "보안 플랫폼",
+  "base_security_platforms_succeeded_side": "성공한 보안 플랫폼",
+  "base_security_platforms_failed_side": "실패한 보안 플랫폼",
   "base_simulation_side": "시뮬레이션",
   "base_tags_side": "태그",
   "base_team_side": "팀",

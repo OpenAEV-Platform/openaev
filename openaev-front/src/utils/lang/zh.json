@@ -690,6 +690,8 @@
   "base_scenario_side": "场景",
   "base_security_domains_side": "安全域",
   "base_security_platforms_side": "安全平台",
+  "base_security_platforms_succeeded_side": "成功的安全平台",
+  "base_security_platforms_failed_side": "失败的安全平台",
   "base_simulation_side": "模拟",
   "base_tags_side": "标签",
   "base_team_side": "团队",

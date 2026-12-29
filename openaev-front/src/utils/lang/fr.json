@@ -690,6 +690,8 @@
   "base_scenario_side": "Scénario",
   "base_security_domains_side": "Domaines de sécurité",
   "base_security_platforms_side": "Plateformes de sécurité",
+  "base_security_platforms_succeeded_side": "Plateformes de sécurité en réussite",
+  "base_security_platforms_failed_side": "Plateformes de sécurité en échec",
   "base_simulation_side": "Simulations",
   "base_tags_side": "Tags",
   "base_team_side": "L'équipe",

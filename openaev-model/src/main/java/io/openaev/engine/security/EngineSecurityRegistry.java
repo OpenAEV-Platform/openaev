@@ -123,6 +123,8 @@ public final class EngineSecurityRegistry {
           "base_endpoint_side",
           "vulnerable_endpoint_id",
           "base_security_platforms_side",
+          "base_security_platforms_succeeded_side",
+          "base_security_platforms_failed_side",
           "attack_observation_platforms_succeeded");
 
   private static final ResourceAccess ASSESSMENT = access(ResourceType.SIMULATION, Action.READ);

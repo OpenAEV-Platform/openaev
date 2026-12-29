@@ -690,6 +690,8 @@
   "base_scenario_side": "シナリオ",
   "base_security_domains_side": "セキュリティドメイン",
   "base_security_platforms_side": "セキュリティプラットフォーム",
+  "base_security_platforms_succeeded_side": "成功したセキュリティプラットフォーム",
+  "base_security_platforms_failed_side": "失敗したセキュリティプラットフォーム",
   "base_simulation_side": "シミュレーション",
   "base_tags_side": "タグ",
   "base_team_side": "チーム",

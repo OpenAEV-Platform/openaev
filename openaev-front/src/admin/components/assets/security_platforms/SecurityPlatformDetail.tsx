@@ -9,7 +9,7 @@ import { fetchSecurityPlatform } from '../../../../actions/assets/securityPlatfo
 import { adHocEntities } from '../../../../actions/dashboards/dashboard-action';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import { DetailHero, DetailSections, Field, HeroStat, InformationGrid, SectionBlock, SectionLabel } from '../../../../components/common/detail/EntityDetailCommon';
-import { buildFilter, generateFilterId } from '../../../../components/common/queryable/filter/FilterUtils';
+import { generateFilterId } from '../../../../components/common/queryable/filter/FilterUtils';
 import { initSorting, type Page } from '../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
@@ -38,20 +38,24 @@ import {
   type SortField,
   type Widget,
 } from '../../../../utils/api-types';
-import { computeInjectExpectationLabel, computeStatusStyle } from '../../../../utils/statusUtils';
-import { tint } from '../../../../utils/tint';
+import { computeInjectExpectationLabel } from '../../../../utils/statusUtils';
 import { buildTenantApiPath } from '../../../../utils/url-helper';
 import expectationIconByType, { expectationTypeIcon } from '../../common/ExpectationIconByType';
 import ExpectationTypeChip from '../../workspaces/custom_dashboards/widgets/viz/list/elements/ExpectationTypeChip';
 import InjectExpectationSourceFragment from '../../workspaces/custom_dashboards/widgets/viz/list/elements/InjectExpectationSourceFragment';
 import { getNavigationUrl } from '../../workspaces/custom_dashboards/widgets/viz/list/elements/ListNavigationHandler';
+import { type ExpectationOutcome, SECURITY_PLATFORMS_FIELD } from '../expectationOutcomeFilters';
 import PostureScore from '../PostureScore';
 import PostureScoreOverTimeChart from '../statistics/PostureScoreOverTimeChart';
 import useExpectationPosture from '../useExpectationPosture';
 import SecurityPlatformPopover from './SecurityPlatformPopover';
 import isConnectorManaged from './securityPlatformUtils';
 
-const PLATFORM_FILTER_KEY = 'base_security_platforms_side';
+const platformOutcome = (expectation: EsInjectExpectation, platformId: string): ExpectationOutcome => {
+  if (expectation.base_security_platforms_succeeded_side?.includes(platformId)) return 'SUCCESS';
+  if (expectation.base_security_platforms_failed_side?.includes(platformId)) return 'FAILED';
+  return 'PENDING';
+};
 
 const filter = (key: string, values: string[], operator: Filter['operator'] = 'eq'): Filter => ({
   id: generateFilterId(),
@@ -73,7 +77,7 @@ const rate = (success: number, failed: number) => {
 
 // Full-page overview for a single security platform: identity, posture KPIs,
 // the posture score trend over time, and the latest expectations this
-// platform missed - all fed by the dashboard engine scoped to this platform.
+// platform took part in - all fed by the dashboard engine scoped to this platform.
 const SecurityPlatformDetail: FunctionComponent = () => {
   const { t, fldt, nsdt } = useFormatter();
   const theme = useTheme();
@@ -92,40 +96,29 @@ const SecurityPlatformDetail: FunctionComponent = () => {
       .finally(() => setLoading(false));
   }, [securityPlatformId]);
 
-  const platformFilter = useMemo(() => filter(PLATFORM_FILTER_KEY, [securityPlatformId], 'contains'), [securityPlatformId]);
-
   // -- KPIs + posture: per-pillar SUCCESS vs FAILED, shared with the asset hero
-  const posture = useExpectationPosture(PLATFORM_FILTER_KEY, securityPlatformId, 'contains');
+  const posture = useExpectationPosture(SECURITY_PLATFORMS_FIELD, securityPlatformId, 'contains');
   // -- Latest expectations (standard paginated list, dashboard look & feel)
   const [missed, setMissed] = useState<EsBase[]>([]);
 
   // Latest expectations: standard app list (sort headers + plain line items)
   // driven by the standard search / filters / pagination toolbar. The runtime
   // search, filters, sort and page are translated into the ad-hoc list query
-  // scoped to this platform's expectations. The list opens pre-filtered on
-  // FAILED (the missed ones), but the filter is a regular removable chip so
-  // the user can widen the view to every expectation.
-  const MISSED_COLUMNS = ['inject_title', 'inject_expectation_source', 'inject_expectation_type', 'inject_expectation_status', 'inject_expectation_score', 'base_created_at'];
+  // scoped to this platform's expectations.
+  const MISSED_COLUMNS = ['inject_title', 'inject_expectation_source', 'inject_expectation_type', 'inject_expectation_status', 'base_created_at'];
   const [missedLoading, setMissedLoading] = useState(true);
   // Static key (like 'asset-injects' & co): one shared entry instead of an
   // unbounded localStorage entry per platform ever visited.
   const { queryableHelpers, searchPaginationInput } = useQueryableWithLocalStorage(
-    'security-platform-expectations',
-    buildSearchPagination({
-      sorts: initSorting('base_created_at', 'DESC'),
-      filterGroup: {
-        mode: 'and',
-        filters: [buildFilter('inject_expectation_status', ['FAILED'], 'eq')],
-      },
-    }),
+    'security-platform-results',
+    buildSearchPagination({ sorts: initSorting('base_created_at', 'DESC') }),
   );
 
   const missedInlineStyles: Record<string, CSSProperties> = {
-    inject_title: { width: '26%' },
-    inject_expectation_source: { width: '16%' },
+    inject_title: { width: '30%' },
+    inject_expectation_source: { width: '20%' },
     inject_expectation_type: { width: '13%' },
-    inject_expectation_status: { width: '17%' },
-    inject_expectation_score: { width: '10%' },
+    inject_expectation_status: { width: '19%' },
     base_created_at: { width: '18%' },
   };
 
@@ -170,7 +163,7 @@ const SecurityPlatformDetail: FunctionComponent = () => {
       isSortable: false,
       value: (expectation: EsInjectExpectation) => {
         const label = computeInjectExpectationLabel(
-          expectation.inject_expectation_status,
+          platformOutcome(expectation, securityPlatformId),
           expectation.inject_expectation_type,
         ) ?? '';
         return (
@@ -184,62 +177,12 @@ const SecurityPlatformDetail: FunctionComponent = () => {
       },
     },
     {
-      field: 'inject_expectation_score',
-      // Obtained vs expected score - shows how far the platform fell short.
-      label: 'Score',
-      isSortable: false,
-      value: (expectation: EsInjectExpectation) => {
-        const score = expectation.inject_expectation_score;
-        const expected = expectation.inject_expectation_expected_score;
-        if (score == null && expected == null) {
-          return <>-</>;
-        }
-        // Same score pill as the exposure validation cards: status-colored
-        // tint with the obtained score prominent and the expected score dimmed.
-        // A null side means "not scored" - show a dash rather than a fake 0.
-        const statusColor = computeStatusStyle(expectation.inject_expectation_status).color;
-        return (
-          <Box
-            component="span"
-            sx={{
-              minWidth: 34,
-              height: 22,
-              borderRadius: 1,
-              paddingInline: 0.75,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 0.5,
-              backgroundColor: tint(statusColor, 12),
-              color: statusColor,
-              fontSize: 12,
-              fontWeight: 700,
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {score != null ? Math.round(score) : '-'}
-            {expected != null && (
-              <Box
-                component="span"
-                sx={{
-                  opacity: 0.6,
-                  fontWeight: 600,
-                }}
-              >
-                {`/ ${Math.round(expected)}`}
-              </Box>
-            )}
-          </Box>
-        );
-      },
-    },
-    {
       field: 'base_created_at',
       label: 'Date',
       isSortable: true,
       value: (expectation: EsInjectExpectation) => <>{nsdt(expectation.base_created_at)}</>,
     },
-  ], [t, nsdt]);
+  ], [t, nsdt, securityPlatformId]);
 
   const fetchMissed = (input: SearchPaginationInput): Promise<{ data: Page<EsBase> }> => {
     setMissedLoading(true);
@@ -252,11 +195,9 @@ const SecurityPlatformDetail: FunctionComponent = () => {
       series: [],
       perspective: {
         name: '',
-        // No hard-coded status here: the FAILED scope is a regular runtime
-        // filter (seeded as a default chip) that the user can remove.
         filter: group(
           filter('base_entity', ['expectation-inject']),
-          platformFilter,
+          filter(SECURITY_PLATFORMS_FIELD, [securityPlatformId], 'contains'),
           ...runtimeFilters,
           ...searchFilters,
         ),
@@ -425,7 +366,7 @@ const SecurityPlatformDetail: FunctionComponent = () => {
           {/* Same SUCCESS / FAILED ratio as the hero posture score, plotted
               weekly - shared chart with the asset & asset group Statistics tabs. */}
           <PostureScoreOverTimeChart
-            scopeField={PLATFORM_FILTER_KEY}
+            scopeField={SECURITY_PLATFORMS_FIELD}
             entityId={securityPlatformId}
             scopeOperator="contains"
             height={280}
@@ -442,7 +383,7 @@ const SecurityPlatformDetail: FunctionComponent = () => {
           // ES-backed list: filter properties come from the engine schema (the
           // JPA InjectExpectation schema does not expose the computed status).
           engineEntityName="expectation-inject"
-          availableFilterNames={['inject_expectation_type', 'inject_expectation_status', 'inject_expectation_score']}
+          availableFilterNames={['inject_expectation_type']}
           queryableHelpers={queryableHelpers}
         />
         <List>

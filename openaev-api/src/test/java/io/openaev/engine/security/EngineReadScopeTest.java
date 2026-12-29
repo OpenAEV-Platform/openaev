@@ -57,12 +57,16 @@ class EngineReadScopeTest {
       // -- ARRANGE --
       EsInjectExpectation expectation = new EsInjectExpectation();
       expectation.setBase_security_platforms_side(Set.of(VISIBLE, HIDDEN));
+      expectation.setBase_security_platforms_succeeded_side(Set.of(VISIBLE, HIDDEN));
+      expectation.setBase_security_platforms_failed_side(Set.of(VISIBLE, HIDDEN));
 
       // -- ACT --
       HIDING.stripHiddenAssets(expectation);
 
       // -- ASSERT --
       assertThat(expectation.getBase_security_platforms_side()).containsExactly(VISIBLE);
+      assertThat(expectation.getBase_security_platforms_succeeded_side()).containsExactly(VISIBLE);
+      assertThat(expectation.getBase_security_platforms_failed_side()).containsExactly(VISIBLE);
     }
 
     @Test

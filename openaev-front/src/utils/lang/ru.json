@@ -690,6 +690,8 @@
   "base_scenario_side": "Сценарий",
   "base_security_domains_side": "Домены безопасности",
   "base_security_platforms_side": "Платформы безопасности",
+  "base_security_platforms_succeeded_side": "Успешные платформы безопасности",
+  "base_security_platforms_failed_side": "Неуспешные платформы безопасности",
   "base_simulation_side": "Симуляции",
   "base_tags_side": "Теги",
   "base_team_side": "Команда",

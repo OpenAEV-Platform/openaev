@@ -12,6 +12,7 @@ import io.openaev.engine.Handler;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -123,6 +124,12 @@ public class InjectExpectationHandler implements Handler<EsInjectExpectation> {
               } else {
                 esInjectExpectation.setBase_security_platforms_side(Set.of());
               }
+              esInjectExpectation.setBase_security_platforms_succeeded_side(
+                  Objects.requireNonNullElse(
+                      injectExpectation.getSecurity_platform_succeeded_ids(), Set.of()));
+              esInjectExpectation.setBase_security_platforms_failed_side(
+                  Objects.requireNonNullElse(
+                      injectExpectation.getSecurity_platform_failed_ids(), Set.of()));
               esInjectExpectation.setInject_expectation_status(
                   valueOf(
                       computeStatus(
