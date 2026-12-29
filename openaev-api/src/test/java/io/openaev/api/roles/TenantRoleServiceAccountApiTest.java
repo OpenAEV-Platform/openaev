@@ -139,9 +139,15 @@ class TenantRoleServiceAccountApiTest extends IntegrationTest {
       String otherTenantId =
           tenantIsolationHelper.createTenantWithCurrentUser("role-accounts-other").getId();
       TenantRoleComposer.Composer role = newRole().withTenant(new Tenant(otherTenantId)).persist();
+      // Written now: the request below is scoped to the default tenant and would refuse the insert.
+      entityManager.flush();
+      entityManager.clear();
 
       // -------- Act & Assert --------
-      mvc.perform(get(serviceAccountsUri(role.get().getId()))).andExpect(status().isNotFound());
+      // tenantUri() picks any tenant of the caller, who belongs to both here.
+      mvc.perform(
+              get(TENANT_ROLE_SERVICE_ACCOUNTS_URI, Tenant.DEFAULT_TENANT_UUID, role.get().getId()))
+          .andExpect(status().isNotFound());
     }
 
     @Test
