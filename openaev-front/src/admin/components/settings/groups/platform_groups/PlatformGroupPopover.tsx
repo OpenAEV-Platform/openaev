@@ -13,7 +13,7 @@ import type { PlatformGroupOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
-import GroupDeleteDialog from '../GroupDeleteDialog';
+import ServiceAccountDeleteDialog from '../../ServiceAccountDeleteDialog';
 import PlatformGroupManageRoles from './PlatformGroupManageRoles';
 import PlatformGroupManageUsers from './PlatformGroupManageUsers';
 import PlatformGroupUpdate from './PlatformGroupUpdate';
@@ -157,10 +157,10 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
         )}
       {actions.includes('Delete')
         && (
-          <GroupDeleteDialog
+          <ServiceAccountDeleteDialog
             open={isDeleteOpen}
-            groupName={platformGroup.platform_group_name}
-            loadMembers={loadMembers}
+            name={platformGroup.platform_group_name}
+            loadUsers={loadMembers}
             confirmationText={t('Do you want to delete this platform group?')}
             onClose={handleCloseDelete}
             onDelete={handleDelete}
