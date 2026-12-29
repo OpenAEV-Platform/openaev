@@ -37,7 +37,8 @@ class StarterPackLoggingExpectationTest {
     for (JsonNode inject : payloadInjects) {
       JsonNode contract = inject.path("inject_injector_contract");
       JsonNode payload = contract.path("injector_contract_payload");
-      expectationLists.add(payload.path("payload_expectations").valueStream().map(JsonNode::asText).toList());
+      expectationLists.add(
+          payload.path("payload_expectations").valueStream().map(JsonNode::asText).toList());
       expectationLists.add(types(inject.path("inject_content").path("expectations")));
       expectationLists.add(predefined(contract.path("convertedContent")));
       expectationLists.add(
