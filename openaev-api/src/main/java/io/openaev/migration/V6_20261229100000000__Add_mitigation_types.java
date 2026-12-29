@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
  * type, which the column default fills.
  */
 @Component
-public class V6_20261228110000000__Add_mitigation_types extends BaseJavaMigration {
+public class V6_20261229100000000__Add_mitigation_types extends BaseJavaMigration {
 
   @Override
   public void migrate(Context context) throws Exception {
