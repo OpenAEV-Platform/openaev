@@ -5128,6 +5128,7 @@
   "user_organization": "Organisation",
   "user_tags": "Tags",
   "user_teams": "Équipes",
+  "user_type": "Type de compte",
   "User, service account, group or role.": "Utilisateur, compte de service, groupe ou rôle.",
   "Username": "Nom d'utilisateur",
   "Username and password are required": "Le nom d’utilisateur et le mot de passe sont obligatoires",

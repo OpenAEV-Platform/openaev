@@ -19,9 +19,9 @@ import {
   ENTITY_USER_PREFIX,
   getPlatformUserHeaders,
   LOCAL_STORAGE_KEY_PLATFORM_USER,
+  PLATFORM_USER_FILTERS,
   PLATFORM_USER_INLINE_STYLES,
   PLATFORM_USER_SORTS,
-  USER_FILTERS,
 } from '../users.queryable';
 import usePlatformUsers from './hooks/usePlatformUsers';
 import PlatformUserCreate from './PlatformUserCreate';
@@ -53,7 +53,7 @@ const PlatformUsersTab = () => {
         searchPaginationInput={searchPaginationInput}
         setContent={setPlatformUserList}
         entityPrefix={ENTITY_USER_PREFIX}
-        availableFilterNames={USER_FILTERS}
+        availableFilterNames={PLATFORM_USER_FILTERS}
         queryableHelpers={queryableHelpers}
         topBarButtons={(
           <Can I={ACTIONS.MANAGE} a={SUBJECTS.PLATFORM_USERS_GROUPS_AND_ROLES}>

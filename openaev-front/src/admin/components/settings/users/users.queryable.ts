@@ -17,6 +17,7 @@ const FIELD_EMAIL = 'user_email';
 const FIELD_FIRSTNAME = 'user_firstname';
 const FIELD_LASTNAME = 'user_lastname';
 const FIELD_TENANTS = 'user_tenants';
+const FIELD_USER_TYPE = 'user_type';
 
 // Inline Styles
 export const USER_INLINE_STYLES: Record<string, CSSProperties> = {
@@ -66,6 +67,7 @@ export const getPlatformUserHeaders = (t: (text: string) => string): Header[] =>
 
 // Filters
 export const USER_FILTERS = [FIELD_EMAIL, FIELD_FIRSTNAME, FIELD_LASTNAME];
+export const PLATFORM_USER_FILTERS = [...USER_FILTERS, FIELD_USER_TYPE];
 
 // Sorts
 export const TENANT_USER_SORTS: SortField[] = initSorting(FIELD_FIRSTNAME);

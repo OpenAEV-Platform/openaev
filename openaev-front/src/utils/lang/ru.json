@@ -5128,6 +5128,7 @@
   "user_organization": "Организация",
   "user_tags": "Теги",
   "user_teams": "Команды",
+  "user_type": "Тип счета",
   "User, service account, group or role.": "Пользователь, служебная учетная запись, группа или роль.",
   "Username": "Имя пользователя",
   "Username and password are required": "Требуется указать имя пользователя и пароль",

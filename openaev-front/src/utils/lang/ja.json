@@ -5128,6 +5128,7 @@
   "user_organization": "組織名",
   "user_tags": "タグ",
   "user_teams": "チーム",
+  "user_type": "口座の種類",
   "User, service account, group or role.": "ユーザー、サービスアカウント、グループ、またはロール。",
   "Username": "ユーザー名",
   "Username and password are required": "ユーザー名とパスワードが必要です",

@@ -5128,6 +5128,7 @@
   "user_organization": "조직",
   "user_tags": "태그",
   "user_teams": "팀",
+  "user_type": "계좌 유형",
   "User, service account, group or role.": "사용자, 서비스 계정, 그룹 또는 역할.",
   "Username": "사용자명",
   "Username and password are required": "사용자 이름과 비밀번호가 필요합니다.",
