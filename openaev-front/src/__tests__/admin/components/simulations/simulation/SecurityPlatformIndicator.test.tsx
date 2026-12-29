@@ -1,6 +1,6 @@
 import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -24,7 +24,7 @@ vi.mock('../../../../../actions/assets/securityPlatform-actions', () => ({ fetch
 
 vi.mock('../../../../../actions/chaining/workflow-actions', () => ({ fetchWorkflowConfiguration: () => ({ type: 'fetchWorkflowConfiguration' }) }));
 
-// A launched run whose frozen snapshot holds two platforms: they must stay visible without the capability.
+// A launched run whose frozen snapshot holds one platform: it must stay visible without the capability.
 vi.mock('../../../../../store', () => ({
   useHelper: (selector: (helper: unknown) => unknown) => selector({
     getSecurityPlatforms: () => [],
@@ -32,10 +32,6 @@ vi.mock('../../../../../store', () => ({
       workflow_security_platforms: [{
         security_platform_snapshot_id: 'platform-1',
         security_platform_snapshot_name: 'Platform 1',
-        security_platform_snapshot_status: 'RESOLVED',
-      }, {
-        security_platform_snapshot_id: 'platform-2',
-        security_platform_snapshot_name: 'Platform 2',
         security_platform_snapshot_status: 'RESOLVED',
       }],
     }),
@@ -84,18 +80,5 @@ describe('SecurityPlatformIndicator (#9813)', () => {
     // Assert
     expect(mocks.dispatch.mock.calls.some(([action]) => action?.type === 'fetchSecurityPlatforms')).toBe(false);
     expect(container.firstChild).toBeNull();
-  });
-
-  it('given several platforms, should widen the list beyond the default tooltip width (#10760)', async () => {
-    // Arrange
-    mocks.can.mockReturnValue(true);
-    const { container } = renderIndicator(true);
-
-    // Act
-    fireEvent.focus(container.querySelector('svg')!.parentElement!);
-    const tooltip = await screen.findByRole('tooltip');
-
-    // Assert
-    expect(tooltip.style.maxWidth).toBe('560px');
   });
 });

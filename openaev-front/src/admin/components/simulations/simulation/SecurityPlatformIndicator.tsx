@@ -1,5 +1,4 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
-import { Box } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { SecurityNetwork } from 'mdi-material-ui';
 import { type FunctionComponent, useEffect } from 'react';
@@ -107,105 +106,98 @@ const SecurityPlatformIndicator: FunctionComponent<SecurityPlatformIndicatorProp
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Box sx={{
+        <div style={{
           display: 'flex',
           alignItems: 'center',
           color: theme.palette.text.secondary,
         }}
         >
           <SecurityNetwork fontSize="small" />
-        </Box>
+        </div>
       </TooltipTrigger>
-      {/* The design system caps tooltips at 300px, too narrow for the two-column grid. */}
-      <TooltipContent style={{ maxWidth: 560 }}>
-        <Box sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 1.5,
-          padding: 0.5,
+      {/* The design system caps tooltips at 300px: size to the content, within the viewport. */}
+      <TooltipContent
+        collisionPadding={8}
+        style={{ maxWidth: 'var(--radix-tooltip-content-available-width)' }}
+      >
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: displayPlatforms.length > 1 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+          gap: theme.spacing(1.5),
+          padding: theme.spacing(0.5),
         }}
         >
-
-          <Box sx={{
-            display: 'grid',
-            gridTemplateColumns: displayPlatforms.length > 1 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
-            gap: 1.5,
-          }}
-          >
-            {displayPlatforms.map(platform => (
-              <Box
-                key={platform.id}
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  minWidth: 180,
-                }}
+          {displayPlatforms.map(platform => (
+            <div
+              key={platform.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: theme.spacing(1),
+                minWidth: 180,
+              }}
+            >
+              <div style={{
+                width: 36,
+                height: 36,
+                flexShrink: 0,
+                borderRadius: theme.shape.borderRadius,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: `1px solid ${alpha(theme.palette.common.white, 0.12)}`,
+                backgroundColor: alpha(theme.palette.common.white, 0.04),
+              }}
               >
-                <Box sx={{
-                  width: 36,
-                  height: 36,
-                  flexShrink: 0,
-                  borderRadius: 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  border: `1px solid ${alpha(theme.palette.common.white, 0.12)}`,
-                  backgroundColor: alpha(theme.palette.common.white, 0.04),
+                {platform.deleted ? (
+                  <SecurityNetwork sx={{
+                    fontSize: 24,
+                    color: theme.palette.text.secondary,
+                  }}
+                  />
+                ) : (
+                  <img
+                    src={buildTenantApiPath(`/api/images/security_platforms/id/${platform.id}/${theme.palette.mode}`)}
+                    alt={platform.name}
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 4,
+                    }}
+                  />
+                )}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{
+                  fontSize: 13,
+                  fontWeight: 600,
+                  lineHeight: 1.3,
                 }}
                 >
-                  {platform.deleted ? (
-                    <SecurityNetwork sx={{
-                      fontSize: 24,
-                      color: theme.palette.text.secondary,
+                  {platform.name}
+                </div>
+                <div style={{
+                  marginTop: theme.spacing(0.5),
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: theme.spacing(0.75),
+                }}
+                >
+                  <ItemSecurityPlatformType type={platform.type} />
+                  {platform.statusSuffix && (
+                    <span style={{
+                      fontSize: 11,
+                      color: theme.palette.warning.main,
                     }}
-                    />
-                  ) : (
-                    <img
-                      src={buildTenantApiPath(`/api/images/security_platforms/id/${platform.id}/${theme.palette.mode}`)}
-                      alt={platform.name}
-                      style={{
-                        width: 24,
-                        height: 24,
-                        borderRadius: 4,
-                      }}
-                    />
+                    >
+                      {platform.statusSuffix}
+                    </span>
                   )}
-                </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <div style={{
-                    fontSize: 13,
-                    fontWeight: 600,
-                    lineHeight: 1.3,
-                  }}
-                  >
-                    {platform.name}
-                  </div>
-                  <Box sx={{
-                    marginTop: 0.5,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.75,
-                  }}
-                  >
-                    <ItemSecurityPlatformType type={platform.type} />
-                    {platform.statusSuffix && (
-                      <Box
-                        component="span"
-                        sx={{
-                          fontSize: 11,
-                          color: theme.palette.warning.main,
-                        }}
-                      >
-                        {platform.statusSuffix}
-                      </Box>
-                    )}
-                  </Box>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-        </Box>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       </TooltipContent>
     </Tooltip>
   );
