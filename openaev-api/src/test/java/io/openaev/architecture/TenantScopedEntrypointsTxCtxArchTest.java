@@ -725,6 +725,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.platform.users.PlatformUserApi#create",
           "io.openaev.api.platform.users.PlatformUserApi#update",
           "io.openaev.api.platform.roles.PlatformRoleApi#delete",
+          "io.openaev.api.platform.roles.PlatformRoleApi#serviceAccounts",
           "io.openaev.rest.user.PlayerApi#deletePlayer",
           "io.openaev.rest.user.PlayerApi#bulkDeletePlayers",
           "io.openaev.rest.user.TenantUserApi#create",

@@ -142,6 +142,9 @@ io.openaev.service.platform.roles.PlatformRoleService.findById tables=roles
 io.openaev.service.platform.roles.PlatformRoleService.findByIds tables=roles
 io.openaev.service.platform.roles.PlatformRoleService.lambda$search$2 tables=roles
 io.openaev.service.platform.roles.PlatformRoleService.delete tables=roles
+# Also the service accounts of a platform role: only platform groups link it, so every row read has
+# no tenant. Pinned by PlatformRoleApiTest (ServiceAccounts).
+io.openaev.service.UserService.findServiceAccountsOfRole tables=roles,groups
 
 # BENIGN - groups activation. These reads run with an empty scope and return the platform groups
 # of the caller and none of its tenant groups, which is all they need. groups is dual-scope: a row

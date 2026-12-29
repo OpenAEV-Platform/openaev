@@ -5,6 +5,8 @@ import static io.openaev.rest.exception.PrivilegeGrantException.UNHELD_CAPABILIT
 import static io.openaev.utils.JsonTestUtils.asJsonString;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,8 +22,10 @@ import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.rest.role.form.RoleInput;
 import io.openaev.utils.fixtures.PlatformRoleFixture;
 import io.openaev.utils.fixtures.TenantRoleFixture;
+import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.composers.PlatformRoleComposer;
 import io.openaev.utils.fixtures.composers.TenantRoleComposer;
+import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.fixtures.platform.PlatformGroupComposer;
 import io.openaev.utils.fixtures.platform.PlatformGroupFixture;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -45,6 +49,7 @@ public class PlatformRoleApiTest extends IntegrationTest {
   @Autowired private PlatformRoleComposer platformRoleComposer;
   @Autowired private PlatformGroupComposer platformGroupComposer;
   @Autowired private TenantRoleComposer tenantRoleComposer;
+  @Autowired private UserComposer userComposer;
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
 
   @Nested
@@ -548,6 +553,112 @@ public class PlatformRoleApiTest extends IntegrationTest {
                   .accept(MediaType.APPLICATION_JSON)
                   .with(csrf()))
           .andExpect(status().isForbidden());
+    }
+  }
+
+  @Nested
+  @DisplayName("Service accounts")
+  class ServiceAccounts {
+
+    private static final String SERVICE_ACCOUNTS_URI =
+        PLATFORM_ROLES_URI + "/{roleId}/service-accounts";
+
+    private Role persistPlatformRole(String name) {
+      return platformRoleComposer
+          .forPlatformRole(PlatformRoleFixture.getPlatformRole(name))
+          .persist()
+          .get();
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given a role of a platform group, should return its service accounts only")
+    void given_roleOfPlatformGroup_should_returnServiceAccountsOnly() throws Exception {
+      // -------- Arrange --------
+      userComposer.reset();
+      PlatformRoleComposer.Composer role =
+          platformRoleComposer.forPlatformRole(
+              PlatformRoleFixture.getPlatformRole("RoleWithServiceAccount"));
+      PlatformGroupComposer.Composer group =
+          platformGroupComposer
+              .forPlatformGroup(PlatformGroupFixture.getPlatformGroup("ServiceAccountGroup"))
+              .withRole(role);
+      String serviceAccountId =
+          userComposer
+              .forUser(UserFixture.getServiceAccount("platform-account@unittests.invalid"))
+              .withGroup(group)
+              .persist()
+              .get()
+              .getId();
+      userComposer.forUser(UserFixture.getUserWithDefaultEmail()).withGroup(group).persist();
+      // Flushed here, in the scope of the test: a request starts from a cleared one
+      roleRepository.flush();
+
+      // -------- Act --------
+      String response =
+          mvc.perform(get(SERVICE_ACCOUNTS_URI, role.get().getId()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -------- Assert --------
+      assertEquals(List.of(serviceAccountId), JsonPath.read(response, "$[*].user_id"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given a role of no group, should return an empty list")
+    void given_roleOfNoGroup_should_returnEmptyList() throws Exception {
+      // -------- Arrange --------
+      String roleId = persistPlatformRole("UnusedRole").getId();
+
+      // -------- Act --------
+      String response =
+          mvc.perform(get(SERVICE_ACCOUNTS_URI, roleId))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -------- Assert --------
+      assertEquals(List.of(), JsonPath.read(response, "$"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given a tenant role id, should return 404")
+    void given_tenantRoleId_should_returnNotFound() throws Exception {
+      // -------- Arrange --------
+      String roleId =
+          tenantRoleComposer.forRole(TenantRoleFixture.getRole()).persist().get().getId();
+      roleRepository.flush();
+
+      // -------- Act & Assert --------
+      mvc.perform(get(SERVICE_ACCOUNTS_URI, roleId)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("Given no capability on platform users, groups and roles, should be forbidden")
+    void given_noAccessCapability_should_beForbidden() throws Exception {
+      // -------- Arrange --------
+      String roleId = persistPlatformRole("ForbiddenRole").getId();
+
+      // -------- Act & Assert --------
+      mvc.perform(get(SERVICE_ACCOUNTS_URI, roleId)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given no Enterprise Edition license, should be forbidden")
+    void given_noEnterpriseLicense_should_beForbidden() throws Exception {
+      // -------- Arrange --------
+      String roleId = persistPlatformRole("UnlicensedRole").getId();
+      when(enterpriseEditionService.isEnterpriseLicenseInactive(any())).thenReturn(true);
+
+      // -------- Act & Assert --------
+      mvc.perform(get(SERVICE_ACCOUNTS_URI, roleId)).andExpect(status().isForbidden());
     }
   }
 

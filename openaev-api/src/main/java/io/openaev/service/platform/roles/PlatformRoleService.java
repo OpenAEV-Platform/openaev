@@ -8,6 +8,7 @@ import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.CapabilityScope;
 import io.openaev.database.model.Role;
+import io.openaev.database.raw.RawServiceAccount;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.service.UserService;
@@ -87,6 +88,15 @@ public class PlatformRoleService {
         .findById(id)
         .filter(role -> role.getTenant() == null)
         .orElseThrow(() -> new EntityNotFoundException("Platform role not found: " + id));
+  }
+
+  @Transactional(readOnly = true)
+  public List<RawServiceAccount> findServiceAccounts(@NotBlank final String roleId) {
+    // Not findById: a self-call would bypass the Spring proxy.
+    if (roleRepository.findAllByIdInAndTenantIsNull(List.of(roleId)).isEmpty()) {
+      throw new EntityNotFoundException("Platform role not found: " + roleId);
+    }
+    return userService.findServiceAccountsOfRole(roleId);
   }
 
   @Transactional(readOnly = true)
