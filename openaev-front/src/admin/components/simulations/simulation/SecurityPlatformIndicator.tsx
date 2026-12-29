@@ -116,7 +116,8 @@ const SecurityPlatformIndicator: FunctionComponent<SecurityPlatformIndicatorProp
           <SecurityNetwork fontSize="small" />
         </Box>
       </TooltipTrigger>
-      <TooltipContent>
+      {/* The design system caps tooltips at 300px, too narrow for the two-column grid. */}
+      <TooltipContent style={{ maxWidth: 560 }}>
         <Box sx={{
           display: 'flex',
           flexDirection: 'column',

@@ -1,6 +1,6 @@
 import { TooltipProvider } from '@filigran/design-system';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -80,5 +80,18 @@ describe('SecurityPlatformIndicator (#9813)', () => {
     // Assert
     expect(mocks.dispatch.mock.calls.some(([action]) => action?.type === 'fetchSecurityPlatforms')).toBe(false);
     expect(container.firstChild).toBeNull();
+  });
+
+  it('given several platforms, should widen the list beyond the default tooltip width (#10760)', async () => {
+    // Arrange
+    mocks.can.mockReturnValue(true);
+    const { container } = renderIndicator(true);
+
+    // Act
+    fireEvent.focus(container.querySelector('svg')!.parentElement!);
+    const tooltip = await screen.findByRole('tooltip');
+
+    // Assert
+    expect(tooltip.style.maxWidth).toBe('560px');
   });
 });
