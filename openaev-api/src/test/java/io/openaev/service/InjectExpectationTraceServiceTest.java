@@ -162,6 +162,27 @@ class InjectExpectationTraceServiceTest {
   }
 
   @Test
+  @DisplayName("given a truncated older duplicate should list the flagged copy")
+  void given_truncatedOlderDuplicate_should_listTheFlaggedCopy() {
+    // Arrange
+    InjectExpectationTrace older = buildTrace("Alert", "http://link.com");
+    older.setAlertDate(Instant.now().minusSeconds(60));
+    older.setMetadata(Map.of("truncated", "true"));
+    when(injectExpectationRepository.findById(injectExpectationId)).thenReturn(Optional.empty());
+    when(injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
+            anyCollection(), anyString()))
+        .thenReturn(List.of(buildTrace("Alert", "http://link.com"), older));
+
+    // Act
+    List<InjectExpectationTrace> result =
+        injectExpectationTraceService.getInjectExpectationTracesFromCollector(
+            injectExpectationId, securityPlatformId);
+
+    // Assert
+    assertEquals(List.of(older), result);
+  }
+
+  @Test
   void getAlertLinksNumber_ZeroCount() {
     // Arrange
     when(injectExpectationService.isInjectExpectationInScope(injectExpectationId)).thenReturn(true);
