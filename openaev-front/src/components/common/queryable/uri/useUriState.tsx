@@ -53,6 +53,8 @@ const useUriState = (
   initSearchPaginationInput: SearchPaginationInput,
   onChange: (input: SearchPaginationInput) => void,
   defaultSearchPaginationInput?: Partial<SearchPaginationInput>,
+  // The filters are still the ones of the link that opened the list.
+  isLinked = false,
 ) => {
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -92,8 +94,11 @@ const useUriState = (
       }, { allowEmptyArrays: true });
       const encodedParams = btoa(params);
       setSearchParams((searchParams) => {
-        // `query` now carries the filter of the link: a cleared filter must not come back on reload.
-        searchParams.delete(EXTERNAL_ID_PARAM);
+        // The link stays in the URL while its filters are in place: on Back or reload, the list still
+        // knows they are not the user's preferences. A changed filter must not come back on reload.
+        if (!isLinked) {
+          searchParams.delete(EXTERNAL_ID_PARAM);
+        }
         searchParams.set('query', encodedParams);
         return searchParams;
       }, { replace: true });

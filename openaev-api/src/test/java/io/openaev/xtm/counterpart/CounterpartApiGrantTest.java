@@ -2,6 +2,7 @@ package io.openaev.xtm.counterpart;
 
 import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -120,6 +121,9 @@ class CounterpartApiGrantTest extends IntegrationTest {
       lookup("assets", List.of(hostname))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$[0].object_id").value(endpointId))
+          .andExpect(
+              jsonPath("$[0].object_url")
+                  .value(endsWith("/" + tenantId + "/admin/assets/" + endpointId)))
           .andExpect(
               jsonPath("$[0].object_facts[?(@.fact_key == 'findings')].fact_value").value("1"));
     }

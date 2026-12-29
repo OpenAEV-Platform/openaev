@@ -8,6 +8,7 @@ import io.openaev.database.model.Vulnerability;
 import io.openaev.database.repository.ExerciseRepository.ScenarioSimulationsRow;
 import io.openaev.database.repository.FindingRepository.FindingCountRow;
 import io.openaev.database.repository.InjectExpectationTraceRepository.AlertInjectRow;
+import io.openaev.helper.UrlHelper;
 import io.openaev.rest.attack_pattern.service.AttackPatternService;
 import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.finding.FindingService;
@@ -118,17 +119,22 @@ public class LocalObjectService {
   private final FindingService findingService;
   private final ExerciseService exerciseService;
 
-  public List<LocalObject> find(CounterpartKind kind, Collection<String> keys, Access access) {
+  /**
+   * The objects of {@code tenantId} matching the keys. Every link names that tenant: without it,
+   * the front opens the tenant the user visited last, which may not hold the object.
+   */
+  public List<LocalObject> find(
+      String tenantId, CounterpartKind kind, Collection<String> keys, Access access) {
     Set<String> normalised = normalise(kind, keys);
     if (normalised.isEmpty()) {
       return List.of();
     }
     return switch (kind) {
-      case ASSET -> assets(normalised, access);
-      case ATTACK_PATTERN -> attackPatterns(normalised);
-      case VULNERABILITY -> vulnerabilities(normalised, access);
-      case THREAT -> scenarios(normalised, access);
-      case ALERT -> alerts(normalised, access);
+      case ASSET -> assets(tenantId, normalised, access);
+      case ATTACK_PATTERN -> attackPatterns(tenantId, normalised);
+      case VULNERABILITY -> vulnerabilities(tenantId, normalised, access);
+      case THREAT -> scenarios(tenantId, normalised, access);
+      case ALERT -> alerts(tenantId, normalised, access);
     };
   }
 
@@ -146,7 +152,7 @@ public class LocalObjectService {
     return out;
   }
 
-  private List<LocalObject> assets(Set<String> hostnames, Access access) {
+  private List<LocalObject> assets(String tenantId, Set<String> hostnames, Access access) {
     // Hostnames are stored lower-case (Asset#setHostname), the ASSET kind normalises the same way.
     Map<String, Asset> byKey = new LinkedHashMap<>();
     for (Asset asset : assetService.findAllByHostnameIn(hostnames)) {
@@ -173,7 +179,7 @@ public class LocalObjectService {
               asset.getId(),
               "asset",
               asset.getName(),
-              link("/admin/assets/" + asset.getId()),
+              link(tenantId, "/admin/assets/" + asset.getId()),
               showFindings
                   ? List.of(
                       new Fact(
@@ -183,7 +189,7 @@ public class LocalObjectService {
     return out;
   }
 
-  private List<LocalObject> attackPatterns(Set<String> mitreIds) {
+  private List<LocalObject> attackPatterns(String tenantId, Set<String> mitreIds) {
     Map<String, LocalObject> byKey = new LinkedHashMap<>();
     for (AttackPattern ap : attackPatternService.getAttackPatternsByExternalIds(mitreIds)) {
       String key = ap.getExternalId().toUpperCase(Locale.ROOT);
@@ -194,12 +200,13 @@ public class LocalObjectService {
               ap.getId(),
               "attack_pattern",
               ap.getName(),
-              externalIdLink("/admin/settings/taxonomies/attack_patterns", ap.getExternalId())));
+              externalIdLink(
+                  tenantId, "/admin/settings/taxonomies/attack_patterns", ap.getExternalId())));
     }
     return new ArrayList<>(byKey.values());
   }
 
-  private List<LocalObject> vulnerabilities(Set<String> cves, Access access) {
+  private List<LocalObject> vulnerabilities(String tenantId, Set<String> cves, Access access) {
     Map<String, Vulnerability> byKey = new LinkedHashMap<>();
     for (Vulnerability v : vulnerabilityService.getVulnerabilitiesByExternalIds(cves)) {
       byKey.putIfAbsent(v.getExternalId().toUpperCase(Locale.ROOT), v);
@@ -227,6 +234,7 @@ public class LocalObjectService {
                   v.getExternalId(),
                   // The findings behind the count, never an empty findings list.
                   externalIdLink(
+                      tenantId,
                       row == null
                           ? "/admin/settings/taxonomies/vulnerabilities"
                           : "/admin/findings",
@@ -243,7 +251,7 @@ public class LocalObjectService {
     return out;
   }
 
-  private List<LocalObject> scenarios(Set<String> stixIds, Access access) {
+  private List<LocalObject> scenarios(String tenantId, Set<String> stixIds, Access access) {
     // A scenario generated from OpenCTI knowledge keeps the STIX id it came from as its external
     // reference; several scenarios may share it, the most recent one the caller can read is the
     // pivot. A scenario the caller has no grant on is never returned, not even its name.
@@ -277,13 +285,13 @@ public class LocalObjectService {
               s.getId(),
               "scenario",
               s.getName(),
-              link("/admin/scenarios/" + s.getId()),
+              link(tenantId, "/admin/scenarios/" + s.getId()),
               List.copyOf(facts)));
     }
     return out;
   }
 
-  private List<LocalObject> alerts(Set<String> alertLinks, Access access) {
+  private List<LocalObject> alerts(String tenantId, Set<String> alertLinks, Access access) {
     // A collected alert answered an inject expectation: the pivot is that inject, in its
     // simulation or as an atomic testing. Rows come newest alert first; the first readable one per
     // link wins: an inject is read through its simulation, or as an atomic testing without one.
@@ -300,7 +308,11 @@ public class LocalObjectService {
       byKey.putIfAbsent(
           row.getAlertLink(),
           new LocalObject(
-              row.getAlertLink(), row.getInjectId(), "inject", row.getInjectTitle(), link(path)));
+              row.getAlertLink(),
+              row.getInjectId(),
+              "inject",
+              row.getInjectTitle(),
+              link(tenantId, path)));
     }
     return new ArrayList<>(byKey.values());
   }
@@ -312,15 +324,18 @@ public class LocalObjectService {
   }
 
   /** The list filtered on exactly that object: the link of a kind that has no page of its own. */
-  private String externalIdLink(String path, String externalId) {
-    return link(path + "?external_id=" + URLEncoder.encode(externalId, StandardCharsets.UTF_8));
+  private String externalIdLink(String tenantId, String path, String externalId) {
+    return link(
+        tenantId, path + "?external_id=" + URLEncoder.encode(externalId, StandardCharsets.UTF_8));
   }
 
-  private String link(String path) {
+  private String link(String tenantId, String path) {
     String base = openAEVConfig.getBaseUrl();
     if (base == null || base.isBlank()) {
-      return path;
+      base = "";
+    } else if (base.endsWith("/")) {
+      base = base.substring(0, base.length() - 1);
     }
-    return base.endsWith("/") ? base.substring(0, base.length() - 1) + path : base + path;
+    return UrlHelper.buildTenantUrl(base, tenantId) + path;
   }
 }

@@ -37,6 +37,8 @@ import org.junit.jupiter.api.Test;
 
 class LocalObjectServiceTest {
 
+  private static final String TENANT = "tenant-1";
+
   private OpenAEVConfig config;
   private AssetService assets;
   private AttackPatternService attackPatterns;
@@ -80,7 +82,8 @@ class LocalObjectServiceTest {
     when(assets.findAllByHostnameIn(Set.of("web-01"))).thenReturn(List.of(asset));
     when(findings.countFindingsByAssetIdIn(List.of("a-1"))).thenReturn(List.of(count("a-1", 3, 0)));
 
-    List<LocalObject> found = service.find(CounterpartKind.ASSET, List.of("  Web-01 "), Access.ALL);
+    List<LocalObject> found =
+        service.find(TENANT, CounterpartKind.ASSET, List.of("  Web-01 "), Access.ALL);
 
     assertThat(found)
         .containsExactly(
@@ -89,7 +92,7 @@ class LocalObjectServiceTest {
                 "a-1",
                 "asset",
                 "Web server",
-                "https://aev.example/admin/assets/a-1",
+                "https://aev.example/tenant-1/admin/assets/a-1",
                 List.of(new Fact("findings", "3"))));
   }
 
@@ -102,11 +105,16 @@ class LocalObjectServiceTest {
     asset.setHostname("db-01");
     when(assets.findAllByHostnameIn(any())).thenReturn(List.of(asset));
 
-    assertThat(service.find(CounterpartKind.ASSET, List.of("db-01"), Access.ALL).getFirst().facts())
+    assertThat(
+            service
+                .find(TENANT, CounterpartKind.ASSET, List.of("db-01"), Access.ALL)
+                .getFirst()
+                .facts())
         .containsExactly(new Fact("findings", "0"));
 
     when(assets.findAllByHostnameIn(any())).thenReturn(List.of());
-    assertThat(service.find(CounterpartKind.ASSET, List.of("nowhere"), Access.ALL)).isEmpty();
+    assertThat(service.find(TENANT, CounterpartKind.ASSET, List.of("nowhere"), Access.ALL))
+        .isEmpty();
     verify(findings, times(1)).countFindingsByAssetIdIn(any());
   }
 
@@ -121,13 +129,13 @@ class LocalObjectServiceTest {
         .thenReturn(List.of(ap, ap));
 
     List<LocalObject> found =
-        service.find(CounterpartKind.ATTACK_PATTERN, List.of("t1059", "T1059"), Access.ALL);
+        service.find(TENANT, CounterpartKind.ATTACK_PATTERN, List.of("t1059", "T1059"), Access.ALL);
 
     assertThat(found).hasSize(1);
     assertThat(found.getFirst().key()).isEqualTo("T1059");
     assertThat(found.getFirst().url())
         .isEqualTo(
-            "https://aev.example/admin/settings/taxonomies/attack_patterns?external_id=t1059");
+            "https://aev.example/tenant-1/admin/settings/taxonomies/attack_patterns?external_id=t1059");
   }
 
   @Test
@@ -142,11 +150,11 @@ class LocalObjectServiceTest {
         .thenReturn(List.of(count("CVE-2024-1234", 5, 2)));
 
     List<LocalObject> found =
-        service.find(CounterpartKind.VULNERABILITY, List.of("cve-2024-1234"), Access.ALL);
+        service.find(TENANT, CounterpartKind.VULNERABILITY, List.of("cve-2024-1234"), Access.ALL);
 
     assertThat(found).extracting(LocalObject::id).containsExactly("v-1");
     assertThat(found.getFirst().url())
-        .isEqualTo("https://aev.example/admin/findings?external_id=CVE-2024-1234");
+        .isEqualTo("https://aev.example/tenant-1/admin/findings?external_id=CVE-2024-1234");
     assertThat(found.getFirst().facts())
         .containsExactly(new Fact("findings", "5"), new Fact("affected_assets", "2"));
   }
@@ -162,12 +170,12 @@ class LocalObjectServiceTest {
 
     LocalObject found =
         service
-            .find(CounterpartKind.VULNERABILITY, List.of("CVE-2024-1234"), Access.ALL)
+            .find(TENANT, CounterpartKind.VULNERABILITY, List.of("CVE-2024-1234"), Access.ALL)
             .getFirst();
 
     assertThat(found.url())
         .isEqualTo(
-            "https://aev.example/admin/settings/taxonomies/vulnerabilities?external_id=CVE-2024-1234");
+            "https://aev.example/tenant-1/admin/settings/taxonomies/vulnerabilities?external_id=CVE-2024-1234");
     assertThat(found.facts())
         .containsExactly(new Fact("findings", "0"), new Fact("affected_assets", "0"));
   }
@@ -191,10 +199,11 @@ class LocalObjectServiceTest {
         .thenReturn(List.of(simulations("s-new", 4, last)));
 
     List<LocalObject> found =
-        service.find(CounterpartKind.THREAT, List.of("intrusion-set--1"), Access.ALL);
+        service.find(TENANT, CounterpartKind.THREAT, List.of("intrusion-set--1"), Access.ALL);
 
     assertThat(found).extracting(LocalObject::id).containsExactly("s-new");
-    assertThat(found.getFirst().url()).isEqualTo("https://aev.example/admin/scenarios/s-new");
+    assertThat(found.getFirst().url())
+        .isEqualTo("https://aev.example/tenant-1/admin/scenarios/s-new");
     assertThat(found.getFirst().facts())
         .containsExactly(
             new Fact("simulations", "4"), new Fact("last_simulation", "2026-11-17T09:30:00Z"));
@@ -210,7 +219,7 @@ class LocalObjectServiceTest {
 
     assertThat(
             service
-                .find(CounterpartKind.THREAT, List.of("malware--1"), Access.ALL)
+                .find(TENANT, CounterpartKind.THREAT, List.of("malware--1"), Access.ALL)
                 .getFirst()
                 .facts())
         .containsExactly(new Fact("simulations", "0"));
@@ -281,6 +290,7 @@ class LocalObjectServiceTest {
 
     List<LocalObject> found =
         service.find(
+            TENANT,
             CounterpartKind.THREAT,
             List.of("intrusion-set--1"),
             access(Set.of("s-granted"), Set.of(), Set.of(), true));
@@ -288,6 +298,7 @@ class LocalObjectServiceTest {
 
     assertThat(
             service.find(
+                TENANT,
                 CounterpartKind.THREAT,
                 List.of("intrusion-set--1"),
                 access(Set.of(), Set.of(), Set.of(), true)))
@@ -307,6 +318,7 @@ class LocalObjectServiceTest {
 
     List<LocalObject> found =
         service.find(
+            TENANT,
             CounterpartKind.ALERT,
             List.of("https://edr/alert/1", "https://siem/a/9"),
             access(Set.of(), Set.of("x-granted"), Set.of(), true));
@@ -328,16 +340,19 @@ class LocalObjectServiceTest {
     Access noFindings = access(Set.of(), Set.of(), Set.of(), false);
 
     assertThat(
-            service.find(CounterpartKind.ASSET, List.of("web-01"), noFindings).getFirst().facts())
+            service
+                .find(TENANT, CounterpartKind.ASSET, List.of("web-01"), noFindings)
+                .getFirst()
+                .facts())
         .isEmpty();
     LocalObject vulnerability =
         service
-            .find(CounterpartKind.VULNERABILITY, List.of("CVE-2024-1234"), noFindings)
+            .find(TENANT, CounterpartKind.VULNERABILITY, List.of("CVE-2024-1234"), noFindings)
             .getFirst();
     assertThat(vulnerability.facts()).isEmpty();
     assertThat(vulnerability.url())
         .isEqualTo(
-            "https://aev.example/admin/settings/taxonomies/vulnerabilities?external_id=CVE-2024-1234");
+            "https://aev.example/tenant-1/admin/settings/taxonomies/vulnerabilities?external_id=CVE-2024-1234");
     verify(findings, never()).countFindingsByAssetIdIn(any());
     verify(findings, never()).countCveFindingsByIdIn(any());
   }
@@ -373,8 +388,8 @@ class LocalObjectServiceTest {
   @Test
   @DisplayName("blank keys read nothing")
   void blankKeys() {
-    assertThat(service.find(CounterpartKind.ASSET, List.of(" ", ""), Access.ALL)).isEmpty();
-    assertThat(service.find(CounterpartKind.ALERT, List.of(" "), Access.ALL)).isEmpty();
+    assertThat(service.find(TENANT, CounterpartKind.ASSET, List.of(" ", ""), Access.ALL)).isEmpty();
+    assertThat(service.find(TENANT, CounterpartKind.ALERT, List.of(" "), Access.ALL)).isEmpty();
     verifyNoInteractions(
         assets, attackPatterns, vulnerabilities, scenarios, traces, findings, exercises);
   }
@@ -389,7 +404,7 @@ class LocalObjectServiceTest {
                 row("https://edr/alert/1", "i-old", "Older", "x-0")));
 
     List<LocalObject> found =
-        service.find(CounterpartKind.ALERT, List.of(" https://edr/alert/1 "), Access.ALL);
+        service.find(TENANT, CounterpartKind.ALERT, List.of(" https://edr/alert/1 "), Access.ALL);
 
     assertThat(found)
         .containsExactly(
@@ -398,7 +413,7 @@ class LocalObjectServiceTest {
                 "i-new",
                 "inject",
                 "Dump LSASS",
-                "https://aev.example/admin/simulations/x-1/injects/i-new"));
+                "https://aev.example/tenant-1/admin/simulations/x-1/injects/i-new"));
   }
 
   @Test
@@ -409,10 +424,10 @@ class LocalObjectServiceTest {
 
     assertThat(
             service
-                .find(CounterpartKind.ALERT, List.of("https://siem/a/9"), Access.ALL)
+                .find(TENANT, CounterpartKind.ALERT, List.of("https://siem/a/9"), Access.ALL)
                 .getFirst()
                 .url())
-        .isEqualTo("https://aev.example/admin/atomic_testings/i-9");
+        .isEqualTo("https://aev.example/tenant-1/admin/atomic_testings/i-9");
   }
 
   private static AlertInjectRow row(
@@ -450,7 +465,11 @@ class LocalObjectServiceTest {
     asset.setHostname("laptop");
     when(assets.findAllByHostnameIn(any())).thenReturn(List.of(asset));
 
-    assertThat(service.find(CounterpartKind.ASSET, List.of("laptop"), Access.ALL).getFirst().url())
-        .isEqualTo("/admin/assets/a-2");
+    assertThat(
+            service
+                .find(TENANT, CounterpartKind.ASSET, List.of("laptop"), Access.ALL)
+                .getFirst()
+                .url())
+        .isEqualTo("/tenant-1/admin/assets/a-2");
   }
 }
