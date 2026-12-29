@@ -14,13 +14,13 @@ interface CreateUserProps {
 
 const CreateUser: FunctionComponent<CreateUserProps> = ({ onCreate, disabled, disabledMessage }) => {
   const { t } = useFormatter();
-  const { submit, confirm, cancel, clearError, errorMessage, confirmationOpen } = useAddTenantUser(onCreate);
+  const { submit, confirm, cancel, discard, errorMessage, confirmationOpen } = useAddTenantUser(onCreate);
 
   return (
     <>
       <UserCreate
         onSubmit={submit}
-        onClose={clearError}
+        onClose={discard}
         errorMessage={errorMessage ? t(errorMessage) : null}
         scope="TENANT"
         disabled={disabled}

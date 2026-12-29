@@ -134,4 +134,41 @@ describe('useAddTenantUser', () => {
     expect(result.current.errorMessage).toBeNull();
     expect(onCreate).not.toHaveBeenCalled();
   });
+
+  it.each(['USER_EXISTS_OUTSIDE_TENANT', 'USER_ALREADY_MEMBER'])('RFC-OAEV-0025/TST-005 ignores a %s answered after the form was closed', async (code) => {
+    let answer: () => void = () => {};
+    mockAddTenantUser.mockImplementation(() => new Promise((_, reject) => {
+      answer = () => reject(new Error(code));
+    }));
+    const { result } = setup();
+
+    let submitted: Promise<boolean> | undefined;
+    act(() => {
+      submitted = result.current.submit(INPUT);
+    });
+    act(() => result.current.discard());
+    await act(async () => answer());
+
+    expect(result.current.confirmationOpen).toBe(false);
+    expect(result.current.errorMessage).toBeNull();
+    expect(await submitted).toBe(false);
+  });
+
+  it('RFC-OAEV-0025/TST-006 lists a user created after the form was closed without closing the next form', async () => {
+    let answer: () => void = () => {};
+    mockAddTenantUser.mockImplementation(() => new Promise((resolve) => {
+      answer = () => resolve(SAVED);
+    }));
+    const { result, onCreate } = setup();
+
+    let submitted: Promise<boolean> | undefined;
+    act(() => {
+      submitted = result.current.submit(INPUT);
+    });
+    act(() => result.current.discard());
+    await act(async () => answer());
+
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith(CREATED);
+    expect(await submitted).toBe(false);
+  });
 });

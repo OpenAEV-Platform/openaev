@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { addTenantUser } from '../../../../../../actions/users/User';
 import { type UserResult } from '../../../../../../actions/users/users-helper';
@@ -23,12 +23,15 @@ interface Confirmation {
 /**
  * Adds a user to the tenant, asking the API to refuse an existing account so that nobody is attached
  * without being told. `submit` resolves with whether the creation form can close: for an account
- * outside the tenant, only once the confirmation is answered.
+ * outside the tenant, only once the confirmation is answered. `discard` forgets the form being closed.
  */
 const useAddTenantUser = (onCreate?: (user: User) => void) => {
   const dispatch = useAppDispatch();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+
+  // Bumped when the form closes, so that a late answer does not act on the next one.
+  const formRef = useRef(0);
 
   const add = useCallback(async (data: UserInput, rejectExisting: boolean) => {
     const result: UserResult = await dispatch(addTenantUser(data, rejectExisting));
@@ -36,12 +39,17 @@ const useAddTenantUser = (onCreate?: (user: User) => void) => {
   }, [dispatch, onCreate]);
 
   const submit = useCallback(async (data: UserInput): Promise<boolean> => {
+    const form = formRef.current;
     setErrorMessage(null);
     try {
       await add(data, true);
-      return true;
+      return form === formRef.current;
     } catch (error) {
       const code = (error as Error).message;
+      const closed = form !== formRef.current;
+      if (closed && (code === OUTSIDE_TENANT || REFUSAL_MESSAGES[code])) {
+        return false;
+      }
       if (code === OUTSIDE_TENANT) {
         return new Promise<boolean>(close => setConfirmation({
           data,
@@ -77,7 +85,10 @@ const useAddTenantUser = (onCreate?: (user: User) => void) => {
     submit,
     confirm,
     cancel: useCallback(() => answer(false), [answer]),
-    clearError: useCallback(() => setErrorMessage(null), []),
+    discard: useCallback(() => {
+      formRef.current += 1;
+      setErrorMessage(null);
+    }, []),
     errorMessage,
     confirmationOpen: confirmation !== null,
   };
