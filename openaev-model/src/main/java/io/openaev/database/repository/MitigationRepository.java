@@ -17,8 +17,11 @@ import org.springframework.stereotype.Repository;
 public interface MitigationRepository
     extends CrudRepository<Mitigation, String>, JpaSpecificationExecutor<Mitigation> {
 
-  // Flushed on the action templates: their unique key answers in the request, not at the commit.
+  // Flushed so that the request answers with what is stored: the unique key of the action templates
+  // is checked and the update date is set at the flush, not at the save.
   <S extends Mitigation> S saveAndFlush(S mitigation);
+
+  <S extends Mitigation> List<S> saveAllAndFlush(Iterable<S> mitigations);
 
   // -- ACTION --
 

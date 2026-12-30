@@ -21,6 +21,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.Type;
+import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.annotations.UuidGenerator;
 import org.hibernate.type.SqlTypes;
 
@@ -126,6 +127,7 @@ public abstract class Mitigation implements TenantBase {
   @Column(name = "mitigation_updated_at")
   @JsonProperty("mitigation_updated_at")
   @NotNull
+  @UpdateTimestamp
   private Instant updatedAt = now();
 
   @ManyToOne

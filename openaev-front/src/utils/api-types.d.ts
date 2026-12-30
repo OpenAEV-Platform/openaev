@@ -9601,9 +9601,16 @@ export interface MitigationInput {
   mitigation_control_type?: "DETECTION" | "PREVENTION" | "HARDENING";
   mitigation_description?: string;
   mitigation_details?: MitigationDetails;
-  /** Id of the mitigation in its collector; collector mitigations only */
+  /**
+   * Id of the mitigation in its collector; collector mitigations only
+   * @minLength 0
+   * @maxLength 255
+   */
   mitigation_external_id?: string;
-  /** @minLength 1 */
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
   mitigation_name: string;
   mitigation_os_version?: string;
   mitigation_platform?:
@@ -9620,7 +9627,11 @@ export interface MitigationInput {
   mitigation_privilege?: "admin" | "standard";
   /** Id of the vendor's security platform; empty when generic */
   mitigation_security_platform?: string;
-  /** The collector that imported it, by name or id; collector mitigations only */
+  /**
+   * The collector that imported it, by name or id; collector mitigations only
+   * @minLength 0
+   * @maxLength 255
+   */
   mitigation_source?: string;
 }
 

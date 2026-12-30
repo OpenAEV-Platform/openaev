@@ -4,9 +4,12 @@ import static io.openaev.api.mitigation.ActionMitigationApi.ACTION_MITIGATIONS_U
 import static io.openaev.api.mitigation.ActionMitigationApi.MITIGATION_VENDORS_URL;
 import static io.openaev.api.mitigation.InjectMitigationApi.INJECT_MITIGATIONS_URL;
 import static io.openaev.api.mitigation.MitigationApi.TENANT_MITIGATION_URI;
+import static io.openaev.config.AppConfig.MAX_255_MESSAGE;
+import static io.openaev.config.TenantUriUtils.TENANT_PREFIX;
 import static io.openaev.database.model.MitigationControlType.DETECTION;
 import static io.openaev.database.model.MitigationControlType.PREVENTION;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.JsonTestUtils.asStringJson;
 import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationInput;
 import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationWriteInput;
@@ -21,6 +24,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.mitigation.dto.MitigationInput;
@@ -65,9 +69,12 @@ import io.openaev.utils.fixtures.composers.SecurityPlatformComposer;
 import io.openaev.utils.fixtures.files.AttackPatternFixture;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RowTenantScope;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -108,6 +115,7 @@ import org.springframework.transaction.annotation.Transactional;
 class ActionAndInjectMitigationApiTest extends IntegrationTest {
 
   private static final String TENANT = Tenant.DEFAULT_TENANT_UUID;
+  private static final Instant LONG_AGO = Instant.parse("2026-01-01T00:00:00Z");
 
   @Autowired private MockMvc mvc;
   @Autowired private MitigationRepository mitigationRepository;
@@ -456,6 +464,26 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
           .isEmpty();
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"mitigation_name", "mitigation_external_id", "mitigation_source"})
+    @DisplayName("given a text longer than its column, should refuse it and say why")
+    void given_textLongerThanItsColumn_should_refuse(String field) throws Exception {
+      // Arrange
+      ObjectNode tooLong =
+          withField(createMitigationInput("Too long", "M-too-long"), field, "a".repeat(256));
+
+      // Act
+      String response =
+          write(post(upsertUri()), Map.of("mitigations", List.of(tooLong)))
+              .andExpect(status().isBadRequest())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert
+      assertThat(response).contains(MAX_255_MESSAGE);
+    }
+
     @Test
     @DisplayName("given a script link as the source of a collector mitigation, should refuse it")
     void given_scriptLinkInDetails_should_refuseTheUpsert() throws Exception {
@@ -501,6 +529,40 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
           .andExpect(status().isConflict());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", " "})
+    @DisplayName("given a blank OS version, should take it as no OS version")
+    void given_blankOsVersion_should_refuseTheSecond(String osVersion) throws Exception {
+      // Arrange
+      MitigationInput first = createMitigationWriteInput("First", null);
+      write(post(actionMitigationsUri()), first).andExpect(status().isCreated());
+
+      // Act & Assert
+      write(post(actionMitigationsUri()), withField(first, "mitigation_os_version", osVersion))
+          .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("given the vendor deleted, should delete its templates and keep the generic one")
+    void given_deletedVendor_should_deleteItsTemplates() throws Exception {
+      // Arrange
+      SecurityPlatform vendor = createVendor();
+      createActionMitigation("Of the vendor", vendor);
+      createActionMitigation("Generic");
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      mvc.perform(
+              delete(tenantUri(TENANT_PREFIX + "/security_platforms/" + vendor.getId()))
+                  .with(csrf()))
+          .andExpect(status().isOk());
+
+      // Assert
+      assertThat(storedNames("mitigation_injector_contract_id", action.getId()))
+          .containsExactly("Generic");
+    }
+
     @Test
     @DisplayName("given another control type for the same need, should accept it")
     void given_anotherControlType_should_accept() throws Exception {
@@ -539,6 +601,55 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
           .get()
           .extracting(Mitigation::getName)
           .isEqualTo("Last");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"name", "attack patterns"})
+    @DisplayName("given a change in a known mitigation, should move its update date")
+    void given_change_should_moveTheUpdateDate(String change) throws Exception {
+      // Arrange
+      MitigationInput imported = createMitigationInput("Imported", "M-dated");
+      String id = upsertLongAgo(imported);
+      String attackPatternId = collectorMitigation.getAttackPatterns().getFirst().getId();
+      MitigationInput changed =
+          "name".equals(change)
+              ? withName(imported, "Renamed")
+              : variant(imported, null, "M-dated", List.of(attackPatternId), null);
+
+      // Act
+      String response =
+          write(post(upsertUri()), new MitigationUpsertInput(List.of(changed)))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert: the stored date and the one in the response
+      assertThat(readBack(id).getUpdatedAt()).isAfter(LONG_AGO);
+      assertThat(Instant.parse(JsonPath.read(response, "$[0].mitigation_updated_at")))
+          .isAfter(LONG_AGO);
+    }
+
+    @Test
+    @DisplayName("given the same mitigation imported again, should keep its update date")
+    void given_sameMitigation_should_keepTheUpdateDate() throws Exception {
+      // Arrange
+      String attackPatternId = collectorMitigation.getAttackPatterns().getFirst().getId();
+      MitigationInput imported =
+          variant(
+              createMitigationInput("Imported", "M-dated"),
+              null,
+              "M-dated",
+              List.of(attackPatternId),
+              null);
+      String id = upsertLongAgo(imported);
+
+      // Act
+      write(post(upsertUri()), new MitigationUpsertInput(List.of(imported)))
+          .andExpect(status().isOk());
+
+      // Assert
+      assertThat(readBack(id).getUpdatedAt()).isEqualTo(LONG_AGO);
     }
 
     @Test
@@ -587,6 +698,32 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
       assertThat(ids)
           .contains(withoutHost.getId(), collectorMitigation.getId())
           .doesNotContain(onMarkedHost.getId());
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.MANAGE_ASSESSMENT})
+    @DisplayName("given an asset the editor is not cleared for, should refuse every write about it")
+    void given_markedAsset_should_refuseEveryWrite() throws Exception {
+      // Arrange
+      InjectMitigation onMarkedHost = createInjectMitigation("On a marked host", endpoint);
+      InjectMitigation withoutHost = createInjectMitigation("No host", null);
+      markAsRed(endpoint.getId());
+      String markedUri = injectMitigationsUri() + "/" + onMarkedHost.getId();
+
+      // Act & Assert: the editor may write on this inject, but not about this host
+      write(
+              put(injectMitigationsUri() + "/" + withoutHost.getId()),
+              createMitigationWriteInput("Edited", null))
+          .andExpect(status().isOk());
+      write(put(markedUri), createMitigationWriteInput("Edited", null))
+          .andExpect(status().isNotFound());
+      mvc.perform(delete(markedUri).with(csrf())).andExpect(status().isNotFound());
+      write(
+              post(injectMitigationsUri()),
+              createMitigationWriteInput("About the marked host", endpoint.getId()))
+          .andExpect(status().isNotFound());
+      assertThat(storedNames("mitigation_asset_id", endpoint.getId()))
+          .containsExactly("On a marked host");
     }
 
     @Test
@@ -781,6 +918,30 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
         input.attackPatternsIds());
   }
 
+  // Sent as raw JSON: the input record would clean the value before it leaves the test.
+  private static ObjectNode withField(MitigationInput input, String field, String value) {
+    return asStringJson(asJsonString(input), ObjectNode.class).put(field, value);
+  }
+
+  // Imports a mitigation and moves its update date to the past, then returns its id.
+  private String upsertLongAgo(MitigationInput input) throws Exception {
+    String response =
+        write(post(upsertUri()), new MitigationUpsertInput(List.of(input)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String id = JsonPath.read(response, "$[0].mitigation_id");
+    entityManager.flush();
+    new JdbcTemplate(dataSource)
+        .update(
+            "UPDATE mitigations SET mitigation_updated_at = ? WHERE mitigation_id = ?",
+            Timestamp.from(LONG_AGO),
+            id);
+    entityManager.clear();
+    return id;
+  }
+
   private String actionMitigationsUri() {
     return tenantUri(ACTION_MITIGATIONS_URL).replace("{actionId}", action.getId());
   }
@@ -846,6 +1007,16 @@ class ActionAndInjectMitigationApiTest extends IntegrationTest {
     mitigation.setControlType(MitigationControlType.DETECTION);
     mitigation.setAuthor(GuidanceAuthor.HUMAN);
     mitigation.setTenant(new Tenant(TENANT));
+  }
+
+  // Read with plain SQL, so neither the tenant nor the marking of the caller hides a row.
+  private List<String> storedNames(String column, String value) {
+    entityManager.flush();
+    return new JdbcTemplate(dataSource)
+        .queryForList(
+            "SELECT mitigation_name FROM mitigations WHERE " + column + " = ?",
+            String.class,
+            value);
   }
 
   private Mitigation readBack(String mitigationId) {

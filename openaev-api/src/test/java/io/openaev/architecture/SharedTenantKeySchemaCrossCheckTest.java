@@ -157,7 +157,9 @@ class SharedTenantKeySchemaCrossCheckTest extends IntegrationTest {
           "catalog_releases_name_tenant_unique",
           "payload_identities_catalogue_external_id_unique",
           "scenario_identities_catalogue_external_id_unique",
-          "findings_identity_unique");
+          "findings_identity_unique",
+          // One mitigation template per action, vendor, control type and environment.
+          "uk_mitigations_action_template");
 
   /**
    * The columns the derivation drops by the globally-unique rule alone: a single-column foreign key

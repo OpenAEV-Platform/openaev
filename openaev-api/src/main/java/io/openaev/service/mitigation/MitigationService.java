@@ -7,6 +7,7 @@ import static io.openaev.utils.pagination.SearchUtilsJpa.computeSearchJpa;
 import static java.util.function.Function.identity;
 import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toMap;
+import static java.util.stream.Collectors.toSet;
 
 import io.openaev.api.mitigation.dto.MitigationInput;
 import io.openaev.context.TxCtx;
@@ -196,7 +197,7 @@ public class MitigationService {
           writeCollectorContent(mitigation, input, attackPatterns);
           upserted.add(mitigation);
         });
-    mitigationRepository.saveAll(upserted);
+    mitigationRepository.saveAllAndFlush(upserted);
     return upserted;
   }
 
@@ -217,7 +218,7 @@ public class MitigationService {
     InjectMitigation mitigation = injectMitigation(tenantId, injectId, mitigationId);
     mitigation.setAsset(asset(input.assetId(), tenantId));
     writeContent(mitigation, input, tenantId);
-    return mitigationRepository.save(mitigation);
+    return mitigationRepository.saveAndFlush(mitigation);
   }
 
   public CollectorMitigation updateForCollector(String mitigationId, MitigationInput input) {
@@ -225,8 +226,7 @@ public class MitigationService {
     CollectorMitigation mitigation = findCollectorMitigation(mitigationId);
     writeCollectorContent(
         mitigation, input, attackPatterns(List.of(input), mitigation.getTenant().getId()));
-    mitigation.setUpdatedAt(Instant.now());
-    return mitigationRepository.save(mitigation);
+    return mitigationRepository.saveAndFlush(mitigation);
   }
 
   // -- DELETE --
@@ -265,7 +265,6 @@ public class MitigationService {
     mitigation.setSecurityPlatform(securityPlatform(input.securityPlatformId(), tenantId));
     mitigation.setAuthor(HUMAN);
     mitigation.setOutdated(false);
-    mitigation.setUpdatedAt(Instant.now());
   }
 
   // Attack patterns are resolved in the tenant of the mitigation, once for all the inputs: an id of
@@ -290,11 +289,14 @@ public class MitigationService {
       MitigationInput input,
       Map<String, AttackPattern> attackPatterns) {
     copyContent(input, mitigation);
-    mitigation.setAttackPatterns(
-        input.attackPatternsIds().stream()
-            .distinct()
-            .map(attackPatterns::get)
-            .collect(toCollection(ArrayList::new)));
+    Set<String> wanted = Set.copyOf(input.attackPatternsIds());
+    if (!wanted.equals(
+        mitigation.getAttackPatterns().stream().map(AttackPattern::getId).collect(toSet()))) {
+      mitigation.setAttackPatterns(
+          wanted.stream().map(attackPatterns::get).collect(toCollection(ArrayList::new)));
+      // The links are in another table: changing them alone does not move the update date.
+      mitigation.setUpdatedAt(Instant.now());
+    }
   }
 
   // A vendor the reader is not cleared for hides the whole mitigation: it is written for that
