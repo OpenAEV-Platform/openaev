@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
  * carry the verdict of each security platform (issue #10744).
  */
 @Component
-public class V6_20261229100000000__Reindex_inject_expectation extends BaseJavaMigration {
+public class V6_20261230160000000__Reindex_inject_expectation extends BaseJavaMigration {
 
   private static final String EXPECTATION_INDEX_TYPE = "expectation-inject";
 
