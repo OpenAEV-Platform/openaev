@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Slf4j
-public class AgentServiceAccountPrivilegeService extends AbstractPrivilegeService {
+public class AgentServiceAccountPrivilegeService extends ServiceAccountPrivilegeService {
   private static final String SERVICE_FIRSTNAME = "service";
 
   private final SessionManager sessionManager;
@@ -65,31 +65,23 @@ public class AgentServiceAccountPrivilegeService extends AbstractPrivilegeServic
 
     Optional<User> existingEmailUser = userService.findByEmailIgnoreCase(email);
 
-    if (existingEmailUser.isPresent()) {
-      User user = existingEmailUser.get();
-      // user.tokens collection is lazy, check in db.
-      if (!userService.userHasToken(user.getId())) {
-        // Email-matched user exists but has no token — reuse and attach token
-        log.warn(
-            "User with email {} already exists, but no token found. Reusing existing user.",
-            user.getEmail());
-
-        applyUserServiceAttributes(user, SERVICE_FIRSTNAME, null, email, group);
-
-        userService.createUserToken(user);
-
-        tenantUserService.attachToTenant(user.getId(), tenantId);
-        userService.saveUser(user);
-      }
-    } else {
-      // No user exists — create one
-      User user =
-          userService.createInternalUser(
-              email, SERVICE_FIRSTNAME, null, UUID.randomUUID().toString());
-      joinGroupAsNewAccount(user, group);
-      tenantUserService.attachToTenant(user.getId(), tenantId);
-      userService.saveUser(user);
+    // user.tokens collection is lazy, check in db.
+    if (existingEmailUser.map(User::getId).filter(userService::userHasToken).isPresent()) {
+      return;
     }
+    if (existingEmailUser.isPresent()) {
+      // Email-matched user exists but has no token — reuse and attach token
+      log.warn(
+          "User with email {} already exists, but no token found. Reusing existing user.",
+          existingEmailUser.get().getEmail());
+    }
+    provisionAccount(
+        tenantId,
+        group,
+        new AccountIdentity(email, SERVICE_FIRSTNAME, null),
+        existingEmailUser,
+        UUID.randomUUID().toString(),
+        TokenPolicy.ADD);
   }
 
   // Not @Transactional: every caller in this class is itself @Transactional, and a self-invocation

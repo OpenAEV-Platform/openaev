@@ -304,6 +304,15 @@ public class User implements Base {
   private boolean admin = false;
 
   @Setter
+  @Column(name = "user_type")
+  @JsonProperty("user_type")
+  @Enumerated(EnumType.STRING)
+  @Queryable(filterable = true, sortable = true)
+  @NotNull
+  @Schema(description = "Type of the user: a person (STANDARD) or a service account (SERVICE)")
+  private UserType type = UserType.STANDARD;
+
+  @Setter
   @Column(name = "user_country")
   @JsonProperty("user_country")
   @Schema(description = "Country of the user")

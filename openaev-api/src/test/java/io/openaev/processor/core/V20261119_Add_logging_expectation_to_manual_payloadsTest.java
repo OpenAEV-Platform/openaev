@@ -14,8 +14,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.IntegrationTest;
 import io.openaev.api.expectations.ExpectationsDriftService;
-import io.openaev.config.OpenAEVConfig;
 import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
+import io.openaev.database.model.Exercise;
+import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.Payload;
@@ -32,7 +33,6 @@ import io.openaev.database.repository.PayloadRepository;
 import io.openaev.database.repository.StepRepository;
 import io.openaev.processor.MigrationProcessingResult;
 import io.openaev.rest.payload.service.PayloadService;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.DataPackService;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
@@ -53,7 +53,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.StreamSupport;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -61,8 +60,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -85,43 +82,23 @@ class V20261119_Add_logging_expectation_to_manual_payloadsTest extends Integrati
   @Autowired private InjectorContractContentUtils injectorContractContentUtils;
   @Autowired private ExpectationsDriftService expectationsDriftService;
   @Autowired private DataPackService dataPackService;
-  @Autowired private OpenAEVConfig openAEVConfig;
-  @Autowired private CacheManager cacheManager;
   @Autowired private ObjectMapper mapper;
   @Autowired private EntityManager entityManager;
 
-  private String originalDevFeatures;
-
   @BeforeEach
-  void saveDevFeatures() {
-    originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
+  void registerPayloadInjector() {
     injectorRepository.save(InjectorFixture.createDefaultPayloadInjector());
-  }
-
-  @AfterEach
-  void restoreDevFeatures() {
-    // The config bean is shared by the Spring context: restore the flags of the test profile
-    setLoggingFeature(originalDevFeatures);
-  }
-
-  private void setLoggingFeature(String devFeatures) {
-    openAEVConfig.setEnabledDevFeatures(devFeatures);
-    Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
   }
 
   private Tenant tenant() {
     return new Tenant(Tenant.DEFAULT_TENANT_UUID);
   }
 
-  /**
-   * A payload created before Logging existed: its contract is built while the preview feature is
-   * off, so it offers no Logging expectation.
-   */
+  /** A payload and its contract, which predefines only the given expectations. */
   private InjectorContract persistPayloadWithContract(
       Payload.PAYLOAD_SOURCE source,
       EXPECTATION_TYPE[] expectations,
       Map<EXPECTATION_TYPE, List<SECURITY_PLATFORM_TYPE>> platforms) {
-    setLoggingFeature("");
     Payload payload = PayloadFixture.createDefaultCommand();
     payload.setSource(source);
     payload.setExpectations(expectations);
@@ -131,7 +108,6 @@ class V20261119_Add_logging_expectation_to_manual_payloadsTest extends Integrati
         payloadService.synchroniseInjectorContractBasedOnPayload(
             payload, List.of(), new HashSet<>(), new HashSet<>());
     assertNotNull(contract, "The payload injector must build the contract");
-    setLoggingFeature(PreviewFeature.LOGGING_EXPECTATION.getValue());
     return contract;
   }
 
@@ -222,21 +198,6 @@ class V20261119_Add_logging_expectation_to_manual_payloadsTest extends Integrati
     }
 
     @Test
-    @DisplayName("Should change nothing while the Logging preview feature is off")
-    void given_featureOff_should_changeNothingAndNotRecordTheMigration() {
-      // Arrange
-      InjectorContract contract = persistManualPayloadExpectingDetection();
-      setLoggingFeature("");
-
-      // Act
-      MigrationProcessingResult result = migration.process(tenant());
-
-      // Assert
-      assertEquals(MigrationProcessingResult.PROCESSED, result);
-      assertChangedNothingAndNotRecorded(contract);
-    }
-
-    @Test
     @DisplayName("Should change nothing while no injector can rebuild the contracts")
     void given_noPayloadInjector_should_changeNothingAndNotRecordTheMigration() {
       // Arrange
@@ -259,8 +220,8 @@ class V20261119_Add_logging_expectation_to_manual_payloadsTest extends Integrati
   }
 
   @Nested
-  @DisplayName("With the Logging preview feature on")
-  class FeatureOn {
+  @DisplayName("When the migration runs")
+  class Runs {
 
     @Test
     @DisplayName("Should add Logging to a manual payload, with its Detection platforms")
@@ -318,6 +279,30 @@ class V20261119_Add_logging_expectation_to_manual_payloadsTest extends Integrati
       assertFalse(
           expectationsDriftService.hasDrift(migrated),
           "The inject must stay aligned with its contract");
+    }
+
+    @Test
+    @DisplayName("Should leave the injects of a finished simulation untouched")
+    void given_injectOfFinishedSimulation_should_leaveItUntouched() {
+      // Arrange
+      InjectorContract contract =
+          persistPayloadWithContract(
+              Payload.PAYLOAD_SOURCE.MANUAL,
+              new EXPECTATION_TYPE[] {PREVENTION, DETECTION},
+              Map.of(DETECTION, List.of(SECURITY_PLATFORM_TYPE.SIEM)));
+      Exercise simulation = ExerciseFixture.createDefaultExercise();
+      simulation.setStatus(ExerciseStatus.FINISHED);
+      Inject inject = persistInjectStoringContractExpectations(contract);
+      inject.setExercise(simulationComposer.forExercise(simulation).persist().get());
+      injectRepository.save(inject);
+
+      // Act
+      migration.process(tenant());
+
+      // Assert
+      assertEquals(
+          Set.of("PREVENTION", "DETECTION"),
+          types(reloadInject(inject).getContent().get(CONTRACT_ELEMENT_CONTENT_KEY_EXPECTATIONS)));
     }
 
     @Test

@@ -102,7 +102,7 @@ const DashboardResults = () => {
   // the widget the user clicked, and the Human Response and Logging gauges can only be
   // clicked when the dashboard mounted them - they must stay resolvable here.
   const defaultWidget = useMemo(
-    () => (source === 'default' ? buildDefaultHomeWidgets(defaultTimeRange, t, true, true).find(w => w.widget_id === widgetId) : undefined),
+    () => (source === 'default' ? buildDefaultHomeWidgets(defaultTimeRange, t, true).find(w => w.widget_id === widgetId) : undefined),
     [source, defaultTimeRange, widgetId, locale],
   );
 

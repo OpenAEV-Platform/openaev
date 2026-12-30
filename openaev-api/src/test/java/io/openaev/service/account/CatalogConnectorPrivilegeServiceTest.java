@@ -101,7 +101,7 @@ class CatalogConnectorPrivilegeServiceTest {
       // Arrange
       givenExistingRoleAndGroup();
       when(userService.findByEmailIgnoreCase(ACCOUNT_EMAIL)).thenReturn(Optional.empty());
-      when(userService.createInternalUser(anyString(), anyString(), any(), anyString()))
+      when(userService.createInternalServiceAccount(anyString(), anyString(), any(), anyString()))
           .thenReturn(account);
       ArgumentCaptor<String> createdToken = ArgumentCaptor.forClass(String.class);
 
@@ -110,7 +110,7 @@ class CatalogConnectorPrivilegeServiceTest {
 
       // Assert
       verify(userService)
-          .createInternalUser(
+          .createInternalServiceAccount(
               eq(ACCOUNT_EMAIL), eq("Catalog connectors"), isNull(), createdToken.capture());
       assertThat(result).isEqualTo(createdToken.getValue());
       assertThat(account.getUnscopedGroups()).containsExactly(group);
@@ -133,7 +133,7 @@ class CatalogConnectorPrivilegeServiceTest {
 
       // Assert
       assertThat(result).isEqualTo("existing-token");
-      verify(userService, never()).createInternalUser(any(), any(), any(), any());
+      verify(userService, never()).createInternalServiceAccount(any(), any(), any(), any());
       verify(userService, never()).createUserToken(any(), any());
       verify(userService, never()).saveUser(any());
     }
@@ -144,14 +144,15 @@ class CatalogConnectorPrivilegeServiceTest {
       // Arrange
       givenExistingRoleAndGroup();
       when(userService.findByEmailIgnoreCase(ACCOUNT_EMAIL)).thenReturn(Optional.of(account));
-      when(userService.createUserToken(eq(account), anyString())).thenReturn(token("new-token"));
+      ArgumentCaptor<String> issuedToken = ArgumentCaptor.forClass(String.class);
 
       // Act
       String result = privilegeService.getOrCreateToken(TxCtx.forTenant(TENANT_ID), TENANT_ID);
 
       // Assert
-      assertThat(result).isEqualTo("new-token");
-      verify(userService, never()).createInternalUser(any(), any(), any(), any());
+      verify(userService).createUserToken(eq(account), issuedToken.capture());
+      assertThat(result).isEqualTo(issuedToken.getValue());
+      verify(userService, never()).createInternalServiceAccount(any(), any(), any(), any());
       verify(tenantUserService).attachToTenant(any(), eq(TENANT_ID));
       verify(userService).saveUser(account);
     }
@@ -188,7 +189,8 @@ class CatalogConnectorPrivilegeServiceTest {
       when(tenantGroupService.createInternalGroupWithRole(any(), any(), any(), any()))
           .thenReturn(group);
       when(userService.findByEmailIgnoreCase(ACCOUNT_EMAIL)).thenReturn(Optional.empty());
-      when(userService.createInternalUser(any(), any(), any(), any())).thenReturn(account);
+      when(userService.createInternalServiceAccount(any(), any(), any(), any()))
+          .thenReturn(account);
       ArgumentCaptor<TenantGroupCreateInput> groupInput =
           ArgumentCaptor.forClass(TenantGroupCreateInput.class);
 

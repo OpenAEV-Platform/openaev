@@ -5,6 +5,7 @@ import { type ReactNode, useState } from 'react';
 
 import { useFormatter } from '../../../../../components/i18n';
 import ItemSecurityPlatformType from '../../../../../components/ItemSecurityPlatformType';
+import { formatTraceCount } from '../../../atomic_testings/atomic_testing/target_result/expectationTraceLabels';
 import StatusPill from '../../../atomic_testings/atomic_testing/target_result/StatusPill';
 
 export interface ExpectationPlatformAlert {
@@ -12,6 +13,7 @@ export interface ExpectationPlatformAlert {
   title: string;
   date?: string | null;
   link?: string | null;
+  truncated?: boolean;
 }
 
 export interface ExpectationPlatformRow {
@@ -82,6 +84,7 @@ const ExpectationPlatformsTable = ({ rows }: Props) => {
 
         {rows.map((row) => {
           const count = row.alerts.length;
+          const truncated = row.alerts.some(alert => alert.truncated);
           const rowType = normalizeType(row.type);
           const hasDisplayType = rowType.length > 0 && rowType !== 'collector';
           return (
@@ -165,7 +168,7 @@ const ExpectationPlatformsTable = ({ rows }: Props) => {
                     textAlign: 'left',
                   }}
                 >
-                  {`${count} ${count === 1 ? t('alert') : t('alerts')}`}
+                  {`${formatTraceCount(count, truncated)} ${count === 1 && !truncated ? t('alert') : t('alerts')}`}
                 </Typography>
               ) : (
                 <Typography variant="body2">-</Typography>
@@ -190,7 +193,7 @@ const ExpectationPlatformsTable = ({ rows }: Props) => {
         }}
         >
           <Typography variant="subtitle2" gutterBottom>
-            {`${t('Alerts')} (${popover?.row.alerts.length ?? 0})`}
+            {`${t('Alerts')} (${formatTraceCount(popover?.row.alerts.length ?? 0, popover?.row.alerts.some(alert => alert.truncated))})`}
           </Typography>
           {(popover?.row.alerts ?? []).map(alert => (
             <Box

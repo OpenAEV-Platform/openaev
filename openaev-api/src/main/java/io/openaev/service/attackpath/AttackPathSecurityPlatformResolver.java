@@ -155,7 +155,12 @@ public class AttackPathSecurityPlatformResolver {
         continue;
       }
       alerts.add(
-          new AttackPathAlertDTO(id, title, textOrNull(node, "date"), textOrNull(node, "link")));
+          new AttackPathAlertDTO(
+              id,
+              title,
+              textOrNull(node, "date"),
+              textOrNull(node, "link"),
+              node.path("truncated").asBoolean(false)));
     }
     return alerts;
   }

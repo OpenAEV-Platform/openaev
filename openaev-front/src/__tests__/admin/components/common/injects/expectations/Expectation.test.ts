@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { defaultPayloadExpectations, expectationTypeLabelKey } from '../../../../../../admin/components/common/injects/expectations/Expectation';
+import { DEFAULT_PAYLOAD_EXPECTATIONS, expectationTypeLabelKey } from '../../../../../../admin/components/common/injects/expectations/Expectation';
 import {
-  enabledExpectations,
   isManualExpectation,
   isTechnicalExpectation,
   predefinedExpectations,
@@ -41,7 +40,7 @@ describe('Expectation type helpers', () => {
     });
   });
 
-  describe('Functions: enabledExpectations() and predefinedExpectations()', () => {
+  describe('Function: predefinedExpectations()', () => {
     const contractExpectations = [
       {
         expectation_type: 'PREVENTION',
@@ -57,33 +56,24 @@ describe('Expectation type helpers', () => {
       },
     ];
 
-    it.each([
-      [true, ['PREVENTION', 'DETECTION', 'LOGGING'], ['PREVENTION', 'LOGGING']],
-      [false, ['PREVENTION', 'DETECTION'], ['PREVENTION']],
-    ])('given Logging enabled: %s, should keep %j and predefine %j', (isLoggingEnabled, enabled, predefined) => {
+    it('should keep only the predefined expectations', () => {
       // -- ACT --
-      const enabledTypes = enabledExpectations(contractExpectations, isLoggingEnabled).map(e => e.expectation_type);
-      const predefinedTypes = predefinedExpectations(contractExpectations, isLoggingEnabled).map(e => e.expectation_type);
+      const predefinedTypes = predefinedExpectations(contractExpectations).map(e => e.expectation_type);
 
       // -- ASSERT --
-      expect(enabledTypes).toEqual(enabled);
-      expect(predefinedTypes).toEqual(predefined);
+      expect(predefinedTypes).toEqual(['PREVENTION', 'LOGGING']);
     });
 
     it('given no contract expectations, should return an empty list', () => {
       // -- ACT & ASSERT --
-      expect(enabledExpectations(undefined, false)).toEqual([]);
-      expect(predefinedExpectations(undefined, true)).toEqual([]);
+      expect(predefinedExpectations(undefined)).toEqual([]);
     });
   });
 
-  describe('Function: defaultPayloadExpectations()', () => {
-    it.each([
-      [true, ['PREVENTION', 'DETECTION', 'LOGGING']],
-      [false, ['PREVENTION', 'DETECTION']],
-    ])('given Logging enabled: %s, should return %j', (isLoggingEnabled, expected) => {
+  describe('Constant: DEFAULT_PAYLOAD_EXPECTATIONS', () => {
+    it('should expect Prevention, Detection and Logging', () => {
       // -- ACT & ASSERT --
-      expect(defaultPayloadExpectations(isLoggingEnabled)).toEqual(expected);
+      expect(DEFAULT_PAYLOAD_EXPECTATIONS).toEqual(['PREVENTION', 'DETECTION', 'LOGGING']);
     });
   });
 });

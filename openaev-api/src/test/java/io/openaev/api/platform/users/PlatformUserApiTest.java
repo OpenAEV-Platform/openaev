@@ -10,6 +10,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -23,10 +24,12 @@ import io.openaev.database.model.Capability;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.ee.EnterpriseEditionService;
 import io.openaev.service.MailingService;
 import io.openaev.service.UserService;
+import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.fixtures.tenants.TenantComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
@@ -82,18 +85,13 @@ class PlatformUserApiTest extends IntegrationTest {
     Group platformGroup = autoAssignGroup("api-platform-auto-assign", null);
     Group tenantGroup = autoAssignGroup("api-tenant-auto-assign", tenant);
     UserInput input =
-        new UserInput(
-            "api-auto-assign-" + UUID.randomUUID() + "@filigran.io",
-            "Auto",
-            "Assign",
-            null,
-            null,
-            null,
-            null,
-            null,
-            List.of(),
-            false,
-            List.of(tenant.getId()));
+        UserInput.builder()
+            .email("api-auto-assign-" + UUID.randomUUID() + "@filigran.io")
+            .firstname("Auto")
+            .lastname("Assign")
+            .tagIds(List.of())
+            .tenantIds(List.of(tenant.getId()))
+            .build();
 
     // -- ACT --
     String response =
@@ -210,6 +208,91 @@ class PlatformUserApiTest extends IntegrationTest {
 
       // -- ASSERT --
       assertThat(tenantRepository.existsByUserIdAndTenantId(user.getId(), tenant.getId())).isTrue();
+    }
+  }
+
+  @Test
+  @WithMockUser(isAdmin = true)
+  @DisplayName("given_rootUser_should_refuseDeletion")
+  void given_rootUser_should_refuseDeletion() throws Exception {
+    // -- ACT --
+    mvc.perform(delete(PLATFORM_USERS_URI + "/" + User.ADMIN_UUID).with(csrf()))
+        .andExpect(status().isForbidden());
+
+    // -- ASSERT --
+    assertThat(userService.user(User.ADMIN_UUID)).isNotNull();
+  }
+
+  @Nested
+  @DisplayName("Account type")
+  class AccountType {
+
+    private User serviceAccount() {
+      User user =
+          getUser("Service", "Account", "api-service-" + UUID.randomUUID() + "@filigran.io");
+      user.setType(UserType.SERVICE);
+      return userComposer.forUser(user).persist().get();
+    }
+
+    @Test
+    @WithMockUser(
+        withCapabilities = {Capability.MANAGE_PLATFORM_USERS_GROUPS_AND_ROLES},
+        autoJoinDefaultTenant = true)
+    @DisplayName("given_updateWithAnotherType_should_keepTheType")
+    void given_updateWithAnotherType_should_keepTheType() throws Exception {
+      // -- ARRANGE --
+      User user = serviceAccount();
+      UserInput input =
+          UserInput.builder()
+              .email(user.getEmail())
+              .firstname("Renamed")
+              .lastname("Account")
+              .tagIds(List.of())
+              .tenantIds(List.of())
+              .type(UserType.STANDARD)
+              .build();
+
+      // -- ACT --
+      String response =
+          mvc.perform(
+                  put(PLATFORM_USERS_URI + "/" + user.getId())
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -- ASSERT --
+      assertThat(JsonPath.<String>read(response, "$.user_type")).isEqualTo(UserType.SERVICE.name());
+      assertThat(userService.user(user.getId()).getType()).isEqualTo(UserType.SERVICE);
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("given_serviceAccount_should_returnItsTypeInTheSearch")
+    void given_serviceAccount_should_returnItsTypeInTheSearch() throws Exception {
+      // -- ARRANGE --
+      User user = serviceAccount();
+
+      // -- ACT --
+      String response =
+          mvc.perform(
+                  post(PLATFORM_USERS_URI + "/search")
+                      .content(asJsonString(PaginationFixture.simpleTextSearch(user.getEmail())))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -- ASSERT --
+      assertThat(JsonPath.<List<String>>read(response, "$.content[*].user_type"))
+          .containsExactly(UserType.SERVICE.name());
     }
   }
 

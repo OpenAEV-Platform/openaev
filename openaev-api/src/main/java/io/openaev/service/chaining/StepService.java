@@ -1441,9 +1441,11 @@ public class StepService {
         tenantId, contractId);
   }
 
-  /** The step templates, in scenarios and simulations, creating an inject of this contract. */
-  public List<Step> findTemplateStepsByContract(String tenantId, String contractId) {
-    return stepRepository.findTemplateStepsByInjectorContractIds(List.of(contractId), tenantId);
+  /** The step templates creating an inject of this contract, except in ended simulations. */
+  public List<Step> findTemplateStepsOutsideEndedSimulationsByContract(
+      String tenantId, String contractId) {
+    return stepRepository.findTemplateStepsByTenantIdAndInjectorContractIdsOutsideEndedSimulations(
+        tenantId, List.of(contractId));
   }
 
   /** The step templates of the tenant whose inject content still holds a plaintext cloud secret. */

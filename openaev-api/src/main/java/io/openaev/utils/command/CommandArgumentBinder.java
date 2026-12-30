@@ -47,6 +47,9 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <p>A single-quoted string the template never closes renders as it would without the tracker.
  *
+ * <p>The operands of a {@code cmd} {@code if} comparison are the exception: {@code cmd} compares
+ * quotes as text, so the binder adds none there and keeps those of the template.
+ *
  * <p>Not thread-safe: create one instance per rendered command.
  */
 @Slf4j
@@ -58,6 +61,8 @@ public class CommandArgumentBinder {
   private static final String VARIABLE_PREFIX = "OAEV_ARG_";
 
   private static final Pattern NON_IDENTIFIER_CHARS = Pattern.compile("[^A-Za-z0-9_]");
+
+  private static final Pattern BARE_PLACEHOLDER = Pattern.compile("#\\{([^#{}]+)}");
 
   /**
    * Characters no legitimate argument value needs: NUL and the other C0 controls, DEL, and every
@@ -194,7 +199,7 @@ public class CommandArgumentBinder {
           "Unsupported executor '%s' for argument binding: refusing to render a command with placeholders."
               .formatted(executor));
     }
-    String rendered = substitutePlaceholders(template);
+    String rendered = substitutePlaceholders(substituteComparisonOperands(template));
     if (!shell.supportsBinding() || valuesByVariable.isEmpty()) {
       return rendered;
     }
@@ -202,6 +207,40 @@ public class CommandArgumentBinder {
   }
 
   // -- PLACEHOLDER SUBSTITUTION --
+
+  /**
+   * Replaces the placeholders compared by a {@code cmd} {@code if}. {@code cmd} compares the quotes
+   * too, so there the reference takes no quotes of its own and those of the template are kept. The
+   * operands are read before the variable expands, so the value stays a single operand.
+   */
+  private String substituteComparisonOperands(String template) {
+    if (shell != ExecutorShell.CMD || variablesByKey.isEmpty()) {
+      return template;
+    }
+    StringBuilder result = new StringBuilder();
+    int copied = 0;
+    for (CmdTemplate.Span operand : new CmdTemplate(template).comparisonOperands()) {
+      result.append(template, copied, operand.start());
+      result.append(bareReferences(template.substring(operand.start(), operand.end())));
+      copied = operand.end();
+    }
+    return result.append(template, copied, template.length()).toString();
+  }
+
+  private String bareReferences(String operand) {
+    Matcher matcher = BARE_PLACEHOLDER.matcher(operand);
+    boolean hasOwnText = !matcher.replaceAll("").isEmpty();
+    return matcher.replaceAll(
+        placeholder -> {
+          String variable = variablesByKey.get(placeholder.group(1));
+          if (variable == null) {
+            return Matcher.quoteReplacement(placeholder.group());
+          }
+          // Outside a batch file, cmd leaves the reference to an empty variable as it is written.
+          boolean isEmpty = valuesByVariable.get(variable).isEmpty();
+          return isEmpty && hasOwnText ? "" : "!" + variable + "!";
+        });
+  }
 
   /**
    * Replaces every bound {@code #{key}} in a single pass over the template, so a substituted value

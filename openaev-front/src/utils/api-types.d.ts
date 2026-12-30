@@ -1220,6 +1220,7 @@ export interface AttackPathAlertDTO {
   id?: string;
   link?: string;
   title?: string;
+  truncated?: boolean;
 }
 
 export interface AttackPathAttackPatternDTO {
@@ -7301,6 +7302,77 @@ export interface GroupUpdateUsersInput {
   group_users?: string[];
 }
 
+export interface GuidanceContent {
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  guidance_impact?: string;
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
+  guidance_prerequisites?: string[];
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
+  guidance_references?: GuidanceReference[];
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  guidance_rollback?: string;
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
+  guidance_steps?: GuidanceStep[];
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  guidance_summary?: string;
+}
+
+export interface GuidanceReference {
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  reference_label?: string;
+  /**
+   * @minLength 0
+   * @maxLength 2048
+   * @pattern (?i)^https?://\S+$
+   */
+  reference_url: string;
+}
+
+export interface GuidanceStep {
+  step_change_risk?: "LOW" | "MEDIUM" | "HIGH";
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  step_change_risk_reason?: string;
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  step_command?: string;
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  step_description?: string;
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  step_title: string;
+}
+
 export type Hash = Value & {
   hash?: string;
   hash_algorithm?: "SHA" | "NTLM";
@@ -7876,6 +7948,16 @@ export interface InjectExpectationTraceBulkInsertInput {
   expectation_traces: InjectExpectationTraceInput[];
 }
 
+export interface InjectExpectationTraceCountOutput {
+  /**
+   * Number of distinct traces
+   * @format int64
+   */
+  expectation_trace_count: number;
+  /** True when the collector found more events than it sent */
+  expectation_trace_count_truncated: boolean;
+}
+
 export interface InjectExpectationTraceInput {
   /** @minLength 1 */
   inject_expectation_trace_alert_link: string;
@@ -8182,6 +8264,8 @@ export interface InjectResultOverviewOutput {
    * @format date-time
    */
   inject_recurrence_start?: string;
+  /** Remediation of the inject's action; empty without an Enterprise Edition license or while the MITIGATION_REMEDIATION preview feature is off */
+  inject_remediation?: ThreatArsenalRemediationOutput;
   /** User who last configured this inject's recurrence */
   inject_scheduled_by_user?: UserSimple;
   /** status */
@@ -9643,7 +9727,11 @@ export interface NewsFeedItemOutput {
    */
   news_feed_item_title: string;
   /** Type of the item, absent when OpenAEV no longer knows its type */
-  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST" | "GITHUB_RELEASE";
+  news_feed_item_type?:
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE";
   /** Path of the item in XTM Hub, to append to the XTM Hub URL, absent when XTM Hub sent none */
   news_feed_item_url_path?: string;
 }
@@ -9658,6 +9746,7 @@ export interface NewsFeedSettingsInput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
 }
 
@@ -9667,6 +9756,7 @@ export interface NewsFeedSettingsOutput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
   /** Whether a tenant in scope is registered on XTM Hub and has not lost its connectivity. A registered tenant that lost it still gets its news feed, but should be invited to reconnect */
   news_feed_settings_hub_connected: boolean;
@@ -9677,6 +9767,7 @@ export interface NewsFeedSettingsOutput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
 }
 
@@ -11779,8 +11870,8 @@ export interface PlatformSettings {
     | "OPENAEV_TRIALS_XTMHUB"
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
+    | "MITIGATION_REMEDIATION"
     | "OCTI_APPROVAL_SCENARIO_PROCESS"
   )[];
   /** True if the Tanium Executor is enabled */
@@ -12193,8 +12284,8 @@ export interface PublicPlatformSettings {
     | "OPENAEV_TRIALS_XTMHUB"
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
+    | "MITIGATION_REMEDIATION"
     | "OCTI_APPROVAL_SCENARIO_PROCESS"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
@@ -12294,6 +12385,10 @@ export interface RawPaginationScenario {
   /** @uniqueItems true */
   scenario_platforms?: string[];
   scenario_recurrence?: string;
+  /** @format date-time */
+  scenario_recurrence_end?: string;
+  /** @format date-time */
+  scenario_recurrence_start?: string;
   scenario_severity?: "low" | "medium" | "high" | "critical";
   /** @uniqueItems true */
   scenario_tags?: string[];
@@ -14792,6 +14887,8 @@ export interface ThreatArsenalActionCreateInput {
     | "Unknown"
   )[];
   action_prerequisites?: PayloadPrerequisite[];
+  /** Remediation of the action (Enterprise Edition) */
+  action_remediation?: ThreatArsenalRemediationInput;
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
   action_tags?: string[];
@@ -14913,6 +15010,8 @@ export interface ThreatArsenalActionFullOutput {
     | "kerberoastable_account"
     | "expectation_signature"
   )[];
+  /** Remediation of the action, null when it has none */
+  action_remediation?: ThreatArsenalRemediationOutput;
   /** Action source origin */
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   /** Current action lifecycle status */
@@ -15003,6 +15102,8 @@ export interface ThreatArsenalActionUpdateInput {
     | "Unknown"
   )[];
   action_prerequisites?: PayloadPrerequisite[];
+  /** Remediation of the action (Enterprise Edition). Absent or null: unchanged. Sent, even unchanged: marks it as reviewed */
+  action_remediation?: ThreatArsenalRemediationInput;
   action_tags?: string[];
   command_content?: string | null;
   command_executor?: string | null;
@@ -15091,6 +15192,51 @@ export interface ThreatArsenalFacetCountsOutput {
   platforms?: Record<string, number>;
   /** Number of contracts per payload status under the current filters */
   statuses?: Record<string, number>;
+}
+
+export interface ThreatArsenalRemediationInput {
+  threat_arsenal_remediation_base_criticality?:
+    | "VERY_HIGH"
+    | "HIGH"
+    | "MEDIUM"
+    | "LOW"
+    | "UNKNOWN";
+  threat_arsenal_remediation_content?: GuidanceContent;
+  /**
+   * Why there is no patch: required with NO_PATCH, refused otherwise
+   * @minLength 0
+   * @maxLength 10000
+   */
+  threat_arsenal_remediation_no_patch_reason?: string;
+  /** PATCH by default */
+  threat_arsenal_remediation_patch_status?: "PATCH" | "NO_PATCH";
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  threat_arsenal_remediation_title: string;
+}
+
+export interface ThreatArsenalRemediationOutput {
+  /** Who wrote it: a person, XTM One or a collector */
+  threat_arsenal_remediation_author: "HUMAN" | "AI" | "COLLECTOR";
+  threat_arsenal_remediation_base_criticality:
+    | "VERY_HIGH"
+    | "HIGH"
+    | "MEDIUM"
+    | "LOW"
+    | "UNKNOWN";
+  threat_arsenal_remediation_content: GuidanceContent;
+  /** @minLength 1 */
+  threat_arsenal_remediation_id: string;
+  threat_arsenal_remediation_no_patch_reason?: string;
+  /** Written for an earlier version of the action: it needs a check */
+  threat_arsenal_remediation_outdated: boolean;
+  threat_arsenal_remediation_patch_status: "PATCH" | "NO_PATCH";
+  /** @minLength 1 */
+  threat_arsenal_remediation_title: string;
+  /** @format date-time */
+  threat_arsenal_remediation_updated_at: string;
 }
 
 export type TimeBasedScenarioInstallInput = CatalogScenarioInstallInput & {
@@ -15367,6 +15513,8 @@ export interface User {
   user_teams?: string[];
   /** Theme of the user */
   user_theme?: string;
+  /** Type of the user: a person (STANDARD) or a service account (SERVICE) */
+  user_type: "STANDARD" | "SERVICE";
   /**
    * Update date of the user
    * @format date-time
@@ -15404,6 +15552,7 @@ export interface UserInput {
   user_plain_password?: string;
   user_tags?: string[];
   user_tenants?: string[];
+  user_type?: "STANDARD" | "SERVICE";
 }
 
 export interface UserOutput {
@@ -15425,6 +15574,7 @@ export interface UserOutput {
   /** @uniqueItems true */
   user_tags?: string[];
   user_tenants?: UserTenantOutput[];
+  user_type: "STANDARD" | "SERVICE";
 }
 
 export interface UserSimple {

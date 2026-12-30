@@ -287,6 +287,31 @@ class InjectCreateTenantTest extends IntegrationTest {
       // Assert
       assertThat(tenantsOfInjectsOf(simulation)).containsExactly(ownerTenant, ownerTenant);
     }
+
+    @Test
+    @DisplayName(
+        "given an inject linked to a scenario inject, only the copy of the simulation keeps the"
+            + " link")
+    void given_injectLinkedToScenarioInject_should_keepLinkOnlyInSimulationCopy() {
+      // Arrange
+      Exercise simulation = saveExercise();
+      Inject origin =
+          InjectFixture.getInjectForEmailContract(
+              injectorContractFixture.getWellKnownSingleEmailContract());
+      InjectUtils.attachToExercise(origin, simulation);
+      origin.setScenarioInjectId("scenario-inject");
+      injectRepository.save(origin);
+
+      // Act
+      Inject simulationCopy = injectDuplicateService.duplicateInjectForExercise(simulation, origin);
+      Inject newInject =
+          injectDuplicateService.duplicateInjectForExerciseWithDuplicateWordInTitle(
+              simulation, origin.getId());
+
+      // Assert
+      assertThat(simulationCopy.getScenarioInjectId()).isEqualTo("scenario-inject");
+      assertThat(newInject.getScenarioInjectId()).isNull();
+    }
   }
 
   @Nested

@@ -1,0 +1,118 @@
+package io.openaev.service.threat_arsenal;
+
+import static io.openaev.api.threat_arsenal.ThreatArsenalRemediationMapper.copyContent;
+import static io.openaev.database.model.guidance.GuidanceAuthor.HUMAN;
+
+import io.openaev.api.threat_arsenal.dto.ThreatArsenalRemediationInput;
+import io.openaev.config.cache.LicenseCacheManager;
+import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.remediation.Remediation;
+import io.openaev.database.repository.RemediationRepository;
+import io.openaev.ee.EnterpriseEditionException;
+import io.openaev.ee.EnterpriseEditionService;
+import io.openaev.rest.injector_contract.InjectorContractService;
+import io.openaev.rest.settings.PreviewFeature;
+import io.openaev.service.PreviewFeatureService;
+import java.util.Objects;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** The remediation of a threat arsenal action, written in the threat arsenal form only. */
+@Service
+@RequiredArgsConstructor
+public class RemediationService {
+
+  private final RemediationRepository remediationRepository;
+  private final EnterpriseEditionService enterpriseEditionService;
+  private final LicenseCacheManager licenseCacheManager;
+  private final InjectorContractService injectorContractService;
+  private final PreviewFeatureService previewFeatureService;
+
+  // -- LIST --
+
+  /**
+   * The remediation to show to the user. Empty while the MITIGATION_REMEDIATION preview feature is
+   * off, or without an Enterprise Edition license: the remediation stays saved, but is not sent.
+   */
+  @Transactional(readOnly = true)
+  public Optional<Remediation> findVisibleForAction(InjectorContract action) {
+    if (!isFeatureEnabled() || isLicenseInactive()) {
+      return Optional.empty();
+    }
+    return findForAction(action);
+  }
+
+  // -- UPDATE --
+
+  /**
+   * Creates or replaces the remediation of the action. Does nothing when the input is absent or
+   * when the MITIGATION_REMEDIATION preview feature is off. Any save marks the remediation as
+   * reviewed (not outdated); only a change of content makes it human-written.
+   *
+   * @throws EnterpriseEditionException when a remediation is sent without an Enterprise Edition
+   *     license
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public void saveForAction(InjectorContract action, ThreatArsenalRemediationInput input) {
+    if (input == null || !isFeatureEnabled()) {
+      return;
+    }
+    if (isLicenseInactive()) {
+      throw new EnterpriseEditionException("Enterprise Edition license required");
+    }
+    Remediation written = newRemediation(action);
+    copyContent(input, written);
+    Optional<Remediation> existing = findForAction(action);
+    if (existing.isPresent() && hasSameContent(existing.get(), written)) {
+      // Saved unchanged: the user checked it still fits, so it keeps its author.
+      existing.get().setOutdated(false);
+      remediationRepository.save(existing.get());
+      return;
+    }
+    Remediation target = existing.orElse(written);
+    copyContent(input, target);
+    target.setAuthor(HUMAN);
+    target.setOutdated(false);
+    remediationRepository.save(target);
+  }
+
+  // -- DELETE --
+
+  @Transactional(rollbackFor = Exception.class)
+  public void deleteForAction(String tenantId, String actionId) {
+    findForAction(injectorContractService.injectorContractInTenant(actionId, tenantId))
+        .ifPresent(remediationRepository::delete);
+  }
+
+  private boolean isFeatureEnabled() {
+    return previewFeatureService.isFeatureEnabled(PreviewFeature.MITIGATION_REMEDIATION);
+  }
+
+  // Not transactional: only called from this class, whose callers already run in a transaction.
+  private Optional<Remediation> findForAction(InjectorContract action) {
+    return remediationRepository.findByTenantIdAndInjectorContractId(
+        action.getTenant().getId(), action.getId());
+  }
+
+  private boolean isLicenseInactive() {
+    return enterpriseEditionService.isEnterpriseLicenseInactive(
+        licenseCacheManager.getEnterpriseEditionInfo());
+  }
+
+  private Remediation newRemediation(InjectorContract action) {
+    Remediation remediation = new Remediation();
+    remediation.setTenant(action.getTenant());
+    remediation.setInjectorContract(action);
+    return remediation;
+  }
+
+  private boolean hasSameContent(Remediation a, Remediation b) {
+    return Objects.equals(a.getTitle(), b.getTitle())
+        && a.getPatchStatus() == b.getPatchStatus()
+        && Objects.equals(a.getNoPatchReason(), b.getNoPatchReason())
+        && Objects.equals(a.getContent(), b.getContent())
+        && a.getBaseCriticality() == b.getBaseCriticality();
+  }
+}

@@ -15,12 +15,12 @@ describe('defaultHomeWidgets', () => {
   });
 
   describe('Function: buildDefaultHomeWidgets()', () => {
-    it.each([
-      [false, ['default-prevention', 'default-detection', 'default-vulnerability', 'default-human-response']],
-      [true, ['default-prevention', 'default-detection', 'default-logging', 'default-vulnerability', 'default-human-response']],
-    ])('given Logging enabled: %s, should lay out the gauges %j side by side on a full row', (includeLogging, expectedIds) => {
+    it('should lay out the gauges side by side on a full row', () => {
+      // -- ARRANGE --
+      const expectedIds = ['default-prevention', 'default-detection', 'default-logging', 'default-vulnerability', 'default-human-response'];
+
       // -- ACT --
-      const gauges = buildDefaultHomeWidgets('LAST_DAY', undefined, true, includeLogging)
+      const gauges = buildDefaultHomeWidgets('LAST_DAY', undefined, true)
         .filter(widget => widget.widget_type === 'resilience-gauge');
 
       // -- ASSERT --

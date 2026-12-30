@@ -163,8 +163,8 @@ const launchScenario = async (page: Page): Promise<string> => {
     name: 'Normal',
     exact: true,
   }).first().click();
-  // The catalogue preview launches through the launch check drawer, otherwise through a confirm dialog.
-  await page.getByRole('dialog').getByRole('button', { name: /^(Confirm|Launch now|Launch anyway)$/ }).click();
+  // Every launch goes through the launch check drawer.
+  await page.getByRole('dialog').getByRole('button', { name: /^(Launch now|Launch anyway)$/ }).click();
   await page.waitForURL(/\/admin\/simulations\/[0-9a-f-]+\/attack-path$/);
   return page.url();
 };

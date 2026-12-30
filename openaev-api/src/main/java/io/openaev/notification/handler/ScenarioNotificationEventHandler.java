@@ -9,21 +9,21 @@ import io.openaev.notification.engine.NotificationResourceCatalog;
 import io.openaev.notification.model.NotificationEvent;
 import io.openaev.notification.model.NotificationEventType;
 import io.openaev.rest.exercise.service.ExerciseService;
+import io.openaev.rest.exercise.service.SimulationScoreComparison;
 import io.openaev.rest.scenario.service.ScenarioStatisticService;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import jakarta.validation.constraints.NotNull;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Detects scenario score degradations between the two most recent finished simulations and, when
- * one occurs, fires a {@code SCORE_DEGRADATION} event through the notifications engine (successor
- * of the legacy {@code NotificationRule} DIFFERENCE email).
+ * Detects scenario score degradations between the two most recent finished simulations, on the
+ * injects both of them played, and, when one occurs, fires a {@code SCORE_DEGRADATION} event
+ * through the notifications engine (successor of the legacy {@code NotificationRule} DIFFERENCE
+ * email).
  */
 @Component
 @RequiredArgsConstructor
@@ -72,17 +72,9 @@ public class ScenarioNotificationEventHandler implements NotificationEventHandle
       return null;
     }
 
-    // create map with the results to facilitate the computing of the score difference
-    // TODO update exerciseService to return a map with result
-    Map<ExpectationType, ExpectationResultsByType> lastSimulationResultsMap =
-        exerciseService.getGlobalResults(lastSimulation.getId()).stream()
-            .collect(Collectors.toMap(ExpectationResultsByType::type, Function.identity()));
-    Map<ExpectationType, ExpectationResultsByType> secondLastSimulationResultsMap =
-        exerciseService.getGlobalResults(secondLastSimulation.getId()).stream()
-            .collect(Collectors.toMap(ExpectationResultsByType::type, Function.identity()));
-
-    if (!exerciseService.isThereAScoreDegradation(
-        lastSimulationResultsMap, secondLastSimulationResultsMap)) {
+    SimulationScoreComparison comparison =
+        exerciseService.compareScores(lastSimulation.getId(), secondLastSimulation.getId());
+    if (!exerciseService.isThereAScoreDegradation(comparison.last(), comparison.previous())) {
       return null;
     }
     Scenario scenario = lastSimulation.getScenario();
@@ -94,21 +86,17 @@ public class ScenarioNotificationEventHandler implements NotificationEventHandle
     return new Degradation(
         scenario.getId(),
         tenantId,
-        buildDegradationMessage(
-            scenario,
-            lastSimulation,
-            secondLastSimulation,
-            lastSimulationResultsMap,
-            secondLastSimulationResultsMap));
+        buildDegradationMessage(scenario, lastSimulation, secondLastSimulation, comparison));
   }
 
   private String buildDegradationMessage(
       @NotNull final Scenario scenario,
       @NotNull final Exercise lastSimulation,
       @NotNull final Exercise secondLastSimulation,
-      @NotNull final Map<ExpectationType, ExpectationResultsByType> lastSimulationResultsMap,
-      @NotNull
-          final Map<ExpectationType, ExpectationResultsByType> secondLastSimulationResultsMap) {
+      @NotNull final SimulationScoreComparison comparison) {
+    Map<ExpectationType, ExpectationResultsByType> lastSimulationResultsMap = comparison.last();
+    Map<ExpectationType, ExpectationResultsByType> secondLastSimulationResultsMap =
+        comparison.previous();
     DateTimeFormatter formatter =
         DateTimeFormatter.ofPattern("yyyy/MM/dd").withZone(ZoneId.systemDefault());
 
@@ -133,16 +121,30 @@ public class ScenarioNotificationEventHandler implements NotificationEventHandle
                 getRoundedPercentageSafe(lastSimulationResultsMap.get(ExpectationType.LOGGING)))
             : "";
 
+    // Only said when the figures leave out part of a simulation, else they are its global results.
+    String scope =
+        comparison
+            .partialScopeSize()
+            .map(
+                count ->
+                    String.format(
+                        Locale.ROOT,
+                        " on the %d %s with a result in both simulations",
+                        count,
+                        count == 1 ? "inject" : "injects"))
+            .orElse("");
+
     return String.format(
         Locale.ROOT,
         "[scenario] %s: score degradation detected - prevention %.0f%% -> %.0f%%, detection"
-            + " %.0f%% -> %.0f%%%s (previous simulation %s, new simulation %s)",
+            + " %.0f%% -> %.0f%%%s%s (previous simulation %s, new simulation %s)",
         scenario.getName(),
         previousPrevention,
         lastPrevention,
         previousDetection,
         lastDetection,
         logging,
+        scope,
         secondLastSimulation.getEnd().map(formatter::format).orElse("NA"),
         lastSimulation.getEnd().map(formatter::format).orElse("NA"));
   }

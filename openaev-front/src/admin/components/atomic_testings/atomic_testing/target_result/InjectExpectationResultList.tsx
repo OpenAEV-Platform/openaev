@@ -45,9 +45,9 @@ interface Props {
   // When set (endpoint aggregation), each source id/name maps to the per-agent
   // results that rolled up into the aggregated row, shown in an "i" tooltip.
   agentBreakdownBySource?: Record<string, AgentResultBreakdownEntry[]>;
-  // Endpoint (asset) aggregated view: alerts live on the child agent expectations,
-  // so there is no per-line agent, but the count/dialog endpoints roll them up from
-  // the asset expectation id. Let the Alerts column render without an agent scope.
+  // Endpoint (asset) expectation: there is no per-line agent, but the count/dialog
+  // endpoints resolve its alerts from the asset expectation id (with or without child
+  // agent expectations). Let the Alerts column render without an agent scope.
   aggregateAgentAlerts?: boolean;
 }
 
@@ -212,8 +212,8 @@ const InjectExpectationResultList = ({
             || resultLabel === 'not vulnerable' || resultLabel === 'vulnerable' || resultLabel === 'partially vulnerable';
           // Alerts (log events for Logging) apply to a collector result that prevented, detected
           // or logged. They render either for a per-agent row (injectExpectationAgent set) or for
-          // the aggregated endpoint row, where the backend rolls the child agents' traces up onto
-          // the asset expectation id. Anything else (no collector match, non-collector source) shows a dash.
+          // an endpoint row, where the backend gathers the traces of the asset expectation and of
+          // its child agents. Anything else (no collector match, non-collector source) shows a dash.
           const alertsApplicable = !!expectationResult.sourceId
             && expectationResult.sourceType === 'collector'
             && hasCollectorTraces(resultLabel);

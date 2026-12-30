@@ -20,6 +20,7 @@ import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
 import { computeInjectExpectationLabel, getStatusColor } from '../../../../../utils/statusUtils';
 import { tint } from '../../../../../utils/tint';
 import { buildTenantApiPath } from '../../../../../utils/url-helper';
+import { formatTraceCount } from '../../../atomic_testings/atomic_testing/target_result/expectationTraceLabels';
 import StatusPill from '../../../atomic_testings/atomic_testing/target_result/StatusPill';
 import EEChip from '../../../common/entreprise_edition/EEChip';
 import expectationIconByType from '../../../common/ExpectationIconByType';
@@ -188,6 +189,7 @@ const toPlatformRows = (
           title: a.title ?? 'Alert',
           date: a.date,
           link: a.link,
+          truncated: a.truncated,
         })),
       };
     });
@@ -473,7 +475,10 @@ const ExecutionResultTerminalPanel = ({ loading, detail, onClose, onBack, onOpen
       summaryLabel = expectationStatus;
       summaryTone = expectationStatus;
     }
-    const alertsTotal = platformRows.reduce((sum, row) => sum + row.alerts.length, 0);
+    const alertsTotal = formatTraceCount(
+      platformRows.reduce((sum, row) => sum + row.alerts.length, 0),
+      platformRows.some(row => row.alerts.some(alert => alert.truncated)),
+    );
     // Attribution can be absent for a licence reason (Enterprise-gated resolver) or simply because
     // no platform answered; only the latter is a real negative worth the red wording.
     const emptyState = attributionUnavailable

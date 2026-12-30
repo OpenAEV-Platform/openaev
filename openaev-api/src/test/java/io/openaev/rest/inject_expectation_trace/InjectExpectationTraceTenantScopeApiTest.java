@@ -4,6 +4,7 @@ import static io.openaev.config.TenantUriUtils.TENANT_ID_PATH_VARIABLE;
 import static io.openaev.rest.inject_expectation_trace.InjectExpectationTraceApi.INJECT_EXPECTATION_TRACES_URI;
 import static io.openaev.rest.inject_expectation_trace.InjectExpectationTraceApi.TENANT_INJECT_EXPECTATION_TRACES_URI;
 import static io.openaev.service.InjectExpectationService.SECURITY_PLATFORM;
+import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -309,7 +310,7 @@ class InjectExpectationTraceTenantScopeApiTest extends IntegrationTest {
       // Assert
       String body = response.getContentAsString();
       assertThat(response.getStatus()).as(body).isEqualTo(200);
-      assertThat(body).isEqualTo(expectedCount);
+      assertThatJson(body).node("expectation_trace_count").isEqualTo(expectedCount);
     }
   }
 

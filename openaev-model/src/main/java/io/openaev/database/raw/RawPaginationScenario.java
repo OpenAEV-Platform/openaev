@@ -16,6 +16,8 @@ public class RawPaginationScenario {
   private SEVERITY scenario_severity;
   private String scenario_category;
   private String scenario_recurrence;
+  private Instant scenario_recurrence_start;
+  private Instant scenario_recurrence_end;
   private Instant scenario_updated_at;
   private Set<String> scenario_tags;
   private Set<String> scenario_platforms;
@@ -33,6 +35,8 @@ public class RawPaginationScenario {
       SEVERITY severity,
       String category,
       String recurrence,
+      Instant recurrenceStart,
+      Instant recurrenceEnd,
       Instant updatedAt,
       String[] tags,
       String[] platforms,
@@ -48,6 +52,8 @@ public class RawPaginationScenario {
     this.scenario_severity = severity;
     this.scenario_category = category;
     this.scenario_recurrence = recurrence;
+    this.scenario_recurrence_start = recurrenceStart;
+    this.scenario_recurrence_end = recurrenceEnd;
     this.scenario_updated_at = updatedAt;
     this.scenario_tags = toSet(tags);
     this.scenario_platforms = toSet(platforms);
