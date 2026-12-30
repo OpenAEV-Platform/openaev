@@ -9,6 +9,7 @@ import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
 import { useIsFeatureEnabled } from '../../../utils/utils';
 import EEChip from '../common/entreprise_edition/EEChip';
+import { canAccessTenantSettings } from '../nav/config/settings.config';
 
 /**
  * Right submenu of Settings > Customization, mirroring OpenCTI's
@@ -22,6 +23,7 @@ const CustomizationMenuComponent: FunctionComponent = () => {
   // The autonomous-attack customization is driven by XTM One (the AI brain); show it only when XTM
   // One is connected, matching the launch entry point's own gate.
   const autonomousReady = settings.platform_xtm_one_configured === true;
+  const hasTenantSettingsAccess = canAccessTenantSettings(ability);
 
   const entries: RightMenuEntry[] = [
     {
@@ -29,7 +31,7 @@ const CustomizationMenuComponent: FunctionComponent = () => {
       icon: () => (<Icon name="layers" size={16} />),
       label: 'Default asset rules',
     },
-    ...(ability.can(ACTIONS.ACCESS, SUBJECTS.TENANT_SETTINGS)
+    ...(hasTenantSettingsAccess
       ? [{
           path: '/admin/settings/customization/custom_domains',
           icon: () => (<Icon name="server" size={16} />),
@@ -56,7 +58,7 @@ const CustomizationMenuComponent: FunctionComponent = () => {
           chip: isEnterpriseEdition ? undefined : <EEChip />,
         }]
       : []),
-    ...(isSocApprovalEnabled && ability.can(ACTIONS.ACCESS, SUBJECTS.TENANT_SETTINGS)
+    ...(isSocApprovalEnabled && hasTenantSettingsAccess
       ? [{
           path: '/admin/settings/customization/security_coverage',
           icon: () => (<Icon name="shield-check" size={16} />),

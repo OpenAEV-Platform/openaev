@@ -226,10 +226,7 @@ const Index = () => {
         path="customization/custom_domains"
         element={(
           <ProtectedRoute
-            checks={[{
-              action: ACTIONS.ACCESS,
-              subject: SUBJECTS.TENANT_SETTINGS,
-            }]}
+            checks={TENANT_SETTINGS_CHECKS}
             Component={errorWrapper(CustomDomains)()}
           />
         )}

@@ -23,8 +23,14 @@ describe('CustomizationMenu', () => {
   afterEach(cleanup);
 
   it.each([
-    { capabilities: [], visible: false },
-    { capabilities: ['ACCESS_TENANT_SETTINGS'], visible: true },
+    {
+      capabilities: [],
+      visible: false,
+    },
+    {
+      capabilities: ['ACCESS_TENANT_SETTINGS'],
+      visible: true,
+    },
   ])('exposes Custom domains only with read access ($visible)', ({ capabilities, visible }) => {
     ability.current = defineAbility(capabilities, {}, false);
 
