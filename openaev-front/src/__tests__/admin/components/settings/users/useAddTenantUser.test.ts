@@ -48,7 +48,7 @@ describe('useAddTenantUser', () => {
 
   it.each([
     ['USER_ALREADY_MEMBER', 'A user with this email already exists.'],
-    ['USER_TYPE_MISMATCH', 'This email is already used by an account of another type. Change the account type to add it.'],
+    ['USER_TYPE_MISMATCH', 'This email is already used by an account of another type, outside this tenant. Change the account type to add it.'],
     [
       'This account can only be added to this tenant or changed by a platform administrator.',
       'This account can only be added to this tenant or changed by a platform administrator.',

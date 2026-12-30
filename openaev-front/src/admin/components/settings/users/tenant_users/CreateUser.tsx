@@ -30,7 +30,7 @@ const CreateUser: FunctionComponent<CreateUserProps> = ({ onCreate, disabled, di
         open={confirmationOpen}
         handleClose={cancel}
         handleSubmit={confirm}
-        text={t('This email already exists on this platform, outside this tenant. Do you want to add this account to this tenant? It keeps its current details: the values you typed are not applied.')}
+        text={t('This email already exists on this platform, outside this tenant. Do you want to add this account to this tenant? It keeps existing details: the values you typed are not applied.')}
         submitLabel={t('Add')}
       />
     </>

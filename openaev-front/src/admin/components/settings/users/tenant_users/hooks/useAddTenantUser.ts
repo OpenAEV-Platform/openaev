@@ -9,7 +9,7 @@ import { useAppDispatch } from '../../../../../../utils/hooks';
 const OUTSIDE_TENANT = 'USER_EXISTS_OUTSIDE_TENANT';
 const REFUSAL_MESSAGES: Record<string, string> = {
   'USER_ALREADY_MEMBER': 'A user with this email already exists.',
-  'USER_TYPE_MISMATCH': 'This email is already used by an account of another type. Change the account type to add it.',
+  'USER_TYPE_MISMATCH': 'This email is already used by an account of another type, outside this tenant. Change the account type to add it.',
   // The 403 of an account outside the tenant, whose message is its only code.
   'This account can only be added to this tenant or changed by a platform administrator.':
     'This account can only be added to this tenant or changed by a platform administrator.',
