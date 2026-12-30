@@ -153,20 +153,22 @@ describe('GroupPopover deletion', () => {
       {
         state: 'still loading',
         response: () => new Promise(() => {}),
+        message: 'Checking for service accounts...',
       },
       {
         state: 'failed to load',
         response: () => Promise.reject(new Error('unavailable')),
+        message: 'Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.',
       },
-    ])('given_members_$state should_not_offer_the_deletion', async ({ response }) => {
+    ])('given_members_$state should_say_so_and_not_offer_the_deletion', async ({ response, message }) => {
       // Arrange
       mockFindUsers.mockImplementation(response);
 
       // Act
       const dialog = openDeleteDialog(['service-1']);
-      await Promise.resolve();
 
       // Assert
+      expect(await within(dialog).findByText(message)).toBeTruthy();
       expect(buttonNames(dialog)).toEqual(['Cancel']);
     });
   });

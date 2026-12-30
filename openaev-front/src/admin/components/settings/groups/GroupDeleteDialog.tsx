@@ -1,12 +1,14 @@
+import { Spinner } from '@filigran/design-system';
 import { PersonOutlined } from '@mui/icons-material';
-import { DialogContentText } from '@mui/material';
+import { Alert, DialogContentText } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, useEffect, useState } from 'react';
+import { type FunctionComponent } from 'react';
 
 import DialogConfirmation from '../../../../components/common/DialogConfirmation';
 import { useFormatter } from '../../../../components/i18n';
 import { type UserOutput } from '../../../../utils/api-types';
 import UserIcon from '../users/UserIcon';
+import useGroupMembers from './useGroupMembers';
 
 type Member = Pick<UserOutput, 'user_id' | 'user_email' | 'user_firstname' | 'user_lastname' | 'user_type'>;
 
@@ -26,22 +28,7 @@ interface Props {
 const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, loadMembers, confirmationText, confirmationColor, onClose, onDelete }) => {
   const { t } = useFormatter();
   const theme = useTheme();
-  const [members, setMembers] = useState<Member[] | null>(null);
-  useEffect(() => {
-    if (!open) return undefined;
-    // A lookup of an earlier opening must not stand for the current members.
-    let superseded = false;
-    setMembers(null);
-    loadMembers()
-      .then((loaded) => {
-        if (!superseded) setMembers(loaded);
-      })
-      // Already notified by the call: the deletion is just not offered.
-      .catch(() => undefined);
-    return () => {
-      superseded = true;
-    };
-  }, [open]);
+  const { members, failed } = useGroupMembers(open ? loadMembers : null, [open]);
   const serviceAccounts = (members ?? []).filter(member => member.user_type === 'SERVICE');
   const hasServiceAccounts = serviceAccounts.length > 0;
   return (
@@ -56,34 +43,57 @@ const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, loadMemb
           {t('Deleting {name} will stop the integrations that use it. They will no longer be able to connect.', { name: <strong>{groupName}</strong> })}
         </DialogContentText>
       )}
-      extraContent={hasServiceAccounts && (
+      extraContent={(
         <>
-          <DialogContentText sx={{ mt: 2 }}>
-            {t('Service accounts concerned ({count}):', { count: String(serviceAccounts.length) })}
-          </DialogContentText>
-          {/* No bottom margin: the dialog content already spaces the list from the buttons. */}
-          <ul style={{
-            listStyle: 'none',
-            padding: 0,
-            margin: `${theme.spacing(1)} 0 0`,
-          }}
-          >
-            {serviceAccounts.map(account => (
-              <li
-                key={account.user_id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: theme.spacing(1),
-                }}
+          {!members && !failed && (
+            <div
+              aria-busy
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: theme.spacing(1),
+                marginTop: theme.spacing(2),
+              }}
+            >
+              <Spinner size="sm" />
+              <DialogContentText component="span">{t('Checking for service accounts...')}</DialogContentText>
+            </div>
+          )}
+          {failed && (
+            <Alert severity="error" sx={{ mt: 2 }}>
+              {t('Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.')}
+            </Alert>
+          )}
+          {hasServiceAccounts && (
+            <>
+              <DialogContentText sx={{ mt: 2 }}>
+                {t('Service accounts concerned ({count}):', { count: String(serviceAccounts.length) })}
+              </DialogContentText>
+              {/* No bottom margin: the dialog content already spaces the list from the buttons. */}
+              <ul style={{
+                listStyle: 'none',
+                padding: 0,
+                margin: `${theme.spacing(1)} 0 0`,
+              }}
               >
-                <UserIcon user={account} standardIcon={PersonOutlined} />
-                <DialogContentText component="span">
-                  {[account.user_firstname, account.user_lastname].filter(Boolean).join(' ') || account.user_email}
-                </DialogContentText>
-              </li>
-            ))}
-          </ul>
+                {serviceAccounts.map(account => (
+                  <li
+                    key={account.user_id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: theme.spacing(1),
+                    }}
+                  >
+                    <UserIcon user={account} standardIcon={PersonOutlined} />
+                    <DialogContentText component="span">
+                      {[account.user_firstname, account.user_lastname].filter(Boolean).join(' ') || account.user_email}
+                    </DialogContentText>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </>
       )}
       submitLabel={hasServiceAccounts ? t('Delete anyway') : t('Delete')}

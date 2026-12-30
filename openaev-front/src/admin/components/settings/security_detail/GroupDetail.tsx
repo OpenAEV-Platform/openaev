@@ -34,6 +34,7 @@ import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { SETTINGS_LABEL } from '../../nav/config/settings.config';
 import PlatformGroupPopover from '../groups/platform_groups/PlatformGroupPopover';
 import GroupPopover from '../groups/tenant_groups/GroupPopover';
+import useGroupMembers from '../groups/useGroupMembers';
 import SecurityMenu from '../SecurityMenu';
 import UserIcon from '../users/UserIcon';
 import { getUserHeaders } from '../users/users.queryable';
@@ -52,6 +53,9 @@ const memberInlineStyles: Record<string, CSSProperties> = {
   user_admin: { width: '21%' },
 };
 
+// A stable reference: the members list reloads whenever its source changes.
+const NO_MEMBERS: UserOutput[] = [];
+
 const GroupDetail = () => {
   const { t } = useFormatter();
   const navigate = useNavigate();
@@ -64,13 +68,10 @@ const GroupDetail = () => {
   const [platformGroup, setPlatformGroup] = useState<PlatformGroupOutput | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [roles, setRoles] = useState<RoleOutput[]>([]);
-  const [members, setMembers] = useState<UserOutput[]>([]);
   const [platformRoles, setPlatformRoles] = useState<RoleOutput[]>([]);
-  // The members and the platform roles resolve through two chained calls
-  // (ids first, details later): gate the empty states on these flags so the
-  // lists show skeletons instead of flashing "No member/role" while loading.
-  const [membersReady, setMembersReady] = useState(false);
-  const [membersFailed, setMembersFailed] = useState(false);
+  // The platform roles resolve through two chained calls (ids first, details
+  // later): gate the empty state on this flag so the list shows skeletons
+  // instead of flashing "No role" while loading.
   const [platformRolesReady, setPlatformRolesReady] = useState(false);
 
   useEffect(() => {
@@ -101,40 +102,22 @@ const GroupDetail = () => {
     }
   }, [groupId, isPlatform]);
 
-  // Also reloads the tenant members when the group changes, e.g. after "Manage users".
-  useEffect(() => {
-    // Nothing of the previous source is kept: it would read as the current members.
-    let superseded = false;
-    setMembers([]);
-    setMembersReady(false);
-    setMembersFailed(false);
-    if (!isPlatform && !group) {
-      return undefined;
+  const loadMembers = async () => {
+    const ids = isPlatform
+      ? ((await fetchPlatformGroupUserIds(groupId)).data ?? []) as string[]
+      : group!.group_users ?? [];
+    if (ids.length === 0) {
+      return [];
     }
-    const loadMembers = async () => {
-      const ids = isPlatform
-        ? ((await fetchPlatformGroupUserIds(groupId)).data ?? []) as string[]
-        : group!.group_users ?? [];
-      if (ids.length === 0) {
-        return [];
-      }
-      const { data } = await (isPlatform ? findPlatformUsers(ids) : findUsers(ids));
-      return (data ?? []) as UserOutput[];
-    };
-    loadMembers()
-      .then((loaded) => {
-        if (!superseded) setMembers(loaded);
-      })
-      .catch(() => {
-        if (!superseded) setMembersFailed(true);
-      })
-      .finally(() => {
-        if (!superseded) setMembersReady(true);
-      });
-    return () => {
-      superseded = true;
-    };
-  }, [groupId, isPlatform, group?.group_id, group?.group_users]);
+    const { data } = await (isPlatform ? findPlatformUsers(ids) : findUsers(ids));
+    return (data ?? []) as UserOutput[];
+  };
+  // Also reloads the tenant members when the group changes, e.g. after "Manage users".
+  const { members: loadedMembers, failed: membersFailed } = useGroupMembers(
+    isPlatform || group ? loadMembers : null,
+    [groupId, isPlatform, group?.group_id, group?.group_users],
+  );
+  const members = loadedMembers ?? NO_MEMBERS;
 
   const rolesMap = useMemo(
     () => Object.fromEntries(roles.map(role => [role.role_id, role.role_name])),
@@ -147,7 +130,7 @@ const GroupDetail = () => {
   const [memberRows, setMemberRows] = useState<UserOutput[]>([]);
   const [membersPageLoading, setMembersPageLoading] = useState(true);
   const { queryableHelpers, searchPaginationInput } = useQueryable(buildSearchPagination({ sorts: initSorting('user_email') }));
-  const membersLoading = membersPageLoading || !membersReady;
+  const membersLoading = membersPageLoading || (!loadedMembers && !membersFailed);
 
   // The members source resolves asynchronously (group ids first, user details
   // later), so re-run the client-side fetch whenever it actually changes -
@@ -249,7 +232,7 @@ const GroupDetail = () => {
             title={title}
             chips={(
               <>
-                {!membersFailed && <Chip label={String(t('{count} members', { count: members.length }))} />}
+                {loadedMembers && <Chip label={String(t('{count} members', { count: members.length }))} />}
                 <Chip label={String(t('{count} roles', { count: roleItems.length }))} />
               </>
             )}

@@ -113,6 +113,18 @@ describe('GroupDetail members', () => {
       expect(within(serviceRow).getByRole('img', { name: 'Service account' })).toBeTruthy();
     });
 
+    it('given_members_still_loading_should_not_count_them', async () => {
+      // Arrange
+      mockFindUsers.mockReturnValue(new Promise(() => {}));
+
+      // Act
+      renderGroupDetail();
+
+      // Assert
+      expect(await screen.findByText('{count} roles')).toBeTruthy();
+      expect(screen.queryByText('{count} members')).toBeNull();
+    });
+
     it('given_members_that_fail_to_load_should_say_so', async () => {
       // Arrange
       mockFindUsers.mockRejectedValue(new Error('unavailable'));
