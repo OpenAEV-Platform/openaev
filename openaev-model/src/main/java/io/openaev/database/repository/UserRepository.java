@@ -3,20 +3,20 @@ package io.openaev.database.repository;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.User;
-import io.openaev.database.raw.*;
+import io.openaev.database.raw.RawNewsFeedRecipient;
+import io.openaev.database.raw.RawPlayer;
+import io.openaev.database.raw.RawUser;
+import io.openaev.database.raw.RawUserAuthFlat;
+import io.openaev.database.raw.RawUserIdentity;
 import jakarta.validation.constraints.NotNull;
+import java.time.Instant;
+import java.util.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
-
-import java.time.Instant;
-import java.util.*;
 
 @Repository
 public interface UserRepository
