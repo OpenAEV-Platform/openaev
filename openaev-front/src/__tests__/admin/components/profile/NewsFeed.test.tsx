@@ -55,6 +55,7 @@ vi.mock('../../../../admin/components/profile/news_feed/NewsFeedBlogPosts', asyn
   return { default: NewsFeedBlogPosts };
 });
 vi.mock('../../../../admin/components/profile/news_feed/NewsFeedGithubReleases', () => ({ default: () => <div data-testid="news-feed-github-releases" /> }));
+vi.mock('../../../../admin/components/profile/news_feed/NewsFeedScenarios', () => ({ default: () => <div data-testid="news-feed-scenarios" /> }));
 vi.mock('../../../../admin/components/nav/useNewsFeedUnreadCount', () => ({ default: mockUnreadCount }));
 
 const { default: NewsFeed } = await import('../../../../admin/components/profile/news_feed/NewsFeed');
@@ -108,16 +109,23 @@ describe('NewsFeed page', () => {
       const subscription = MESSAGING$.refreshNewsFeedUnreadCount.subscribe(refreshCounter);
       renderPage('blog_posts');
       await waitFor(() => expect(refreshCounter).toHaveBeenCalledTimes(1));
-      expect(mockMarkAllRead).toHaveBeenCalledTimes(2);
+      expect(mockMarkAllRead).toHaveBeenCalledTimes(1);
       expect(mockMarkAllRead).toHaveBeenCalledWith('BLOG_POST');
       subscription.unsubscribe();
     });
 
-    it('marks the resources read too, as no tab shows them, so that the top bar counter goes back to 0', async () => {
+    it('does not mark the resources read, the scenarios list does it once loaded', async () => {
+      renderPage('blog_posts');
+      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(1));
+      expect(mockMarkAllRead).not.toHaveBeenCalledWith('RESOURCE');
+    });
+
+    it('marks the resources read when XTM Hub provisions no scenario, as no tab shows them', async () => {
+      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['BLOG_POST', 'GITHUB_RELEASE'] }) });
       renderPage('blog_posts');
       await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(2));
+      expect(mockMarkAllRead).toHaveBeenCalledWith('BLOG_POST');
       expect(mockMarkAllRead).toHaveBeenCalledWith('RESOURCE');
-      expect(mockMarkAllRead).not.toHaveBeenCalledWith();
     });
 
     it('marks only the GitHub releases read under the Last releases tab', async () => {
@@ -129,23 +137,25 @@ describe('NewsFeed page', () => {
     it('marks the GitHub releases read too under the Blogpost tab when XTM Hub provisions no release, as no tab shows them', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
       renderPage('blog_posts');
-      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(1));
-      expect(mockMarkAllRead).toHaveBeenCalledWith();
+      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(2));
+      expect(mockMarkAllRead).toHaveBeenCalledWith('BLOG_POST');
+      expect(mockMarkAllRead).toHaveBeenCalledWith('GITHUB_RELEASE');
     });
 
-    it('marks what the tab displayed does not show too when the page falls back to the GitHub releases', async () => {
+    it('marks the blogposts, which no tab shows, when the page falls back to the scenarios', async () => {
       mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['RESOURCE_SCENARIO', 'GITHUB_RELEASE'] }) });
       renderPage('blog_posts');
       await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(1));
-      expect(screen.getByTestId('news-feed-github-releases')).toBeInTheDocument();
-      expect(mockMarkAllRead).toHaveBeenCalledWith();
+      expect(screen.getByTestId('news-feed-scenarios')).toBeInTheDocument();
+      expect(mockMarkAllRead).toHaveBeenCalledWith('BLOG_POST');
     });
 
-    it('marks every item read, whatever its category, when XTM Hub provisions no blogpost', async () => {
+    it('marks the types no tab shows read when XTM Hub provisions no blogpost and no release', async () => {
       mockFetchSettings.mockResolvedValue({ data: WITHOUT_BLOG_POSTS });
       renderPage('blog_posts');
-      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(1));
-      expect(mockMarkAllRead).toHaveBeenCalledWith();
+      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(2));
+      expect(mockMarkAllRead).toHaveBeenCalledWith('BLOG_POST');
+      expect(mockMarkAllRead).toHaveBeenCalledWith('GITHUB_RELEASE');
       expect(mockMarkAllRead).not.toHaveBeenCalledWith('RESOURCE');
     });
 
@@ -158,10 +168,10 @@ describe('NewsFeed page', () => {
 
     it('marks the blogposts read and reloads them again when the user navigates to the page already shown', async () => {
       renderPage('blog_posts');
-      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(1));
       expect(mockBlogPostsMounted).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole('link', { name: TOP_BAR_LINK }));
-      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(4));
+      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(2));
       expect(mockBlogPostsMounted).toHaveBeenCalledTimes(2);
     });
 
@@ -180,8 +190,9 @@ describe('NewsFeed page', () => {
     });
 
     it('refreshes the counter when only one category could be marked read', async () => {
+      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['RESOURCE_SCENARIO', 'BLOG_POST'] }) });
       mockMarkAllRead.mockImplementation(async (category?: string) => {
-        if (category === 'RESOURCE') {
+        if (category === 'GITHUB_RELEASE') {
           throw new Error('unavailable');
         }
         return {};
@@ -200,7 +211,7 @@ describe('NewsFeed page', () => {
       const refreshCounter = vi.fn();
       const subscription = MESSAGING$.refreshNewsFeedUnreadCount.subscribe(refreshCounter);
       renderPage('blog_posts');
-      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(1));
       expect(screen.getByTestId('news-feed-blog-posts')).toBeInTheDocument();
       expect(refreshCounter).not.toHaveBeenCalled();
       expect(mockNotifyError).not.toHaveBeenCalled();
@@ -301,16 +312,23 @@ describe('NewsFeed page', () => {
       expect(screen.queryByTestId('news-feed-github-releases')).not.toBeInTheDocument();
     });
 
-    it('falls back to the GitHub releases when XTM Hub provisions no blogpost', async () => {
-      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['RESOURCE_SCENARIO', 'GITHUB_RELEASE'] }) });
+    it('falls back to the scenarios when XTM Hub provisions no blogpost', async () => {
+      mockFetchSettings.mockResolvedValue({ data: WITHOUT_BLOG_POSTS });
+      renderPage('blog_posts');
+      expect(await screen.findByTestId('news-feed-scenarios')).toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: /Blogpost/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /Scenarios/ })).toHaveAttribute('aria-current', 'page');
+    });
+
+    it('falls back to the GitHub releases when XTM Hub provisions no blogpost and no scenario', async () => {
+      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: ['GITHUB_RELEASE'] }) });
       renderPage('blog_posts');
       expect(await screen.findByTestId('news-feed-github-releases')).toBeInTheDocument();
-      expect(screen.queryByRole('tab', { name: /Blogpost/ })).not.toBeInTheDocument();
       expect(screen.getByRole('tab', { name: /Last releases/ })).toHaveAttribute('aria-current', 'page');
     });
 
-    it('falls back to the settings, without a Blogpost tab, when XTM Hub provisions no blogpost', async () => {
-      mockFetchSettings.mockResolvedValue({ data: WITHOUT_BLOG_POSTS });
+    it('falls back to the settings, without a Blogpost tab, when XTM Hub provisions no type', async () => {
+      mockFetchSettings.mockResolvedValue({ data: buildSettings({ news_feed_settings_available_types: [] }) });
       renderPage('blog_posts');
       expect(await screen.findByRole('switch', { name: ENABLE_HUB })).toBeInTheDocument();
       expect(screen.queryByRole('tab', { name: /Blogpost/ })).not.toBeInTheDocument();

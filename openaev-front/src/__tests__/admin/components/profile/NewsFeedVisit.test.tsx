@@ -137,16 +137,15 @@ describe('NewsFeed page visit', () => {
   });
 
   describe('opening the page', () => {
-    it('settles: the blogposts and resources are marked read once, and the page does not navigate', async () => {
+    it('settles: the blogposts are marked read once, and the page does not navigate', async () => {
       // Act
       renderPage();
       await screen.findByText(BLOG_POST_TITLE);
       await settle();
 
       // Assert: a remount per navigation would repeat these calls without end
-      expect(mockMarkAllRead).toHaveBeenCalledTimes(2);
+      expect(mockMarkAllRead).toHaveBeenCalledTimes(1);
       expect(mockMarkAllRead).toHaveBeenCalledWith('BLOG_POST');
-      expect(mockMarkAllRead).toHaveBeenCalledWith('RESOURCE');
       expect(mockSearchMyNewsFeedItems).toHaveBeenCalledTimes(1);
       expect(navigations).toHaveLength(1);
       expect(screen.getByTestId('search')).toBeEmptyDOMElement();
@@ -159,15 +158,15 @@ describe('NewsFeed page visit', () => {
       renderPage();
       await screen.findByText(BLOG_POST_TITLE);
       await settle();
-      expect(mockMarkAllRead).toHaveBeenCalledTimes(2);
+      expect(mockMarkAllRead).toHaveBeenCalledTimes(1);
 
       // Act
       fireEvent.click(screen.getByRole('link', { name: TOP_BAR_LINK }));
-      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(4));
+      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(2));
       await settle();
 
       // Assert: once more, not in a loop
-      expect(mockMarkAllRead).toHaveBeenCalledTimes(4);
+      expect(mockMarkAllRead).toHaveBeenCalledTimes(2);
       expect(mockSearchMyNewsFeedItems).toHaveBeenCalledTimes(2);
     });
 
@@ -181,11 +180,11 @@ describe('NewsFeed page visit', () => {
 
       // Act
       fireEvent.click(screen.getByRole('link', { name: TOP_BAR_LINK }));
-      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(4));
+      await waitFor(() => expect(mockMarkAllRead).toHaveBeenCalledTimes(2));
       await settle();
 
       // Assert
-      expect(mockMarkAllRead).toHaveBeenCalledTimes(4);
+      expect(mockMarkAllRead).toHaveBeenCalledTimes(2);
       expect(mockSearchMyNewsFeedItems).toHaveBeenCalledTimes(2);
     });
   });
