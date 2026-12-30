@@ -353,9 +353,23 @@ public class ExecutorService extends AbstractConnectorService<Executor, Executor
         licenseCacheManager.getEnterpriseEditionInfo(), executorName, injectStatus);
   }
 
-  /** The time after which an EDR stops trying to send: a minute before the inject times out. */
+  /**
+   * The time after which an EDR stops trying to send this inject: a minute before it times out. The
+   * inject, or its injector contract, may set its own threshold.
+   */
+  public Instant getSendDeadline(Inject inject) {
+    return sendDeadline(
+        inject.effectiveExecutionThresholdMinutes(
+            injectExecutionThresholdService.thresholdMinutes()));
+  }
+
+  /** The time after which an EDR stops trying to send an action that belongs to no inject. */
   public Instant getSendDeadline() {
-    Duration threshold = Duration.ofMinutes(injectExecutionThresholdService.thresholdMinutes());
+    return sendDeadline(injectExecutionThresholdService.thresholdMinutes());
+  }
+
+  private static Instant sendDeadline(int thresholdMinutes) {
+    Duration threshold = Duration.ofMinutes(thresholdMinutes);
     Duration half = threshold.dividedBy(2);
     Duration margin = half.compareTo(SEND_MARGIN) < 0 ? half : SEND_MARGIN;
     return Instant.now().plus(threshold.minus(margin));
