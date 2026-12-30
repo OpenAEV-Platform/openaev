@@ -2645,10 +2645,12 @@ public class ThreatArsenalApiTest extends IntegrationTest {
           Arguments.of(
               content(List.of(), List.of(new GuidanceReference("Click", "javascript:alert(1)")))),
           Arguments.of(content(List.of(), List.of(new GuidanceReference("Advisory", null)))),
-          Arguments.of(new GuidanceContent(null, List.of(), List.of(" "), null, null, List.of())),
+          Arguments.of(
+              new GuidanceContent(null, List.of(), List.of(), List.of(" "), null, null, List.of())),
           Arguments.of(
               new GuidanceContent(
                   "x".repeat(GuidanceContent.MAX_TEXT + 1),
+                  List.of(),
                   List.of(),
                   List.of(),
                   null,
@@ -2664,7 +2666,7 @@ public class ThreatArsenalApiTest extends IntegrationTest {
 
     private static GuidanceContent content(
         List<GuidanceStep> steps, List<GuidanceReference> references) {
-      return new GuidanceContent(null, steps, List.of(), null, null, references);
+      return new GuidanceContent(null, steps, List.of(), List.of(), null, null, references);
     }
 
     @ParameterizedTest

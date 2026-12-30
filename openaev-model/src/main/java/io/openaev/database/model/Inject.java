@@ -125,6 +125,14 @@ public class Inject implements GrantableBase, Injection, TenantBase {
   @JsonIgnore
   private String catalogId;
 
+  // On a simulation inject, the ID of the scenario inject it was copied from at launch. No foreign
+  // key: the ID must survive the deletion of the scenario inject to keep two simulations
+  // comparable.
+  @Getter
+  @Column(name = "inject_scenario_inject_id")
+  @JsonIgnore
+  private String scenarioInjectId;
+
   @Getter
   @Column(name = "inject_created_at")
   @JsonProperty("inject_created_at")

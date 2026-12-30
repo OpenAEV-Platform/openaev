@@ -32,10 +32,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.server.ResponseStatusException;
@@ -82,6 +84,7 @@ class XtmOneChatApiUnitTest {
             eq(context),
             eq(false),
             eq(false),
+            eq(false),
             isNull(),
             any());
   }
@@ -103,7 +106,15 @@ class XtmOneChatApiUnitTest {
     // -- ASSERT --
     verify(client)
         .streamChatMessage(
-            eq("hello"), isNull(), eq("agent-1"), isNull(), eq(false), eq(false), isNull(), any());
+            eq("hello"),
+            isNull(),
+            eq("agent-1"),
+            isNull(),
+            eq(false),
+            eq(false),
+            eq(false),
+            isNull(),
+            any());
   }
 
   @Test
@@ -124,7 +135,15 @@ class XtmOneChatApiUnitTest {
     // -- ASSERT --
     verify(client)
         .streamChatMessage(
-            eq("hello"), isNull(), eq("agent-1"), isNull(), eq(true), eq(false), isNull(), any());
+            eq("hello"),
+            isNull(),
+            eq("agent-1"),
+            isNull(),
+            eq(true),
+            eq(false),
+            eq(false),
+            isNull(),
+            any());
   }
 
   @Test
@@ -144,7 +163,15 @@ class XtmOneChatApiUnitTest {
     // -- ASSERT --
     verify(client)
         .streamChatMessage(
-            eq("hello"), isNull(), isNull(), isNull(), eq(false), eq(false), isNull(), any());
+            eq("hello"),
+            isNull(),
+            isNull(),
+            isNull(),
+            eq(false),
+            eq(false),
+            eq(false),
+            isNull(),
+            any());
   }
 
   @Test
@@ -164,7 +191,15 @@ class XtmOneChatApiUnitTest {
     // -- ASSERT --
     verify(client)
         .streamChatMessage(
-            eq("hello"), isNull(), isNull(), isNull(), eq(false), eq(false), isNull(), any());
+            eq("hello"),
+            isNull(),
+            isNull(),
+            isNull(),
+            eq(false),
+            eq(false),
+            eq(false),
+            isNull(),
+            any());
   }
 
   @Nested
@@ -385,6 +420,7 @@ class XtmOneChatApiUnitTest {
               isNull(),
               eq(false),
               eq(true),
+              eq(false),
               isNull(),
               any());
     }
@@ -599,6 +635,7 @@ class XtmOneChatApiUnitTest {
               isNull(),
               eq(false),
               eq(false),
+              eq(false),
               eq(CLIENT_ID),
               any());
     }
@@ -619,7 +656,143 @@ class XtmOneChatApiUnitTest {
       // -- ASSERT --
       verify(client)
           .streamChatMessage(
-              eq("hello"), isNull(), isNull(), isNull(), eq(false), eq(false), isNull(), any());
+              eq("hello"),
+              isNull(),
+              isNull(),
+              isNull(),
+              eq(false),
+              eq(false),
+              eq(false),
+              isNull(),
+              any());
+    }
+
+    @Test
+    @DisplayName("Given supports_cancel on a send should forward the declaration upstream")
+    void given_supportsCancelOnSend_should_forwardIt() throws Exception {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(true);
+      Map<String, Object> body = new HashMap<>();
+      body.put("content", "hello");
+      body.put("supports_cancel", true);
+
+      // -- ACT --
+      ResponseEntity<StreamingResponseBody> response =
+          api.sendMessage(TxCtx.missing(), body, CLIENT_ID, new MockHttpServletResponse());
+      response.getBody().writeTo(new ByteArrayOutputStream());
+
+      // -- ASSERT --
+      verify(client)
+          .streamChatMessage(
+              eq("hello"),
+              isNull(),
+              isNull(),
+              isNull(),
+              eq(false),
+              eq(false),
+              eq(true),
+              eq(CLIENT_ID),
+              any());
+    }
+
+    @Test
+    @DisplayName("Given a Stop should forward it with its client id and answer 202")
+    void given_cancel_should_forwardItAndAnswer202() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(true);
+      when(client.cancelChatTurn(CONVERSATION_ID, true, CLIENT_ID))
+          .thenReturn(Map.of("turn", "none"));
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(
+              TxCtx.missing(),
+              Map.of("conversation_id", CONVERSATION_ID, "awaiting_send", true),
+              CLIENT_ID);
+
+      // -- ASSERT --
+      assertEquals(202, response.getStatusCode().value());
+      assertEquals("none", response.getBody().get("turn"));
+    }
+
+    @ParameterizedTest(name = "Given XTM One refuses with 404 {0} should hand that detail on")
+    @ValueSource(strings = {"Not Found", "Conversation not found"})
+    void given_refusedCancel_should_keepStatusAndDetail(String detail) {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(true);
+      when(client.cancelChatTurn(CONVERSATION_ID, false, null))
+          .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, detail));
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(
+              TxCtx.missing(), Map.of("conversation_id", CONVERSATION_ID), "bad client id");
+
+      // -- ASSERT --
+      assertEquals(404, response.getStatusCode().value());
+      assertEquals(detail, response.getBody().get("detail"));
+    }
+
+    @Test
+    @DisplayName("Given a non-UUID conversation id on a Stop should answer 400 without a call")
+    void given_cancelOfInvalidConversation_should_answer400() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(true);
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(TxCtx.missing(), Map.of("conversation_id", "not-a-uuid"), CLIENT_ID);
+
+      // -- ASSERT --
+      assertEquals(400, response.getStatusCode().value());
+      verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("Given no conversation id on a Stop should answer 400 without a call")
+    void given_cancelWithoutConversation_should_answer400() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(true);
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(TxCtx.missing(), Map.of("awaiting_send", true), CLIENT_ID);
+
+      // -- ASSERT --
+      assertEquals(400, response.getStatusCode().value());
+      verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("Given XTM One not configured should refuse a Stop without a call")
+    void given_notConfigured_should_refuseCancel() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(false);
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(TxCtx.missing(), Map.of("conversation_id", CONVERSATION_ID), CLIENT_ID);
+
+      // -- ASSERT --
+      assertEquals(400, response.getStatusCode().value());
+      verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("Given XTM One refuses a Stop without a reason should answer an empty detail")
+    void given_refusedCancelWithoutReason_should_answerEmptyDetail() {
+      // -- ARRANGE --
+      when(config.isConfigured()).thenReturn(true);
+      when(client.cancelChatTurn(CONVERSATION_ID, false, CLIENT_ID))
+          .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT));
+
+      // -- ACT --
+      ResponseEntity<Map<String, Object>> response =
+          api.cancelTurn(TxCtx.missing(), Map.of("conversation_id", CONVERSATION_ID), CLIENT_ID);
+
+      // -- ASSERT --
+      assertEquals(409, response.getStatusCode().value());
+      assertEquals("", response.getBody().get("detail"));
     }
 
     @Test

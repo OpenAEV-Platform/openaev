@@ -93,7 +93,7 @@ public abstract class BatchExecutorContextService<A> extends ExecutorContextServ
   /** Sends the implant of this inject: an error puts the agent in error on the inject. */
   final void dispatch(Inject inject, List<AgentAction<A>> actions) {
     String tenantId = inject.getTenant().getId();
-    Instant deadline = executorService().getSendDeadline();
+    Instant deadline = executorService().getSendDeadline(inject);
     List<Task<A>> tasks = new ArrayList<>();
     for (AgentAction<A> agentAction : actions) {
       InjectAgent injectAgent =

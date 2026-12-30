@@ -6,7 +6,6 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
-import io.openaev.database.model.BaseInjectExpectation.EXPECTATION_TYPE;
 import io.openaev.database.repository.AttackPatternRepository;
 import io.openaev.database.repository.CollectorTypeRepository;
 import io.openaev.database.repository.InjectorContractRepository;
@@ -18,17 +17,12 @@ import io.openaev.rest.domain.DomainService;
 import io.openaev.rest.domain.enums.PresetDomain;
 import io.openaev.rest.payload.PayloadUtils;
 import io.openaev.rest.payload.form.PayloadUpsertInput;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.rest.tag.TagService;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.expectation.LoggingExpectationBackfillService;
 import io.openaev.service.organization.OrganizationService;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -57,16 +51,12 @@ public class PayloadUpsertService {
   private final DomainService domainService;
   private final ResultsMetricCollector resultsMetricCollector;
   private final TenantWriteScopeResolver writeScopeResolver;
-  private final PreviewFeatureService previewFeatureService;
   private final LoggingExpectationBackfillService loggingExpectationBackfillService;
 
   @Transactional(rollbackFor = Exception.class)
   public Payload upsertPayload(TxCtx ctx, PayloadUpsertInput input) {
     // Telemetry: one payload upserted by a collector (attempts semantics).
     resultsMetricCollector.recordPayloadUpserted();
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION)) {
-      removeLogging(input);
-    }
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     // A collector updates its own payloads, never a catalogue version of the same external ID.
     Optional<Payload> payload =
@@ -102,19 +92,6 @@ public class PayloadUpsertService {
     } else {
       return createPayloadFromUpsert(
           tenantId, input, attackPatterns, collectorType, collectorOrganization);
-    }
-  }
-
-  private static void removeLogging(PayloadUpsertInput input) {
-    input.setExpectations(
-        Arrays.stream(input.getExpectations())
-            .filter(type -> type != EXPECTATION_TYPE.LOGGING)
-            .toArray(EXPECTATION_TYPE[]::new));
-    if (input.getExpectedSecurityPlatforms() != null) {
-      Map<EXPECTATION_TYPE, List<SecurityPlatform.SECURITY_PLATFORM_TYPE>> platforms =
-          new HashMap<>(input.getExpectedSecurityPlatforms());
-      platforms.remove(EXPECTATION_TYPE.LOGGING);
-      input.setExpectedSecurityPlatforms(platforms);
     }
   }
 

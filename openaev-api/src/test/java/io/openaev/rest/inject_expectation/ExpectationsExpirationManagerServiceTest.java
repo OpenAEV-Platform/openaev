@@ -50,6 +50,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
@@ -1610,21 +1611,124 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       }
     }
 
+    private void assertPending() {
+      for (BaseInjectExpectation leaf : agentLeaves()) {
+        assertNull(leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.PENDING, leaf.getResponse());
+      }
+    }
+
+    private void assertSuccess() {
+      for (BaseInjectExpectation leaf : agentLeaves()) {
+        assertEquals(leaf.getExpectedScore(), leaf.getScore());
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS, leaf.getResponse());
+      }
+    }
+
     /** Gives each agent a START trace: the implant picked the payload up and began running it. */
-    private void seedStartTraces() {
+    private void seedStartTraces(Instant startedAt) {
+      seedAgentTraces(
+          ExecutionTraceStatus.INFO,
+          "Implant is up and starting execution",
+          ExecutionTraceAction.START,
+          startedAt);
+    }
+
+    private void seedAgentTraces(
+        ExecutionTraceStatus traceStatus,
+        String message,
+        ExecutionTraceAction action,
+        Instant time) {
       em.flush();
       Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
       InjectStatus status = inject.getStatus().orElseGet(InjectStatusFixture::createSuccessStatus);
       status.setInject(inject);
       for (Agent agent : List.of(savedAgent1, savedAgent2)) {
         status.addTrace(
-            ExecutionTraceStatus.INFO,
-            "Implant is up and starting execution",
-            ExecutionTraceAction.START,
-            agentRepository.findById(agent.getId()).orElseThrow());
+            new ExecutionTrace(
+                status,
+                traceStatus,
+                List.of(),
+                message,
+                action,
+                agentRepository.findById(agent.getId()).orElseThrow(),
+                time));
       }
       inject.setStatus(status);
       injectRepository.save(inject);
+      em.flush();
+      em.clear();
+    }
+
+    private void putInjectInProgress() {
+      Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
+      InjectStatus status = InjectStatusFixture.createPendingInjectStatus();
+      status.setInject(inject);
+      inject.setStatus(status);
+      injectRepository.save(inject);
+      em.flush();
+      em.clear();
+    }
+
+    /** The scanner could not start its check: the failure is stored as an agentless EXECUTION. */
+    private void seedScannerPrerequisiteFailure() {
+      em.flush();
+      Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
+      InjectStatus status = inject.getStatus().orElseGet(InjectStatusFixture::createSuccessStatus);
+      status.setInject(inject);
+      status.addTrace(
+          ExecutionTraceStatus.PREREQUISITE_FAILED,
+          "Not executed: template not found",
+          ExecutionTraceAction.EXECUTION,
+          null);
+      status.addTrace(
+          ExecutionTraceStatus.ERROR, "Scan failed", ExecutionTraceAction.COMPLETE, null);
+      inject.setStatus(status);
+      injectRepository.save(inject);
+      em.flush();
+      em.clear();
+    }
+
+    /** The PowerShell errors of a refused script, as the implant reports them. */
+    private void seedPowerShellRefusal(String errorId) {
+      seedStartTraces(Instant.now().minus(2, ChronoUnit.DAYS));
+      seedAgentTraces(
+          ExecutionTraceStatus.ERROR,
+          "{\"stdout\":\"\",\"stderr\":\"At line:3 char:23\\r\\n"
+              + "    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException"
+              + "\\r\\n    + FullyQualifiedErrorId : "
+              + errorId
+              + "\\r\\n\",\"exit_code\":1}",
+          ExecutionTraceAction.EXECUTION,
+          Instant.now().minus(2, ChronoUnit.DAYS));
+      seedTraces(ExecutionTraceStatus.ERROR, false);
+    }
+
+    private void answerFromCollector(boolean isSuccess) {
+      for (BaseInjectExpectation leaf : agentLeaves()) {
+        injectExpectationService.updateInjectExpectationFromCollector(
+            leaf.getId(),
+            InjectExpectationUpdateFromCollectorInput.builder()
+                .collectorId(savedEDRCollector.getId())
+                .result(isSuccess ? "Detected" : "Not Detected")
+                .isSuccess(isSuccess)
+                .build());
+      }
+      em.flush();
+      em.clear();
+    }
+
+    /** Expires a one hour window that opened the given number of minutes ago. */
+    private void expireOneHourWindowOpenedMinutesAgo(long minutes) {
+      em.flush();
+      em.createNativeQuery(
+              "UPDATE injects_expectations SET inject_expectation_created_at = :createdAt,"
+                  + " inject_expiration_time = 3600 WHERE inject_id = :injectId")
+          .setParameter("createdAt", Instant.now().minus(minutes, ChronoUnit.MINUTES))
+          .setParameter("injectId", savedInject.getId())
+          .executeUpdate();
+      em.clear();
+      expectationsExpirationManagerService.computeExpectations(savedInject.getTenant().getId());
       em.flush();
       em.clear();
     }
@@ -1672,7 +1776,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       setNeedsExecutor(true);
       saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
       // The implant began running the payload: its error may be the security platform stopping it
-      seedStartTraces();
+      seedStartTraces(Instant.now().minus(2, ChronoUnit.DAYS));
       seedTraces(ExecutionTraceStatus.ERROR, false);
 
       // Act
@@ -1691,6 +1795,213 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
 
       // Act
       expire();
+
+      // Assert
+      assertFailed();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = BaseInjectExpectation.EXPECTATION_TYPE.class,
+        names = {"DETECTION", "PREVENTION"})
+    @DisplayName("5. Window shorter than the execution: pending until the timeout, then untested")
+    void given_injectStillInProgress_should_waitForTheTimeoutThenBeUntested(
+        BaseInjectExpectation.EXPECTATION_TYPE type) {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(type);
+      putInjectInProgress();
+
+      // Act and assert: nothing is concluded while the agent can still answer
+      expire();
+      assertPending();
+
+      // Act and assert: the timeout closes the agent
+      seedTraces(ExecutionTraceStatus.TIMEOUT, false);
+      expire();
+      assertUntested(BaseInjectExpectation.UNTESTED_TIMED_OUT);
+    }
+
+    @Test
+    @DisplayName("6. Payload that waited and was never sent: untested")
+    void given_waitingTraceThenError_should_expireToUntested() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
+      seedAgentTraces(
+          ExecutionTraceStatus.INFO,
+          "The device is busy",
+          ExecutionTraceAction.EXECUTION,
+          Instant.now());
+      seedTraces(ExecutionTraceStatus.ERROR, false);
+
+      // Act
+      expire();
+
+      // Assert
+      assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = BaseInjectExpectation.EXPECTATION_TYPE.class,
+        names = {"DETECTION", "PREVENTION"})
+    @DisplayName("7. Agentless scanner that could not start, negative collector answer: untested")
+    void given_scannerPrerequisiteFailedAndNegativeAnswer_should_beUntested(
+        BaseInjectExpectation.EXPECTATION_TYPE type) {
+      // Arrange
+      setNeedsExecutor(false);
+      saveExpectations(type);
+      seedScannerPrerequisiteFailure();
+
+      // Act
+      answerFromCollector(false);
+
+      // Assert
+      assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
+    }
+
+    @Test
+    @DisplayName("8. Agentless scanner that could not start, no answer: untested at the expiration")
+    void given_scannerPrerequisiteFailedAndNoAnswer_should_expireToUntested() {
+      // Arrange
+      setNeedsExecutor(false);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      seedScannerPrerequisiteFailure();
+
+      // Act
+      expire();
+
+      // Assert
+      assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
+    }
+
+    @Test
+    @DisplayName("9. A positive collector answer is kept, whatever the traces say")
+    void given_scannerPrerequisiteFailedAndPositiveAnswer_should_beSuccess() {
+      // Arrange
+      setNeedsExecutor(false);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      seedScannerPrerequisiteFailure();
+
+      // Act
+      answerFromCollector(true);
+
+      // Assert
+      assertSuccess();
+    }
+
+    @Test
+    @DisplayName("10. Payload started then ended in error, negative collector answer: failed")
+    void given_payloadStartedThenErrorAndNegativeAnswer_should_beFailed() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
+      seedStartTraces(Instant.now());
+      seedTraces(ExecutionTraceStatus.ERROR, false);
+
+      // Act
+      answerFromCollector(false);
+
+      // Assert
+      assertFailed();
+    }
+
+    @Test
+    @DisplayName("11. Negative collector answer before the timeout: untested once it timed out")
+    void given_negativeAnswerBeforeTheTimeout_should_beUntestedAfterIt() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      putInjectInProgress();
+      answerFromCollector(false);
+      assertFailed();
+      seedTraces(ExecutionTraceStatus.TIMEOUT, false);
+
+      // Act
+      int closed = injectExpectationService.closeFailedLeavesThatNeverRan(savedInject.getId());
+      em.flush();
+      em.clear();
+
+      // Assert
+      assertThat(closed).isGreaterThanOrEqualTo(2);
+      assertUntested(BaseInjectExpectation.UNTESTED_TIMED_OUT);
+    }
+
+    @Test
+    @DisplayName("12. Command refused by the PowerShell parser, negative answer: untested")
+    void given_powerShellSyntaxErrorAndNegativeAnswer_should_beUntested() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
+      seedPowerShellRefusal("UnexpectedToken");
+
+      // Act
+      answerFromCollector(false);
+
+      // Assert
+      assertUntested(BaseInjectExpectation.UNTESTED_EXECUTION_ERROR);
+    }
+
+    @Test
+    @DisplayName("13. Script blocked by the antimalware scan, negative answer: still failed")
+    void given_antimalwareBlockAndNegativeAnswer_should_beFailed() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION);
+      seedPowerShellRefusal("ScriptContainedMaliciousContent");
+
+      // Act
+      answerFromCollector(false);
+
+      // Assert
+      assertFailed();
+    }
+
+    @Test
+    @DisplayName("14. Payload that just started at the expiration: the collectors keep some time")
+    void given_payloadJustStarted_should_stayPending() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      seedStartTraces(Instant.now().minus(10, ChronoUnit.MINUTES));
+      seedTraces(ExecutionTraceStatus.EXECUTED, false);
+
+      // Act
+      expireOneHourWindowOpenedMinutesAgo(65);
+
+      // Assert
+      assertPending();
+    }
+
+    @ParameterizedTest(name = "started {0} minutes ago")
+    @ValueSource(longs = {30, 22})
+    @DisplayName("15. Payload started shortly before, or after, the expiration: untested")
+    void given_payloadStartedTooLate_should_expireToUntested(long startedMinutesAgo) {
+      // Arrange: the window ended 25 minutes ago
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      seedStartTraces(Instant.now().minus(startedMinutesAgo, ChronoUnit.MINUTES));
+      seedTraces(ExecutionTraceStatus.EXECUTED, false);
+
+      // Act
+      expireOneHourWindowOpenedMinutesAgo(85);
+
+      // Assert
+      assertUntested(BaseInjectExpectation.UNTESTED_RAN_TOO_LATE);
+    }
+
+    @Test
+    @DisplayName("16. Payload started early in the window and nothing detected: failed")
+    void given_payloadStartedInTime_should_expireToFailed() {
+      // Arrange
+      setNeedsExecutor(true);
+      saveExpectations(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION);
+      seedStartTraces(Instant.now().minus(80, ChronoUnit.MINUTES));
+      seedTraces(ExecutionTraceStatus.EXECUTED, false);
+
+      // Act
+      expireOneHourWindowOpenedMinutesAgo(85);
 
       // Assert
       assertFailed();

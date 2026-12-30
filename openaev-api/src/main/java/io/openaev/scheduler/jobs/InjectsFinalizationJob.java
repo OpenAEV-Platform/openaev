@@ -17,6 +17,7 @@ import io.openaev.rest.inject.service.InjectAgentResolverService;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.scheduler.TenantScopedJobRunner;
+import io.openaev.service.InjectExpectationService;
 import io.openaev.service.NotificationEventService;
 import io.openaev.service.SecurityCoverageSendJobService;
 import io.openaev.service.chaining.WorkflowService;
@@ -59,6 +60,7 @@ public class InjectsFinalizationJob implements Job {
   private final TenantScopedJobRunner tenantScopedJobRunner;
   private final InjectAgentResolverService injectAgentResolverService;
   private final InjectExecutionThresholdService injectExecutionThresholdService;
+  private final InjectExpectationService injectExpectationService;
 
   @Override
   @LogExecutionTime
@@ -274,6 +276,9 @@ public class InjectsFinalizationJob implements Job {
     // Save + stream one by one: the timeout finalization must reach the execution screens in
     // real time (an inject stuck PENDING would otherwise stay "in flight" until a reload).
     injectStatusService.saveAndStreamInject(status);
+    // The timeout may prove that the payload never ran: the expectations scored failed before it
+    // are closed as untested
+    injectExpectationService.closeFailedLeavesThatNeverRan(inject.getId());
   }
 
   private void addAgentTimeoutTraces(Inject inject, InjectStatus status, int thresholdMinutes) {

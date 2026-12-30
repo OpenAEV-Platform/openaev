@@ -278,6 +278,45 @@ class BatchExecutorContextServiceTest {
         .saveErrorTrace(any(), any(), eq("agent-device-1#b"), any());
   }
 
+  @Test
+  @DisplayName(
+      "Reports a saturated device on an inject queued behind a running action, at its threshold")
+  void given_queuedInjectBehindRunningAction_should_reportSaturatedAtItsThreshold() {
+    // Arrange
+    executor.followActions = true;
+    executor.dispatch(inject(), List.of(agentAction("device-1#a")));
+    await().atMost(Duration.ofSeconds(5)).until(() -> executor.sent.contains("device-1#a"));
+    executor.timeLimit = Duration.ofMillis(200);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#b")));
+
+    // Assert
+    ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+    verify(executor.executorService, timeout(5000))
+        .saveErrorTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), message.capture());
+    assertThat(message.getValue()).contains("saturated, 1 waiting for it");
+    assertThat(executor.sent).doesNotContain("device-1#b");
+  }
+
+  @Test
+  @DisplayName("Tells once on an inject queued behind a running action that its agent waits")
+  void given_queuedInjectBehindRunningAction_should_traceWaitingOnce() {
+    // Arrange
+    executor.followActions = true;
+    executor.busyWarning = Duration.ofMillis(20);
+
+    // Act
+    executor.dispatch(inject(), List.of(agentAction("device-1#a"), agentAction("device-1#b")));
+
+    // Assert
+    verify(executor.executorService, after(300).times(1))
+        .saveWaitingTrace(eq("tenant-1"), eq("inject-1"), eq("agent-device-1#b"), anyString());
+    verify(executor.executorService, never())
+        .saveWaitingTrace(any(), any(), eq("agent-device-1#a"), any());
+    verify(executor.executorService, never()).saveErrorTrace(any(), any(), any(), any());
+  }
+
   static Stream<Arguments> openActionsOnDevice() {
     return Stream.of(
         Arguments.of(
@@ -706,6 +745,7 @@ class BatchExecutorContextServiceTest {
 
     FakeExecutor() {
       when(executorService.getSendDeadline()).thenAnswer(i -> Instant.now().plus(timeLimit));
+      when(executorService.getSendDeadline(any())).thenAnswer(i -> Instant.now().plus(timeLimit));
     }
 
     // A stop interrupts the scheduler thread: like a real HTTP call, the send still goes on.

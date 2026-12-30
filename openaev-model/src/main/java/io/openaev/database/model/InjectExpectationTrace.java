@@ -2,6 +2,7 @@ package io.openaev.database.model;
 
 import static java.time.Instant.now;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import io.hypersistence.utils.hibernate.type.json.JsonType;
@@ -83,6 +84,12 @@ public class InjectExpectationTrace implements Base {
   @Column(name = "inject_expectation_trace_metadata", columnDefinition = "jsonb")
   @JsonProperty("inject_expectation_trace_metadata")
   private Map<String, Object> metadata;
+
+  /** Whether the collector dropped events of this expectation beyond the number it sends. */
+  @JsonIgnore
+  public boolean isTruncated() {
+    return metadata != null && "true".equals(metadata.get("truncated"));
+  }
 
   @Column(name = "inject_expectation_trace_created_at")
   @JsonProperty("inject_expectation_trace_created_at")

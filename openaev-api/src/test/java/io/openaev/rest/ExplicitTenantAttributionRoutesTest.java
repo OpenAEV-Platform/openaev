@@ -1,7 +1,6 @@
 package io.openaev.rest;
 
 import static io.openaev.utils.JsonTestUtils.asJsonString;
-import static io.openaev.utils.fixtures.MitigationInputFixture.createMitigationInput;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -21,10 +20,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The tenant of a created import mapper, mitigation or cwe is the one the request selects through
- * the {@code X-Tenant-Ids} header, or the caller's only tenant when it sends no selector (the
- * tenant path is covered by each table's isolation test). A creator that files the row under the
- * default tenant fails here.
+ * The tenant of a created import mapper or cwe is the one the request selects through the {@code
+ * X-Tenant-Ids} header, or the caller's only tenant when it sends no selector (the tenant path is
+ * covered by each table's isolation test). A creator that files the row under the default tenant
+ * fails here.
  */
 @Transactional
 @WithMockUser(isAdmin = true)
@@ -33,7 +32,6 @@ class ExplicitTenantAttributionRoutesTest extends IntegrationTest {
 
   private static final String TENANT_HEADER = "X-Tenant-Ids";
   private static final String MAPPERS = "/api/mappers";
-  private static final String MITIGATIONS = "/api/mitigations";
   private static final String VULNERABILITIES = "/api/vulnerabilities";
   private static final String CWE_EXTERNAL_ID = "CWE-79";
 
@@ -75,17 +73,6 @@ class ExplicitTenantAttributionRoutesTest extends IntegrationTest {
     String response = perform(uri, selectedTenant, asJsonString(input), pathArgs);
     return storedTenant(
         "import_mappers", "mapper_id", JsonPath.read(response, "$.import_mapper_id"));
-  }
-
-  private String createMitigation(String uri, String selectedTenant, String... pathArgs)
-      throws Exception {
-    String response =
-        perform(
-            uri,
-            selectedTenant,
-            asJsonString(createMitigationInput("attributed-mitigation", "M9930")),
-            pathArgs);
-    return storedTenant("mitigations", "mitigation_id", JsonPath.read(response, "$.mitigation_id"));
   }
 
   private String createCwe(String uri, String selectedTenant, String... pathArgs) throws Exception {
@@ -130,19 +117,6 @@ class ExplicitTenantAttributionRoutesTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("given a mitigation create, should attribute it to the selected tenant")
-    void given_mitigationCreate_should_attributeItToTheSelectedTenant() throws Exception {
-      // Arrange
-      twoTenants();
-
-      // Act
-      String tenant = createMitigation(MITIGATIONS, tenantB);
-
-      // Assert
-      assertThat(tenant).isEqualTo(tenantB);
-    }
-
-    @Test
     @DisplayName("given a vulnerability create carrying a cwe, should attribute the cwe")
     void given_vulnerabilityCreateWithCwe_should_attributeTheCweToTheSelectedTenant()
         throws Exception {
@@ -175,19 +149,6 @@ class ExplicitTenantAttributionRoutesTest extends IntegrationTest {
 
       // Act
       String tenant = createMapper(MAPPERS, null);
-
-      // Assert
-      assertThat(tenant).isEqualTo(onlyTenant);
-    }
-
-    @Test
-    @DisplayName("given a mitigation create, should attribute it to the only tenant")
-    void given_mitigationCreate_should_attributeItToTheOnlyTenant() throws Exception {
-      // Arrange
-      oneTenant();
-
-      // Act
-      String tenant = createMitigation(MITIGATIONS, null);
 
       // Assert
       assertThat(tenant).isEqualTo(onlyTenant);

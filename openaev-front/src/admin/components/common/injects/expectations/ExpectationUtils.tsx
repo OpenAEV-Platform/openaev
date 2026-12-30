@@ -30,21 +30,10 @@ export const hasSeveralDefinitions = (definitions: ExpectationInput[], type: Exp
 export const isSameDefinition = (a: ExpectationInput, b: ExpectationInput) => a.expectation_type === b.expectation_type
   && a.expectation_name === b.expectation_name;
 
-// A contract keeps the Logging expectation it was synchronised with while the preview feature was
-// on: new content must not take it from the contract once the feature is off.
-export const enabledExpectations = <T extends { expectation_type: string }>(
-  expectations: T[] | undefined,
-  isLoggingEnabled: boolean,
-): T[] => (expectations ?? []).filter(expectation => isLoggingEnabled || expectation.expectation_type !== ExpectationType.LOGGING);
-
 // The contract expectations a new inject starts with.
-export const predefinedExpectations = <T extends {
-  expectation_type: string;
-  expectation_is_predefined?: boolean;
-}>(
+export const predefinedExpectations = <T extends { expectation_is_predefined?: boolean }>(
   expectations: T[] | undefined,
-  isLoggingEnabled: boolean,
-): T[] => enabledExpectations(expectations, isLoggingEnabled).filter(expectation => expectation.expectation_is_predefined);
+): T[] => (expectations ?? []).filter(expectation => expectation.expectation_is_predefined);
 
 /**
  * Returns a formatted label for the source of an expectation result.

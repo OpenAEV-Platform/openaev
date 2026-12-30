@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import AttackPathLoggingContext from '../../../../../../admin/components/simulations/simulation/attack_path/attack-path-logging-context';
 import FindingDetailPanel, { type ProducingAction } from '../../../../../../admin/components/simulations/simulation/attack_path/FindingDetailPanel';
 import ThemeDark from '../../../../../../components/ThemeDark';
 
@@ -26,28 +25,26 @@ const action = (ref: string): ProducingAction => ({
   ref,
   contract: `contract-${ref}`,
   statusColor: '#ff0000',
-  statusLabel: 'Undetected',
+  statusLabel: 'Not Logged',
   subtitle: 'agent · admin',
 });
 
-const renderPanel = (props: Partial<Parameters<typeof FindingDetailPanel>[0]> = {}, showsLogging = false): ReactElement => {
+const renderPanel = (props: Partial<Parameters<typeof FindingDetailPanel>[0]> = {}): ReactElement => {
   const element = (
     <ThemeProvider theme={createTheme(ThemeDark())}>
       <TooltipProvider>
-        <AttackPathLoggingContext value={showsLogging}>
-          <FindingDetailPanel
-            value="445"
-            type="port"
-            simulationId="sim-1"
-            endpointLabel="CORP-HOST"
-            endpointName="CORP-HOST"
-            actions={[action('exec-1')]}
-            activeRef={null}
-            onSelect={vi.fn()}
-            onClose={vi.fn()}
-            {...props}
-          />
-        </AttackPathLoggingContext>
+        <FindingDetailPanel
+          value="445"
+          type="port"
+          simulationId="sim-1"
+          endpointLabel="CORP-HOST"
+          endpointName="CORP-HOST"
+          actions={[action('exec-1')]}
+          activeRef={null}
+          onSelect={vi.fn()}
+          onClose={vi.fn()}
+          {...props}
+        />
       </TooltipProvider>
     </ThemeProvider>
   );
@@ -140,8 +137,8 @@ describe('FindingDetailPanel verdict badges', () => {
     vulnerability: 'unknown',
   } as const;
 
-  it('shows the logging verdict between detection and vulnerability when Logging is in play', () => {
-    renderPanel({ expectations }, true);
+  it('shows the logging verdict between detection and vulnerability', () => {
+    renderPanel({ expectations });
 
     expect(screen.getAllByRole('img').map(badge => badge.getAttribute('aria-label'))).toEqual([
       'Prevention: Failed',
@@ -149,12 +146,6 @@ describe('FindingDetailPanel verdict badges', () => {
       'Logging: Success',
       'Vulnerability: Unknown',
     ]);
-  });
-
-  it('shows no logging verdict while Logging is not in play', () => {
-    renderPanel({ expectations });
-
-    expect(screen.queryByRole('img', { name: 'Logging: Success' })).toBeNull();
   });
 });
 
@@ -175,7 +166,7 @@ describe('FindingDetailPanel producing actions', () => {
       expect(badge.getAttribute('data-endpoint')).toBe('CORP-HOST');
     }
     // The detection verdict stays: it answers a different question than "did it run".
-    expect(screen.getAllByText('Undetected')).toHaveLength(2);
+    expect(screen.getAllByText('Not Logged')).toHaveLength(2);
   });
 
   it('renders no run status when there is no producing action', () => {

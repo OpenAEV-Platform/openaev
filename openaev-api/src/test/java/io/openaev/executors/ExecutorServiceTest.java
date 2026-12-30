@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 import io.openaev.database.model.Executor;
+import io.openaev.database.model.Inject;
 import io.openaev.database.repository.ConnectorInstanceConfigurationRepository;
 import io.openaev.database.repository.ExecutionTraceRepository;
 import io.openaev.database.repository.ExecutorRepository;
@@ -18,6 +19,7 @@ import io.openaev.service.EndpointService;
 import io.openaev.service.FileService;
 import io.openaev.service.catalog_connectors.CatalogConnectorService;
 import io.openaev.service.connector_instances.ConnectorInstanceService;
+import io.openaev.service.settings.InjectExecutionThresholdService;
 import io.openaev.utils.mapper.CatalogConnectorMapper;
 import io.openaev.utils.mapper.ExecutorMapper;
 import java.io.ByteArrayInputStream;
@@ -46,6 +48,7 @@ class ExecutorServiceTest {
   @Mock private ExecutorMapper executorMapper;
   @Mock private CatalogConnectorMapper catalogConnectorMapper;
   @Mock private EndpointService endpointService;
+  @Mock private InjectExecutionThresholdService injectExecutionThresholdService;
 
   @Mock
   private ObjectProvider<InjectExecutionCallbackService> injectExecutionCallbackServiceProvider;
@@ -270,6 +273,40 @@ class ExecutorServiceTest {
       assertThat(executor.getUpdatedAt()).isEqualTo(at.getValue());
       // A liveness signal, not a change: the entity is never saved through the listener path.
       verify(executorRepository, never()).save(any());
+    }
+  }
+
+  @Nested
+  @DisplayName("getSendDeadline - a minute before the inject times out")
+  class SendDeadline {
+
+    @Test
+    @DisplayName("Given an inject with its own threshold, the deadline follows it")
+    void given_injectWithItsOwnThreshold_should_followIt() {
+      assertDeadlineAfter(10, 9);
+    }
+
+    @Test
+    @DisplayName("Given an inject without its own threshold, the deadline follows the platform")
+    void given_injectWithoutThreshold_should_followThePlatform() {
+      assertDeadlineAfter(null, 119);
+    }
+
+    private void assertDeadlineAfter(Integer injectThresholdMinutes, long expectedMinutes) {
+      // Arrange
+      when(injectExecutionThresholdService.thresholdMinutes()).thenReturn(120);
+      Inject inject = new Inject();
+      inject.setExecutionThresholdMinutes(injectThresholdMinutes);
+      Instant before = Instant.now();
+
+      // Act
+      Instant deadline = executorService.getSendDeadline(inject);
+
+      // Assert
+      assertThat(deadline)
+          .isBetween(
+              before.plus(expectedMinutes, ChronoUnit.MINUTES),
+              Instant.now().plus(expectedMinutes, ChronoUnit.MINUTES));
     }
   }
 

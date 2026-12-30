@@ -1220,6 +1220,7 @@ export interface AttackPathAlertDTO {
   id?: string;
   link?: string;
   title?: string;
+  truncated?: boolean;
 }
 
 export interface AttackPathAttackPatternDTO {
@@ -7327,6 +7328,11 @@ export interface GuidanceContent {
    * @maxItems 50
    * @minItems 0
    */
+  guidance_rules?: GuidanceRule[];
+  /**
+   * @maxItems 50
+   * @minItems 0
+   */
   guidance_steps?: GuidanceStep[];
   /**
    * @minLength 0
@@ -7347,6 +7353,19 @@ export interface GuidanceReference {
    * @pattern (?i)^https?://\S+$
    */
   reference_url: string;
+}
+
+export interface GuidanceRule {
+  /**
+   * @minLength 0
+   * @maxLength 10000
+   */
+  rule_content: string;
+  /**
+   * @minLength 0
+   * @maxLength 1000
+   */
+  rule_language?: string;
 }
 
 export interface GuidanceStep {
@@ -7946,6 +7965,16 @@ export interface InjectExpectationTrace {
 
 export interface InjectExpectationTraceBulkInsertInput {
   expectation_traces: InjectExpectationTraceInput[];
+}
+
+export interface InjectExpectationTraceCountOutput {
+  /**
+   * Number of distinct traces
+   * @format int64
+   */
+  expectation_trace_count: number;
+  /** True when the collector found more events than it sent */
+  expectation_trace_count_truncated: boolean;
 }
 
 export interface InjectExpectationTraceInput {
@@ -9552,49 +9581,122 @@ export interface MissingImportedAction {
   type?: string;
 }
 
-export interface Mitigation {
-  listened?: boolean;
-  mitigation_attack_patterns?: string[];
-  /** @format date-time */
-  mitigation_created_at: string;
-  mitigation_description?: string;
-  /** @minLength 1 */
-  mitigation_external_id: string;
-  /** @minLength 1 */
-  mitigation_id: string;
+export interface MitigationDetails {
   mitigation_log_sources?: string[];
-  /** @minLength 1 */
-  mitigation_name: string;
-  /** @minLength 1 */
-  mitigation_stix_id: string;
-  mitigation_threat_hunting_techniques?: string;
-  /** @format date-time */
-  mitigation_updated_at: string;
-}
-
-export interface MitigationCreateInput {
-  mitigation_attack_patterns?: string[];
-  mitigation_description?: string;
-  /** @minLength 1 */
-  mitigation_external_id: string;
-  mitigation_log_sources?: string[];
-  /** @minLength 1 */
-  mitigation_name: string;
+  mitigation_logsource_category?: string;
+  mitigation_logsource_product?: string;
+  mitigation_logsource_service?: string;
+  mitigation_rule_level?: string;
+  mitigation_rule_modified_at?: string;
+  mitigation_rule_status?: string;
+  mitigation_source_author?: string;
+  mitigation_source_license?: string;
+  /**
+   * @minLength 0
+   * @maxLength 2048
+   * @pattern (?i)^https?://\S+$
+   */
+  mitigation_source_url?: string;
+  mitigation_source_version?: string;
   mitigation_stix_id?: string;
   mitigation_threat_hunting_techniques?: string;
 }
 
-export interface MitigationUpdateInput {
+export interface MitigationInput {
+  mitigation_architecture?: "x86_64" | "arm64" | "Unknown";
+  /** Id of the asset the mitigation is about; inject mitigations only */
+  mitigation_asset_id?: string;
+  /** Required for collector mitigations, even when empty */
   mitigation_attack_patterns?: string[];
+  mitigation_content?: GuidanceContent;
+  /** Control Types like: Prevention, Detection or Hardening */
+  mitigation_control_type?: "DETECTION" | "PREVENTION" | "HARDENING";
   mitigation_description?: string;
+  mitigation_details?: MitigationDetails;
+  /**
+   * Id of the mitigation in its collector; collector mitigations only
+   * @minLength 0
+   * @maxLength 255
+   */
+  mitigation_external_id?: string;
+  /**
+   * @minLength 0
+   * @maxLength 255
+   */
+  mitigation_name: string;
+  mitigation_os_version?: string;
+  mitigation_platform?:
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown";
+  mitigation_privilege?: "admin" | "standard";
+  /** Id of the vendor's security platform; empty when generic */
+  mitigation_security_platform?: string;
+  /**
+   * The collector that imported it, by name or id; collector mitigations only
+   * @minLength 0
+   * @maxLength 255
+   */
+  mitigation_source?: string;
+}
+
+export interface MitigationOutput {
+  mitigation_architecture?: "x86_64" | "arm64" | "Unknown";
+  /** The asset it is about; inject mitigations only */
+  mitigation_asset_id?: string;
+  mitigation_attack_patterns?: string[];
+  /** Who wrote it: a person, the AI or a collector */
+  mitigation_author?: "HUMAN" | "AI" | "COLLECTOR";
+  mitigation_content: GuidanceContent;
+  mitigation_control_type?: "DETECTION" | "PREVENTION" | "HARDENING";
+  mitigation_description?: string;
+  mitigation_details?: MitigationDetails;
+  /** Id of the mitigation in its collector; absent on other kinds */
+  mitigation_external_id?: string;
   /** @minLength 1 */
-  mitigation_external_id: string;
+  mitigation_id: string;
   /** @minLength 1 */
   mitigation_name: string;
+  mitigation_os_version?: string;
+  /** Written for an earlier version of the action: it needs a check */
+  mitigation_outdated?: boolean;
+  mitigation_platform?:
+    | "Linux"
+    | "Windows"
+    | "MacOS"
+    | "Android"
+    | "iOS"
+    | "Container"
+    | "Service"
+    | "Generic"
+    | "Internal"
+    | "Unknown";
+  mitigation_privilege?: "admin" | "standard";
+  mitigation_security_platform?: string;
+  /** The collector that imported it, by name or id; absent on other kinds */
+  mitigation_source?: string;
+  /**
+   * COLLECTOR, ACTION or INJECT
+   * @minLength 1
+   */
+  mitigation_type: string;
+  /** @format date-time */
+  mitigation_updated_at: string;
 }
 
 export interface MitigationUpsertInput {
-  mitigations?: MitigationCreateInput[];
+  /**
+   * @maxItems 1000
+   * @minItems 0
+   */
+  mitigations?: MitigationInput[];
 }
 
 export interface NetworkTraffic {
@@ -9717,7 +9819,11 @@ export interface NewsFeedItemOutput {
    */
   news_feed_item_title: string;
   /** Type of the item, absent when OpenAEV no longer knows its type */
-  news_feed_item_type?: "RESOURCE_SCENARIO" | "BLOG_POST" | "GITHUB_RELEASE";
+  news_feed_item_type?:
+    | "RESOURCE_SCENARIO"
+    | "BLOG_POST"
+    | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE";
   /** Path of the item in XTM Hub, to append to the XTM Hub URL, absent when XTM Hub sent none */
   news_feed_item_url_path?: string;
 }
@@ -9732,6 +9838,7 @@ export interface NewsFeedSettingsInput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
 }
 
@@ -9741,6 +9848,7 @@ export interface NewsFeedSettingsOutput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
   /** Whether a tenant in scope is registered on XTM Hub and has not lost its connectivity. A registered tenant that lost it still gets its news feed, but should be invited to reconnect */
   news_feed_settings_hub_connected: boolean;
@@ -9751,6 +9859,7 @@ export interface NewsFeedSettingsOutput {
     | "RESOURCE_SCENARIO"
     | "BLOG_POST"
     | "GITHUB_RELEASE"
+    | "PRODUCT_RELEASE"
   )[];
 }
 
@@ -10618,8 +10727,8 @@ export interface PageMarkingDefinitionOutput {
   totalPages?: number;
 }
 
-export interface PageMitigation {
-  content?: Mitigation[];
+export interface PageMitigationOutput {
+  content?: MitigationOutput[];
   empty?: boolean;
   first?: boolean;
   last?: boolean;
@@ -11853,7 +11962,6 @@ export interface PlatformSettings {
     | "OPENAEV_TRIALS_XTMHUB"
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
     | "MITIGATION_REMEDIATION"
     | "OCTI_APPROVAL_SCENARIO_PROCESS"
@@ -12268,7 +12376,6 @@ export interface PublicPlatformSettings {
     | "OPENAEV_TRIALS_XTMHUB"
     | "MARKING"
     | "BULK_SNAPSHOT_EXPORT"
-    | "LOGGING_EXPECTATION"
     | "XTM_COUNTERPARTS"
     | "MITIGATION_REMEDIATION"
     | "OCTI_APPROVAL_SCENARIO_PROCESS"
@@ -12370,6 +12477,10 @@ export interface RawPaginationScenario {
   /** @uniqueItems true */
   scenario_platforms?: string[];
   scenario_recurrence?: string;
+  /** @format date-time */
+  scenario_recurrence_end?: string;
+  /** @format date-time */
+  scenario_recurrence_start?: string;
   scenario_severity?: "low" | "medium" | "high" | "critical";
   /** @uniqueItems true */
   scenario_tags?: string[];

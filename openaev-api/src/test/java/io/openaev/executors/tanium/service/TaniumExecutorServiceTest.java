@@ -67,6 +67,9 @@ public class TaniumExecutorServiceTest {
   @BeforeEach
   void setUp() {
     lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
+    lenient()
+        .when(executorService.getSendDeadline(any()))
+        .thenReturn(Instant.now().plusSeconds(60));
     taniumEndpoint = TaniumDeviceFixture.createDefaultTaniumEndpoint();
     taniumExecutor = new Executor();
     taniumExecutor.setName(TaniumExecutorIntegration.TANIUM_EXECUTOR_NAME);

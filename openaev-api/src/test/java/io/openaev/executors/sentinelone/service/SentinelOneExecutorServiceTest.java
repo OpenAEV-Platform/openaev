@@ -61,6 +61,9 @@ public class SentinelOneExecutorServiceTest {
   @BeforeEach
   void setUp() {
     lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
+    lenient()
+        .when(executorService.getSendDeadline(any()))
+        .thenReturn(Instant.now().plusSeconds(60));
     sentinelOneAgent = SentinelOneDeviceFixture.createDefaultSentinelOneAgent();
     sentinelOneExecutor = new Executor();
     sentinelOneExecutor.setName(SENTINELONE_EXECUTOR_NAME);
