@@ -51,7 +51,7 @@ const RolesTab = () => {
         searchPaginationInput={searchPaginationInput}
         setContent={setRoleList}
         entityPrefix={ENTITY_ROLE_PREFIX}
-        availableFilterNames={ROLE_FILTERS}
+        availableFilterNames={scope === 'PLATFORM' ? [...ROLE_FILTERS, 'service_accounts'] : ROLE_FILTERS}
         queryableHelpers={queryableHelpers}
         topBarButtons={(
           <RoleCreate

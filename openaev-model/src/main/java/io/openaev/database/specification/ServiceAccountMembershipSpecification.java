@@ -5,6 +5,7 @@ import io.openaev.database.model.Filters.FilterGroup;
 import io.openaev.database.model.Filters.FilterMode;
 import io.openaev.database.model.Filters.FilterOperator;
 import io.openaev.database.model.Group;
+import io.openaev.database.model.Role;
 import io.openaev.database.model.ServiceAccountMembership;
 import io.openaev.database.model.User;
 import io.openaev.database.model.UserType;
@@ -19,10 +20,10 @@ import java.util.List;
 import org.springframework.data.jpa.domain.Specification;
 
 /**
- * The "Service accounts" filter of the platform groups list: "With a service account" or "Without",
- * on the current membership. It is not a column, so the generic filter engine does not know it: the
- * service takes it out of the filter group with {@link #extract} before the generic engine runs,
- * then applies the specifications of {@link ServiceAccountFilters}.
+ * The "Service accounts" filter of the platform groups and roles lists: "With a service account" or
+ * "Without", on the current membership. It is not a column, so the generic filter engine does not
+ * know it: the service takes it out of the filter group with {@link #extract} before the generic
+ * engine runs, then applies the specifications of {@link ServiceAccountFilters}.
  */
 public final class ServiceAccountMembershipSpecification {
 
@@ -62,6 +63,22 @@ public final class ServiceAccountMembershipSpecification {
             sub.select(cb.literal(1))
                 .where(
                     cb.equal(group.get("id"), root.get("id")),
+                    cb.equal(member.get("type"), UserType.SERVICE));
+            return cb.exists(sub);
+          });
+    }
+
+    /** Roles with at least one group that contains a service account, as the filter asks. */
+    public Specification<Role> onRoles() {
+      return combine(
+          (root, query, cb) -> {
+            Subquery<Integer> sub = query.subquery(Integer.class);
+            Root<Group> group = sub.from(Group.class);
+            Join<Group, Role> role = group.join("roles");
+            Join<Group, User> member = group.join("users");
+            sub.select(cb.literal(1))
+                .where(
+                    cb.equal(role.get("id"), root.get("id")),
                     cb.equal(member.get("type"), UserType.SERVICE));
             return cb.exists(sub);
           });

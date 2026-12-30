@@ -903,7 +903,7 @@ public class PlatformGroupApiTest extends IntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Group"})
+    @ValueSource(strings = {"Group", "Role"})
     @WithMockUser
     @DisplayName("Given the filterable schema, should offer the filter with equals and not equals")
     void given_schema_should_offer_the_filter(String entity) throws Exception {
