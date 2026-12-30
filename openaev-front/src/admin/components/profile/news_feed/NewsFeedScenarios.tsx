@@ -13,8 +13,7 @@ import Loader from '../../../../components/Loader';
 import SimpleError from '../../../../components/SimpleError';
 import { XTM_HUB_DEFAULT_URL } from '../../../../utils/Environment';
 import useAuth from '../../../../utils/hooks/useAuth';
-import { getCurrentTenantId } from '../../../../utils/url-helper';
-import { getUrl } from '../../../../utils/utils';
+import buildHubServiceUrl from '../../../../utils/hub-redirect-url';
 import { buildConfiguredHubUrl, NEWS_FEED_CATEGORIES, NEWS_FEED_SCENARIO_TYPE } from './newsFeedUtils';
 import useMarkNewsFeedItemsRead from './useMarkNewsFeedItemsRead';
 import useNewsFeedItems from './useNewsFeedItems';
@@ -40,10 +39,7 @@ const NewsFeedScenarios = ({ visitKey }: Props) => {
   const scenarios = items?.filter(item => item.news_feed_item_type === NEWS_FEED_SCENARIO_TYPE) ?? null;
 
   // The scenario library of XTM Hub, the same link as "Import from Hub" on the scenarios page.
-  const libraryUrl = getUrl(
-    `/redirect/openaev_scenarios?platform_id=${settings.platform_id}&tenant_id=${getCurrentTenantId()}`,
-    settings.xtm_hub_url || XTM_HUB_DEFAULT_URL,
-  );
+  const libraryUrl = buildHubServiceUrl('openaev_scenarios', settings.xtm_hub_url || XTM_HUB_DEFAULT_URL, settings.platform_id);
 
   let content;
   if (scenarios === null) {
@@ -96,7 +92,12 @@ const NewsFeedScenarios = ({ visitKey }: Props) => {
                       return (
                         <TableRow key={scenario.news_feed_item_id}>
                           <TableCell>
-                            <span style={{ display: 'flex', alignItems: 'center', gap: theme.spacing(1) }}>
+                            <span style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: theme.spacing(1),
+                            }}
+                            >
                               <RouteOutlined fontSize="small" color="primary" />
                               <Text variant="content-compact">{t('Scenario library')}</Text>
                             </span>
@@ -134,7 +135,13 @@ const NewsFeedScenarios = ({ visitKey }: Props) => {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, paddingBottom: 24 }}>
+    <div style={{
+      display: 'flex',
+      flexDirection: 'column',
+      gap: theme.spacing(3),
+      paddingBottom: theme.spacing(3),
+    }}
+    >
       {content}
       <div style={{
         display: 'flex',

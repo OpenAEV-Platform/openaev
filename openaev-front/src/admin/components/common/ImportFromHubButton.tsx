@@ -3,8 +3,8 @@ import { useTheme } from '@mui/material/styles';
 
 import { useFormatter } from '../../../components/i18n';
 import useAuth from '../../../utils/hooks/useAuth';
-import { getCurrentTenantId } from '../../../utils/url-helper';
-import { getUrl, isNotEmptyField } from '../../../utils/utils';
+import buildHubServiceUrl from '../../../utils/hub-redirect-url';
+import { isNotEmptyField } from '../../../utils/utils';
 
 interface ImportFromHubButtonProps { serviceIdentifier: string }
 
@@ -16,12 +16,8 @@ const ImportFromHubButton = ({ serviceIdentifier }: ImportFromHubButtonProps) =>
     return null;
   }
 
-  const tenantId = getCurrentTenantId();
   const importFromHubUrl = isNotEmptyField(settings?.xtm_hub_url)
-    ? getUrl(
-        `/redirect/${serviceIdentifier}?platform_id=${settings.platform_id}&tenant_id=${tenantId}`,
-        settings?.xtm_hub_url,
-      )
+    ? buildHubServiceUrl(serviceIdentifier, settings.xtm_hub_url, settings.platform_id)
     : '';
 
   return (

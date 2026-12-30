@@ -119,7 +119,10 @@ describe('NewsFeedScenarios', () => {
     // Arrange
     mocks.searchMyNewsFeedItems.mockResolvedValue(answer([
       buildScenario('1', 'Ransomware double extortion'),
-      { ...buildScenario('2', 'Another resource'), news_feed_item_type: 'RESOURCE_OTHER' as NewsFeedItemOutput['news_feed_item_type'] },
+      {
+        ...buildScenario('2', 'Another resource'),
+        news_feed_item_type: 'RESOURCE_OTHER' as NewsFeedItemOutput['news_feed_item_type'],
+      },
     ]));
 
     // Act
