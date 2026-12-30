@@ -286,11 +286,7 @@ final class HandledErrorRollbackRules {
    * The participating {@code @Transactional} boundaries a try block can reach, following calls
    * through non-transactional beans as well as direct ones.
    *
-   * <p>Depth matters: on the instance this guard was written for (#8102), {@code
-   * StixApi.processBundle} was transactional and caught around {@code StixService.processBundle},
-   * which carries no {@code @Transactional} at all and simply forwarded to {@code
-   * SecurityCoverageService.handleSecurityCoverageProcessing}, which does. A rule that looked only
-   * at the call in the try block would have missed the very site it exists for.
+   * <p>Depth matters: a service without {@code @Transactional} can forward to one that has it.
    *
    * <p>The walk stops at the first transactional boundary on each path (below it, the exception is
    * that boundary's business, not the caller's), stays inside {@code io.openaev}, and is bounded by

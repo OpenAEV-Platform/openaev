@@ -1,6 +1,8 @@
 package io.openaev.api.stix_process;
 
+import static io.openaev.api.stix_process.StixApi.RETRY_MESSAGE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -17,6 +19,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
 import io.openaev.opencti.errors.ConnectorError;
+import io.openaev.rest.exception.ServiceUnavailableException;
 import io.openaev.service.UserService;
 import io.openaev.service.stix.StixService;
 import io.openaev.stix.parsing.ParsingException;
@@ -31,6 +34,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.transaction.CannotCreateTransactionException;
 
@@ -51,6 +55,8 @@ class StixApiFailureStatusTest {
     return Stream.of(
         new LockAcquisitionException("already being processed"),
         new CannotCreateTransactionException("Could not open JPA EntityManager for transaction"),
+        new DataIntegrityViolationException(
+            "duplicate key", new SQLException("duplicate key", "23505")),
         new JpaSystemException(
             new RuntimeException(new SQLException("terminating connection", "25P03"))));
   }
@@ -67,7 +73,14 @@ class StixApiFailureStatusTest {
   @MethodSource("passingFailures")
   @DisplayName("given a passing failure, should ask for the bundle again and leave the work open")
   void given_passingFailure_should_askForTheBundleAgain(Exception failure) throws Exception {
-    assertThat(statusWhenProcessingFailsWith(failure)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    // Arrange
+    CTIEvent event = eventFailingWith(failure);
+
+    // Act & Assert
+    assertThatThrownBy(() -> stixApi.processBundle(SCOPE, event))
+        .isInstanceOf(ServiceUnavailableException.class)
+        .hasMessage(RETRY_MESSAGE)
+        .hasCause(failure);
     verify(openCTIService, never())
         .acknowledgeProcessedOfCoverage(anyString(), anyString(), anyBoolean(), anyString());
   }
@@ -76,22 +89,27 @@ class StixApiFailureStatusTest {
   @MethodSource("permanentFailures")
   @DisplayName("given a permanent failure, should report it on the work and not ask again")
   void given_permanentFailure_should_reportItAndNotAskAgain(Exception failure) throws Exception {
-    assertThat(statusWhenProcessingFailsWith(failure)).isEqualTo(HttpStatus.OK);
+    // Arrange
+    CTIEvent event = eventFailingWith(failure);
+
+    // Act
+    HttpStatusCode status = stixApi.processBundle(SCOPE, event).getStatusCode();
+
+    // Assert
+    assertThat(status).isEqualTo(HttpStatus.OK);
     verify(openCTIService)
         .acknowledgeProcessedOfCoverage(
             eq("work"), contains(failure.getMessage()), eq(true), eq("tenant"));
   }
 
-  private Object statusWhenProcessingFailsWith(Exception failure) throws Exception {
+  private CTIEvent eventFailingWith(Exception failure) throws Exception {
     when(writeScopeResolver.tenantForWrite(SCOPE, null)).thenReturn("tenant");
     when(stixService.processBundle(any(), anyString(), any())).thenThrow(failure);
-    CTIEvent event =
-        new ObjectMapper()
-            .readValue(
-                """
-                {"internal": {"work_id": "work"}, "event": {"stix_objects": "{}"}}
-                """,
-                CTIEvent.class);
-    return stixApi.processBundle(SCOPE, event).getStatusCode();
+    return new ObjectMapper()
+        .readValue(
+            """
+            {"internal": {"work_id": "work"}, "event": {"stix_objects": "{}"}}
+            """,
+            CTIEvent.class);
   }
 }

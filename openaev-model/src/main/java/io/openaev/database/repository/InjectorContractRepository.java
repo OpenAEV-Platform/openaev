@@ -362,11 +362,8 @@ public interface InjectorContractRepository
   void addContractToPayloadsInjectors(
       @Param("injectorIds") Set<String> injectorIds, @Param("contractId") String contractId);
 
-  /**
-   * Same as {@link #addContractToPayloadsInjectors}, without emptying the persistence context: for
-   * a contract created in the middle of a larger piece of work, whose entities must stay attached.
-   * The injector links of a contract already loaded are stale afterwards: the caller refreshes it.
-   */
+  /** Keeps the persistence context: refresh the contract to read its injector links. */
+  // Native: set-based INSERT ... SELECT; the join rows are not indexed, audited or streamed.
   @Modifying(flushAutomatically = true)
   @Query(value = LINK_CONTRACT_TO_INJECTORS_SQL, nativeQuery = true)
   void addContractToPayloadsInjectorsKeepingContext(

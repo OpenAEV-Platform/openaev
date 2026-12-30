@@ -102,9 +102,7 @@ public class SecurityCoverageService {
   /**
    * Creates or updates a security coverage and the associated scenario, all or nothing.
    *
-   * <p>Takes no lock and calls nothing outside the database: {@link SecurityCoverageImportService}
-   * is the entry point, which holds the lock of the coverage around this transaction and pushes the
-   * link to OpenCTI once it is committed.
+   * <p>Entry point: {@link SecurityCoverageImportService}, which holds the lock around it.
    *
    * @param securityCoverageStixId the STIX ID of the security-coverage object in the bundle
    * @param securityCoverageObj the SDO representing the security coverage

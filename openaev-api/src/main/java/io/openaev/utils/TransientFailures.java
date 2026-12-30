@@ -24,13 +24,16 @@ public final class TransientFailures {
           SQLTransientException.class,
           SQLRecoverableException.class);
 
-  /**
-   * PostgreSQL classes and codes: connection lost (08), transaction ended by the server while idle
-   * (25P03), serialization failure or deadlock (40), out of resources (53), lock not available
-   * (55P03), session or statement stopped by an operator, a restart or a timeout (57).
-   */
+  /** PostgreSQL error classes and codes of a passing failure. */
   private static final List<String> TRANSIENT_SQL_STATES =
-      List.of("08", "25P03", "40", "53", "55P03", "57");
+      List.of(
+          "08", // connection lost
+          "23505", // row created by a concurrent request, found by the next attempt
+          "25P03", // idle transaction ended by the server
+          "40", // serialization failure or deadlock
+          "53", // out of resources
+          "55P03", // lock not available
+          "57"); // stopped by an operator, a restart or a timeout
 
   private TransientFailures() {}
 

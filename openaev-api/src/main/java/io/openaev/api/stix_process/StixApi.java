@@ -11,6 +11,7 @@ import io.openaev.database.model.Scenario;
 import io.openaev.database.model.User;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
+import io.openaev.rest.exception.ServiceUnavailableException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.service.UserService;
 import io.openaev.service.stix.StixService;
@@ -51,8 +52,7 @@ public class StixApi extends RestBehavior {
       value = "/process-bundle",
       consumes = MediaType.APPLICATION_JSON_VALUE,
       produces = MediaType.APPLICATION_JSON_VALUE)
-  // Opens no transaction: it would hold its connection while the coverage waits for its lock and
-  // while OpenCTI answers. SecurityCoverageImportService opens one under the lock.
+  // No transaction here: it would hold a connection during the lock wait and the OpenCTI calls.
   @Transactional(propagation = Propagation.SUPPORTS)
   @Operation(
       summary = "Process a STIX bundle",
@@ -131,17 +131,14 @@ public class StixApi extends RestBehavior {
       return ResponseEntity.status(HttpStatus.OK).build();
     } catch (Exception e) {
       if (TransientFailures.isTransient(e)) {
-        // The OpenCTI worker sends the bundle again on any status but 200 and 202: the work is not
-        // over, so it is not acknowledged as processed.
+        // The work stays open: the OpenCTI worker resends the bundle on any status but 200 and 202.
         log.warn(
             "STIX bundle not processed for now, OpenCTI will send it again (workId={}): {}",
             workId,
             e.getMessage());
-        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-            .body(new BundleImportReport(null, RETRY_MESSAGE));
+        throw new ServiceUnavailableException(RETRY_MESSAGE, e);
       }
-      // The same bundle would fail the same way each time: an error status would bring it back
-      // forever and hold up the coverages queued behind it. The failure is reported on the work.
+      // Permanent failure: 200 with an error on the work, so that OpenCTI does not resend forever.
       log.error(
           "An error occurred while processing STIX bundle (workId={}). bundle={}",
           workId,

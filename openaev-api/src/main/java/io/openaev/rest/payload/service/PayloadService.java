@@ -132,12 +132,7 @@ public class PayloadService {
     return synchroniseInjectorContractBasedOnPayload(payload, attackPatterns, domains, tags, false);
   }
 
-  /**
-   * @param keepContext true for the built-in payloads, created on first use while a security
-   *     coverage or a scenario is being built: the entities the caller loaded stay attached.
-   *     Otherwise the persistence context is emptied, which keeps it small when many payloads are
-   *     written in a row.
-   */
+  /** With {@code keepContext}, the entities loaded by the caller stay attached. */
   private InjectorContract synchroniseInjectorContractBasedOnPayload(
       Payload payload,
       List<AttackPattern> attackPatterns,

@@ -16,32 +16,22 @@ import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/**
- * Processes one security coverage at a time per STIX id, without holding a database connection
- * while it waits for its turn or calls OpenCTI.
- *
- * <p>Never {@code @Transactional}, and never called from a transaction: the connection would be
- * taken before the lock, and coverages waiting for each other would empty the pool.
- */
+/** Imports a security coverage under its lock; never call it from a transaction. */
 @Service
 @RequiredArgsConstructor
 public class SecurityCoverageImportService {
 
-  /** Well under the 300 seconds after which OpenCTI gives up on the request and sends it again. */
+  /** Well under the 300 seconds after which OpenCTI sends the request again. */
   private static final long LOCK_TIMEOUT_MS = 30_000;
 
   private final SecurityCoverageService securityCoverageService;
   private final OpenCTIConnectorService openCTIConnectorService;
 
   /**
-   * Creates or updates the coverage and its scenario in one transaction, then gives OpenCTI the
-   * link to the scenario. The lock covers the push, so that the link of an older version of the
-   * coverage never overwrites the one of a newer version.
+   * Creates or updates the coverage and its scenario, then pushes the scenario link to OpenCTI.
    *
-   * @throws io.openaev.aop.lock.LockAcquisitionException if the coverage is still being processed
-   *     when the wait ends: nothing was written, the bundle has to be sent again
-   * @throws ConnectorError if the tenant has no active connector (nothing was written), or if the
-   *     link could not be pushed (the scenario is committed)
+   * @throws io.openaev.aop.lock.LockAcquisitionException if the lock wait ends, nothing written
+   * @throws ConnectorError if no connector is active, or if the link push fails after the commit
    */
   @Lock(
       type = LockResourceType.SECURITY_COVERAGE,
