@@ -10,13 +10,18 @@
  * interceptors (see network.ts) before the user can open the chat panel.
  * The cookie is read through the shared `getCsrfToken` helper from `network.ts`
  * so cookie name, decoding and bootstrap behaviour stay in sync with axios callers.
+ *
+ * Stop also names the current tenant: its route takes exactly one, and refuses
+ * a user of several tenants who names none and cannot reach the default one.
  */
 import { getCsrfToken } from '../../../network';
+import { getCurrentTenantId } from '../../../utils/url-helper';
 
 const FLAG = '__openaev_chatbot_csrf_installed__';
 const CHAT_URL_PREFIX = '/api/xtmone/chat/';
+const CANCEL_PATH = `${CHAT_URL_PREFIX}messages/cancel`;
 
-const matchesChatUrl = (input: RequestInfo | URL): boolean => {
+const pathOf = (input: RequestInfo | URL): string => {
   let url: string;
   if (typeof input === 'string') {
     url = input;
@@ -26,10 +31,9 @@ const matchesChatUrl = (input: RequestInfo | URL): boolean => {
     url = input.url;
   }
   try {
-    const path = new URL(url, window.location.origin).pathname;
-    return path.startsWith(CHAT_URL_PREFIX);
+    return new URL(url, window.location.origin).pathname;
   } catch {
-    return false;
+    return '';
   }
 };
 
@@ -40,12 +44,15 @@ const installChatbotCsrf = (): void => {
 
   const originalFetch = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
-    if (!matchesChatUrl(input)) return originalFetch(input, init);
+    const path = pathOf(input);
+    if (!path.startsWith(CHAT_URL_PREFIX)) return originalFetch(input, init);
     const csrf = getCsrfToken();
-    if (!csrf) return originalFetch(input, init);
+    const isCancel = path === CANCEL_PATH;
+    if (!csrf && !isCancel) return originalFetch(input, init);
     const baseHeaders = init.headers ?? (input instanceof Request ? input.headers : undefined);
     const headers = new Headers(baseHeaders);
-    if (!headers.has('X-XSRF-TOKEN')) headers.set('X-XSRF-TOKEN', csrf);
+    if (csrf && !headers.has('X-XSRF-TOKEN')) headers.set('X-XSRF-TOKEN', csrf);
+    if (isCancel) headers.set('X-Tenant-Ids', getCurrentTenantId());
     return originalFetch(input, {
       ...init,
       headers,

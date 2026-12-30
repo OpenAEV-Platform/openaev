@@ -49,6 +49,7 @@ import io.openaev.rest.exercise.form.ExerciseBulkProcessingInput;
 import io.openaev.rest.exercise.form.ExerciseSimple;
 import io.openaev.rest.exercise.form.ExercisesGlobalScoresInput;
 import io.openaev.rest.exercise.response.ExercisesGlobalScoresOutput;
+import io.openaev.rest.exercise.service.SimulationScoreComparison.SimulationExpectations;
 import io.openaev.rest.inject.form.InjectExpectationResultsByAttackPattern;
 import io.openaev.rest.inject.service.InjectDuplicateService;
 import io.openaev.rest.inject.service.InjectService;
@@ -1621,6 +1622,42 @@ public class ExerciseService {
 
   public boolean isFinished(Exercise exercise) {
     return ExerciseStatus.FINISHED.equals(exercise.getStatus());
+  }
+
+  /**
+   * The results of the two simulations of a scenario on the injects both of them played, so that a
+   * change of scope between them is not read as a change of score.
+   *
+   * <p>A simulation with no link to a scenario inject cannot be paired, typically because it was
+   * launched before the link was recorded. Everything each simulation measured is then compared, so
+   * that a real degradation is still reported.
+   */
+  public SimulationScoreComparison compareScores(
+      @NotBlank final String lastSimulationId, @NotBlank final String previousSimulationId) {
+    Map<String, String> lastLinks = scenarioInjectIdByInjectId(lastSimulationId);
+    Map<String, String> previousLinks = scenarioInjectIdByInjectId(previousSimulationId);
+    if (lastLinks.isEmpty() || previousLinks.isEmpty()) {
+      return SimulationScoreComparison.onWholeSimulations(
+          getGlobalResults(lastSimulationId), getGlobalResults(previousSimulationId));
+    }
+    return SimulationScoreComparison.onCommonInjects(
+        new SimulationExpectations(lastLinks, globalScoreExpectations(lastSimulationId)),
+        new SimulationExpectations(previousLinks, globalScoreExpectations(previousSimulationId)));
+  }
+
+  private Map<String, String> scenarioInjectIdByInjectId(String exerciseId) {
+    return injectRepository.findScenarioInjectLinksByExerciseId(exerciseId).stream()
+        .collect(
+            Collectors.toMap(
+                InjectRepository.ScenarioInjectLink::getId,
+                InjectRepository.ScenarioInjectLink::getScenarioInjectId));
+  }
+
+  private List<BaseInjectExpectation> globalScoreExpectations(String exerciseId) {
+    Set<String> injectIds = exerciseRepository.findInjectsByExercise(exerciseId);
+    return injectIds.isEmpty()
+        ? emptyList()
+        : injectExpectationRepository.forComputeGlobalByInjectIds(injectIds);
   }
 
   public boolean isThereAScoreDegradation(

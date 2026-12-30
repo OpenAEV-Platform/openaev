@@ -241,18 +241,14 @@ class PlatformUserAdminTargetApiTest extends IntegrationTest {
             : put(uri)
                 .content(
                     asJsonString(
-                        new UserInput(
-                            target.getEmail(),
-                            AFTER_FIRSTNAME,
-                            target.getLastname(),
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            List.of(),
-                            target.isAdmin(),
-                            List.of())));
+                        UserInput.builder()
+                            .email(target.getEmail())
+                            .firstname(AFTER_FIRSTNAME)
+                            .lastname(target.getLastname())
+                            .tagIds(List.of())
+                            .admin(target.isAdmin())
+                            .tenantIds(List.of())
+                            .build()));
     return mvc.perform(
             request
                 .contentType(MediaType.APPLICATION_JSON)

@@ -18,6 +18,7 @@ import io.openaev.rest.domain.enums.PresetDomain;
 import io.openaev.rest.payload.PayloadUtils;
 import io.openaev.rest.payload.form.PayloadUpsertInput;
 import io.openaev.rest.tag.TagService;
+import io.openaev.service.expectation.LoggingExpectationBackfillService;
 import io.openaev.service.organization.OrganizationService;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
 import java.util.HashSet;
@@ -50,6 +51,7 @@ public class PayloadUpsertService {
   private final DomainService domainService;
   private final ResultsMetricCollector resultsMetricCollector;
   private final TenantWriteScopeResolver writeScopeResolver;
+  private final LoggingExpectationBackfillService loggingExpectationBackfillService;
 
   @Transactional(rollbackFor = Exception.class)
   public Payload upsertPayload(TxCtx ctx, PayloadUpsertInput input) {
@@ -185,6 +187,11 @@ public class PayloadUpsertService {
 
     Optional<InjectorContract> existingInjectorContracts =
         injectorContractRepository.findInjectorContractByPayload(payload);
+    // Read before the sync below, which rewrites this same contract.
+    boolean offeredLoggingBefore =
+        existingInjectorContracts
+            .map(loggingExpectationBackfillService::offersLogging)
+            .orElse(false);
     final Set<Domain> existingDomains =
         existingInjectorContracts.isPresent()
             ? this.domainService.upsertDomainEntities(
@@ -200,11 +207,17 @@ public class PayloadUpsertService {
     }
 
     Payload saved = payloadRepository.save(payload);
-    payloadService.synchroniseInjectorContractBasedOnPayload(
-        saved,
-        attackPatterns,
-        this.domainService.mergeDomains(existingDomains, domainsToAdd, new Tenant(tenantId)),
-        this.tagService.tagSet((input.getTagIds())));
+    InjectorContract savedContract =
+        payloadService.synchroniseInjectorContractBasedOnPayload(
+            saved,
+            attackPatterns,
+            this.domainService.mergeDomains(existingDomains, domainsToAdd, new Tenant(tenantId)),
+            this.tagService.tagSet((input.getTagIds())));
+    if (!offeredLoggingBefore
+        && savedContract != null
+        && loggingExpectationBackfillService.offersLogging(savedContract)) {
+      loggingExpectationBackfillService.addLogging(tenantId, savedContract);
+    }
     return saved;
   }
 }

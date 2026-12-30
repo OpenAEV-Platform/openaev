@@ -17,20 +17,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
-import io.openaev.config.OpenAEVConfig;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.asset.endpoint.form.EndpointInput;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.EndpointService;
 import io.openaev.service.account.AgentServiceAccountPrivilegeService;
 import io.openaev.service.account.ReservedServiceAccount;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -46,8 +43,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.cache.Cache;
-import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -87,15 +82,12 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
   @Autowired private AgentServiceAccountPrivilegeService agentServiceAccountPrivilegeService;
-  @Autowired private OpenAEVConfig openAEVConfig;
-  @Autowired private CacheManager cacheManager;
 
   private String tenantA;
   private String tenantB;
   private String sourceId;
   private SeededExpectations expectationsOfA;
   private SeededExpectations expectationsOfB;
-  private String originalDevFeatures;
 
   /** How a request names tenant B. */
   enum Route {
@@ -115,15 +107,10 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
     sourceId = UUID.randomUUID().toString();
     expectationsOfA = seedExpectations(tenantA);
     expectationsOfB = seedExpectations(tenantB);
-    originalDevFeatures = openAEVConfig.getEnabledDevFeatures();
-    setLoggingFlag(true);
   }
 
   @AfterEach
-  void restore() {
-    openAEVConfig.setEnabledDevFeatures(originalDevFeatures);
-    Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
-  }
+  void restore() {}
 
   @Nested
   @DisplayName("Expectation polls of the agents and the collectors")
@@ -192,24 +179,9 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
 
     @Test
     @DisplayName(
-        "given the logging flag off should answer an empty list to a caller of several tenants"
-            + " outside the default tenant")
-    void given_loggingFlagOff_should_answerAnEmptyListToACallerOfSeveralTenants() throws Exception {
-      // Arrange
-      tenantHelper.attachCurrentUserToTenant(tenantA);
-      setLoggingFlag(false);
-
-      // Act & Assert
-      mvc.perform(get(INJECTS_EXPECTATIONS_URI + withSource(LOGGING_POLL)))
-          .andExpect(status().isOk())
-          .andExpect(content().json("[]"));
-    }
-
-    @Test
-    @DisplayName(
-        "given the logging flag on should refuse with 400 a caller of several tenants outside"
-            + " the default tenant")
-    void given_loggingFlagOn_should_refuseACallerOfSeveralTenantsOutsideTheDefaultOne()
+        "given a logging poll should refuse with 400 a caller of several tenants outside the"
+            + " default tenant")
+    void given_loggingPoll_should_refuseACallerOfSeveralTenantsOutsideTheDefaultOne()
         throws Exception {
       // Arrange
       tenantHelper.attachCurrentUserToTenant(tenantA);
@@ -530,12 +502,6 @@ class AgentAndCollectorRoutesTenantTest extends IntegrationTest {
             .getResponse()
             .getContentAsString();
     return JsonPath.read(response, "$[*].inject_expectation_id");
-  }
-
-  private void setLoggingFlag(boolean enabled) {
-    openAEVConfig.setEnabledDevFeatures(
-        enabled ? PreviewFeature.LOGGING_EXPECTATION.getValue() : "");
-    Optional.ofNullable(cacheManager.getCache("global")).ifPresent(Cache::clear);
   }
 
   // -- ARRANGE (raw JDBC: the inspector never rewrites it) --

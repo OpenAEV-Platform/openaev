@@ -634,26 +634,26 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@filigran/chatbot@npm:15.0.1":
-  version: 15.0.1
-  resolution: "@filigran/chatbot@npm:15.0.1"
+"@filigran/chatbot@npm:17.0.1":
+  version: 17.0.1
+  resolution: "@filigran/chatbot@npm:17.0.1"
   dependencies:
     remark-parse: "npm:^11.0.0"
     unified: "npm:^11.0.0"
   peerDependencies:
-    "@filigran/design-system": ^1.17.0
+    "@filigran/design-system": ^2.0.0
     react: ">=18"
     react-dom: ">=18"
     react-markdown: ">=10"
     remark-breaks: ">=4"
     remark-gfm: ">=4"
-  checksum: 10c0/24ef806d3ec2aefce45b3ad0d600a696e7a29f4adfd39550a81abd307f6b66a437085680e619e3436625dc4aff86a14432bca7ab352bb4b810a41a312d84aec5
+  checksum: 10c0/99f315892f17c3eb891ac92dafba16666cab25947a4e65c3565546a5010b8671828ab03ecaccb4dcbfecfaffeff6697677279d6bb0c6a7f1524a89e2d92725be
   languageName: node
   linkType: hard
 
-"@filigran/design-system@npm:1.18.0":
-  version: 1.18.0
-  resolution: "@filigran/design-system@npm:1.18.0"
+"@filigran/design-system@npm:2.0.0":
+  version: 2.0.0
+  resolution: "@filigran/design-system@npm:2.0.0"
   dependencies:
     "@dnd-kit/core": "npm:^6.3.1"
     "@dnd-kit/sortable": "npm:^10.0.0"
@@ -694,7 +694,7 @@ __metadata:
     react-dom: ^19.0.0
   bin:
     filigran-design-system: bin/install-skills.mjs
-  checksum: 10c0/1e3db272985438998499e22abbdfda7b40eb5e98b7abe79a82a962fe05a4ca2d30f67884b1144685be4fe997df1d22d6ad9ea2b070d7a326a3a27c41c88ee7c9
+  checksum: 10c0/2dbf96ae663c5846ca7cb314f3e6af8d4a75589b08a6febec59b57bfd15cc119b2c476d40a685ff952881696d77e7d19e3fce8fb4a89762c58894d96bce21fea
   languageName: node
   linkType: hard
 
@@ -4669,14 +4669,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"axios@npm:1.22.0":
-  version: 1.22.0
-  resolution: "axios@npm:1.22.0"
+"axios@npm:1.23.0":
+  version: 1.23.0
+  resolution: "axios@npm:1.23.0"
   dependencies:
     follow-redirects: "npm:^1.16.2"
     form-data: "npm:^4.0.6"
     https-proxy-agent: "npm:^5.0.1"
-  checksum: 10c0/6005369fc75b99c53502c773c4576a33a4419800841060cb0e7b3e29c076cad0f1863eeab0924e507723194d539b6e1ed5879e1d2c75af7877627eea15a334db
+  checksum: 10c0/2a77b3eafb1499abc60edb3b506f572f17bfccaade4100d96c3a8a1589e907e65c0b26525cff1e9ecb125508cfe8118015ba5ad895b2edcb0884d9e9cef12fda
   languageName: node
   linkType: hard
 
@@ -5654,7 +5654,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dompurify@npm:3.5.1, dompurify@npm:^3.4.11":
+"dompurify@npm:3.5.2":
+  version: 3.5.2
+  resolution: "dompurify@npm:3.5.2"
+  dependencies:
+    "@types/trusted-types": "npm:^2.0.7"
+  dependenciesMeta:
+    "@types/trusted-types":
+      optional: true
+  checksum: 10c0/58f591f15cda318f66917d35844ec119b99e00d03b0f3d1de28caf9f36baa36462fdc70199e1bdad321b7a6cce91db6197f7ea50d58292f9cf76de0ecc0c816c
+  languageName: node
+  linkType: hard
+
+"dompurify@npm:^3.4.11":
   version: 3.5.1
   resolution: "dompurify@npm:3.5.1"
   dependencies:
@@ -9991,8 +10003,8 @@ __metadata:
     "@emotion/styled": "npm:11.14.1"
     "@eslint/js": "npm:10.0.1"
     "@faker-js/faker": "npm:10.6.0"
-    "@filigran/chatbot": "npm:15.0.1"
-    "@filigran/design-system": "npm:1.18.0"
+    "@filigran/chatbot": "npm:17.0.1"
+    "@filigran/design-system": "npm:2.0.0"
     "@filigran/rich-text-editor": "npm:@filigran/rich-text-editor@1.2.2"
     "@fontsource/geologica": "npm:5.3.1"
     "@fontsource/ibm-plex-sans": "npm:5.3.1"
@@ -10020,12 +10032,12 @@ __metadata:
     "@vitest/eslint-plugin": "npm:1.6.28"
     "@xyflow/react": "npm:12.12.1"
     apexcharts: "npm:4.7.0"
-    axios: "npm:1.22.0"
+    axios: "npm:1.23.0"
     cronstrue: "npm:3.70.0"
     cross-env: "npm:10.1.0"
     date-fns: "npm:4.4.0"
     dependency-cruiser: "npm:18.9.1"
-    dompurify: "npm:3.5.1"
+    dompurify: "npm:3.5.2"
     eslint: "npm:10.17.0"
     eslint-plugin-custom-rules: "workspace:*"
     eslint-plugin-i18next: "npm:6.1.5"

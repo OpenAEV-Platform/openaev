@@ -54,6 +54,9 @@ class TenantSwitcherComponent {
       timeout: TIMEOUT,
     });
 
+    // Until the settings answer with the licence, the row has no menu and a click opens the upsell dialog.
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'menu', { timeout: TIMEOUT });
+
     await expect(async () => {
       if (await this.switcherPopover.isVisible().catch(() => false)) {
         return;

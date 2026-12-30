@@ -267,9 +267,9 @@ describe('NewsFeedToastManager', () => {
       renderManager();
 
       // Act
-      await pushEvents(streamEvent('OpenAEV 2.4.0', {
+      await pushEvents(streamEvent('OpenAEV 3.260310.0', {
         type: 'GITHUB_RELEASE',
-        urlPath: '/redirect/release/2.4.0',
+        urlPath: '/redirect/release/3.260310.0',
       }));
 
       // Assert
@@ -277,7 +277,25 @@ describe('NewsFeedToastManager', () => {
       expect(within(region).getByText('GitHub release')).toBeInTheDocument();
       expect(within(region).queryByText('Unsupported type')).not.toBeInTheDocument();
       expect(within(region).getByRole('link', { name: 'Open on GitHub' }))
-        .toHaveAttribute('href', `${HUB_URL}/redirect/release/2.4.0?platform_id=${PLATFORM_ID}`);
+        .toHaveAttribute('href', `${HUB_URL}/redirect/release/3.260310.0?platform_id=${PLATFORM_ID}`);
+    });
+
+    it('toasts a product release with its label and a link to XTM Hub through the redirect', async () => {
+      // Arrange
+      renderManager();
+
+      // Act
+      await pushEvents(streamEvent('Spring release', {
+        type: 'PRODUCT_RELEASE',
+        urlPath: '/redirect/news-feed/spring',
+      }));
+
+      // Assert
+      const region = liveRegion();
+      expect(within(region).getByText('Product release')).toBeInTheDocument();
+      expect(within(region).queryByText('Unsupported type')).not.toBeInTheDocument();
+      expect(within(region).getByRole('link', { name: 'Open in XTM Hub' }))
+        .toHaveAttribute('href', `${HUB_URL}/redirect/news-feed/spring?platform_id=${PLATFORM_ID}`);
     });
 
     describe('overflow banner', () => {
@@ -311,7 +329,23 @@ describe('NewsFeedToastManager', () => {
         // Assert
         const region = liveRegion();
         expect(within(region).getByText('(+2) Click to view all the new GitHub releases')).toBeInTheDocument();
-        expect(within(region).getByRole('link', { name: 'See all releases' })).toHaveAttribute('href', 'https://github.com/OpenAEV-Platform/openaev/releases');
+        expect(within(region).getByRole('link', { name: 'See all GitHub releases' })).toHaveAttribute('href', 'https://github.com/OpenAEV-Platform/openaev/releases');
+      });
+
+      it.each([
+        ['product releases', Array(7).fill('PRODUCT_RELEASE')],
+        ['both release types', [...Array(5).fill('BLOG_POST'), 'PRODUCT_RELEASE', 'GITHUB_RELEASE']],
+      ])('links to the Last releases tab when %s are hidden', async (_, types) => {
+        // Arrange
+        renderManager();
+
+        // Act
+        await pushTypes(types);
+
+        // Assert
+        const region = liveRegion();
+        expect(within(region).getByText('(+2) Click to view all the new releases')).toBeInTheDocument();
+        expect(within(region).getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/admin/profile/news-feed/github-releases');
       });
 
       it('uses a neutral wording when GitHub releases and resources are hidden together', async () => {

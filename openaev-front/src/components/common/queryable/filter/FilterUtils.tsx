@@ -1,7 +1,7 @@
 import qs from 'qs';
 import { v4 as uuidv4 } from 'uuid';
 
-import { type Filter, type FilterGroup, type PropertySchemaDTO, type RelatedEntityOutput } from '../../../../utils/api-types';
+import { type Filter, type FilterGroup, type PropertySchemaDTO, type RelatedEntityOutput, type SearchPaginationInput } from '../../../../utils/api-types';
 import { isEmpty } from '../../../../utils/object';
 import { type GroupOption, type Option } from '../../../../utils/Option';
 import { buildSearchPagination } from '../QueryableUtils';
@@ -32,6 +32,31 @@ export const buildFilter = (key: string, values: string[], operator: Filter['ope
     mode: 'and' as Filter['mode'],
     values,
     operator,
+  };
+};
+
+export const EXTERNAL_ID_PARAM = 'external_id';
+
+/**
+ * The state of a list opened on one object: `?external_id=<id>`, matched exactly. `scope` holds the filters
+ * the id needs to name that object only, e.g. the type of a finding.
+ */
+export const buildExternalIdSearch = (
+  searchParams: URLSearchParams,
+  key: string,
+  defaults: Partial<SearchPaginationInput>,
+  scope: Filter[] = [],
+): Partial<SearchPaginationInput> | undefined => {
+  const externalId = searchParams.get(EXTERNAL_ID_PARAM);
+  if (!externalId) {
+    return undefined;
+  }
+  return {
+    ...defaults,
+    filterGroup: {
+      mode: 'and',
+      filters: [...scope, buildFilter(key, [externalId], 'eq')],
+    },
   };
 };
 

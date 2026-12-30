@@ -195,18 +195,13 @@ class OrganizationUserOutputIsolationTest extends IntegrationTest {
       Organization organizationB = seedOrganization(tenantB);
       User player = seedPlayer(organizationB, tenantB);
       UserInput input =
-          new UserInput(
-              player.getEmail(),
-              player.getFirstname(),
-              player.getLastname(),
-              null,
-              null,
-              null,
-              null,
-              null,
-              List.of(),
-              false,
-              List.of());
+          UserInput.builder()
+              .email(player.getEmail())
+              .firstname(player.getFirstname())
+              .lastname(player.getLastname())
+              .tagIds(List.of())
+              .tenantIds(List.of())
+              .build();
 
       // Act
       JsonNode user =

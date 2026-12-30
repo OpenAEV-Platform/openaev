@@ -10,16 +10,20 @@ import static io.openaev.api.users.dto.UserOutput.ALIAS_PHONE;
 import static io.openaev.api.users.dto.UserOutput.ALIAS_PHONE2;
 import static io.openaev.api.users.dto.UserOutput.ALIAS_TAGS;
 import static io.openaev.api.users.dto.UserOutput.ALIAS_TENANTS;
+import static io.openaev.api.users.dto.UserOutput.ALIAS_TYPE;
 import static io.openaev.config.AppConfig.EMAIL_FORMAT;
 import static io.openaev.config.AppConfig.PHONE_FORMAT;
 import static io.openaev.config.AppConfig.PHONE_REGEXP;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.openaev.database.model.UserType;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import java.util.List;
+import lombok.Builder;
 
+@Builder
 public record UserInput(
     @JsonProperty(ALIAS_EMAIL) @NotBlank @Email(message = EMAIL_FORMAT) String email,
     @JsonProperty(ALIAS_FIRSTNAME) String firstname,
@@ -32,7 +36,12 @@ public record UserInput(
     @JsonProperty(ALIAS_ORGANIZATION) String organizationId,
     @JsonProperty(ALIAS_TAGS) List<String> tagIds,
     @JsonProperty(ALIAS_ADMIN) boolean admin,
-    @JsonProperty(ALIAS_TENANTS) List<String> tenantIds) {
+    @JsonProperty(ALIAS_TENANTS) List<String> tenantIds,
+    @JsonProperty(ALIAS_TYPE) UserType type) {
   /** Input-only: password is optional at creation and never returned by any endpoint. */
   public static final String ALIAS_PLAIN_PASSWORD = "user_plain_password";
+
+  public UserInput {
+    type = type == null ? UserType.STANDARD : type;
+  }
 }

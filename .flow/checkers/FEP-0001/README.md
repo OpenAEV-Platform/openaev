@@ -64,3 +64,11 @@ ids and statuses, never a document's content (FEP-0007 3.1).
   from the distributed one.
 - A pull request on the branch `flow/distribution` that writes a file and its record together: it passes as the
   distribution's. Only the Flow GitHub App writes that branch; the Principal reviews its pull request.
+
+## Where it runs
+
+On `ubuntu-26.04`, a pinned image. A repository that runs its CI on another runner - a larger one, a self-hosted
+one - sets the Actions variable `FLOW_RUNNER` to its label, on the repository or on its organization: the workflow
+reads `vars.FLOW_RUNNER` and falls back to the pinned image. Never edit the distributed workflow to change its runner:
+the Flow app's conformance view reads an edited workflow as modified. A checker's workflow, a guideline's too, runs on
+`${{ vars.FLOW_RUNNER || 'ubuntu-26.04' }}`.

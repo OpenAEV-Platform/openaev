@@ -11,6 +11,12 @@ const RULE_LABEL = 'Require SOC approval for scenarios from OpenCTI Security Cov
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Scenario - SOC approval of scenarios from OpenCTI Security Coverages', () => {
+  // Turning the rule on or off needs an Enterprise Edition licence. The nightly CI also runs without one.
+  const skipInCiWithoutLicense = Boolean(process.env.CI) && !process.env.OPENAEV_APPLICATION_LICENSE;
+  if (skipInCiWithoutLicense) {
+    return;
+  }
+
   test.afterAll(async ({ request }) => {
     await new SecurityCoverageApiHelpers(request).setSocApproval(false);
   });

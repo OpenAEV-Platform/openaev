@@ -44,6 +44,7 @@ import io.openaev.service.AssetGroupService;
 import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.stix.SecurityCoverageService;
 import io.openaev.stix.objects.constants.CommonProperties;
+import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.constants.StixConstants;
 import io.openaev.utils.fixtures.*;
@@ -117,6 +118,7 @@ class StixApiTest extends IntegrationTest {
   @MockitoSpyBean private SecurityCoverageService securityCoverageService;
   @MockitoSpyBean private LicenseCacheManager licenseCacheManager;
   @MockitoSpyBean private PreviewFeatureService previewFeatureService;
+  @MockitoSpyBean private ResultsMetricCollector resultsMetricCollector;
   @Autowired private CacheManager cacheManager;
   @Autowired private SettingRepository settingRepository;
   @Autowired private TenantIsolationTestHelper tenantIsolationTestHelper;
@@ -557,6 +559,53 @@ class StixApiTest extends IntegrationTest {
       // Push an old Stix
       mvc.perform(processBundleRequest(mapper.writeValueAsString(updated)))
           .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Should count a scenario as created only when a bundle creates one")
+    void given_successiveBundlesOfOneCoverage_should_countOnlyCreatedScenarios() throws Exception {
+      // Arrange
+      Instant reference = Instant.parse("2026-01-31T10:00:00Z");
+      String first = bundleModifiedAt(reference);
+      String obsolete = bundleModifiedAt(reference.minus(1, ChronoUnit.DAYS));
+      String newer = bundleModifiedAt(reference.plus(1, ChronoUnit.DAYS));
+      String newest = bundleModifiedAt(reference.plus(2, ChronoUnit.DAYS));
+
+      // Act & Assert: the first bundle creates the scenario
+      String scenarioId = getScenarioIdResponse(first);
+      verify(resultsMetricCollector, times(1)).recordCoverageScenarioCreated();
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act & Assert: rejected bundles create nothing
+      mvc.perform(processBundleRequest(first)).andExpect(status().isOk());
+      mvc.perform(processBundleRequest(obsolete)).andExpect(status().isOk());
+      verify(resultsMetricCollector, times(1)).recordCoverageScenarioCreated();
+      verify(resultsMetricCollector, times(1)).recordCoverageScenarioGenerated();
+
+      // Act & Assert: a newer bundle updates the same scenario
+      assertThat(getScenarioIdResponse(newer)).isEqualTo(scenarioId);
+      verify(resultsMetricCollector, times(1)).recordCoverageScenarioCreated();
+      verify(resultsMetricCollector, times(2)).recordCoverageScenarioGenerated();
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act & Assert: a deleted scenario is created again
+      scenarioRepository.deleteById(scenarioId);
+      entityManager.flush();
+      entityManager.clear();
+      assertThat(getScenarioIdResponse(newest)).isNotEqualTo(scenarioId);
+      verify(resultsMetricCollector, times(2)).recordCoverageScenarioCreated();
+    }
+
+    private String bundleModifiedAt(Instant modified) throws JsonProcessingException {
+      return mapper.writeValueAsString(
+          updateStixObjectField(
+              stixSecurityCoverage,
+              CommonProperties.MODIFIED.toString(),
+              modified.toString(),
+              emptyList(),
+              0));
     }
 
     @Test

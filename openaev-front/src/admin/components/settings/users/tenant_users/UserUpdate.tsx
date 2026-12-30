@@ -1,6 +1,6 @@
 import { type FunctionComponent, useMemo } from 'react';
 
-import { type UserType } from '../../../../../actions/users/users-helper';
+import { type UserScope } from '../../../../../actions/users/users-helper';
 import Drawer from '../../../../../components/common/Drawer';
 import { useFormatter } from '../../../../../components/i18n';
 import { type UserInput, type UserOutput } from '../../../../../utils/api-types';
@@ -11,7 +11,7 @@ interface UserUpdateProps {
   open: boolean;
   onClose: () => void;
   onSubmit: (data: UserInput) => void;
-  type?: UserType;
+  scope?: UserScope;
 }
 
 const UserUpdate: FunctionComponent<UserUpdateProps> = ({
@@ -19,11 +19,11 @@ const UserUpdate: FunctionComponent<UserUpdateProps> = ({
   open,
   onClose,
   onSubmit,
-  type = 'TENANT',
+  scope = 'TENANT',
 }) => {
   const { t } = useFormatter();
 
-  const updateTitle = type === 'PLATFORM' ? t('Update platform user') : t('Update the user');
+  const updateTitle = scope === 'PLATFORM' ? t('Update platform user') : t('Update the user');
 
   const initialValues = useMemo<UserInput>(() => ({
     user_email: user.user_email ?? '',
@@ -35,6 +35,7 @@ const UserUpdate: FunctionComponent<UserUpdateProps> = ({
     user_organization: user.user_organization_id ?? '',
     user_tags: user.user_tags ? [...user.user_tags] : [],
     user_admin: user.user_admin ?? false,
+    user_type: user.user_type,
     user_tenants: user.user_tenants?.map(t => t.tenant_id).filter(Boolean) as string[] ?? [],
   }), [user]);
 
@@ -49,7 +50,7 @@ const UserUpdate: FunctionComponent<UserUpdateProps> = ({
         editing
         onSubmit={onSubmit}
         handleClose={onClose}
-        type={type}
+        scope={scope}
       />
     </Drawer>
   );

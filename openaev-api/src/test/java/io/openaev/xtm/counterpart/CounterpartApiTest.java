@@ -181,7 +181,7 @@ class CounterpartApiTest {
             "https://aev.example/a1",
             List.of(new Fact("findings", "3")));
     LocalObject noFacts = new LocalObject("k", "i", "T", "N", "https://aev.example/i", null);
-    when(localObjects.find(eq(CounterpartKind.ASSET), anyCollection(), any()))
+    when(localObjects.find(eq("t"), eq(CounterpartKind.ASSET), anyCollection(), any()))
         .thenReturn(List.of(withFacts, noFacts));
     CounterpartLookupInput input = new CounterpartLookupInput(List.of("host-1", "k"));
 
@@ -201,10 +201,10 @@ class CounterpartApiTest {
     assertThat(api.localVulnerabilities(null, "t", input)).isEmpty();
     assertThat(api.localThreats(null, "t", input)).isEmpty();
     assertThat(api.localAlerts(null, "t", input)).isEmpty();
-    verify(localObjects).find(eq(CounterpartKind.ATTACK_PATTERN), eq(input.keys()), any());
-    verify(localObjects).find(eq(CounterpartKind.VULNERABILITY), eq(input.keys()), any());
-    verify(localObjects).find(eq(CounterpartKind.THREAT), eq(input.keys()), any());
-    verify(localObjects).find(eq(CounterpartKind.ALERT), eq(input.keys()), any());
+    verify(localObjects).find(eq("t"), eq(CounterpartKind.ATTACK_PATTERN), eq(input.keys()), any());
+    verify(localObjects).find(eq("t"), eq(CounterpartKind.VULNERABILITY), eq(input.keys()), any());
+    verify(localObjects).find(eq("t"), eq(CounterpartKind.THREAT), eq(input.keys()), any());
+    verify(localObjects).find(eq("t"), eq(CounterpartKind.ALERT), eq(input.keys()), any());
   }
 
   @Test

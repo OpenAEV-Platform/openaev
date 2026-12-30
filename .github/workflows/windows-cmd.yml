@@ -1,0 +1,44 @@
+name: "[Core] Windows cmd"
+
+# The rest of the CI runs on Linux, where the commands rendered for cmd are only compared as text.
+# This one runs them in a real cmd, when the code rendering them changes.
+
+on:
+  pull_request:
+    paths:
+      - "openaev-api/src/main/java/io/openaev/utils/command/**"
+      - "openaev-api/src/test/java/io/openaev/utils/command/**"
+      - ".github/workflows/windows-cmd.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-cmd-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  windows-cmd:
+    name: Run rendered commands in cmd
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: "21"
+          distribution: temurin
+      - name: Install the modules openaev-api needs
+        run: mvn -B -ntp -pl '!openaev-api' install -DskipTests -Djacoco.skip=true
+      - name: Run the rendered commands
+        run: |
+          mvn -B -ntp -pl openaev-api test -Djacoco.skip=true \
+            -Dtest=CmdExecutionTest \
+            -Dopenaev.failclosed.detector=on \
+            -Dopenaev.writeattr.detector=on

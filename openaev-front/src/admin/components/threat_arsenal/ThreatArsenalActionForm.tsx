@@ -12,9 +12,8 @@ import { useFormatter } from '../../../components/i18n';
 import { type DetectionRemediationInput } from '../../../utils/api-types';
 import { type ThreatArsenalActionCreateCustomInput } from '../../../utils/api-types-custom';
 import useEnterpriseEdition from '../../../utils/hooks/useEnterpriseEdition';
-import { useIsFeatureEnabled } from '../../../utils/utils';
 import EEChip from '../common/entreprise_edition/EEChip';
-import { defaultPayloadExpectations } from '../common/injects/expectations/Expectation';
+import { DEFAULT_PAYLOAD_EXPECTATIONS } from '../common/injects/expectations/Expectation';
 import { CONTRACT_OUTPUT_ELEMENT_TYPE_KEYS } from '../findings/ContractOutputElementType';
 import { hasSpecificDirtyFieldAI, trackedFields } from '../payloads/utils/payloadFormToPayloadInput';
 import FiligranValuesContext from './customization/FiligranValuesContext';
@@ -73,7 +72,6 @@ const ThreatArsenalActionForm = ({
     setEEFeatureDetectedInfo,
   } = useEnterpriseEdition();
   const { snapshot } = useSnapshotRemediation();
-  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   type ThreatArsenalActionCreateInput = z.infer<typeof schema>;
 
   const regexGroupObject = z.object({
@@ -197,7 +195,7 @@ const ThreatArsenalActionForm = ({
     // A new payload gets its default expectations here, where the preview feature can be read.
     defaultValues: {
       ...initialValues,
-      action_expectations: initialValues.action_expectations ?? defaultPayloadExpectations(isLoggingEnabled),
+      action_expectations: initialValues.action_expectations ?? DEFAULT_PAYLOAD_EXPECTATIONS,
     },
   });
   const {

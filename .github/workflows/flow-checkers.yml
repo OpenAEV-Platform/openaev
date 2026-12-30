@@ -26,7 +26,9 @@ jobs:
     name: Flow checkers
     # every pull request and merge queue; on a push, the default branch only
     if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-26.04
+    # the repository's runner - its Actions variable FLOW_RUNNER, at the repository or its organization - or the pinned
+    # image: the file is the same everywhere, only where it runs changes
+    runs-on: ${{ vars.FLOW_RUNNER || 'ubuntu-26.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

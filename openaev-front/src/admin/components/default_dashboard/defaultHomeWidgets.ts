@@ -225,19 +225,15 @@ export const gaugeRowWidths = (count: number): number[] => {
  *   width and strand Human Response on a second row. To keep every load
  *   single-mount, the caller defers the FIRST grid mount until the presence
  *   probe has resolved instead of remounting on the fly (#7599).
- * @param includeLogging whether the "Logging" gauge is mounted, while the Logging
- *   preview feature is on. Like Human Response, the caller remounts the grid when it
- *   flips (the grid key carries it).
  */
 export const buildDefaultHomeWidgets = (
   timeRange: DefaultTimeRange,
   t: Translate = key => key,
   includeHumanResponse = false,
-  includeLogging = false,
 ): Widget[] => {
   // -- EXPECTATION RESULTS --
   // Resilience donuts sharing the 12-column row. The core security-control gauges
-  // are always shown, Logging joins them while its preview feature is on, and
+  // are always shown, and
   // "Human Response" (MANUAL/ARTICLE/CHALLENGE, e.g. phishing) is appended only
   // when it has data. The widths always fill the row (see gaugeRowWidths).
   const gaugeDefs: {
@@ -255,13 +251,11 @@ export const buildDefaultHomeWidgets = (
       title: 'Detection',
       types: ['DETECTION'],
     },
-    ...(includeLogging
-      ? [{
-          id: 'default-logging',
-          title: 'Logging',
-          types: ['LOGGING'],
-        }]
-      : []),
+    {
+      id: 'default-logging',
+      title: 'Logging',
+      types: ['LOGGING'],
+    },
     {
       id: 'default-vulnerability',
       title: 'Vulnerability',

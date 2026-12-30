@@ -23,6 +23,9 @@ class AtomicTestingFormComponent {
   }
 
   async searchAndSelectPayload(payloadName: string) {
+    // The list page has the same search field and stays on screen while this page loads,
+    // the URL already changed: typing there would go back to the list.
+    await expect(this.page.getByText('Create a new atomic test').first()).toBeVisible();
     await this.payloadSearch.fill(payloadName);
     await this.page.getByText(payloadName).first().click();
   }

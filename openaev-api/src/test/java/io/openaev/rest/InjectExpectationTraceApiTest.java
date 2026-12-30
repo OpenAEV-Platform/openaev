@@ -215,7 +215,7 @@ class InjectExpectationTraceApiTest extends IntegrationTest {
             .getContentAsString();
 
     // --ASSERT--
-    assertEquals(3, Integer.parseInt(response));
+    assertEquals(3, JsonPath.<Integer>read(response, "$.expectation_trace_count"));
   }
 
   @DisplayName(
@@ -240,7 +240,7 @@ class InjectExpectationTraceApiTest extends IntegrationTest {
             .getContentAsString();
 
     // --ASSERT--
-    assertEquals(0, Integer.parseInt(response));
+    assertEquals(0, JsonPath.<Integer>read(response, "$.expectation_trace_count"));
   }
 
   @DisplayName(
@@ -265,7 +265,7 @@ class InjectExpectationTraceApiTest extends IntegrationTest {
             .getContentAsString();
 
     // --ASSERT--
-    assertEquals(3, Integer.parseInt(response));
+    assertEquals(3, JsonPath.<Integer>read(response, "$.expectation_trace_count"));
   }
 
   @DisplayName("Bulk insert of 1 inject expectation trace for a collector")

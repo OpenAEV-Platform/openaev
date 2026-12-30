@@ -7,7 +7,6 @@ import io.openaev.config.TenantWriteScopeResolver;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Group;
-import io.openaev.database.model.Token;
 import io.openaev.database.model.User;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.service.*;
@@ -36,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Slf4j
-public class XtmPeerPrivilegeService extends AbstractPrivilegeService {
+public class XtmPeerPrivilegeService extends ServiceAccountPrivilegeService {
 
   /** {@code <consumer>@xtm.<product>.filigran.io}, the identity the deployment manager derives. */
   private static final Pattern PEER_EMAIL =
@@ -134,23 +133,20 @@ public class XtmPeerPrivilegeService extends AbstractPrivilegeService {
     String token = UUID.randomUUID().toString();
 
     Optional<User> existing = userService.findByEmailIgnoreCase(peerEmail);
-    if (existing.isEmpty()) {
-      User user = userService.createInternalUser(peerEmail, name, null, token);
-      joinGroupAsNewAccount(user, group);
-      tenantUserService.attachToTenant(user.getId(), DEFAULT_TENANT_UUID);
-      userService.saveUser(user);
+    User user =
+        provisionAccount(
+            DEFAULT_TENANT_UUID,
+            group,
+            new AccountIdentity(peerEmail, name, null),
+            existing,
+            token,
+            TokenPolicy.REPLACE);
+    if (existing.isPresent()) {
+      sessionManager.invalidateUserSession(user.getId());
+      log.info("XTM peer account {} token rotated", peerEmail);
+    } else {
       log.info("XTM peer account {} created", peerEmail);
-      return new IssuedPeerToken(user.getId(), token);
     }
-
-    User user = existing.get();
-    applyUserServiceAttributes(user, name, null, peerEmail, group);
-    deleteTokens(user);
-    userService.createUserToken(user, token);
-    tenantUserService.attachToTenant(user.getId(), DEFAULT_TENANT_UUID);
-    userService.saveUser(user);
-    sessionManager.invalidateUserSession(user.getId());
-    log.info("XTM peer account {} token rotated", peerEmail);
     return new IssuedPeerToken(user.getId(), token);
   }
 
@@ -166,16 +162,5 @@ public class XtmPeerPrivilegeService extends AbstractPrivilegeService {
     boolean hadTokens = deleteTokens(user);
     sessionManager.invalidateUserSession(user.getId());
     return hadTokens;
-  }
-
-  /**
-   * Deletes every token of the account and drops them from its token list too, so a later save of
-   * the account in the same persistence context never merges a deleted token back.
-   */
-  private boolean deleteTokens(User user) {
-    List<Token> tokens = new ArrayList<>(user.getTokens());
-    tokens.forEach(userService::deleteUserToken);
-    user.getTokens().removeAll(tokens);
-    return !tokens.isEmpty();
   }
 }
