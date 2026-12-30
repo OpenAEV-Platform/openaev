@@ -11964,6 +11964,7 @@ export interface PlatformSettings {
     | "XTM_COUNTERPARTS"
     | "MITIGATION_REMEDIATION"
     | "OCTI_APPROVAL_SCENARIO_PROCESS"
+    | "PAYLOAD_APPROVAL"
   )[];
   /** True if the Tanium Executor is enabled */
   executor_tanium_enable?: boolean;
@@ -12378,6 +12379,7 @@ export interface PublicPlatformSettings {
     | "XTM_COUNTERPARTS"
     | "MITIGATION_REMEDIATION"
     | "OCTI_APPROVAL_SCENARIO_PROCESS"
+    | "PAYLOAD_APPROVAL"
   )[];
   /** Map of the messages to display on the screen by their level (the level available are DEBUG, INFO, WARN, ERROR, FATAL) */
   platform_banner_by_level?: Record<string, string[]>;
@@ -12770,6 +12772,7 @@ export interface RoleInput {
     | "MANAGE_THREAT_ARSENALS"
     | "DELETE_THREAT_ARSENALS"
     | "REVOKE_THREAT_ARSENALS"
+    | "APPROVE_THREAT_ARSENALS"
     | "ACCESS_CREDENTIALS"
     | "MANAGE_CREDENTIALS"
     | "DELETE_CREDENTIALS"
@@ -12857,6 +12860,7 @@ export interface RoleOutput {
     | "MANAGE_THREAT_ARSENALS"
     | "DELETE_THREAT_ARSENALS"
     | "REVOKE_THREAT_ARSENALS"
+    | "APPROVE_THREAT_ARSENALS"
     | "ACCESS_CREDENTIALS"
     | "MANAGE_CREDENTIALS"
     | "DELETE_CREDENTIALS"
@@ -15481,6 +15485,7 @@ export interface User {
     | "MANAGE_THREAT_ARSENALS"
     | "DELETE_THREAT_ARSENALS"
     | "REVOKE_THREAT_ARSENALS"
+    | "APPROVE_THREAT_ARSENALS"
     | "ACCESS_CREDENTIALS"
     | "MANAGE_CREDENTIALS"
     | "DELETE_CREDENTIALS"
