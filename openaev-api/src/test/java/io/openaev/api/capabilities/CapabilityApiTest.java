@@ -1,5 +1,6 @@
 package io.openaev.api.capabilities;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,13 +11,18 @@ import io.openaev.IntegrationTest;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.time.Duration;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.CacheManager;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WithMockUser(isAdmin = true)
@@ -29,6 +35,10 @@ class CapabilityApiTest extends IntegrationTest {
   @Autowired private MockMvc mvc;
   @Autowired private OpenAEVConfig openAEVConfig;
   @Autowired private CacheManager cacheManager;
+
+  @Autowired
+  @Qualifier("streamExecutor")
+  private Executor streamExecutor;
 
   private String originalDevFeatures;
 
@@ -45,7 +55,16 @@ class CapabilityApiTest extends IntegrationTest {
     clearFeatureCache();
   }
 
+  /**
+   * Evicts the cached feature flags only once the stream listeners are idle: they read the flags on
+   * a pool thread after each DB commit, and a read still in flight would store the old value after
+   * the eviction.
+   */
   private void clearFeatureCache() {
+    ThreadPoolExecutor pool = ((ThreadPoolTaskExecutor) streamExecutor).getThreadPoolExecutor();
+    await()
+        .atMost(Duration.ofSeconds(30))
+        .until(() -> pool.getCompletedTaskCount() == pool.getTaskCount());
     var cache = cacheManager.getCache("global");
     if (cache != null) {
       cache.clear();

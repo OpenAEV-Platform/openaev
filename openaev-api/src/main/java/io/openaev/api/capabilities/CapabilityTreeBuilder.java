@@ -5,12 +5,11 @@ import io.openaev.database.model.CapabilityGroup;
 import io.openaev.database.model.CapabilityScope;
 import io.openaev.rest.settings.PreviewFeature;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * Builds a tree of {@link CapabilityOutput} from the {@link Capability} enum. Trees are
- * pre-computed once at class-loading time because the source data is an enum (fully static).
+ * Builds a tree of {@link CapabilityOutput} from the {@link Capability} enum. Every tree is
+ * computed once at class loading, for each scope and each combination of preview gates.
  */
 public final class CapabilityTreeBuilder {
 
@@ -31,24 +30,35 @@ public final class CapabilityTreeBuilder {
   private static final Set<PreviewFeature> ALL_GATES =
       Collections.unmodifiableSet(EnumSet.copyOf(FEATURE_GATES.values()));
 
-  /** Pre-computed trees keyed by scope ({@code null} key = all scopes), every gate open. */
-  private static final Map<CapabilityScope, List<CapabilityOutput>> CACHE;
+  private record TreeKey(CapabilityScope scope, Set<PreviewFeature> enabledGates) {}
+
+  /**
+   * Every tree, built once at class loading: each scope ({@code null} = all scopes) for each subset
+   * of the preview gates. A gate set is at most {@code 2^n} subsets, so the map is bounded.
+   */
+  private static final Map<TreeKey, List<CapabilityOutput>> TREES;
 
   static {
-    CACHE = new EnumMap<>(CapabilityScope.class);
-    for (CapabilityScope s : CapabilityScope.values()) {
-      CACHE.put(s, Collections.unmodifiableList(computeTree(s, ALL_GATES)));
+    List<PreviewFeature> gates = List.copyOf(ALL_GATES);
+    List<CapabilityScope> scopes = new ArrayList<>(List.of(CapabilityScope.values()));
+    scopes.add(null);
+
+    Map<TreeKey, List<CapabilityOutput>> trees = new HashMap<>();
+    for (int mask = 0; mask < 1 << gates.size(); mask++) {
+      Set<PreviewFeature> enabled = EnumSet.noneOf(PreviewFeature.class);
+      for (int i = 0; i < gates.size(); i++) {
+        if ((mask & 1 << i) != 0) {
+          enabled.add(gates.get(i));
+        }
+      }
+      for (CapabilityScope scope : scopes) {
+        trees.put(
+            new TreeKey(scope, Set.copyOf(enabled)),
+            Collections.unmodifiableList(computeTree(scope, enabled)));
+      }
     }
+    TREES = Map.copyOf(trees);
   }
-
-  private static final List<CapabilityOutput> ALL_SCOPES_CACHE =
-      Collections.unmodifiableList(computeTree(null, ALL_GATES));
-
-  /** Trees computed on first request for a scope and a set of enabled features (some gate off). */
-  private static final Map<TreeKey, List<CapabilityOutput>> PARTIAL_CACHE =
-      new ConcurrentHashMap<>();
-
-  private record TreeKey(CapabilityScope scope, Set<PreviewFeature> enabledFeatures) {}
 
   private CapabilityTreeBuilder() {}
 
@@ -59,7 +69,7 @@ public final class CapabilityTreeBuilder {
 
   /** Build the full capability tree (all scopes), every gate open. */
   public static List<CapabilityOutput> buildTree() {
-    return ALL_SCOPES_CACHE;
+    return buildTree(null, ALL_GATES);
   }
 
   /** Build the capability tree filtered by scope, every gate open. */
@@ -73,15 +83,11 @@ public final class CapabilityTreeBuilder {
    */
   public static List<CapabilityOutput> buildTree(
       CapabilityScope scope, Set<PreviewFeature> enabledFeatures) {
-    if (!enabledFeatures.containsAll(ALL_GATES)) {
-      return PARTIAL_CACHE.computeIfAbsent(
-          new TreeKey(scope, Set.copyOf(enabledFeatures)),
-          key -> computeTree(scope, enabledFeatures));
-    }
-    if (scope == null) {
-      return ALL_SCOPES_CACHE;
-    }
-    return CACHE.get(scope);
+    Set<PreviewFeature> enabledGates =
+        ALL_GATES.stream()
+            .filter(enabledFeatures::contains)
+            .collect(Collectors.toUnmodifiableSet());
+    return TREES.get(new TreeKey(scope, enabledGates));
   }
 
   private static boolean isEnabled(Capability capability, Set<PreviewFeature> enabledFeatures) {
@@ -89,7 +95,7 @@ public final class CapabilityTreeBuilder {
     return gate == null || enabledFeatures.contains(gate);
   }
 
-  /** Computes the tree (called once per scope at class-loading time). */
+  /** Computes one tree; called for every key of {@link #TREES} at class loading. */
   private static List<CapabilityOutput> computeTree(
       CapabilityScope scope, Set<PreviewFeature> enabledFeatures) {
     // Group children by parent capability
