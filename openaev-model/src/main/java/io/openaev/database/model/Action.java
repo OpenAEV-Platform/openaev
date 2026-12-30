@@ -14,7 +14,6 @@ public enum Action {
   DUPLICATE,
   REVOKE,
 
-  // specific to payload approval path
   APPROVE,
 
   // Special actions for specific use cases
