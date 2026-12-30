@@ -285,6 +285,20 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
     entityManager.persist(link);
   }
 
+  private void linkPort(AttackPathExecution execution, String endpointKey) {
+    AttackPathFinding finding = new AttackPathFinding();
+    finding.setTenant(tenant);
+    finding.setSimulationId(simulation.getId());
+    finding.setType("port");
+    finding.setValue("22");
+    finding.setEndpointId(endpointKey);
+    finding.setEndpointKey(endpointKey);
+    AttackPathExecutionFinding link = new AttackPathExecutionFinding();
+    link.setExecutionId(execution.getId());
+    link.setFindingId(findingRepository.save(finding).getId());
+    entityManager.persist(link);
+  }
+
   /** A second credential on the asset run's endpoint, under a marking nobody was granted. */
   private void linkMarkedCredential(AttackPathExecution execution) {
     AttackPathFinding finding = new AttackPathFinding();
@@ -404,7 +418,9 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
       endpoint.setCriticality(AssetCriticality.HIGH);
       String assetId = endpointComposer.forEndpoint(endpoint).persist().get().getId();
       scanRun(assetId, FIRST_RUN);
-      linkCredential(assetRun(), assetId);
+      AttackPathExecution run = assetRun();
+      linkCredential(run, assetId);
+      linkPort(run, assetId);
       entityManager.flush();
 
       // Act
@@ -414,7 +430,7 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
       assertThat(lines.subList(1, 3))
           .extracting(row -> row[3])
           .containsExactlyInAnyOrder(
-              String.valueOf(AssetCriticality.HIGH.getChokepointWeight()), "0");
+              String.valueOf(2 * AssetCriticality.HIGH.getChokepointWeight()), "0");
     }
 
     @Test

@@ -1023,12 +1023,8 @@ public class AttackPathGraphService {
     List<AttackPathEndpointTypeCountRow> endpointTypeCounts =
         findingRepository.findEndpointTypeCounts(simulationId);
 
-    Map<String, Map<String, Long>> findingCountsByEndpoint = new LinkedHashMap<>();
-    for (AttackPathEndpointTypeCountRow row : endpointTypeCounts) {
-      findingCountsByEndpoint
-          .computeIfAbsent(row.endpointKey(), k -> new LinkedHashMap<>())
-          .put(row.type(), row.distinctValues());
-    }
+    Map<String, Map<String, Long>> findingCountsByEndpoint =
+        findingCountsByEndpoint(endpointTypeCounts);
 
     Map<String, AttackPathNodeDTO> nodes = new LinkedHashMap<>();
     for (AttackPathEndpointGroupRow e : endpoints) {
@@ -1804,8 +1800,21 @@ public class AttackPathGraphService {
     }
   }
 
-  /** The findings on an endpoint times the weight of its criticality. */
-  static long chokepointScore(long findings, String criticality) {
+  /** The distinct findings of each endpoint, by finding type. */
+  static Map<String, Map<String, Long>> findingCountsByEndpoint(
+      List<AttackPathEndpointTypeCountRow> rows) {
+    Map<String, Map<String, Long>> counts = new LinkedHashMap<>();
+    for (AttackPathEndpointTypeCountRow row : rows) {
+      counts
+          .computeIfAbsent(row.endpointKey(), k -> new LinkedHashMap<>())
+          .put(row.type(), row.distinctValues());
+    }
+    return counts;
+  }
+
+  /** The findings on an endpoint, all types together, times the weight of its criticality. */
+  static long chokepointScore(Map<String, Long> findingCounts, String criticality) {
+    long findings = findingCounts.values().stream().mapToLong(Long::longValue).sum();
     return findings * AssetCriticality.chokepointWeightOf(criticality);
   }
 
@@ -1814,9 +1823,8 @@ public class AttackPathGraphService {
     if (!TYPE_ASSET.equals(node.getType()) || node.getFindingCounts() == null) {
       return;
     }
-    long findings = node.getFindingCounts().values().stream().mapToLong(Long::longValue).sum();
     node.setChokepointWeight(AssetCriticality.chokepointWeightOf(node.getCriticality()));
-    node.setChokepointScore(chokepointScore(findings, node.getCriticality()));
+    node.setChokepointScore(chokepointScore(node.getFindingCounts(), node.getCriticality()));
   }
 
   /** The contract's display name from its locale labels: English if present, else any label. */

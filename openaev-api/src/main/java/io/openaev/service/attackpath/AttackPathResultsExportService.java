@@ -12,7 +12,6 @@ import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.MarkingDefinition;
-import io.openaev.database.model.attackpath.projection.AttackPathEndpointTypeCountRow;
 import io.openaev.database.model.attackpath.projection.AttackPathExecutionRow;
 import io.openaev.database.model.attackpath.projection.AttackPathFindingRow;
 import io.openaev.database.repository.InjectStatusRepository.AgentEndDate;
@@ -203,20 +202,18 @@ public class AttackPathResultsExportService {
   /** The score of each endpoint with a finding, counted as the graph counts it. */
   private Map<String, Long> chokepointByEndpoint(
       String simulationId, Map<String, AssetLabel> assetsById) {
-    Map<String, Long> findingsByEndpoint =
-        findingRepository.findEndpointTypeCounts(simulationId).stream()
-            .filter(count -> count.endpointKey() != null)
-            .collect(
-                Collectors.groupingBy(
-                    AttackPathEndpointTypeCountRow::endpointKey,
-                    Collectors.summingLong(AttackPathEndpointTypeCountRow::distinctValues)));
-    findingsByEndpoint.replaceAll(
-        (endpointKey, findings) -> {
-          AssetLabel asset = assetsById.get(endpointKey);
-          return AttackPathGraphService.chokepointScore(
-              findings, asset == null ? null : asset.criticality());
-        });
-    return findingsByEndpoint;
+    Map<String, Long> scores = new HashMap<>();
+    AttackPathGraphService.findingCountsByEndpoint(
+            findingRepository.findEndpointTypeCounts(simulationId))
+        .forEach(
+            (endpointKey, counts) -> {
+              AssetLabel asset = assetsById.get(endpointKey);
+              scores.put(
+                  endpointKey,
+                  AttackPathGraphService.chokepointScore(
+                      counts, asset == null ? null : asset.criticality()));
+            });
+    return scores;
   }
 
   /** The secret of every credential found on each endpoint, to mask it in free text. */
