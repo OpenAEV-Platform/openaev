@@ -29,11 +29,13 @@ const CustomizationMenuComponent: FunctionComponent = () => {
       icon: () => (<Icon name="layers" size={16} />),
       label: 'Default asset rules',
     },
-    {
-      path: '/admin/settings/customization/custom_domains',
-      icon: () => (<Icon name="server" size={16} />),
-      label: 'Custom domains',
-    },
+    ...(ability.can(ACTIONS.ACCESS, SUBJECTS.TENANT_SETTINGS)
+      ? [{
+          path: '/admin/settings/customization/custom_domains',
+          icon: () => (<Icon name="server" size={16} />),
+          label: 'Custom domains',
+        }]
+      : []),
     {
       path: '/admin/settings/customization/notifiers',
       icon: () => (<Icon name="bell" size={16} />),

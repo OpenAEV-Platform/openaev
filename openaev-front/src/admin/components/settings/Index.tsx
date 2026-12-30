@@ -222,7 +222,18 @@ const Index = () => {
           behind a shared right submenu (CustomizationMenu). */}
       <Route path="customization" element={<Navigate to="asset_rules" replace={true} />} />
       <Route path="customization/asset_rules" element={errorWrapper(TagRules)()} />
-      <Route path="customization/custom_domains" element={errorWrapper(CustomDomains)()} />
+      <Route
+        path="customization/custom_domains"
+        element={(
+          <ProtectedRoute
+            checks={[{
+              action: ACTIONS.ACCESS,
+              subject: SUBJECTS.TENANT_SETTINGS,
+            }]}
+            Component={errorWrapper(CustomDomains)()}
+          />
+        )}
+      />
       <Route path="customization/notifiers" element={errorWrapper(Notifiers)()} />
       <Route
         path="customization/lessons"
