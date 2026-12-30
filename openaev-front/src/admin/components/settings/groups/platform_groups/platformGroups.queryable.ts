@@ -49,7 +49,7 @@ export const getPlatformGroupHeaders: (t: (text: string) => string) => Header[] 
 ];
 
 // Filters
-export const PLATFORM_GROUP_FILTERS = [FIELD_NAME, FIELD_DESCRIPTION];
+export const PLATFORM_GROUP_FILTERS = [FIELD_NAME, FIELD_DESCRIPTION, 'service_accounts'];
 
 // Sorts
 export const PLATFORM_GROUP_SORTS: SortField[] = initSorting(FIELD_NAME);

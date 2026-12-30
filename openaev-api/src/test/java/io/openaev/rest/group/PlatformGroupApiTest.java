@@ -2,6 +2,7 @@ package io.openaev.rest.group;
 
 import static io.openaev.api.groups.PlatformGroupApi.PLATFORM_GROUPS_URI;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.UserFixture.getUser;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -14,9 +15,15 @@ import io.openaev.api.groups.PlatformGroupUpdateRolesInput;
 import io.openaev.api.groups.PlatformGroupUpdateUsersInput;
 import io.openaev.api.groups.dto.PlatformGroupInput;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Filters.Filter;
+import io.openaev.database.model.Filters.FilterGroup;
+import io.openaev.database.model.Filters.FilterMode;
+import io.openaev.database.model.Filters.FilterOperator;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.ee.EnterpriseEditionService;
@@ -25,6 +32,7 @@ import io.openaev.utils.fixtures.PlatformRoleFixture;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.TenantRoleFixture;
 import io.openaev.utils.fixtures.composers.PlatformRoleComposer;
+import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.fixtures.platform.PlatformGroupComposer;
 import io.openaev.utils.fixtures.platform.PlatformGroupFixture;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -32,6 +40,8 @@ import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utilstest.GroupFixtureWriter;
 import java.util.*;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -794,6 +804,174 @@ public class PlatformGroupApiTest extends IntegrationTest {
 
       assertEquals(group.getId(), JsonPath.read(response, "$.platform_group_id"));
       assertEquals("SharedAccessGroup", JsonPath.read(response, "$.platform_group_name"));
+    }
+  }
+
+  @Nested
+  @DisplayName("Service accounts filter")
+  class ServiceAccountFilter {
+
+    @Autowired private UserComposer userComposer;
+
+    private User serviceAccount() {
+      User user =
+          getUser("Service", "Account", "api-service-" + UUID.randomUUID() + "@filigran.io");
+      user.setType(UserType.SERVICE);
+      return userComposer.forUser(user).persist().get();
+    }
+
+    private User person() {
+      return userComposer
+          .forUser(getUser("Standard", "Person", "person-" + UUID.randomUUID() + "@filigran.io"))
+          .persist()
+          .get();
+    }
+
+    private void groupWithMembers(String name, User... members) {
+      Group group =
+          platformGroupComposer
+              .forPlatformGroup(PlatformGroupFixture.getPlatformGroup(name))
+              .persist()
+              .get();
+      group.getUsers().addAll(List.of(members));
+      groupRepository.save(group);
+    }
+
+    private String searchWith(String value) throws Exception {
+      return searchWith(FilterOperator.eq, FilterMode.or, value);
+    }
+
+    private String searchWith(FilterOperator operator, FilterMode mode, String... values)
+        throws Exception {
+      Filter filter = new Filter();
+      filter.setId("service-accounts");
+      filter.setKey("service_accounts");
+      filter.setOperator(operator);
+      filter.setMode(mode);
+      filter.setValues(List.of(values));
+      FilterGroup filterGroup = new FilterGroup();
+      filterGroup.setFilters(new ArrayList<>(List.of(filter)));
+      SearchPaginationInput input = new SearchPaginationInput();
+      input.setSize(100);
+      input.setPage(0);
+      input.setFilterGroup(filterGroup);
+
+      return mvc.perform(
+              post(PLATFORM_GROUPS_URI + "/search")
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isOk())
+          .andReturn()
+          .getResponse()
+          .getContentAsString();
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given WITH, should return only the groups that contain a service account")
+    void given_with_should_return_groups_with_a_service_account() throws Exception {
+      // -------- Arrange --------
+      groupWithMembers("SvcGroupWith", serviceAccount(), person());
+      groupWithMembers("PlainGroupWith", person());
+
+      // -------- Act --------
+      String response = searchWith("WITH");
+
+      // -------- Assert --------
+      List<String> names = JsonPath.read(response, "$.content[*].platform_group_name");
+      assertTrue(names.contains("SvcGroupWith"));
+      assertFalse(names.contains("PlainGroupWith"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given WITHOUT, should return only the groups with no service account")
+    void given_without_should_return_groups_without_a_service_account() throws Exception {
+      // -------- Arrange --------
+      groupWithMembers("SvcGroupWithout", serviceAccount());
+      groupWithMembers("PlainGroupWithout", person());
+
+      // -------- Act --------
+      String response = searchWith("WITHOUT");
+
+      // -------- Assert --------
+      List<String> names = JsonPath.read(response, "$.content[*].platform_group_name");
+      assertTrue(names.contains("PlainGroupWithout"));
+      assertFalse(names.contains("SvcGroupWithout"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Group"})
+    @WithMockUser
+    @DisplayName("Given the filterable schema, should offer the filter with equals and not equals")
+    void given_schema_should_offer_the_filter(String entity) throws Exception {
+      // -------- Act --------
+      String response =
+          mvc.perform(
+                  post("/api/schemas/" + entity)
+                      .param("filterableOnly", "true")
+                      .content(asJsonString(List.of("service_accounts")))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -------- Assert --------
+      assertEquals(
+          List.of("WITH", "WITHOUT"), JsonPath.read(response, "$[0].schema_property_values"));
+      assertEquals(
+          List.of("eq", "not_eq"),
+          JsonPath.read(response, "$[0].schema_property_override_operators"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given both values in AND mode, should return no group")
+    void given_both_values_in_and_mode_should_return_no_group() throws Exception {
+      // -------- Arrange --------
+      groupWithMembers("SvcGroupAnd", serviceAccount());
+      groupWithMembers("PlainGroupAnd", person());
+
+      // -------- Act --------
+      String response = searchWith(FilterOperator.eq, FilterMode.and, "WITH", "WITHOUT");
+
+      // -------- Assert --------
+      assertEquals(Integer.valueOf(0), JsonPath.read(response, "$.totalElements"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given both values in OR mode, should return every group")
+    void given_both_values_in_or_mode_should_return_every_group() throws Exception {
+      // -------- Arrange --------
+      groupWithMembers("SvcGroupOr", serviceAccount());
+      groupWithMembers("PlainGroupOr", person());
+
+      // -------- Act --------
+      String response = searchWith(FilterOperator.eq, FilterMode.or, "WITH", "WITHOUT");
+
+      // -------- Assert --------
+      List<String> names = JsonPath.read(response, "$.content[*].platform_group_name");
+      assertTrue(names.containsAll(List.of("SvcGroupOr", "PlainGroupOr")));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given not equals both values in OR mode, should still exclude both")
+    void given_not_equals_both_values_should_return_no_group() throws Exception {
+      // -------- Arrange --------
+      groupWithMembers("SvcGroupNeq", serviceAccount());
+      groupWithMembers("PlainGroupNeq", person());
+
+      // -------- Act --------
+      String response = searchWith(FilterOperator.not_eq, FilterMode.or, "WITH", "WITHOUT");
+
+      // -------- Assert --------
+      assertEquals(Integer.valueOf(0), JsonPath.read(response, "$.totalElements"));
     }
   }
 }
