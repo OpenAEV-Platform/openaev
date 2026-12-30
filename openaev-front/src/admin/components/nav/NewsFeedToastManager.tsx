@@ -13,13 +13,14 @@ import { computeBannerSettings } from '../../../public/components/systembanners/
 import type { NewsFeedItemOutput } from '../../../utils/api-types';
 import useAuth from '../../../utils/hooks/useAuth';
 import { subscribeStreamEvent } from '../../../utils/hooks/useDataLoader';
-import { NEWS_FEED_PATH } from '../profile/news_feed/NewsFeedTabs';
+import { NEWS_FEED_GITHUB_RELEASES_PATH, NEWS_FEED_PATH } from '../profile/news_feed/NewsFeedTabs';
 import {
   buildConfiguredHubUrl,
   buildNewsFeedBlogSeeAllUrl,
   NEWS_FEED_BLOG_POST_TYPE,
   NEWS_FEED_GITHUB_RELEASE_TYPE,
   NEWS_FEED_GITHUB_RELEASES_URL,
+  NEWS_FEED_PRODUCT_RELEASE_TYPE,
 } from '../profile/news_feed/newsFeedUtils';
 import { NEWS_FEED_STREAM_BATCH_MS, parseNewsFeedItemStreamEvent } from './newsFeedStream';
 import NewsFeedToastItem, { type NewsFeedToastData } from './NewsFeedToastItem';
@@ -113,18 +114,18 @@ const NewsFeedToastManager: FunctionComponent = () => {
   const { bannerHeightNumber } = computeBannerSettings(settings);
   const hiddenToasts = toasts.slice(MAX_VISIBLE_TOASTS);
   const hiddenCount = hiddenToasts.length;
-  // Every type but the blogposts and the GitHub releases is a resource of XTM Hub, including a type this version does
-  // not know.
-  const hiddenKinds = new Set(hiddenToasts.map(toast => (
-    toast.news_feed_item_type === NEWS_FEED_BLOG_POST_TYPE || toast.news_feed_item_type === NEWS_FEED_GITHUB_RELEASE_TYPE
-      ? toast.news_feed_item_type
-      : 'RESOURCE'
+  // Every type but the blogposts and the releases is a resource of XTM Hub, including a type this version does not know.
+  const ownKinds: string[] = [NEWS_FEED_BLOG_POST_TYPE, NEWS_FEED_GITHUB_RELEASE_TYPE, NEWS_FEED_PRODUCT_RELEASE_TYPE];
+  const hiddenKinds = new Set<string>(hiddenToasts.map(toast => (
+    toast.news_feed_item_type && ownKinds.includes(toast.news_feed_item_type) ? toast.news_feed_item_type : 'RESOURCE'
   )));
   const isOnlyBlogPostHidden = hiddenKinds.size === 1 && hiddenKinds.has(NEWS_FEED_BLOG_POST_TYPE);
   const isOnlyGithubReleaseHidden = hiddenKinds.size === 1 && hiddenKinds.has(NEWS_FEED_GITHUB_RELEASE_TYPE);
+  const isOnlyReleaseHidden = hiddenKinds.has(NEWS_FEED_PRODUCT_RELEASE_TYPE)
+    && [...hiddenKinds].every(kind => kind === NEWS_FEED_PRODUCT_RELEASE_TYPE || kind === NEWS_FEED_GITHUB_RELEASE_TYPE);
   const isOnlyResourceHidden = hiddenKinds.size === 1 && hiddenKinds.has('RESOURCE');
-  // The blogposts live on the Filigran blog, the GitHub releases on GitHub, the resources on XTM Hub, and the news feed
-  // of the platform lists them all.
+  // The blogposts live on the Filigran blog, the GitHub releases on GitHub, the resources on XTM Hub. Product releases
+  // are listed in the Last releases tab, and the news feed of the platform lists them all.
   let overflowUrl: string | null = NEWS_FEED_PATH;
   let isOverflowExternal = false;
   let overflowMessage = t('(+{count}) Click to view all the new items', { count: String(hiddenCount) });
@@ -138,7 +139,10 @@ const NewsFeedToastManager: FunctionComponent = () => {
     overflowUrl = NEWS_FEED_GITHUB_RELEASES_URL;
     isOverflowExternal = true;
     overflowMessage = t('(+{count}) Click to view all the new GitHub releases', { count: String(hiddenCount) });
-    overflowLinkLabel = t('See all releases');
+    overflowLinkLabel = t('See all GitHub releases');
+  } else if (isOnlyReleaseHidden) {
+    overflowUrl = NEWS_FEED_GITHUB_RELEASES_PATH;
+    overflowMessage = t('(+{count}) Click to view all the new releases', { count: String(hiddenCount) });
   } else if (isOnlyResourceHidden) {
     overflowUrl = buildConfiguredHubUrl('/app', settings.xtm_hub_url);
     isOverflowExternal = true;

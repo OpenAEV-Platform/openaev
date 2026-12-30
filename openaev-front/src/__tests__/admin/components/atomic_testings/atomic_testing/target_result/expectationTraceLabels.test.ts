@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  formatTraceCount,
   hasCollectorTraces,
+  isTruncatedTrace,
   traceMatchTypeLabelKey,
   traceWording,
 } from '../../../../../../admin/components/atomic_testings/atomic_testing/target_result/expectationTraceLabels';
+import { type InjectExpectationTrace } from '../../../../../../utils/api-types';
 
 describe('expectationTraceLabels', () => {
   describe('Function: traceMatchTypeLabelKey()', () => {
@@ -50,6 +53,18 @@ describe('expectationTraceLabels', () => {
       // -- ASSERT --
       expect(wording.column).toBe('Alerts');
       expect(wording.timeColumn).toBe('Detection time');
+    });
+  });
+
+  describe('truncated traces', () => {
+    it('given traces the collector cut, should add a plus to the count', () => {
+      const trace = { inject_expectation_trace_metadata: { truncated: 'true' } } as unknown as InjectExpectationTrace;
+
+      expect(formatTraceCount(50, isTruncatedTrace(trace))).toBe('50+');
+    });
+
+    it('given traces without the flag, should keep the exact count', () => {
+      expect(formatTraceCount(50, isTruncatedTrace({} as InjectExpectationTrace))).toBe('50');
     });
   });
 });

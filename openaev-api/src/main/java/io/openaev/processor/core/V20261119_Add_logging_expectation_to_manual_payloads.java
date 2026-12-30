@@ -8,9 +8,7 @@ import io.openaev.database.model.Payload;
 import io.openaev.database.model.SecurityPlatform;
 import io.openaev.database.model.Tenant;
 import io.openaev.rest.payload.service.PayloadService;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.DataPackService;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.expectation.LoggingExpectationBackfillService;
 import io.openaev.service.expectation.LoggingExpectationBackfillService.Backfilled;
 import java.util.ArrayList;
@@ -36,25 +34,19 @@ import org.springframework.stereotype.Component;
  *
  * <p>Imported payloads and external injectors are left out: their collectors and injectors rewrite
  * their contracts, and add Logging themselves once they support it.
- *
- * <p>While the Logging preview feature is off, the migration does nothing and is not recorded, so
- * it runs at the first startup with the feature on.
  */
 @Component
 @Slf4j
 public class V20261119_Add_logging_expectation_to_manual_payloads extends RuntimeMigration {
 
-  private final PreviewFeatureService previewFeatureService;
   private final PayloadService payloadService;
   private final LoggingExpectationBackfillService loggingExpectationBackfillService;
 
   public V20261119_Add_logging_expectation_to_manual_payloads(
       DataPackService dataPackService,
-      PreviewFeatureService previewFeatureService,
       PayloadService payloadService,
       LoggingExpectationBackfillService loggingExpectationBackfillService) {
     super(dataPackService);
-    this.previewFeatureService = previewFeatureService;
     this.payloadService = payloadService;
     this.loggingExpectationBackfillService = loggingExpectationBackfillService;
   }
@@ -64,8 +56,7 @@ public class V20261119_Add_logging_expectation_to_manual_payloads extends Runtim
     String tenantId = tenant.getId();
     // Without a payload injector the contracts cannot be rebuilt: checked before any change, so
     // the migration is not recorded and runs again at the next startup.
-    if (!previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION)
-        || !payloadService.hasPayloadInjector(tenantId)) {
+    if (!payloadService.hasPayloadInjector(tenantId)) {
       return false;
     }
     List<String> payloadIds =

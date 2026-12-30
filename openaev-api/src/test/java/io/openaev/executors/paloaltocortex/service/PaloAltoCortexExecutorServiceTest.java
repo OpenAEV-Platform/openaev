@@ -59,6 +59,9 @@ public class PaloAltoCortexExecutorServiceTest {
   @BeforeEach
   void setUp() {
     lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
+    lenient()
+        .when(executorService.getSendDeadline(any()))
+        .thenReturn(Instant.now().plusSeconds(60));
     paloAltoCortexEndpoint = PaloAltoCortexDeviceFixture.createDefaultPaloAltoCortexEndpoint();
     paloAltoCortexExecutor = new Executor();
     paloAltoCortexExecutor.setName(PALOALTOCORTEX_EXECUTOR_NAME);

@@ -12,7 +12,7 @@ import NewsFeedGithubReleases from './NewsFeedGithubReleases';
 import NewsFeedHubBanner, { type NewsFeedHubBannerVariant } from './NewsFeedHubBanner';
 import NewsFeedSettings from './NewsFeedSettings';
 import NewsFeedTabs, { type NewsFeedTab } from './NewsFeedTabs';
-import { NEWS_FEED_BLOG_POST_TYPE, NEWS_FEED_CATEGORIES, NEWS_FEED_GITHUB_RELEASE_TYPE } from './newsFeedUtils';
+import { NEWS_FEED_BLOG_POST_TYPE, NEWS_FEED_CATEGORIES, NEWS_FEED_GITHUB_RELEASE_TYPE, NEWS_FEED_PRODUCT_RELEASE_TYPE } from './newsFeedUtils';
 import useMarkNewsFeedItemsRead, { ALL_NEWS_FEED_ITEMS, type NewsFeedItemsToMark } from './useMarkNewsFeedItemsRead';
 import useNewsFeedSettings from './useNewsFeedSettings';
 import useNewsFeedVisitKey from './useNewsFeedVisitKey';
@@ -20,14 +20,14 @@ import useNewsFeedVisitKey from './useNewsFeedVisitKey';
 interface Props { tab: NewsFeedTab }
 
 /** The categories a visit marks read: those of the tab displayed, and those no tab shows. */
-const buildItemsToMark = (displayedTab: NewsFeedTab | undefined, isBlogPostAvailable: boolean, isGithubReleaseAvailable: boolean): NewsFeedItemsToMark => {
+const buildItemsToMark = (displayedTab: NewsFeedTab | undefined, isBlogPostAvailable: boolean, isReleaseAvailable: boolean): NewsFeedItemsToMark => {
   const categories = new Set<NewsFeedCategory>();
   if (displayedTab === 'blog_posts' || !isBlogPostAvailable) {
     // The resources are shown by no tab.
     categories.add(NEWS_FEED_CATEGORIES.BLOG_POST);
     categories.add(NEWS_FEED_CATEGORIES.RESOURCE);
   }
-  if (displayedTab === 'github_releases' || !isGithubReleaseAvailable) {
+  if (displayedTab === 'github_releases' || !isReleaseAvailable) {
     categories.add(NEWS_FEED_CATEGORIES.GITHUB_RELEASE);
   }
   // Every category at once is a single request.
@@ -35,7 +35,7 @@ const buildItemsToMark = (displayedTab: NewsFeedTab | undefined, isBlogPostAvail
 };
 
 /**
- * The settings are loaded for every tab: they tell whether XTM Hub provisions blogposts and GitHub releases, and whether
+ * The settings are loaded for every tab: they tell whether XTM Hub provisions blogposts and releases, and whether
  * the banner inviting to connect XTM Hub shows. As on OpenCTI, a platform that lost its connectivity gets the banner
  * too. One that cannot reach XTM Hub, and a user who cannot connect it, get it without the way to connect.
  *
@@ -65,12 +65,13 @@ const NewsFeed = ({ tab }: Props) => {
 
   const availableTypes = settings?.news_feed_settings_available_types ?? [];
   const isBlogPostAvailable = availableTypes.includes(NEWS_FEED_BLOG_POST_TYPE);
-  const isGithubReleaseAvailable = availableTypes.includes(NEWS_FEED_GITHUB_RELEASE_TYPE);
+  // Both release types share the Last releases tab.
+  const isReleaseAvailable = availableTypes.includes(NEWS_FEED_GITHUB_RELEASE_TYPE) || availableTypes.includes(NEWS_FEED_PRODUCT_RELEASE_TYPE);
   // The count of a tab is only fetched when the tab exists.
   const unreadBlogPostsCount = useNewsFeedUnreadCount(NEWS_FEED_CATEGORIES.BLOG_POST, isBlogPostAvailable);
-  const unreadGithubReleasesCount = useNewsFeedUnreadCount(NEWS_FEED_CATEGORIES.GITHUB_RELEASE, isGithubReleaseAvailable);
+  const unreadGithubReleasesCount = useNewsFeedUnreadCount(NEWS_FEED_CATEGORIES.GITHUB_RELEASE, isReleaseAvailable);
   let displayedTab: NewsFeedTab | undefined = tab;
-  const isTabMissing = (tab === 'blog_posts' && !isBlogPostAvailable) || (tab === 'github_releases' && !isGithubReleaseAvailable);
+  const isTabMissing = (tab === 'blog_posts' && !isBlogPostAvailable) || (tab === 'github_releases' && !isReleaseAvailable);
   if (isTabMissing) {
     // Until the settings tell, no tab is shown as current.
     if (!settings && !failed) {
@@ -78,12 +79,12 @@ const NewsFeed = ({ tab }: Props) => {
     } else if (isBlogPostAvailable) {
       displayedTab = 'blog_posts';
     } else {
-      displayedTab = isGithubReleaseAvailable ? 'github_releases' : 'settings';
+      displayedTab = isReleaseAvailable ? 'github_releases' : 'settings';
     }
   }
   // Only the visit of a tab with items marks them read, once the settings tell what the page shows. It follows the tab
   // displayed, not the route: a missing tab falls back to another one.
-  const itemsToMark = buildItemsToMark(displayedTab, isBlogPostAvailable, isGithubReleaseAvailable);
+  const itemsToMark = buildItemsToMark(displayedTab, isBlogPostAvailable, isReleaseAvailable);
   useMarkNewsFeedItemsRead(tab !== 'settings' && settings !== null, visitKey, itemsToMark);
 
   let bannerVariant: NewsFeedHubBannerVariant | null = null;
@@ -108,7 +109,7 @@ const NewsFeed = ({ tab }: Props) => {
         current={displayedTab}
         blogPostsAvailable={isBlogPostAvailable}
         unreadBlogPostsCount={unreadBlogPostsCount}
-        githubReleasesAvailable={isGithubReleaseAvailable}
+        githubReleasesAvailable={isReleaseAvailable}
         unreadGithubReleasesCount={unreadGithubReleasesCount}
       />
       <div style={{ marginTop: 20 }}>

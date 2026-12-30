@@ -66,7 +66,7 @@ erDiagram
         varchar target_ip
         text prevention_status
         text detection_status
-        text logging_status "preview feature LOGGING_EXPECTATION"
+        text logging_status
         timestamp executed_at
         text command "short; Read A skips it too"
         text terminal_output "heavy, TOASTed, never read by the graph"
@@ -207,7 +207,7 @@ In full mode the service computes this per execution and folds to the worst; in 
 `GROUP BY` counts, per endpoint, the executions that are RED and those that are ORANGE (null-safe: a
 missing status counts as "not prevented" / "not detected"), and the worst non-zero bucket wins.
 
-With the Logging expectation (preview feature `LOGGING_EXPECTATION`), `attackpath_execution_logging_status` stores the logging result of each
+With the Logging expectation, `attackpath_execution_logging_status` stores the logging result of each
 execution and a fourth severity sits between ORANGE and RED:
 
 - **YELLOW** — logged only: the security tool recorded the attack, without blocking or detecting it.
