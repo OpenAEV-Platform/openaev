@@ -2,10 +2,6 @@ package io.openaev.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.database.model.Capability;
@@ -16,12 +12,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.hibernate.Session;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 class GrantApproveContentToThreatArsenalManagersMigrationTest extends IntegrationTest {
 
   @Autowired
-  private V6_20261218100000000__Grant_approve_content_to_threat_arsenal_managers migration;
+  private V6_20261230100000000__Grant_approve_content_to_threat_arsenal_managers migration;
 
   @Autowired private TenantScopedTransaction tenantScopedTransaction;
 
@@ -230,54 +223,6 @@ class GrantApproveContentToThreatArsenalManagersMigrationTest extends Integratio
       // -- ASSERT --
       assertThat(updated).isEmpty();
       assertThat(capabilitiesOf(authors)).isEqualTo(afterFirstRun);
-    }
-
-    // Tests log at ERROR only: capture this migration's INFO lines directly
-    private Logger logger;
-    private Level originalLevel;
-    private ListAppender<ILoggingEvent> logs;
-
-    @BeforeEach
-    void captureLogs() {
-      logger =
-          (Logger)
-              LoggerFactory.getLogger(
-                  V6_20261218100000000__Grant_approve_content_to_threat_arsenal_managers.class);
-      originalLevel = logger.getLevel();
-      logger.setLevel(Level.INFO);
-      logs = new ListAppender<>();
-      logs.start();
-      logger.addAppender(logs);
-    }
-
-    @AfterEach
-    void releaseLogs() {
-      logger.detachAppender(logs);
-      logger.setLevel(originalLevel);
-    }
-
-    @Test
-    @DisplayName("given_updatedRoles_should_logThemThenLogNothingToUpdate")
-    void given_updatedRoles_should_logThemThenLogNothingToUpdate() {
-      // -- ARRANGE --
-      String authors =
-          tenantRole(
-              "Trace authors",
-              Capability.ACCESS_THREAT_ARSENALS,
-              Capability.MANAGE_THREAT_ARSENALS);
-
-      // -- ACT --
-      runMigration();
-      runMigration();
-
-      // -- ASSERT --
-      List<String> messages = logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
-      assertThat(messages).hasSize(2);
-      assertThat(messages.get(0))
-          .startsWith("Approve content granted to")
-          .contains(
-              "Trace authors (id " + authors + ", tenant " + Tenant.DEFAULT_TENANT_UUID + ")");
-      assertThat(messages.get(1)).isEqualTo("Approve content: no tenant role to update");
     }
   }
 }

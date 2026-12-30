@@ -9,7 +9,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import lombok.extern.slf4j.Slf4j;
 import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
@@ -25,8 +24,7 @@ import org.springframework.stereotype.Component;
  * re-run a no-op.
  */
 @Component
-@Slf4j
-public class V6_20261218100000000__Grant_approve_content_to_threat_arsenal_managers
+public class V6_20261230100000000__Grant_approve_content_to_threat_arsenal_managers
     extends BaseJavaMigration {
 
   private static final List<Capability> MANAGERS =
@@ -46,16 +44,7 @@ public class V6_20261218100000000__Grant_approve_content_to_threat_arsenal_manag
     updated.addAll(insert(connection, Capability.APPROVE_THREAT_ARSENALS));
     // Parent of Approve content: a role reaching Manage only through Delete or Revoke may lack it
     insert(connection, Capability.ACCESS_THREAT_ARSENALS);
-    List<String> roleIds = new ArrayList<>(updated);
-    if (roleIds.isEmpty()) {
-      log.info("Approve content: no tenant role to update");
-    } else {
-      log.info(
-          "Approve content granted to {} tenant role(s) that can manage the threat arsenal: {}",
-          roleIds.size(),
-          describe(connection, roleIds));
-    }
-    return roleIds;
+    return new ArrayList<>(updated);
   }
 
   private List<String> insert(Connection connection, Capability granted) throws Exception {
@@ -84,24 +73,5 @@ public class V6_20261218100000000__Grant_approve_content_to_threat_arsenal_manag
       }
     }
     return roleIds;
-  }
-
-  /** "name (id, tenant)" for each role, for the upgrade log. */
-  private String describe(Connection connection, List<String> roleIds) throws Exception {
-    List<String> descriptions = new ArrayList<>();
-    try (PreparedStatement statement =
-        connection.prepareStatement(
-            "SELECT role_id, role_name, tenant_id FROM roles WHERE role_id = ANY (?)"
-                + " ORDER BY tenant_id, role_name")) {
-      statement.setArray(1, connection.createArrayOf("varchar", roleIds.toArray()));
-      try (ResultSet rows = statement.executeQuery()) {
-        while (rows.next()) {
-          descriptions.add(
-              "%s (id %s, tenant %s)"
-                  .formatted(rows.getString(2), rows.getString(1), rows.getString(3)));
-        }
-      }
-    }
-    return String.join(", ", descriptions);
   }
 }
