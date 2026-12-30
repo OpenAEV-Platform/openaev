@@ -157,7 +157,7 @@ describe('GroupPopover deletion', () => {
       {
         state: 'failed to load',
         response: () => Promise.reject(new Error('unavailable')),
-        message: 'Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.',
+        message: 'Service accounts could not be checked, so the deletion is not possible. Close this window and try again.',
       },
     ])('given_members_$state should_say_so_and_not_offer_the_deletion', async ({ response, message }) => {
       // Arrange

@@ -4234,7 +4234,7 @@
   "Serverless_function": "Función sin servidor",
   "Service": "Servicio",
   "Service account": "Cuenta de servicio",
-  "Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.": "No se han podido comprobar las cuentas de servicio, por lo que no es posible eliminar este grupo. Cierra esta ventana e inténtalo de nuevo.",
+  "Service accounts could not be checked, so the deletion is not possible. Close this window and try again.": "No se han podido comprobar las cuentas de servicio, por lo que no es posible realizar la eliminación. Cierra esta ventana e inténtalo de nuevo.",
   "Service Unavailable": "Servicio no disponible",
   "Service_account": "Cuenta de servicio",
   "Session": "Sesión",

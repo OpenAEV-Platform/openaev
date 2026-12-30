@@ -4234,7 +4234,7 @@
   "Serverless_function": "无服务器函数",
   "Service": "服務",
   "Service account": "服务账户",
-  "Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.": "无法检查服务帐户，因此无法删除此组。请关闭此窗口后重试。",
+  "Service accounts could not be checked, so the deletion is not possible. Close this window and try again.": "无法验证服务帐户，因此无法执行删除操作。请关闭此窗口，然后重试。",
   "Service Unavailable": "服务不可用",
   "Service_account": "服务账户",
   "Session": "會期",

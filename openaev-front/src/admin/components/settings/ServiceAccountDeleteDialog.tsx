@@ -59,7 +59,7 @@ const ServiceAccountDeleteDialog: FunctionComponent<Props> = ({ open, name, load
           )}
           {failed && (
             <Alert severity="error" sx={{ mt: 2 }}>
-              {t('Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.')}
+              {t('Service accounts could not be checked, so the deletion is not possible. Close this window and try again.')}
             </Alert>
           )}
           {hasServiceAccounts && (

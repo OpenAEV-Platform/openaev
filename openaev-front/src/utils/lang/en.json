@@ -4234,7 +4234,7 @@
   "Serverless_function": "Serverless Function",
   "Service": "Service",
   "Service account": "Service account",
-  "Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.": "Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.",
+  "Service accounts could not be checked, so the deletion is not possible. Close this window and try again.": "Service accounts could not be checked, so the deletion is not possible. Close this window and try again.",
   "Service Unavailable": "Service Unavailable",
   "Service_account": "Service Account",
   "Session": "Session",
