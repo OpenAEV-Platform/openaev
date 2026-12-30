@@ -952,6 +952,10 @@ public class ExerciseApi extends RestBehavior {
   @Transactional
   @GetMapping({EXERCISE_URI, TENANT_EXERCISE_URI})
   @AccessControl(actionPerformed = Action.SEARCH, resourceType = ResourceType.SIMULATION)
+  @Operation(
+      summary = "List all simulations",
+      description =
+          "exercise_global_score is always empty here: use the search endpoint for scores.")
   public List<ExerciseSimple> exercises(TxCtx ctx) {
     return exerciseService.exercises(ctx);
   }
