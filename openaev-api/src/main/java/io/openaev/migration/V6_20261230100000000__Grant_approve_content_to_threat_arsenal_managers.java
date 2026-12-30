@@ -1,0 +1,68 @@
+package io.openaev.migration;
+
+import io.openaev.database.model.Capability;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.flywaydb.core.api.migration.BaseJavaMigration;
+import org.flywaydb.core.api.migration.Context;
+import org.springframework.stereotype.Component;
+
+/** Gives "Approve content" to the tenant roles that can manage the threat arsenal, once. */
+@Component
+public class V6_20261230100000000__Grant_approve_content_to_threat_arsenal_managers
+    extends BaseJavaMigration {
+
+  private static final List<Capability> MANAGERS =
+      List.of(
+          Capability.MANAGE_THREAT_ARSENALS,
+          Capability.DELETE_THREAT_ARSENALS,
+          Capability.REVOKE_THREAT_ARSENALS);
+
+  @Override
+  public void migrate(Context context) throws Exception {
+    grant(context.getConnection());
+  }
+
+  /** Returns the ids of the roles that received "Approve content" (empty on a re-run). */
+  List<String> grant(Connection connection) throws Exception {
+    Set<String> updated = new LinkedHashSet<>();
+    updated.addAll(insert(connection, Capability.APPROVE_THREAT_ARSENALS));
+    // Parent of Approve content: a role reaching Manage only through Delete or Revoke may lack it
+    insert(connection, Capability.ACCESS_THREAT_ARSENALS);
+    return new ArrayList<>(updated);
+  }
+
+  private List<String> insert(Connection connection, Capability granted) throws Exception {
+    String placeholders = MANAGERS.stream().map(manager -> "?").collect(Collectors.joining(", "));
+    String sql =
+        "INSERT INTO roles_capabilities (role_id, capability)"
+            + " SELECT DISTINCT rc.role_id, ?"
+            + " FROM roles_capabilities rc"
+            + " JOIN roles r ON r.role_id = rc.role_id"
+            + " WHERE r.tenant_id IS NOT NULL"
+            + " AND rc.capability IN ("
+            + placeholders
+            + ")"
+            + " ON CONFLICT DO NOTHING"
+            + " RETURNING role_id";
+    List<String> roleIds = new ArrayList<>();
+    try (PreparedStatement statement = connection.prepareStatement(sql)) {
+      statement.setString(1, granted.name());
+      for (int i = 0; i < MANAGERS.size(); i++) {
+        statement.setString(i + 2, MANAGERS.get(i).name());
+      }
+      try (ResultSet rows = statement.executeQuery()) {
+        while (rows.next()) {
+          roleIds.add(rows.getString(1));
+        }
+      }
+    }
+    return roleIds;
+  }
+}
