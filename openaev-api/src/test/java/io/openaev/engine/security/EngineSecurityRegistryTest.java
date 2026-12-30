@@ -48,7 +48,7 @@ class EngineSecurityRegistryTest {
           "finding_occurrences",
           "agents",
           "execution_traces",
-          "assets_owners");
+          "mitigations");
 
   static Map<String, Class<?>> indexedTypes() throws ClassNotFoundException {
     ClassPathScanningCandidateComponentProvider scanner =

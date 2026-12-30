@@ -395,11 +395,11 @@ class MarkingLinkedTablesTest {
               "injects_assets",
               "asset_groups_assets",
               "assets_links",
-              "assets_owners",
               "finding_locations",
               "findings",
               "finding_occurrences",
               "injects_expectations",
+              "mitigations",
               "agents",
               "execution_traces"),
           active.tableNames());

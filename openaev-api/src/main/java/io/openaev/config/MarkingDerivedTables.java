@@ -41,9 +41,7 @@ public final class MarkingDerivedTables {
           // A typed link between two assets (#9447) follows the asset it was added from; the
           // graph and the asset page also join the other end, which the inspector filters, so a
           // link is shown only when both of its assets are.
-          linkedTo("assets_links", "asset_id", "assets", "asset_id"),
-          // An owner of an asset is visible when its asset is.
-          linkedTo("assets_owners", "asset_id", "assets", "asset_id"));
+          linkedTo("assets_links", "asset_id", "assets", "asset_id"));
 
   /**
    * The objects a run produces on an asset: what an execution on a restricted asset leaves behind
@@ -60,6 +58,9 @@ public final class MarkingDerivedTables {
           // Asset and agent expectations both carry the asset; team, player and asset group
           // expectations have no asset_id, so they stay visible.
           linkedTo("injects_expectations", "asset_id", "assets", "asset_id"),
+          // An inject mitigation written for a host follows that host; collector, action and
+          // whole-inject mitigations have no asset, so they stay visible.
+          linkedTo("mitigations", "mitigation_asset_id", "assets", "asset_id"),
           // An agent belongs to its asset, and a trace (the agent's output) to its agent.
           // A trace with no agent follows the assets it names (agentless scans).
           linkedTo("agents", "agent_asset", "assets", "asset_id"),
