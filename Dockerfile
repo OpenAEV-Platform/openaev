@@ -42,13 +42,7 @@ COPY pom.xml ./pom.xml
 COPY --from=front-builder /opt/openaev-build/openaev-front/builder/prod/build ./openaev-front/builder/prod/build
 RUN mvn install -DskipTests -Pdev
 
-# Runtime base per architecture: eclipse-temurin 21.0.13.1_2-jre-noble has no arm64 image yet
-# (adoptium/containers#1146), so arm64 stays on 21.0.13_9 meanwhile.
-# TODO: once the arm64 image of 21.0.13.1_2 is published, go back to a single FROM for app.
-FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:24993b031606539deb2743c4623a63285995177fcabbf8f99378a241dddab5f7 AS app-base-amd64
-FROM eclipse-temurin:21.0.13_9-jre-noble@sha256:b4f9d2a0bc273417cf5219b7b832bbf0493ed500b7b57d5001d9f83374659060 AS app-base-arm64
-
-FROM app-base-${TARGETARCH} AS app
+FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:24993b031606539deb2743c4623a63285995177fcabbf8f99378a241dddab5f7 AS app
 
 # Fixed world-readable browser path so any runtime UID finds the Chromium bundle (reporting)
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
