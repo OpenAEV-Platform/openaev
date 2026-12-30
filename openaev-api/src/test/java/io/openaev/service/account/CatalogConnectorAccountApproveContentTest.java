@@ -5,10 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.openaev.database.model.Capability;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-@Nested
 @DisplayName("Catalog connectors service account")
 class CatalogConnectorAccountApproveContentTest {
 

@@ -13,16 +13,7 @@ import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
 import org.springframework.stereotype.Component;
 
-/**
- * Gives "Approve content" to every tenant role that can manage the threat arsenal, so existing
- * authors keep being auto-approved after the upgrade: maker-checker becomes opt-in, by removing the
- * capability from a role. Runs once; roles created or edited afterwards are never ticked.
- *
- * <p>{@code DELETE_THREAT_ARSENALS} and {@code REVOKE_THREAT_ARSENALS} implies Manage and is
- * matched too, for roles whose parents were never stored. {@code tenant_id IS NOT NULL} keeps
- * platform roles out: the capability is tenant-scoped. {@code ON CONFLICT DO NOTHING} makes a
- * re-run a no-op.
- */
+/** Gives "Approve content" to the tenant roles that can manage the threat arsenal, once. */
 @Component
 public class V6_20261230100000000__Grant_approve_content_to_threat_arsenal_managers
     extends BaseJavaMigration {
