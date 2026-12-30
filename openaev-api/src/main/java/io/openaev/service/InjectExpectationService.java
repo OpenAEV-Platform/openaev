@@ -379,6 +379,31 @@ public class InjectExpectationService {
   }
 
   /**
+   * Closes as untested the detection and prevention expectations of an inject already scored failed
+   * on a payload that never ran, once the closing trace that proves it arrives (execution error or
+   * timeout): the collector answered, or the expectation expired, before that trace.
+   *
+   * @param injectId the inject that received a closing trace in error
+   * @return the number of leaves closed as untested
+   */
+  public int closeFailedLeavesThatNeverRan(@NotNull final String injectId) {
+    List<BaseInjectExpectation> failed =
+        injectExpectationRepository.findAllByInjectId(injectId).stream()
+            .filter(e -> DETECTION.equals(e.getType()) || PREVENTION.equals(e.getType()))
+            .filter(e -> e.getScore() != null && e.getScore() < e.getExpectedScore())
+            .toList();
+    if (failed.isEmpty()) {
+      return 0;
+    }
+    return updateLeavesThenRecomputeParents(
+            failed,
+            (behavior, expectationsOfBehavior) ->
+                behavior.closeLeavesThatNeverRan(expectationsOfBehavior))
+        .updatedLeaves()
+        .size();
+  }
+
+  /**
    * Scores of every expectation of the injects of the given expectations, keyed by ID. A pending
    * expectation maps to {@code null}.
    */
@@ -528,7 +553,8 @@ public class InjectExpectationService {
 
   /**
    * Writes on the leaves of each expectation its own verdict: unlike the other entry points, each
-   * answered expectation may carry a different verdict.
+   * answered expectation may carry a different verdict. A source answers without knowing whether
+   * the payload ran: its negative verdict on a payload that never ran closes the leaf as untested.
    *
    * @param behavior the behavior of the expectations
    * @param expectations the expectations answered by the source, all handled by {@code behavior}
@@ -544,6 +570,7 @@ public class InjectExpectationService {
       updatedLeaves.addAll(
           behavior.applyResultToLeaves(expectation, verdictsById.get(expectation.getId())));
     }
+    behavior.closeLeavesThatNeverRan(updatedLeaves);
     return updatedLeaves;
   }
 

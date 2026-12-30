@@ -204,6 +204,18 @@ public abstract class ExpectationBehavior<T extends BaseInjectExpectation> {
   }
 
   /**
+   * Closes as untested the leaves that hold a negative answer although nothing ran on their target.
+   * No leaf by default.
+   *
+   * @param expectations the answered expectations
+   * @return the leaf expectations closed as untested
+   */
+  public List<? extends BaseInjectExpectation> closeLeavesThatNeverRan(
+      List<? extends BaseInjectExpectation> expectations) {
+    return List.of();
+  }
+
+  /**
    * Builds the expiration verdict of an unanswered leaf. Defaults to a failure: silence means
    * nothing was prevented, detected or validated within the window.
    *

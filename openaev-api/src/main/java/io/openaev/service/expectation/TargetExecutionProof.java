@@ -2,12 +2,15 @@ package io.openaev.service.expectation;
 
 import static io.openaev.collectors.expectations_expiration_manager.config.ExpectationsExpirationManagerConfig.COLLECTOR_ID;
 import static io.openaev.collectors.expectations_expiration_manager.service.ExpectationsExpirationManagerService.EXPIRED;
+import static io.openaev.database.model.BaseInjectExpectation.COLLECTOR_LATENCY_MARGIN_SECONDS;
 import static io.openaev.database.model.BaseInjectExpectation.UNTESTED_EXECUTION_ERROR;
 import static io.openaev.database.model.BaseInjectExpectation.UNTESTED_NEVER_RAN;
 import static io.openaev.database.model.BaseInjectExpectation.UNTESTED_TIMED_OUT;
 import static io.openaev.database.model.BaseInjectExpectation.isUntestedResult;
+import static io.openaev.service.InjectExpectationService.COLLECTOR;
 import static io.openaev.utils.ExecutionTraceUtils.isAgentTrace;
 import static io.openaev.utils.ExecutionTraceUtils.isPlatformTimeoutTrace;
+import static io.openaev.utils.ExecutionTraceUtils.targetId;
 import static org.springframework.util.StringUtils.hasText;
 
 import io.openaev.database.model.Agent;
@@ -16,11 +19,15 @@ import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
 import io.openaev.database.model.ExecutionTraceStatus;
 import io.openaev.database.model.Inject;
+import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.InjectorContract;
 import io.openaev.database.model.TechnicalInjectExpectation;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Whether the payload of an inject ran on the target of a technical leaf expectation, read from the
@@ -52,24 +59,76 @@ final class TargetExecutionProof {
   }
 
   /**
-   * The payload provably never ran on the target of the leaf: no real source answered it, and the
-   * target only received closing traces in error, without any start, execution, prerequisite or
-   * cleanup trace (e.g. "The payload could not be sent before the inject execution threshold", or
-   * an agent that never picked the job up before the threshold). A target that started the payload
-   * and ended in error is not covered: the error may be the security platform stopping it. A target
-   * without any trace is not covered either: nothing says the inject ended on it.
+   * The payload provably never ran on the target of the leaf: no source reports a success, and one
+   * of these holds.
+   *
+   * <ul>
+   *   <li>The target only received closing traces in error, without any start, execution,
+   *       prerequisite or cleanup trace (e.g. "The payload could not be sent before the inject
+   *       execution threshold", or an agent that never picked the job up before the threshold).
+   *   <li>An agentless scanner stopped on a failed prerequisite, without any successful trace.
+   *   <li>PowerShell refused the syntax of the command: it parses a script before running it.
+   * </ul>
+   *
+   * <p>A negative answer (e.g. "Not Detected") proves nothing: a collector gives it without knowing
+   * whether the payload ran. Any other target that started the payload and ended in error is not
+   * covered: the error may be the security platform stopping it. A target without any trace is not
+   * covered either: nothing says the inject ended on it.
    */
   static boolean neverRanOnTarget(BaseInjectExpectation leaf) {
-    if (hasAnswerFromARealSource(leaf)) {
+    if (hasPositiveAnswer(leaf)) {
       return false;
     }
-    List<ExecutionTrace> traces = relevantTraces(leaf);
-    if (traces.stream().anyMatch(t -> !ExecutionTraceAction.COMPLETE.equals(t.getAction()))) {
+    List<ExecutionTrace> traces =
+        relevantTraces(leaf).stream().filter(t -> !isWaitingTrace(t)).toList();
+    return onlyClosedInError(traces)
+        || scannerPrerequisiteFailed(leaf, traces)
+        || refusedByPowerShell(traces);
+  }
+
+  /**
+   * The payload started on the target after the expiration of the leaf, or too shortly before it
+   * for a security platform to report on it: the silence of the collectors is no outcome. The
+   * margin is capped at half the window, so a short window can still be scored. The latest START
+   * trace counts: the implant writes one when it is spawned, then one when it really starts.
+   */
+  static boolean startedTooLate(BaseInjectExpectation leaf) {
+    if (leaf.getCreatedAt() == null || leaf.getExpirationTime() == null) {
       return false;
     }
-    List<ExecutionTraceStatus> statuses = countedStatuses(traces);
-    return statuses.stream().noneMatch(ExecutionTraceStatus::isSuccess)
-        && statuses.stream().anyMatch(ExecutionTraceStatus::isError);
+    long window = leaf.getExpirationTime();
+    long margin = Math.min(COLLECTOR_LATENCY_MARGIN_SECONDS, window / 2);
+    Instant latestUsefulStart = leaf.getCreatedAt().plusSeconds(window - margin);
+    return relevantTraces(leaf).stream()
+        .filter(t -> ExecutionTraceAction.START.equals(t.getAction()))
+        .map(ExecutionTrace::getTime)
+        .filter(Objects::nonNull)
+        .max(Comparator.naturalOrder())
+        .map(start -> start.isAfter(latestUsefulStart))
+        .orElse(false);
+  }
+
+  /**
+   * Replaces the negative answers of the collectors by the untested reason. A verdict entered by a
+   * user is kept.
+   *
+   * @return {@code true} when the leaf held such an answer
+   */
+  static boolean withdrawNegativeAnswers(BaseInjectExpectation leaf, String reason) {
+    if (leaf.getResults() == null) {
+      return false;
+    }
+    List<InjectExpectationResult> negatives =
+        leaf.getResults().stream()
+            .filter(r -> COLLECTOR.equals(r.getSourceType()))
+            .filter(r -> r.getScore() != null && r.getScore() < leaf.getExpectedScore())
+            .toList();
+    negatives.forEach(
+        r -> {
+          r.setResult(reason);
+          r.setScore(null);
+        });
+    return !negatives.isEmpty();
   }
 
   /** Why a leaf without proof is untested: timed out, execution error, or never ran. */
@@ -99,6 +158,73 @@ final class TargetExecutionProof {
               r.setResult(null);
               r.setScore(null);
             });
+  }
+
+  private static boolean onlyClosedInError(List<ExecutionTrace> traces) {
+    if (traces.stream().anyMatch(t -> !ExecutionTraceAction.COMPLETE.equals(t.getAction()))) {
+      return false;
+    }
+    List<ExecutionTraceStatus> statuses = countedStatuses(traces);
+    return statuses.stream().noneMatch(ExecutionTraceStatus::isSuccess)
+        && statuses.stream().anyMatch(ExecutionTraceStatus::isError);
+  }
+
+  /**
+   * An agentless scanner reports a check it could not start (e.g. template not found) as a failed
+   * prerequisite, whatever the action of the trace. Not read for a payload run by an implant:
+   * there, the security platform may be what made the prerequisite fail. The traces naming another
+   * target of the same scan are ignored.
+   */
+  private static boolean scannerPrerequisiteFailed(
+      BaseInjectExpectation leaf, List<ExecutionTrace> traces) {
+    boolean agentlessScanner =
+        Optional.ofNullable(leaf.getInject())
+            .flatMap(Inject::getInjectorContract)
+            .map(contract -> !contract.getNeedsExecutorEffective())
+            .orElse(false);
+    if (!agentlessScanner || traces.stream().anyMatch(t -> t.getAgent() != null)) {
+      return false;
+    }
+    List<ExecutionTraceStatus> statuses =
+        countedStatuses(traces.stream().filter(t -> !namesAnotherTarget(t, leaf)).toList());
+    return statuses.contains(ExecutionTraceStatus.PREREQUISITE_FAILED)
+        && statuses.stream().noneMatch(ExecutionTraceStatus::isSuccess);
+  }
+
+  private static boolean namesAnotherTarget(ExecutionTrace trace, BaseInjectExpectation leaf) {
+    String targetId = trace.getStatus() == null ? null : targetId(trace);
+    return targetId != null
+        && leaf instanceof TechnicalInjectExpectation technical
+        && technical.getAsset() != null
+        && !targetId.equals(technical.getAsset().getId());
+  }
+
+  /** Every command of the payload was refused by the PowerShell parser: no line of it ran. */
+  private static boolean refusedByPowerShell(List<ExecutionTrace> traces) {
+    List<ExecutionTrace> commands =
+        traces.stream()
+            .filter(t -> ExecutionTraceAction.EXECUTION.equals(t.getAction()))
+            .filter(t -> t.getStatus() != null && !t.getStatus().isNotCounted())
+            .toList();
+    return !commands.isEmpty()
+        && commands.stream()
+            .allMatch(
+                t -> t.getStatus().isError() && PowerShellSyntaxError.isReportedBy(t.getMessage()));
+  }
+
+  /**
+   * An INFO trace the platform writes while the payload waits to be sent (e.g. busy device). It is
+   * stored as an EXECUTION but nothing ran: a payload that runs always leaves a START trace too.
+   */
+  private static boolean isWaitingTrace(ExecutionTrace trace) {
+    return ExecutionTraceStatus.INFO.equals(trace.getStatus())
+        && ExecutionTraceAction.EXECUTION.equals(trace.getAction());
+  }
+
+  private static boolean hasPositiveAnswer(BaseInjectExpectation leaf) {
+    return leaf.getResults() != null
+        && leaf.getResults().stream()
+            .anyMatch(r -> r.getScore() != null && r.getScore() >= leaf.getExpectedScore());
   }
 
   private static List<ExecutionTraceStatus> countedStatuses(List<ExecutionTrace> traces) {
