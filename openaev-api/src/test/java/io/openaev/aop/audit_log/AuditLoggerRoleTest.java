@@ -195,7 +195,7 @@ class AuditLoggerRoleTest extends IntegrationTest {
     @WithMockUser(
         autoJoinDefaultTenant = true,
         withCapabilities = {Capability.DELETE_TENANT_USERS_GROUPS_AND_ROLES})
-    @DisplayName("Creating and deleting a role is audited, listing its service accounts is not")
+    @DisplayName("Creating and deleting a role is audited, counting its service accounts is not")
     void given_roleCreationAndDeletion_should_logOneEventEach() throws Exception {
       // -- ARRANGE --
       String roleName = "audit-role-" + UUID.randomUUID();
@@ -222,7 +222,8 @@ class AuditLoggerRoleTest extends IntegrationTest {
       // -- ACT --
       String roleId = JsonPath.read(createResponse, "$.role_id");
       long deleteSizeBefore = Files.size(AUDIT_LOG_FILE);
-      mvc.perform(get(tenantUri("/api/tenants/{tenantId}/roles/") + roleId + "/service-accounts"))
+      mvc.perform(
+              get(tenantUri("/api/tenants/{tenantId}/roles/") + roleId + "/service-accounts/count"))
           .andExpect(status().isOk());
       mvc.perform(delete(ROLE_URI + "/" + roleId).with(csrf()))
           .andExpect(status().is2xxSuccessful());

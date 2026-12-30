@@ -1,17 +1,14 @@
 package io.openaev.api.roles;
 
-import static io.openaev.api.roles.TenantRoleServiceAccountApi.TENANT_ROLE_SERVICE_ACCOUNTS_URI;
+import static io.openaev.api.roles.TenantRoleServiceAccountApi.TENANT_ROLE_SERVICE_ACCOUNT_COUNT_URI;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Tenant;
-import io.openaev.database.model.User;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.TenantRoleFixture;
@@ -21,7 +18,6 @@ import io.openaev.utils.fixtures.composers.TenantRoleComposer;
 import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import jakarta.persistence.EntityManager;
-import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -58,14 +54,14 @@ class TenantRoleServiceAccountApiTest extends IntegrationTest {
     return tenantGroupComposer.forGroup(TenantGroupFixture.getGroup()).withRole(role);
   }
 
-  private String serviceAccountsUri(String roleId) {
-    return tenantUri(TENANT_ROLE_SERVICE_ACCOUNTS_URI).replace("{roleId}", roleId);
+  private String countUri(String roleId) {
+    return tenantUri(TENANT_ROLE_SERVICE_ACCOUNT_COUNT_URI).replace("{roleId}", roleId);
   }
 
-  private String getServiceAccounts(String roleId) throws Exception {
+  private String getCount(String roleId) throws Exception {
     entityManager.flush();
     entityManager.clear();
-    return mvc.perform(get(serviceAccountsUri(roleId)))
+    return mvc.perform(get(countUri(roleId)))
         .andExpect(status().isOk())
         .andReturn()
         .getResponse()
@@ -78,43 +74,34 @@ class TenantRoleServiceAccountApiTest extends IntegrationTest {
 
     @Test
     @WithMockUser(withCapabilities = {Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES})
-    @DisplayName("Given a role of two groups, should return each service account once, by email")
-    void given_roleOfTwoGroups_should_returnEachServiceAccountOnce() throws Exception {
+    @DisplayName("Given a role of two groups, should count each service account once")
+    void given_roleOfTwoGroups_should_countEachServiceAccountOnce() throws Exception {
       // -------- Arrange --------
       TenantRoleComposer.Composer role = newRole();
       TenantGroupComposer.Composer firstGroup = newGroup(role);
       TenantGroupComposer.Composer secondGroup = newGroup(role);
-      User inBothGroups =
-          userComposer
-              .forUser(UserFixture.getServiceAccount("b-account@unittests.invalid"))
-              .withGroup(firstGroup)
-              .withGroup(secondGroup)
-              .persist()
-              .get();
-      User inOneGroup =
-          userComposer
-              .forUser(UserFixture.getServiceAccount("a-account@unittests.invalid"))
-              .withGroup(secondGroup)
-              .persist()
-              .get();
+      userComposer
+          .forUser(UserFixture.getServiceAccount("b-account@unittests.invalid"))
+          .withGroup(firstGroup)
+          .withGroup(secondGroup)
+          .persist();
+      userComposer
+          .forUser(UserFixture.getServiceAccount("a-account@unittests.invalid"))
+          .withGroup(secondGroup)
+          .persist();
       userComposer.forUser(UserFixture.getUserWithDefaultEmail()).withGroup(firstGroup).persist();
 
       // -------- Act --------
-      String response = getServiceAccounts(role.get().getId());
+      String response = getCount(role.get().getId());
 
       // -------- Assert --------
-      assertThat(JsonPath.<List<String>>read(response, "$[*].user_id"))
-          .containsExactly(inOneGroup.getId(), inBothGroups.getId());
-      assertThatJson(response).node("[0].user_email").isEqualTo(inOneGroup.getEmail());
-      assertThatJson(response).node("[0].user_firstname").isEqualTo(inOneGroup.getFirstname());
-      assertThatJson(response).node("[0].user_lastname").isEqualTo(inOneGroup.getLastname());
-      assertThatJson(response).node("[0].user_type").isEqualTo("SERVICE");
+      assertThatJson(response).node("service_account_count").isEqualTo(2);
     }
 
     @Test
     @WithMockUser(withCapabilities = {Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES})
-    @DisplayName("Given a role held by standard users only, should return an empty list")
-    void given_roleWithoutServiceAccount_should_returnEmptyList() throws Exception {
+    @DisplayName("Given a role held by standard users only, should count none")
+    void given_roleWithoutServiceAccount_should_countNone() throws Exception {
       // -------- Arrange --------
       TenantRoleComposer.Composer role = newRole();
       userComposer
@@ -123,10 +110,10 @@ class TenantRoleServiceAccountApiTest extends IntegrationTest {
           .persist();
 
       // -------- Act --------
-      String response = getServiceAccounts(role.get().getId());
+      String response = getCount(role.get().getId());
 
       // -------- Assert --------
-      assertThatJson(response).isArray().isEmpty();
+      assertThatJson(response).node("service_account_count").isEqualTo(0);
     }
 
     @Test
@@ -146,7 +133,10 @@ class TenantRoleServiceAccountApiTest extends IntegrationTest {
       // -------- Act & Assert --------
       // tenantUri() picks any tenant of the caller, who belongs to both here.
       mvc.perform(
-              get(TENANT_ROLE_SERVICE_ACCOUNTS_URI, Tenant.DEFAULT_TENANT_UUID, role.get().getId()))
+              get(
+                  TENANT_ROLE_SERVICE_ACCOUNT_COUNT_URI,
+                  Tenant.DEFAULT_TENANT_UUID,
+                  role.get().getId()))
           .andExpect(status().isNotFound());
     }
 
@@ -158,7 +148,7 @@ class TenantRoleServiceAccountApiTest extends IntegrationTest {
       TenantRoleComposer.Composer role = newRole().persist();
 
       // -------- Act & Assert --------
-      mvc.perform(get(serviceAccountsUri(role.get().getId()))).andExpect(status().isForbidden());
+      mvc.perform(get(countUri(role.get().getId()))).andExpect(status().isForbidden());
     }
   }
 }

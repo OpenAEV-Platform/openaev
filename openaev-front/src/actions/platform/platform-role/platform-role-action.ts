@@ -1,7 +1,7 @@
 import type { Dispatch } from 'redux';
 
 import { delReferential, postReferential, putReferential, simpleCall, simplePostCall } from '../../../utils/Action';
-import type { RoleInput, RoleOutput, SearchPaginationInput, ServiceAccountOutput } from '../../../utils/api-types';
+import type { RoleInput, RoleOutput, SearchPaginationInput, ServiceAccountCountOutput } from '../../../utils/api-types';
 import { PLATFORM_ROLE_SCHEMA_KEY, platformRole } from './platform-role-schema';
 
 const PLATFORM_ROLES_URI = '/api/platform-roles';
@@ -18,9 +18,9 @@ export const fetchPlatformRoleById = (platformRoleId: RoleOutput['role_id']) => 
   return simpleCall(`${PLATFORM_ROLES_URI}/${platformRoleId}`);
 };
 
-export const findPlatformRoleServiceAccounts = (platformRoleId: RoleOutput['role_id']) =>
-  simpleCall(`${PLATFORM_ROLES_URI}/${platformRoleId}/service-accounts`)
-    .then((result: { data: ServiceAccountOutput[] }) => result.data);
+export const countPlatformRoleServiceAccounts = (platformRoleId: RoleOutput['role_id']) =>
+  simpleCall(`${PLATFORM_ROLES_URI}/${platformRoleId}/service-accounts/count`)
+    .then((result: { data: ServiceAccountCountOutput }) => result.data.service_account_count);
 
 // -- SEARCH --
 

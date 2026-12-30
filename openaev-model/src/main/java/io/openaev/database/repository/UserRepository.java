@@ -3,21 +3,20 @@ package io.openaev.database.repository;
 import io.openaev.database.model.Capability;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.User;
-import io.openaev.database.raw.RawNewsFeedRecipient;
-import io.openaev.database.raw.RawPlayer;
-import io.openaev.database.raw.RawServiceAccount;
-import io.openaev.database.raw.RawUser;
-import io.openaev.database.raw.RawUserAuthFlat;
-import io.openaev.database.raw.RawUserIdentity;
+import io.openaev.database.raw.*;
 import jakarta.validation.constraints.NotNull;
-import java.time.Instant;
-import java.util.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.data.jpa.repository.*;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+
+import java.time.Instant;
+import java.util.*;
 
 @Repository
 public interface UserRepository
@@ -153,17 +152,11 @@ public interface UserRepository
       nativeQuery = true)
   List<RawUserIdentity> rawIdentitiesOfTenant(@Param("tenantId") String tenantId);
 
-  /**
-   * The service accounts that get the role through at least one of their groups. A projection, see
-   * {@link #rawIdentities}.
-   */
+  /** The service accounts that get the role through at least one of their groups, each once. */
   @Query(
-      "select distinct u.id as id, u.email as email, u.firstname as firstname,"
-          + " u.lastname as lastname, u.type as type"
-          + " from User u join u.groups g join g.roles r"
-          + " where r.id = :roleId and u.type = io.openaev.database.model.UserType.SERVICE"
-          + " order by u.email")
-  List<RawServiceAccount> rawServiceAccountsOfRole(@Param("roleId") String roleId);
+      "select count(distinct u.id) from User u join u.groups g join g.roles r"
+          + " where r.id = :roleId and u.type = io.openaev.database.model.UserType.SERVICE")
+  long countServiceAccountsOfRole(@Param("roleId") String roleId);
 
   /**
    * Users who receive the XTM Hub news feed: the platform users of at least one of the given

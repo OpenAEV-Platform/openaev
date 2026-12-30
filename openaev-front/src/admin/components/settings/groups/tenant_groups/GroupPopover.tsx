@@ -13,6 +13,7 @@ import { useAbility } from '../../../../../utils/permissions/permissionsContext'
 import { ACTIONS, PERMISSION_REQUIRED, SUBJECTS } from '../../../../../utils/permissions/types';
 import RoleScopeProvider from '../../roles/RoleScopeProvider';
 import ServiceAccountDeleteDialog from '../../ServiceAccountDeleteDialog';
+import countServiceAccounts from '../../users/countServiceAccounts';
 import GroupManageMarkings from '../GroupManageMarkings';
 import GroupManageRoles from '../GroupManageRoles';
 import GroupManageUsers from '../GroupManageUsers';
@@ -175,7 +176,7 @@ const GroupPopover: FunctionComponent<Props> = ({
       <ServiceAccountDeleteDialog
         open={openDelete}
         name={group.group_name}
-        loadUsers={loadMembers}
+        countServiceAccounts={() => loadMembers().then(countServiceAccounts)}
         confirmationText={t('Do you want to delete this group?')}
         confirmationColor="error"
         onClose={() => setOpenDelete(false)}

@@ -32,7 +32,7 @@ const RolePopover: FunctionComponent<Props> = ({
   const { t } = useFormatter();
   const dispatch = useAppDispatch();
   const ability = useAbility();
-  const { remove, subject, findServiceAccounts } = useRoleScope();
+  const { remove, subject, countServiceAccounts } = useRoleScope();
 
   const editDialog = useDialog();
   const deleteDialog = useDialog();
@@ -79,7 +79,7 @@ const RolePopover: FunctionComponent<Props> = ({
           <ServiceAccountDeleteDialog
             open={deleteDialog.open}
             name={role.role_name}
-            loadUsers={() => findServiceAccounts(role.role_id)}
+            countServiceAccounts={() => countServiceAccounts(role.role_id)}
             confirmationText={`${t('Do you want to delete the role:')} ${role.role_name}?`}
             onClose={deleteDialog.handleClose}
             onDelete={handleDelete}

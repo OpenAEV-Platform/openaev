@@ -5,16 +5,13 @@ import { type FunctionComponent } from 'react';
 
 import DialogConfirmation from '../../../components/common/DialogConfirmation';
 import { useFormatter } from '../../../components/i18n';
-import { type UserOutput } from '../../../utils/api-types';
-import useGroupMembers from './groups/useGroupMembers';
-
-type ListedUser = Pick<UserOutput, 'user_type'>;
+import useLoadedValue from './useLoadedValue';
 
 interface Props {
   open: boolean;
   name: string;
-  /** Called on each opening: the users may have changed. No deletion is offered until it succeeds. */
-  loadUsers: () => Promise<ListedUser[]>;
+  /** Called on each opening: the accounts may have changed. No deletion is offered until it succeeds. */
+  countServiceAccounts: () => Promise<number>;
   /** Confirmation when no service account is concerned. */
   confirmationText: string;
   /** Tone of the delete button of that confirmation. */
@@ -23,17 +20,16 @@ interface Props {
   onDelete: () => void | Promise<void>;
 }
 
-const ServiceAccountDeleteDialog: FunctionComponent<Props> = ({ open, name, loadUsers, confirmationText, confirmationColor, onClose, onDelete }) => {
+const ServiceAccountDeleteDialog: FunctionComponent<Props> = ({ open, name, countServiceAccounts, confirmationText, confirmationColor, onClose, onDelete }) => {
   const { t } = useFormatter();
   const theme = useTheme();
-  const { members: users, failed } = useGroupMembers(open ? loadUsers : null, [open]);
-  const serviceAccountCount = (users ?? []).filter(user => user.user_type === 'SERVICE').length;
-  const hasServiceAccounts = serviceAccountCount > 0;
+  const { value: count, failed } = useLoadedValue(open ? countServiceAccounts : null, [open]);
+  const hasServiceAccounts = !!count;
   return (
     <DialogConfirmation
       open={open}
       handleClose={onClose}
-      handleSubmit={users ? onDelete : null}
+      handleSubmit={count === null ? null : onDelete}
       title={hasServiceAccounts ? t('Integrations affected') : undefined}
       text={confirmationText}
       richContent={hasServiceAccounts && (
@@ -43,7 +39,7 @@ const ServiceAccountDeleteDialog: FunctionComponent<Props> = ({ open, name, load
       )}
       extraContent={(
         <>
-          {!users && !failed && (
+          {count === null && !failed && (
             <div
               aria-busy
               style={{
@@ -64,7 +60,7 @@ const ServiceAccountDeleteDialog: FunctionComponent<Props> = ({ open, name, load
           )}
           {hasServiceAccounts && (
             <DialogContentText sx={{ mt: 2 }}>
-              {t('Number of service accounts concerned: {count}', { count: String(serviceAccountCount) })}
+              {t('Number of service accounts concerned: {count}', { count: String(count) })}
             </DialogContentText>
           )}
         </>

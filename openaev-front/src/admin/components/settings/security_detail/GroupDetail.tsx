@@ -34,8 +34,8 @@ import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { SETTINGS_LABEL } from '../../nav/config/settings.config';
 import PlatformGroupPopover from '../groups/platform_groups/PlatformGroupPopover';
 import GroupPopover from '../groups/tenant_groups/GroupPopover';
-import useGroupMembers from '../groups/useGroupMembers';
 import SecurityMenu from '../SecurityMenu';
+import useLoadedValue from '../useLoadedValue';
 import UserIcon from '../users/UserIcon';
 import { getUserHeaders } from '../users/users.queryable';
 import useSecurityScope from '../useSecurityScope';
@@ -113,7 +113,7 @@ const GroupDetail = () => {
     return (data ?? []) as UserOutput[];
   };
   // Also reloads the tenant members when the group changes, e.g. after "Manage users".
-  const { members: loadedMembers, failed: membersFailed } = useGroupMembers(
+  const { value: loadedMembers, failed: membersFailed } = useLoadedValue(
     isPlatform || group ? loadMembers : null,
     [groupId, isPlatform, group?.group_id, group?.group_users],
   );

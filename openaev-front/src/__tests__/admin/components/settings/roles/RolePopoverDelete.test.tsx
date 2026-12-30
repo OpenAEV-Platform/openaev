@@ -10,19 +10,12 @@ import RolePopover from '../../../../../admin/components/settings/roles/RolePopo
 import RoleScopeProvider from '../../../../../admin/components/settings/roles/RoleScopeProvider';
 import { type CapabilityScope } from '../../../../../utils/permissions/types';
 
-const { mockSimpleCall, mockDelReferential, ROLE, SERVICE_ACCOUNT } = vi.hoisted(() => ({
+const { mockSimpleCall, mockDelReferential, ROLE } = vi.hoisted(() => ({
   mockSimpleCall: vi.fn(),
   mockDelReferential: vi.fn(),
   ROLE: {
     role_id: 'role-1',
     role_name: 'test-role',
-  },
-  SERVICE_ACCOUNT: {
-    user_id: 'service-1',
-    user_email: 'service@filigran.io',
-    user_firstname: 'Ingest',
-    user_lastname: 'Bot',
-    user_type: 'SERVICE',
   },
 }));
 
@@ -58,7 +51,7 @@ const buttonNames = (dialog: HTMLElement) => within(dialog).getAllByRole('button
 
 describe('RolePopover deletion', () => {
   beforeEach(() => {
-    mockSimpleCall.mockReset().mockResolvedValue({ data: [SERVICE_ACCOUNT] });
+    mockSimpleCall.mockReset().mockResolvedValue({ data: { service_account_count: 2 } });
     mockDelReferential.mockReset().mockReturnValue(() => Promise.resolve());
   });
 
@@ -78,7 +71,7 @@ describe('RolePopover deletion', () => {
       expect(within(dialog).getByText('Integrations affected')).toBeTruthy();
       expect(within(dialog).getByText('test-role', { selector: 'strong' }).parentElement?.textContent)
         .toBe('Deleting test-role will stop the integrations that use it. They will no longer be able to connect.');
-      expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Ingest Bot']);
+      expect(dialog.textContent).toContain('Number of service accounts concerned: 2');
       expect(buttonNames(dialog)).toEqual(['Cancel', 'Delete anyway']);
       expect(mockDelReferential).not.toHaveBeenCalled();
 
@@ -103,7 +96,7 @@ describe('RolePopover deletion', () => {
   describe('when no service account depends on the role', () => {
     it('given_no_service_account_should_show_the_usual_confirmation', async () => {
       // Arrange
-      mockSimpleCall.mockResolvedValue({ data: [] });
+      mockSimpleCall.mockResolvedValue({ data: { service_account_count: 0 } });
 
       // Act
       const dialog = openDeleteDialog();
@@ -116,7 +109,7 @@ describe('RolePopover deletion', () => {
     });
   });
 
-  describe('when the service accounts are not known', () => {
+  describe('when the number of service accounts is not known', () => {
     it.each([
       {
         state: 'still loading',
@@ -126,7 +119,7 @@ describe('RolePopover deletion', () => {
         state: 'failed to load',
         response: () => Promise.reject(new Error('unavailable')),
       },
-    ])('given_accounts_$state should_not_offer_the_deletion', async ({ response }) => {
+    ])('given_count_$state should_not_offer_the_deletion', async ({ response }) => {
       // Arrange
       mockSimpleCall.mockImplementation(response);
 
@@ -143,11 +136,11 @@ describe('RolePopover deletion', () => {
     it.each([
       {
         scope: 'TENANT' as const,
-        uri: '/api/roles/role-1/service-accounts',
+        uri: '/api/roles/role-1/service-accounts/count',
       },
       {
         scope: 'PLATFORM' as const,
-        uri: '/api/platform-roles/role-1/service-accounts',
+        uri: '/api/platform-roles/role-1/service-accounts/count',
       },
     ])('given_$scope scope should_call_its_own_endpoint', ({ scope, uri }) => {
       // Act

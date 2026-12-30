@@ -557,11 +557,11 @@ public class PlatformRoleApiTest extends IntegrationTest {
   }
 
   @Nested
-  @DisplayName("Service accounts")
+  @DisplayName("Service account count")
   class ServiceAccounts {
 
-    private static final String SERVICE_ACCOUNTS_URI =
-        PLATFORM_ROLES_URI + "/{roleId}/service-accounts";
+    private static final String SERVICE_ACCOUNT_COUNT_URI =
+        PLATFORM_ROLES_URI + "/{roleId}/service-accounts/count";
 
     private Role persistPlatformRole(String name) {
       return platformRoleComposer
@@ -572,8 +572,8 @@ public class PlatformRoleApiTest extends IntegrationTest {
 
     @Test
     @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
-    @DisplayName("Given a role of a platform group, should return its service accounts only")
-    void given_roleOfPlatformGroup_should_returnServiceAccountsOnly() throws Exception {
+    @DisplayName("Given a role of a platform group, should count its service accounts only")
+    void given_roleOfPlatformGroup_should_countServiceAccountsOnly() throws Exception {
       // -------- Arrange --------
       userComposer.reset();
       PlatformRoleComposer.Composer role =
@@ -583,46 +583,43 @@ public class PlatformRoleApiTest extends IntegrationTest {
           platformGroupComposer
               .forPlatformGroup(PlatformGroupFixture.getPlatformGroup("ServiceAccountGroup"))
               .withRole(role);
-      String serviceAccountId =
-          userComposer
-              .forUser(UserFixture.getServiceAccount("platform-account@unittests.invalid"))
-              .withGroup(group)
-              .persist()
-              .get()
-              .getId();
+      userComposer
+          .forUser(UserFixture.getServiceAccount("platform-account@unittests.invalid"))
+          .withGroup(group)
+          .persist();
       userComposer.forUser(UserFixture.getUserWithDefaultEmail()).withGroup(group).persist();
       // Flushed here, in the scope of the test: a request starts from a cleared one
       roleRepository.flush();
 
       // -------- Act --------
       String response =
-          mvc.perform(get(SERVICE_ACCOUNTS_URI, role.get().getId()))
+          mvc.perform(get(SERVICE_ACCOUNT_COUNT_URI, role.get().getId()))
               .andExpect(status().isOk())
               .andReturn()
               .getResponse()
               .getContentAsString();
 
       // -------- Assert --------
-      assertEquals(List.of(serviceAccountId), JsonPath.read(response, "$[*].user_id"));
+      assertEquals(1, (int) JsonPath.read(response, "$.service_account_count"));
     }
 
     @Test
     @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
-    @DisplayName("Given a role of no group, should return an empty list")
-    void given_roleOfNoGroup_should_returnEmptyList() throws Exception {
+    @DisplayName("Given a role of no group, should count none")
+    void given_roleOfNoGroup_should_countNone() throws Exception {
       // -------- Arrange --------
       String roleId = persistPlatformRole("UnusedRole").getId();
 
       // -------- Act --------
       String response =
-          mvc.perform(get(SERVICE_ACCOUNTS_URI, roleId))
+          mvc.perform(get(SERVICE_ACCOUNT_COUNT_URI, roleId))
               .andExpect(status().isOk())
               .andReturn()
               .getResponse()
               .getContentAsString();
 
       // -------- Assert --------
-      assertEquals(List.of(), JsonPath.read(response, "$"));
+      assertEquals(0, (int) JsonPath.read(response, "$.service_account_count"));
     }
 
     @Test
@@ -635,7 +632,7 @@ public class PlatformRoleApiTest extends IntegrationTest {
       roleRepository.flush();
 
       // -------- Act & Assert --------
-      mvc.perform(get(SERVICE_ACCOUNTS_URI, roleId)).andExpect(status().isNotFound());
+      mvc.perform(get(SERVICE_ACCOUNT_COUNT_URI, roleId)).andExpect(status().isNotFound());
     }
 
     @Test
@@ -646,7 +643,7 @@ public class PlatformRoleApiTest extends IntegrationTest {
       String roleId = persistPlatformRole("ForbiddenRole").getId();
 
       // -------- Act & Assert --------
-      mvc.perform(get(SERVICE_ACCOUNTS_URI, roleId)).andExpect(status().isForbidden());
+      mvc.perform(get(SERVICE_ACCOUNT_COUNT_URI, roleId)).andExpect(status().isForbidden());
     }
 
     @Test
@@ -658,7 +655,7 @@ public class PlatformRoleApiTest extends IntegrationTest {
       when(enterpriseEditionService.isEnterpriseLicenseInactive(any())).thenReturn(true);
 
       // -------- Act & Assert --------
-      mvc.perform(get(SERVICE_ACCOUNTS_URI, roleId)).andExpect(status().isForbidden());
+      mvc.perform(get(SERVICE_ACCOUNT_COUNT_URI, roleId)).andExpect(status().isForbidden());
     }
   }
 

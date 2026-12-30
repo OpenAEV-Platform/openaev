@@ -20,7 +20,6 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
 import io.openaev.database.model.*;
 import io.openaev.database.raw.RawNewsFeedRecipient;
-import io.openaev.database.raw.RawServiceAccount;
 import io.openaev.database.raw.RawUserIdentity;
 import io.openaev.database.repository.*;
 import io.openaev.database.specification.GroupSpecification;
@@ -184,8 +183,8 @@ public class UserService {
 
   /** The service accounts that get the role through at least one of their groups. */
   @Transactional(readOnly = true)
-  public List<RawServiceAccount> findServiceAccountsOfRole(@NotBlank final String roleId) {
-    return userRepository.rawServiceAccountsOfRole(roleId);
+  public long countServiceAccountsOfRole(@NotBlank final String roleId) {
+    return userRepository.countServiceAccountsOfRole(roleId);
   }
 
   /**

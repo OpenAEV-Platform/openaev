@@ -14,6 +14,7 @@ import { useAppDispatch } from '../../../../../utils/hooks';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
 import ServiceAccountDeleteDialog from '../../ServiceAccountDeleteDialog';
+import countServiceAccounts from '../../users/countServiceAccounts';
 import PlatformGroupManageRoles from './PlatformGroupManageRoles';
 import PlatformGroupManageUsers from './PlatformGroupManageUsers';
 import PlatformGroupUpdate from './PlatformGroupUpdate';
@@ -160,7 +161,7 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
           <ServiceAccountDeleteDialog
             open={isDeleteOpen}
             name={platformGroup.platform_group_name}
-            loadUsers={loadMembers}
+            countServiceAccounts={() => loadMembers().then(countServiceAccounts)}
             confirmationText={t('Do you want to delete this platform group?')}
             onClose={handleCloseDelete}
             onDelete={handleDelete}

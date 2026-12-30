@@ -4,8 +4,7 @@ import static io.openaev.rest.role.form.RoleMapper.toOutput;
 
 import io.openaev.aop.AccessControl;
 import io.openaev.aop.PlatformWrite;
-import io.openaev.api.roles.ServiceAccountMapper;
-import io.openaev.api.roles.dto.ServiceAccountOutput;
+import io.openaev.api.roles.dto.ServiceAccountCountOutput;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
@@ -107,19 +106,19 @@ public class PlatformRoleApi extends RestBehavior {
       actionPerformed = Action.READ,
       resourceType = ResourceType.PLATFORM_ROLE,
       isEnterpriseEdition = true)
-  @GetMapping("/{platformRoleId}/service-accounts")
+  @GetMapping("/{platformRoleId}/service-accounts/count")
   @Transactional(readOnly = true)
-  @Operation(summary = "List the service accounts that use a platform role")
+  @Operation(summary = "Count the service accounts that use a platform role")
   @ApiResponses(
       value = {
-        @ApiResponse(responseCode = "200", description = "The service accounts of the role"),
+        @ApiResponse(
+            responseCode = "200",
+            description = "The number of service accounts of the role"),
         @ApiResponse(responseCode = "404", description = "Platform role not found")
       })
-  public List<ServiceAccountOutput> serviceAccounts(
+  public ServiceAccountCountOutput countServiceAccounts(
       TxCtx ctx, @PathVariable String platformRoleId) {
-    return platformRoleService.findServiceAccounts(platformRoleId).stream()
-        .map(ServiceAccountMapper::toOutput)
-        .toList();
+    return new ServiceAccountCountOutput(platformRoleService.countServiceAccounts(platformRoleId));
   }
 
   // -- UPDATE --
