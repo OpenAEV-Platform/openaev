@@ -5,6 +5,7 @@ import io.openaev.database.model.CapabilityGroup;
 import io.openaev.database.model.CapabilityScope;
 import io.openaev.rest.settings.PreviewFeature;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -43,6 +44,12 @@ public final class CapabilityTreeBuilder {
   private static final List<CapabilityOutput> ALL_SCOPES_CACHE =
       Collections.unmodifiableList(computeTree(null, ALL_GATES));
 
+  /** Trees computed on first request for a scope and a set of enabled features (some gate off). */
+  private static final Map<TreeKey, List<CapabilityOutput>> PARTIAL_CACHE =
+      new ConcurrentHashMap<>();
+
+  private record TreeKey(CapabilityScope scope, Set<PreviewFeature> enabledFeatures) {}
+
   private CapabilityTreeBuilder() {}
 
   /** The preview features that gate at least one capability. */
@@ -67,7 +74,9 @@ public final class CapabilityTreeBuilder {
   public static List<CapabilityOutput> buildTree(
       CapabilityScope scope, Set<PreviewFeature> enabledFeatures) {
     if (!enabledFeatures.containsAll(ALL_GATES)) {
-      return computeTree(scope, enabledFeatures);
+      return PARTIAL_CACHE.computeIfAbsent(
+          new TreeKey(scope, Set.copyOf(enabledFeatures)),
+          key -> computeTree(scope, enabledFeatures));
     }
     if (scope == null) {
       return ALL_SCOPES_CACHE;
