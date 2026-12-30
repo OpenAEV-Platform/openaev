@@ -1804,18 +1804,19 @@ public class AttackPathGraphService {
     }
   }
 
-  /**
-   * Sets an endpoint node's chokepoint score from its finding counts and its criticality: the
-   * findings on it times the weight of its criticality. A node with no finding counts gets none.
-   */
+  /** The findings on an endpoint times the weight of its criticality. */
+  static long chokepointScore(long findings, String criticality) {
+    return findings * AssetCriticality.chokepointWeightOf(criticality);
+  }
+
+  /** Scores an endpoint node from its finding counts. A node with no finding counts gets none. */
   static void applyChokepointScore(AttackPathNodeDTO node) {
     if (!TYPE_ASSET.equals(node.getType()) || node.getFindingCounts() == null) {
       return;
     }
     long findings = node.getFindingCounts().values().stream().mapToLong(Long::longValue).sum();
-    int weight = AssetCriticality.chokepointWeightOf(node.getCriticality());
-    node.setChokepointWeight(weight);
-    node.setChokepointScore(findings * weight);
+    node.setChokepointWeight(AssetCriticality.chokepointWeightOf(node.getCriticality()));
+    node.setChokepointScore(chokepointScore(findings, node.getCriticality()));
   }
 
   /** The contract's display name from its locale labels: English if present, else any label. */

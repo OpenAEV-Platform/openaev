@@ -8,9 +8,11 @@ import static io.openaev.service.attackpath.AttackPathGraphService.YELLOW;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.context.MarkingCtx;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.MarkingDefinition;
+import io.openaev.database.model.attackpath.projection.AttackPathEndpointTypeCountRow;
 import io.openaev.database.model.attackpath.projection.AttackPathExecutionRow;
 import io.openaev.database.model.attackpath.projection.AttackPathFindingRow;
 import io.openaev.database.repository.InjectStatusRepository.AgentEndDate;
@@ -104,6 +106,7 @@ public class AttackPathResultsExportService {
       Map<String, String> commandLineByInjectId,
       Map<String, String> remediationByStepId,
       Map<String, AssetLabel> assetsById,
+      Map<String, Long> chokepointByEndpoint,
       Map<String, String> contractNames) {}
 
   private Stream<AttackPathResultRow> rows(
@@ -135,6 +138,10 @@ public class AttackPathResultsExportService {
             .map(e -> injectIdByStepId.get(e.stepId()))
             .filter(Objects::nonNull)
             .collect(Collectors.toSet());
+    Set<String> assetIds = collect(executions, AttackPathExecutionRow::targetAssetId);
+    // The score reads the criticality by endpoint key, as the graph does.
+    assetIds.addAll(collect(executions, AttackPathExecutionRow::targetKey));
+    Map<String, AssetLabel> assetsById = graphService.assetLabels(assetIds);
     return new Lookups(
         secretsByEndpoint(findings),
         findingCountByExecution(findings),
@@ -147,7 +154,8 @@ public class AttackPathResultsExportService {
         graphService.injectorCommandLines(
             graphService.injectIdsShowingGlobalTraces(networkInjectIds)),
         graphService.remediationNotesByStepIds(stepIds),
-        graphService.assetLabels(collect(executions, AttackPathExecutionRow::targetAssetId)),
+        assetsById,
+        chokepointByEndpoint(simulationId, assetsById),
         graphService.resolveContractNames(
             collect(executions, AttackPathExecutionRow::contractExternalId),
             executions.iterator().next().tenantId()));
@@ -167,8 +175,11 @@ public class AttackPathResultsExportService {
     return new AttackPathResultRow(
         stepOrder,
         targetedAsset(e, asset),
-        asset == null ? null : asset.criticality(),
-        null,
+        // No value reads as Unknown, as on the chokepoint card.
+        asset == null || asset.criticality() == null
+            ? AssetCriticality.UNKNOWN.name()
+            : asset.criticality(),
+        lookups.chokepointByEndpoint().getOrDefault(e.targetKey(), 0L),
         e.payloadId() != null ? e.payloadId() : e.contractExternalId(),
         e.payloadName() != null || e.contractExternalId() == null
             ? e.payloadName()
@@ -187,6 +198,25 @@ public class AttackPathResultsExportService {
         e.executedAt() == null ? null : e.executedAt().toString(),
         end == null ? null : end.toString(),
         durationMs(e.executedAt(), end));
+  }
+
+  /** The score of each endpoint with a finding, counted as the graph counts it. */
+  private Map<String, Long> chokepointByEndpoint(
+      String simulationId, Map<String, AssetLabel> assetsById) {
+    Map<String, Long> findingsByEndpoint =
+        findingRepository.findEndpointTypeCounts(simulationId).stream()
+            .filter(count -> count.endpointKey() != null)
+            .collect(
+                Collectors.groupingBy(
+                    AttackPathEndpointTypeCountRow::endpointKey,
+                    Collectors.summingLong(AttackPathEndpointTypeCountRow::distinctValues)));
+    findingsByEndpoint.replaceAll(
+        (endpointKey, findings) -> {
+          AssetLabel asset = assetsById.get(endpointKey);
+          return AttackPathGraphService.chokepointScore(
+              findings, asset == null ? null : asset.criticality());
+        });
+    return findingsByEndpoint;
   }
 
   /** The secret of every credential found on each endpoint, to mask it in free text. */

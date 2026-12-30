@@ -31,7 +31,7 @@ public final class AttackPathResultsMapper {
       String.valueOf(row.stepOrder()),
       text(row.targetedAsset()),
       text(row.assetCriticality()),
-      text(row.chokepoint()),
+      String.valueOf(row.chokepoint()),
       text(row.actionId()),
       text(row.actionName()),
       text(row.command()),
