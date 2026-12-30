@@ -154,6 +154,8 @@ describe('Home access', () => {
 
       // Assert
       expect(screen.queryByTestId(dashboardTestId) !== null).toBe(allowed);
+      const otherDashboardTestId = dashboardTestId === 'default-home-dashboard' ? 'custom-home-dashboard' : 'default-home-dashboard';
+      expect(screen.queryByTestId(otherDashboardTestId)).toBeNull();
       expect(screen.queryByText('You dont have the right access. Please contact your administrator.') !== null).toBe(!allowed);
     });
   });
