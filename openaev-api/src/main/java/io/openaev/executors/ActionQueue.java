@@ -46,7 +46,7 @@ class ActionQueue<A> {
   private static final String NOT_RUN = " ended the action without running the payload";
   private static final String WAITING =
       "Waiting: the device is busy, the payload is sent once it is free";
-  private static final String SATURATED = " (the device is saturated, %d payloads waiting for it)";
+  private static final String SATURATED = " (the device is saturated, %d waiting for it)";
 
   private final BatchExecutorContextService<A> edr;
   private final ErrorTraceWriter errorTraces;
