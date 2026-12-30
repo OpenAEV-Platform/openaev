@@ -63,7 +63,8 @@ describe('PlatformGroupPopover deletion', () => {
 
     // Assert
     expect(within(dialog).getByText('Integrations affected')).toBeTruthy();
-    expect(within(dialog).getByRole('listitem').textContent).toBe('member@filigran.io');
+    expect(within(dialog).getByText('Number of service accounts concerned: {count}')).toBeTruthy();
+    expect(within(dialog).queryByText('member@filigran.io')).toBeNull();
     expect(mockDelete).not.toHaveBeenCalled();
 
     fireEvent.click(deleteAnyway);
@@ -102,6 +103,6 @@ describe('PlatformGroupPopover deletion', () => {
 
     // Assert
     expect(within(dialog).getByText('Do you want to delete this platform group?')).toBeTruthy();
-    expect(within(dialog).queryByRole('list')).toBeNull();
+    expect(within(dialog).queryByText('Integrations affected')).toBeNull();
   });
 });

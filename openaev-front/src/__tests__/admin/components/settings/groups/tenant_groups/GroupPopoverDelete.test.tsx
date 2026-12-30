@@ -100,9 +100,8 @@ describe('GroupPopover deletion', () => {
       expect(within(dialog).getByText('Integrations affected')).toBeTruthy();
       expect(within(dialog).getByText('test-group', { selector: 'strong' }).parentElement?.textContent)
         .toBe('Deleting test-group will stop the integrations that use it. They will no longer be able to connect.');
-      expect(within(dialog).getByText('Service accounts concerned (2):')).toBeTruthy();
-      expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Ingest Bot', 'unnamed@filigran.io']);
-      expect(within(dialog).getAllByRole('img', { name: 'Service account' })).toHaveLength(2);
+      expect(dialog.textContent).toContain('Number of service accounts concerned: 2');
+      expect(within(dialog).queryByRole('list')).toBeNull();
       expect(buttonNames(dialog)).toEqual(['Cancel', 'Delete anyway']);
       expect(mockDeleteGroup).not.toHaveBeenCalled();
 

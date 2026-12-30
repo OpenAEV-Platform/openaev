@@ -1,5 +1,4 @@
 import { Spinner } from '@filigran/design-system';
-import { PersonOutlined } from '@mui/icons-material';
 import { Alert, DialogContentText } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent } from 'react';
@@ -7,10 +6,9 @@ import { type FunctionComponent } from 'react';
 import DialogConfirmation from '../../../../components/common/DialogConfirmation';
 import { useFormatter } from '../../../../components/i18n';
 import { type UserOutput } from '../../../../utils/api-types';
-import UserIcon from '../users/UserIcon';
 import useGroupMembers from './useGroupMembers';
 
-type Member = Pick<UserOutput, 'user_id' | 'user_email' | 'user_firstname' | 'user_lastname' | 'user_type'>;
+type Member = Pick<UserOutput, 'user_type'>;
 
 interface Props {
   open: boolean;
@@ -29,8 +27,8 @@ const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, loadMemb
   const { t } = useFormatter();
   const theme = useTheme();
   const { members, failed } = useGroupMembers(open ? loadMembers : null, [open]);
-  const serviceAccounts = (members ?? []).filter(member => member.user_type === 'SERVICE');
-  const hasServiceAccounts = serviceAccounts.length > 0;
+  const serviceAccountCount = (members ?? []).filter(member => member.user_type === 'SERVICE').length;
+  const hasServiceAccounts = serviceAccountCount > 0;
   return (
     <DialogConfirmation
       open={open}
@@ -65,34 +63,9 @@ const GroupDeleteDialog: FunctionComponent<Props> = ({ open, groupName, loadMemb
             </Alert>
           )}
           {hasServiceAccounts && (
-            <>
-              <DialogContentText sx={{ mt: 2 }}>
-                {t('Service accounts concerned ({count}):', { count: String(serviceAccounts.length) })}
-              </DialogContentText>
-              {/* No bottom margin: the dialog content already spaces the list from the buttons. */}
-              <ul style={{
-                listStyle: 'none',
-                padding: 0,
-                margin: `${theme.spacing(1)} 0 0`,
-              }}
-              >
-                {serviceAccounts.map(account => (
-                  <li
-                    key={account.user_id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: theme.spacing(1),
-                    }}
-                  >
-                    <UserIcon user={account} standardIcon={PersonOutlined} />
-                    <DialogContentText component="span">
-                      {[account.user_firstname, account.user_lastname].filter(Boolean).join(' ') || account.user_email}
-                    </DialogContentText>
-                  </li>
-                ))}
-              </ul>
-            </>
+            <DialogContentText sx={{ mt: 2 }}>
+              {t('Number of service accounts concerned: {count}', { count: String(serviceAccountCount) })}
+            </DialogContentText>
           )}
         </>
       )}
