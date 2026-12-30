@@ -41,14 +41,12 @@ const Home = () => {
   // setting, overridden by the user profile preference. The backend resolves
   // user preference over the tenant setting for the widget data endpoints.
   const resolvedDashboardId = me?.user_home_dashboard || tenantSettings.platform_home_dashboard;
-  // Same capability as the endpoints each dashboard calls: the custom home
-  // dashboard is served by tenant-settings/home-dashboard/* (READ TENANT_SETTING),
-  // the default one by dashboards/adhoc/* (READ DASHBOARD).
-  const requiredSubject = resolvedDashboardId ? SUBJECTS.TENANT_SETTINGS : SUBJECTS.DASHBOARDS;
-  if (!ability.can(ACTIONS.ACCESS, requiredSubject)) {
-    return <NoAccess />;
-  }
-  if (!resolvedDashboardId) {
+  // Use the built-in dashboard when the configured one is inaccessible.
+  const useCustomDashboard = resolvedDashboardId && ability.can(ACTIONS.ACCESS, SUBJECTS.TENANT_SETTINGS);
+  if (!useCustomDashboard) {
+    if (!ability.can(ACTIONS.ACCESS, SUBJECTS.DASHBOARDS)) {
+      return <NoAccess />;
+    }
     return (
       <>
         <XtmHubDialogPermissionRequired />
