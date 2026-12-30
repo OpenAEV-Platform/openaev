@@ -15,7 +15,7 @@ import {
 import { type ContractElement, type ThreatArsenalContentConverted } from '../../../../utils/api-types-custom';
 import { EndpointContext } from '../../../../utils/context/endpoint/EndpointContext';
 import endpointContextForAtomicTesting from '../../../../utils/context/endpoint/EndpointContextForAtomicTesting';
-import { isNotEmptyField, useIsFeatureEnabled } from '../../../../utils/utils';
+import { isNotEmptyField } from '../../../../utils/utils';
 import teamContextForAtomicTesting from '../../atomic_testings/atomic_testing/context/TeamContextForAtomicTesting';
 import { TeamContext } from '../../common/Context';
 import { predefinedExpectations } from '../../common/injects/expectations/ExpectationUtils';
@@ -33,7 +33,6 @@ interface Props {
 
 const ThreatArsenalAtomicTestCreationComponent = ({ isExclusionMode, selectedElements, deSelectedElements, searchPaginationInput, handleClose }: Props) => {
   const { tPick } = useFormatter();
-  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
   const navigate = useNavigate();
 
   const [selectedAction, setSelectedAction] = useState<ThreatArsenalContentConverted | null>(null);
@@ -108,7 +107,7 @@ const ThreatArsenalAtomicTestCreationComponent = ({ isExclusionMode, selectedEle
                     inject_assets: [],
                     inject_asset_groups: [],
                     inject_documents: [],
-                    inject_content: { expectations: predefinedExpectations(selectedAction.convertedContent.fields.find((f: ContractElement) => f.type === 'expectation')?.availableExpectations, isLoggingEnabled) },
+                    inject_content: { expectations: predefinedExpectations(selectedAction.convertedContent.fields.find((f: ContractElement) => f.type === 'expectation')?.availableExpectations) },
                   }}
                   injectorContractContent={selectedAction.convertedContent}
                   onSubmitInject={onSubmitInject}

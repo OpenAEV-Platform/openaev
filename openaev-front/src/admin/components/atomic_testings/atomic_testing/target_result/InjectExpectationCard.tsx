@@ -459,6 +459,8 @@ const InjectExpectationCard = ({ inject, injectExpectation, isAgentless, target 
               injectExpectation={injectExpectation}
               injectExpectationResults={injectExpectation.inject_expectation_results ?? []}
               injectExpectationAgent={injectExpectation.inject_expectation_agent}
+              // An injector run has no agent: the backend still counts the alerts of the asset
+              aggregateAgentAlerts={isAssetExpectation(injectExpectation)}
               injectorContractPayload={inject.inject_injector_contract?.injector_contract_payload}
               injectType={inject.inject_type}
             />

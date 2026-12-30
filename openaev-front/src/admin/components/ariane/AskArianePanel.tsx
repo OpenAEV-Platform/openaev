@@ -35,6 +35,9 @@ const CHAT_API_ENDPOINTS = {
   agents: '/agents',
   messages: '/messages',
   steer: '/messages/steer',
+  // Stop asks XTM One to end the turn, and the panel advertises `supports_cancel`:
+  // a turn then goes on when the tab is hidden or its connection drops.
+  cancel: '/messages/cancel',
   // Setting these is what makes the panel advertise `supports_tool_approval`
   // upstream; left unset it never claims support and gated tools degrade to
   // a plain assistant message instead of pausing the turn.

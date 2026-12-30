@@ -12,7 +12,7 @@ interface Props {
   /** The blogposts tab only exists when XTM Hub provisions blogposts. */
   blogPostsAvailable: boolean;
   unreadBlogPostsCount: number;
-  /** The GitHub releases tab only exists when XTM Hub provisions GitHub releases. */
+  /** The Last releases tab only exists when XTM Hub provisions GitHub or product releases. */
   githubReleasesAvailable: boolean;
   unreadGithubReleasesCount: number;
 }
@@ -52,7 +52,7 @@ const NewsFeedTabs = ({ current, blogPostsAvailable, unreadBlogPostsCount, githu
                 content={unreadGithubReleasesCount}
                 max={99}
                 invisible={unreadGithubReleasesCount === 0}
-                accessibleText={t('Unread GitHub releases: {count}', { count: String(unreadGithubReleasesCount) })}
+                accessibleText={t('Unread releases: {count}', { count: String(unreadGithubReleasesCount) })}
               />
             </Link>
           </TabsTrigger>

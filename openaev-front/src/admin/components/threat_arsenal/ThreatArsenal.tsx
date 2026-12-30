@@ -25,16 +25,21 @@ import CreateThreatArsenalAction from './CreateThreatArsenalAction';
 import useActiveActions, { ACTIVE_FILTER_NAMES } from './hook/useActiveActions';
 import useActiveFacets from './hook/useActiveFacets';
 import useActiveSelection from './hook/useActiveSelection';
+import useCanUpdateAction from './hook/useCanUpdateAction';
 import useOlderVersionsInUse from './hook/useOlderVersionsInUse';
 import useOpenedAction from './hook/useOpenedAction';
+import { REMEDIATION_TAB } from './hook/useRemediationTab';
 import ThreatArsenalList from './list/ThreatArsenalList';
 import { THREAT_ARSENAL_SORT_OPTIONS } from './list/threatArsenalListConfig';
 import ThreatArsenalHeaderActions from './page/ThreatArsenalHeaderActions';
 import ThreatArsenalHero from './page/ThreatArsenalHero';
 import ThreatArsenalSidebar from './page/ThreatArsenalSidebar';
+import ThreatArsenalActionEditDrawer from './ThreatArsenalActionEditDrawer';
 import ThreatArsenalEmptyState from './ThreatArsenalEmptyState';
 import ThreatArsenalInformationDrawer from './ThreatArsenalInformationDrawer';
 import actionDomains from './utils/actionDomains';
+import { isUpdatable } from './utils/threatArsenalStatusUtils';
+import useAfterNewVersion from './versions/useAfterNewVersion';
 
 const ThreatArsenal = () => {
   const { t } = useFormatter();
@@ -48,9 +53,17 @@ const ThreatArsenal = () => {
   const facets = useActiveFacets(searchPaginationInput, queryableHelpers);
   const selection = useActiveSelection(threatArsenalActions, totalElements, searchPaginationInput, queryableHelpers.filterHelpers);
 
-  const { openedAction, openedTab, openAction, showVersions, closeAction } = useOpenedAction(
+  const { openedAction, openedTab, openedRemediation, openAction, showVersions, closeAction } = useOpenedAction(
     threatArsenalActions,
     queryableHelpers.textSearchHelpers.handleTextSearch,
+  );
+  // A link to the remediation of an action opens its edit drawer, when the user may edit it.
+  const canUpdate = useCanUpdateAction({ action_grant_resource_id: openedAction?.action_grant_resource_id ?? '' });
+  const editsRemediation = openedAction !== null && openedRemediation && canUpdate && isUpdatable(openedAction);
+  const afterRemediationSave = useAfterNewVersion(
+    openedAction?.injector_contract_id ?? '',
+    (result, replacedId) => active.replaceAction(result, replacedId),
+    saved => showVersions(saved, 'saved'),
   );
   const olderVersions = useOlderVersionsInUse(threatArsenalActions);
   // A move or a keep in the drawer changes the banner of its card.
@@ -185,7 +198,16 @@ const ThreatArsenal = () => {
         />
       </MarketplaceBrowser>
 
-      {openedAction !== null && (
+      {editsRemediation && (
+        <ThreatArsenalActionEditDrawer
+          action={openedAction}
+          initialTab={REMEDIATION_TAB}
+          onClose={closeAction}
+          onSaved={afterRemediationSave}
+        />
+      )}
+
+      {openedAction !== null && !editsRemediation && (
         <ThreatArsenalInformationDrawer
           open
           onClose={closeDrawer}

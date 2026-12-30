@@ -10,7 +10,6 @@ import static io.openaev.utils.fixtures.PayloadFixture.createCommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,8 +28,6 @@ import io.openaev.database.model.WorkflowScopeRule;
 import io.openaev.healthcheck.dto.HealthCheck;
 import io.openaev.healthcheck.utils.HealthCheckUtils;
 import io.openaev.injectors.channel.ChannelContract;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.fixtures.CollectorFixture;
 import io.openaev.utils.fixtures.SecurityPlatformFixture;
 import io.openaev.utils.fixtures.composers.DomainComposer;
@@ -42,7 +39,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest
 public class HealthCheckUtilsTest {
@@ -51,7 +47,6 @@ public class HealthCheckUtilsTest {
 
   @Autowired private HealthCheckUtils healthCheckUtils;
   @Autowired private DomainComposer domainComposer;
-  @MockitoBean private PreviewFeatureService previewFeatureService;
   @Autowired private ChannelContract channelContract;
 
   private InjectorContract prepareInjectorContract() throws JsonProcessingException {
@@ -1200,35 +1195,31 @@ public class HealthCheckUtilsTest {
 
     @ParameterizedTest(
         name =
-            "{0} expectation, logging enabled: {1}, collector declaring [{2}] on {3}, expected"
-                + " platform: {4} -> error: {5}")
+            "{0} expectation, collector declaring [{1}] on {2}, expected platform: {3} -> error:"
+                + " {4}")
     @CsvSource({
       // Logging: only a collector declaring LOGGING, on the expected platform, answers it.
-      "LOGGING, true, LOGGING, SIEM, , false",
-      "LOGGING, true, , SIEM, , true",
-      "LOGGING, true, LOGGING, SIEM, SIEM, false",
-      "LOGGING, true, LOGGING, EDR, SIEM, true",
-      "LOGGING, false, , SIEM, , false",
+      "LOGGING, LOGGING, SIEM, , false",
+      "LOGGING, , SIEM, , true",
+      "LOGGING, LOGGING, SIEM, SIEM, false",
+      "LOGGING, LOGGING, EDR, SIEM, true",
       // Detection and Prevention: a collector declaring no type still answers them.
-      "DETECTION, true, , EDR, , false",
-      "DETECTION, true, LOGGING, SIEM, , true",
-      "DETECTION, true, DETECTION, SIEM, EDR, true",
-      "PREVENTION, true, PREVENTION, EDR, EDR, false",
+      "DETECTION, , EDR, , false",
+      "DETECTION, LOGGING, SIEM, , true",
+      "DETECTION, DETECTION, SIEM, EDR, true",
+      "PREVENTION, PREVENTION, EDR, EDR, false",
       // An unknown expected platform type is skipped instead of breaking the check.
-      "LOGGING, true, LOGGING, SIEM, NOT_A_PLATFORM, false",
+      "LOGGING, LOGGING, SIEM, NOT_A_PLATFORM, false",
       // Vulnerability is answered by its injector, not by a collector.
-      "VULNERABILITY, true, LOGGING, SIEM, , false"
+      "VULNERABILITY, LOGGING, SIEM, , false"
     })
     void given_collector_fulfilled_expectation_should_require_a_collector_able_to_answer_it(
         String expectationType,
-        boolean loggingEnabled,
         String declaredType,
         String collectorPlatformType,
         String expectedPlatformType,
         boolean expectError) {
       // -- ARRANGE --
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION))
-          .thenReturn(loggingEnabled);
       Inject inject = new Inject();
       ObjectNode content = mapper.createObjectNode();
       ObjectNode expectation =

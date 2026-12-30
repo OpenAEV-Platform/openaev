@@ -75,6 +75,7 @@ import io.openaev.database.repository.CatalogItemRepository;
 import io.openaev.database.repository.CatalogReleaseRepository;
 import io.openaev.database.repository.ChallengeRepository;
 import io.openaev.database.repository.ChannelRepository;
+import io.openaev.database.repository.CollectorMitigationRepository;
 import io.openaev.database.repository.CollectorRepository;
 import io.openaev.database.repository.CollectorTypeRepository;
 import io.openaev.database.repository.ConditionRepository;
@@ -103,6 +104,7 @@ import io.openaev.database.repository.PayloadRepository;
 import io.openaev.database.repository.PhishingEmailTemplateRepository;
 import io.openaev.database.repository.PhishingLandingPageRepository;
 import io.openaev.database.repository.PhishingResultRepository;
+import io.openaev.database.repository.RemediationRepository;
 import io.openaev.database.repository.ReportingGenerationRepository;
 import io.openaev.database.repository.ReportingRepository;
 import io.openaev.database.repository.ReportingScheduleRepository;
@@ -238,7 +240,6 @@ import io.openaev.rest.lessons.ExerciseLessonsApi;
 import io.openaev.rest.lessons.ScenarioLessonsApi;
 import io.openaev.rest.lessons_template.LessonsTemplateApi;
 import io.openaev.rest.mapper.MapperApi;
-import io.openaev.rest.mitigation.MitigationApi;
 import io.openaev.rest.payload.PayloadApi;
 import io.openaev.rest.payload.service.PayloadCreationService;
 import io.openaev.rest.payload.service.PayloadService;
@@ -310,6 +311,7 @@ import io.openaev.service.finding.FindingValueDisplayBackfill;
 import io.openaev.service.inject.BatchingInjectStatusService;
 import io.openaev.service.marking_definition.MarkingDefinitionService;
 import io.openaev.service.marking_definition.MarkingDefinitionStixService;
+import io.openaev.service.mitigation.MitigationService;
 import io.openaev.service.notification.NotificationService;
 import io.openaev.service.notification.NotificationTriggerService;
 import io.openaev.service.notification.NotifierService;
@@ -320,6 +322,7 @@ import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.stix.SecurityCoverageInjectService;
 import io.openaev.service.stix.SecurityCoverageService;
 import io.openaev.service.targets.search.AgentTargetSearchAdaptor;
+import io.openaev.service.threat_arsenal.RemediationService;
 import io.openaev.service.threat_arsenal.ThreatArsenalImportService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.telemetry.metric_collectors.CredentialMetricCollector;
@@ -473,6 +476,7 @@ class TenantActiveTableAccessArchTest {
           "phishing_landing_pages",
           "attackpath_execution_collector",
           "attackpath_execution_remediation",
+          "remediations",
           "asset_agent_jobs",
           "payloads",
           "vulnerabilities",
@@ -787,11 +791,13 @@ class TenantActiveTableAccessArchTest {
       noClasses()
           .that()
           .doNotBelongToAnyOf(
-              // TxCtx-carrying entrypoint, pinned by TenantScopedEntrypointsTxCtxArchTest:
-              MitigationApi.class)
+              // Called only by MitigationApi, ActionMitigationApi and InjectMitigationApi, whose
+              // entrypoints carry TxCtx (TenantScopedEntrypointsTxCtxArchTest):
+              MitigationService.class)
           .should()
-          .dependOnClassesThat()
-          .areAssignableTo(MitigationRepository.class)
+          .dependOnClassesThat(
+              JavaClass.Predicates.assignableTo(MitigationRepository.class)
+                  .or(JavaClass.Predicates.assignableTo(CollectorMitigationRepository.class)))
           .because(
               "mitigations is tenant-active: an accessor without a tenant scope silently reads"
                   + " zero rows. New accessors must carry a scope and be allowlisted here");
@@ -1975,7 +1981,6 @@ class TenantActiveTableAccessArchTest {
           .doNotBelongToAnyOf(
               // TxCtx-carrying entrypoints, pinned by TenantScopedEntrypointsTxCtxArchTest:
               AttackPatternApi.class,
-              MitigationApi.class,
               // Services behind wired handlers; every lookup names the tenant it writes to, or
               // relies on the handler's scope:
               AttackPatternService.class,
@@ -2028,6 +2033,7 @@ class TenantActiveTableAccessArchTest {
               InjectorContractFullOutput.class,
               InjectorContractService.class,
               MapperService.class,
+              MitigationService.class,
               io.openaev.service.payload.PayloadCustomizationService.class,
               PayloadMapper.class,
               PayloadService.class,
@@ -2387,6 +2393,22 @@ class TenantActiveTableAccessArchTest {
               "attackpath_execution_remediation is tenant-active: an accessor without a tenant"
                   + " scope silently reads zero rows. New accessors must carry a scope and be"
                   + " allowlisted here");
+
+  @ArchTest
+  static final ArchRule remediations_repository_access_is_reviewed =
+      noClasses()
+          .that()
+          .doNotBelongToAnyOf(
+              // Called only by ThreatArsenalApi and ThreatArsenalService, whose entrypoints carry
+              // TxCtx (TenantScopedEntrypointsTxCtxArchTest); every query names its tenant too:
+              RemediationService.class)
+          .should()
+          .dependOnClassesThat()
+          .areAssignableTo(RemediationRepository.class)
+          .because(
+              "remediations is tenant-active: an accessor without a tenant scope"
+                  + " silently reads zero rows. New accessors must carry a scope and be allowlisted"
+                  + " here");
 
   @ArchTest
   static final ArchRule payloads_repository_access_is_reviewed =
@@ -4900,8 +4922,10 @@ class TenantActiveTableAccessArchTest {
           // traces of the inject of a technical leaf (vulnerability, detection, prevention) to
           // tell a target the payload ran on from one it never ran on. Reached from expireLeaves,
           // run by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
-          // for the tenant being expired, and from the execution callback of that inject
-          // (InjectExecutionService), which already loaded its status:
+          // for the tenant being expired, from the execution callback of that inject
+          // (InjectExecutionService) and its timeout (InjectsFinalizationJob), which already loaded
+          // its status, and from the verdict of a collector, whose expectation is read through its
+          // inject in the scope of the transaction:
           .and()
           .doNotHaveFullyQualifiedName("io.openaev.service.expectation.TargetExecutionProof")
           .should(callOrReferenceMethod(InjectStatus.class, "getTraces"))

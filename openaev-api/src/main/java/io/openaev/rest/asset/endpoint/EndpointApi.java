@@ -315,9 +315,9 @@ public class EndpointApi extends RestBehavior {
   /**
    * "Injects played" for the asset detail page: every inject (atomic testing or simulation inject)
    * that concerns this asset, whether it was targeted directly, through an asset group (static or
-   * dynamic) or evidenced by the expectations persisted at execution time. This matches the scope
-   * of the asset posture score, unlike the plain atomic-testing search which only sees direct
-   * targeting of standalone injects.
+   * dynamic) or evidenced by the expectations or the execution traces left when it was played. It
+   * can hold injects without expectations, which the asset posture score does not count. The plain
+   * atomic-testing search only sees direct targeting of standalone injects.
    */
   @LogExecutionTime
   @PostMapping({

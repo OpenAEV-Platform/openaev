@@ -69,13 +69,22 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.cve.CveApi#bulkInsertCVEsForCollector",
           "io.openaev.rest.cve.CveApi#updateCve",
           // mitigations (v2)
-          "io.openaev.rest.mitigation.MitigationApi#mitigations",
-          "io.openaev.rest.mitigation.MitigationApi#mitigation",
-          "io.openaev.rest.mitigation.MitigationApi#injectorContracts",
-          "io.openaev.rest.mitigation.MitigationApi#createMitigation",
-          "io.openaev.rest.mitigation.MitigationApi#updateMitigation",
-          "io.openaev.rest.mitigation.MitigationApi#upsertMitigation",
-          "io.openaev.rest.mitigation.MitigationApi#deleteMitigation",
+          "io.openaev.api.mitigation.MitigationApi#mitigations",
+          "io.openaev.api.mitigation.MitigationApi#mitigation",
+          "io.openaev.api.mitigation.MitigationApi#attackPatterns",
+          "io.openaev.api.mitigation.MitigationApi#createMitigation",
+          "io.openaev.api.mitigation.MitigationApi#updateMitigation",
+          "io.openaev.api.mitigation.MitigationApi#upsertMitigation",
+          "io.openaev.api.mitigation.MitigationApi#deleteMitigation",
+          "io.openaev.api.mitigation.ActionMitigationApi#actionMitigations",
+          "io.openaev.api.mitigation.ActionMitigationApi#mitigationVendors",
+          "io.openaev.api.mitigation.ActionMitigationApi#createActionMitigation",
+          "io.openaev.api.mitigation.ActionMitigationApi#updateActionMitigation",
+          "io.openaev.api.mitigation.ActionMitigationApi#deleteActionMitigation",
+          "io.openaev.api.mitigation.InjectMitigationApi#injectMitigations",
+          "io.openaev.api.mitigation.InjectMitigationApi#createInjectMitigation",
+          "io.openaev.api.mitigation.InjectMitigationApi#updateInjectMitigation",
+          "io.openaev.api.mitigation.InjectMitigationApi#deleteInjectMitigation",
           // tags (v2)
           "io.openaev.rest.tag.TagApi#createTag",
           "io.openaev.rest.tag.TagApi#upsertTag",
@@ -376,6 +385,9 @@ class TenantScopedEntrypointsTxCtxArchTest {
           // caller-search procedure).
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#deleteAction",
           "io.openaev.api.threat_arsenal.ThreatArsenalApi#bulkDeleteActions",
+          // threat arsenal remediation delete: reads the action and its remediation, both in
+          // tenant tables (injectors_contracts, remediations)
+          "io.openaev.api.threat_arsenal.ThreatArsenalApi#deleteActionRemediation",
           // scenario "add threat arsenal to scenario(s)": InjectService#buildInject resolves the
           // injector via InjectUtils#resolveInjector, v2 tenant-scoped through injectors. Same
           // #6410 re-inventory gap: InjectUtils#resolveInjector was never re-walked as a shared

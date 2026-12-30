@@ -1,5 +1,6 @@
 import { Alert } from '@filigran/design-system';
 import { type SyntheticEvent, useState } from 'react';
+import { useSearchParams } from 'react-router';
 
 import { bulkDeleteFindings, searchFindings } from '../../../actions/findings/finding-actions';
 import Breadcrumbs from '../../../components/Breadcrumbs';
@@ -8,6 +9,7 @@ import MarketplaceLoadMore from '../../../components/common/marketplace/results/
 import MarketplaceSortSelect from '../../../components/common/marketplace/toolbar/MarketplaceSortSelect';
 import MarketplaceViewToggle from '../../../components/common/marketplace/toolbar/MarketplaceViewToggle';
 import useMarketplaceView from '../../../components/common/marketplace/toolbar/useMarketplaceView';
+import { buildExternalIdSearch, buildFilter } from '../../../components/common/queryable/filter/FilterUtils';
 import { initSorting } from '../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../components/common/queryable/QueryableUtils';
@@ -24,6 +26,7 @@ import FindingSidebar from './components/FindingSidebar';
 
 const AVAILABLE_FILTER_NAMES = [
   'finding_type',
+  'finding_value',
   'finding_first_seen',
   'finding_last_seen',
   'finding_asset_groups',
@@ -51,6 +54,8 @@ const SORT_OPTIONS = [
   },
 ];
 
+const defaultSearch = buildSearchPagination({ sorts: initSorting('finding_last_seen', 'DESC') });
+
 const Findings = () => {
   const { t } = useFormatter();
   const [loading, setLoading] = useState<boolean>(true);
@@ -76,9 +81,12 @@ const Findings = () => {
       : findings.map(finding => finding.finding_id)));
   };
 
+  // The external id of a link is a CVE: OpenCTI opens the findings it counts on a vulnerability.
+  const [searchParams] = useSearchParams();
   const { queryableHelpers, searchPaginationInput } = useQueryableWithLocalStorage(
     `findings-v3`,
-    buildSearchPagination({ sorts: initSorting('finding_last_seen', 'DESC') }),
+    defaultSearch,
+    buildExternalIdSearch(searchParams, 'finding_value', defaultSearch, [buildFilter('finding_type', ['cve'], 'eq')]),
   );
   const totalElements = queryableHelpers.paginationHelpers.getTotalElements();
 

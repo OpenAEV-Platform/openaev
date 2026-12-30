@@ -13,6 +13,7 @@ import io.openaev.IntegrationTest;
 import io.openaev.architecture.JsonTypeDirtyOnLoadCatalog.JsonField;
 import io.openaev.config.JsonTypeUpdateOnLoadProbeConfig;
 import io.openaev.config.JsonTypeUpdateOnLoadRecorder;
+import io.openaev.database.model.ActionMitigation;
 import io.openaev.database.model.AiAttack;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
@@ -27,6 +28,8 @@ import io.openaev.database.model.Exercise;
 import io.openaev.database.model.Filters;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectStatus;
+import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.MitigationControlType;
 import io.openaev.database.model.Notification;
 import io.openaev.database.model.NotificationTrigger;
 import io.openaev.database.model.NotificationTriggerEventType;
@@ -73,6 +76,13 @@ import io.openaev.database.model.autonomous.AutonomousEventType;
 import io.openaev.database.model.autonomous.AutonomousRun;
 import io.openaev.database.model.autonomous.AutonomousRunStatus;
 import io.openaev.database.model.autonomous.AutonomousScopeTarget;
+import io.openaev.database.model.guidance.GuidanceAuthor;
+import io.openaev.database.model.guidance.GuidanceContent;
+import io.openaev.database.model.guidance.GuidanceReference;
+import io.openaev.database.model.guidance.GuidanceRule;
+import io.openaev.database.model.guidance.GuidanceStep;
+import io.openaev.database.model.guidance.MitigationDetails;
+import io.openaev.database.model.remediation.Remediation;
 import io.openaev.database.model.scenario.ScenarioRevision;
 import io.openaev.engine.api.DateHistogramWidget;
 import io.openaev.engine.api.HistogramInterval;
@@ -80,11 +90,14 @@ import io.openaev.engine.api.WidgetType;
 import io.openaev.utils.CustomDashboardTimeRange;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.InjectFixture;
+import io.openaev.utils.fixtures.InjectorContractFixture;
+import io.openaev.utils.fixtures.InjectorFixture;
 import io.openaev.utils.fixtures.ScenarioFixture;
 import io.openaev.utils.fixtures.StepFixture;
 import io.openaev.utils.fixtures.WorkflowFixture;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
+import io.openaev.utils.fixtures.composers.InjectorContractComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -180,7 +193,10 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
           "WorkflowScopeRule.snapshotStart",
           "WorkflowScopeRule.snapshotEnd",
           "Scenario.autonomousConfig",
-          "ScenarioRevision.content");
+          "ScenarioRevision.content",
+          "Remediation.content",
+          "Mitigation.content",
+          "Mitigation.details");
 
   /**
    * Fields measured although their table is not tenant-active yet, because a dirty-on-load defect
@@ -197,6 +213,8 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
   @Autowired private ObjectMapper objectMapper;
   @Autowired private ExerciseComposer exerciseComposer;
   @Autowired private InjectComposer injectComposer;
+  @Autowired private InjectorContractComposer injectorContractComposer;
+  @Autowired private InjectorFixture injectorFixture;
 
   // -- payloads: the known-positive control, fixed by #8236 --
 
@@ -506,6 +524,93 @@ class JsonTypeDirtyOnLoadProbeTest extends IntegrationTest {
     revision.setContent(content);
 
     assertNoUpdateOnLoad("scenario_revisions", revision, ScenarioRevision.class);
+  }
+
+  // -- remediations --
+
+  @Test
+  @DisplayName("given an action remediation with content, when loaded, then no update")
+  void given_a_remediation_with_json_fields_should_not_update_on_load() {
+    injectorContractComposer.reset();
+    InjectorContract action =
+        injectorContractComposer
+            .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .persist()
+            .get();
+    Remediation remediation = new Remediation();
+    remediation.setTenant(defaultTenant());
+    remediation.setInjectorContract(action);
+    remediation.setTitle("probe");
+    remediation.setContent(
+        new GuidanceContent(
+            "Install the security update",
+            List.of(
+                new GuidanceStep(
+                    "Install the update",
+                    "Run the vendor installer",
+                    "apt-get install --only-upgrade openssl",
+                    GuidanceStep.ChangeRisk.LOW,
+                    "Patch release only")),
+            null,
+            List.of("Admin rights"),
+            "One reboot",
+            "Uninstall the update",
+            List.of(new GuidanceReference("Vendor advisory", "https://example.com/advisory"))));
+
+    assertNoUpdateOnLoad("remediations", remediation, Remediation.class);
+  }
+
+  // -- mitigations --
+
+  @Test
+  @DisplayName("given an action mitigation with steps and references, when loaded, then no update")
+  void given_a_mitigation_with_json_fields_should_not_update_on_load() {
+    injectorContractComposer.reset();
+    InjectorContract action =
+        injectorContractComposer
+            .forInjectorContract(InjectorContractFixture.createDefaultInjectorContract())
+            .withInjector(injectorFixture.getWellKnownOaevImplantInjector())
+            .persist()
+            .get();
+    ActionMitigation mitigation = new ActionMitigation();
+    mitigation.setTenant(defaultTenant());
+    mitigation.setInjectorContract(action);
+    mitigation.setName("probe");
+    mitigation.setControlType(MitigationControlType.DETECTION);
+    mitigation.setAuthor(GuidanceAuthor.HUMAN);
+    mitigation.setContent(
+        new GuidanceContent(
+            "Detect the dump",
+            List.of(
+                new GuidanceStep(
+                    "Add the rule",
+                    "Import the query in the SIEM",
+                    "index=windows EventCode=4688",
+                    GuidanceStep.ChangeRisk.LOW,
+                    "Read-only search")),
+            List.of(new GuidanceRule("spl", "index=windows EventCode=4688")),
+            List.of("Process creation logs are collected"),
+            null,
+            null,
+            List.of(new GuidanceReference("Vendor guide", "https://example.com/guide"))));
+    mitigation.setDetails(
+        new MitigationDetails(
+            null,
+            List.of("Process creation"),
+            null,
+            "probe author",
+            "DRL-1.1",
+            null,
+            null,
+            null,
+            null,
+            null,
+            "high",
+            "stable",
+            null));
+
+    assertNoUpdateOnLoad("mitigations", mitigation, ActionMitigation.class);
   }
 
   // -- tables not active yet, probed ahead of their activation --

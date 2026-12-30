@@ -8,7 +8,7 @@ public record AttackPathResultRow(
     int stepOrder,
     String targetedAsset,
     String assetCriticality,
-    String chokepoint,
+    long chokepoint,
     String actionId,
     String actionName,
     String command,

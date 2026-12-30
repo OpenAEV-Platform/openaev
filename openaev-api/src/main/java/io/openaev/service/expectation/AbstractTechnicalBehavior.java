@@ -300,12 +300,26 @@ public abstract class AbstractTechnicalBehavior
   // -- EXPIRATION --
 
   /**
+   * Whether this behavior measures how a security platform reacts to the payload (detection,
+   * prevention): a payload that never ran, or ran too late to be observed, then measures nothing
+   * and its leaf is untested, not failed.
+   */
+  protected boolean measuresPayloadExecution() {
+    return false;
+  }
+
+  /**
    * Whether a leaf is closed as untested at its expiration instead of receiving the expiration
-   * verdict: nothing tested it, so the silence of its sources is no outcome. None by default;
-   * detection, prevention and vulnerability read it from {@link TargetExecutionProof}.
+   * verdict: nothing tested it, so the silence of its sources is no outcome. Read from {@link
+   * TargetExecutionProof}.
    */
   protected boolean isUntestedAtExpiration(BaseInjectExpectation leaf) {
-    return false;
+    return neverRanOnTarget(leaf)
+        || (measuresPayloadExecution() && TargetExecutionProof.startedTooLate(leaf));
+  }
+
+  private boolean neverRanOnTarget(BaseInjectExpectation leaf) {
+    return measuresPayloadExecution() && TargetExecutionProof.neverRanOnTarget(leaf);
   }
 
   /**
@@ -326,13 +340,43 @@ public abstract class AbstractTechnicalBehavior
     tested.forEach(TargetExecutionProof::reopenUntestedResults);
     List<BaseInjectExpectation> expired = new ArrayList<>(super.expireLeaves(tested, collector));
     for (BaseInjectExpectation leaf : untested) {
-      String reason = TargetExecutionProof.untestedReason(leaf);
+      boolean neverRan = neverRanOnTarget(leaf);
+      String reason =
+          measuresPayloadExecution() && !neverRan
+              ? BaseInjectExpectation.UNTESTED_RAN_TOO_LATE
+              : TargetExecutionProof.untestedReason(leaf);
+      if (neverRan) {
+        TargetExecutionProof.withdrawNegativeAnswers(leaf, reason);
+      }
       expireEmptyResults(leaf.getResults(), null, reason);
       addResultToLeaf(leaf, ExpectationVerdict.fromCollector(collector, null), reason);
       leaf.setScore(computeLeafScore(leaf));
       expired.add(leaf);
     }
     return expired;
+  }
+
+  /**
+   * {@inheritDoc} The negative answers of the collectors become untested lines, so the leaf loses
+   * its failed score and is left out of the parent rollup. A positive answer keeps the leaf as is,
+   * and one received later scores it.
+   */
+  @Override
+  public List<? extends BaseInjectExpectation> closeLeavesThatNeverRan(
+      List<? extends BaseInjectExpectation> expectations) {
+    List<BaseInjectExpectation> closed = new ArrayList<>();
+    expectations.stream()
+        .filter(this::isLeaf)
+        .filter(this::neverRanOnTarget)
+        .forEach(
+            leaf -> {
+              String reason = TargetExecutionProof.untestedReason(leaf);
+              if (TargetExecutionProof.withdrawNegativeAnswers(leaf, reason)) {
+                leaf.setScore(computeLeafScore(leaf));
+                closed.add(leaf);
+              }
+            });
+    return closed;
   }
 
   // -- END EXPIRATION

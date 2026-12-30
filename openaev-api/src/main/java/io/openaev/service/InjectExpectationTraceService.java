@@ -16,6 +16,7 @@ import io.openaev.database.repository.InjectExpectationTraceRepository;
 import io.openaev.database.repository.InjectExpectationTraceRepository.AlertInjectRow;
 import io.openaev.database.repository.SecurityPlatformRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceCountOutput;
 import io.openaev.rest.inject_expectation_trace.form.InjectExpectationTraceInput;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
 import jakarta.validation.constraints.NotNull;
@@ -46,13 +47,13 @@ public class InjectExpectationTraceService {
             resolveAlertExpectationIds(injectExpectationId), sourceId));
   }
 
-  public long getAlertLinksNumber(
+  public InjectExpectationTraceCountOutput getAlertLinksNumber(
       @NotNull String injectExpectationId,
       @NotNull String sourceId,
       String expectationResultSourceType) {
     // An expectation outside the scope of the request answers like an unknown one: no alert.
     if (!injectExpectationService.isInjectExpectationInScope(injectExpectationId)) {
-      return 0;
+      return new InjectExpectationTraceCountOutput(0, false);
     }
     String securityPlatformId;
     if (expectationResultSourceType.equalsIgnoreCase(COLLECTOR)) {
@@ -64,10 +65,12 @@ public class InjectExpectationTraceService {
     } else {
       securityPlatformId = sourceId;
     }
-    return deduplicateByAlertIdentity(
+    List<InjectExpectationTrace> traces =
+        deduplicateByAlertIdentity(
             this.injectExpectationTraceRepository.findByExpectationsAndSecurityPlatform(
-                resolveAlertExpectationIds(injectExpectationId), securityPlatformId))
-        .size();
+                resolveAlertExpectationIds(injectExpectationId), securityPlatformId));
+    return new InjectExpectationTraceCountOutput(
+        traces.size(), traces.stream().anyMatch(InjectExpectationTrace::isTruncated));
   }
 
   /**
@@ -79,10 +82,11 @@ public class InjectExpectationTraceService {
    * tie-break) to make the chosen representative - and the date it displays - deterministic.
    * Single-expectation lookups also go through here: the uniqueness constraint on (expectation,
    * source, name, link) treats NULLs as distinct, so duplicate rows remain possible when the alert
-   * name or link is NULL.
+   * name or link is NULL. A copy flagged as truncated is preferred over a newer one without the
+   * flag, so that the flag stays visible in the returned list.
    *
    * @param traces the traces returned for the resolved expectation ids
-   * @return the distinct alerts, newest first, per-agent duplicates removed
+   * @return the distinct alerts, in newest-first order, per-agent duplicates removed
    */
   private List<InjectExpectationTrace> deduplicateByAlertIdentity(
       final List<InjectExpectationTrace> traces) {
@@ -96,14 +100,14 @@ public class InjectExpectationTraceService {
                 Comparator.nullsLast(Comparator.reverseOrder()))
             .thenComparing(
                 InjectExpectationTrace::getId, Comparator.nullsLast(Comparator.naturalOrder())));
-    Set<AlertIdentity> seenAlerts = new HashSet<>();
-    List<InjectExpectationTrace> distinctTraces = new ArrayList<>();
+    Map<AlertIdentity, InjectExpectationTrace> distinctTraces = new LinkedHashMap<>();
     for (InjectExpectationTrace trace : sortedTraces) {
-      if (seenAlerts.add(new AlertIdentity(trace.getAlertName(), trace.getAlertLink()))) {
-        distinctTraces.add(trace);
-      }
+      distinctTraces.merge(
+          new AlertIdentity(trace.getAlertName(), trace.getAlertLink()),
+          trace,
+          (kept, other) -> !kept.isTruncated() && other.isTruncated() ? other : kept);
     }
-    return distinctTraces;
+    return new ArrayList<>(distinctTraces.values());
   }
 
   /**

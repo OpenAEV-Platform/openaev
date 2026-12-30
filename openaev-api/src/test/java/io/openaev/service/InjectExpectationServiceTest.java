@@ -28,7 +28,6 @@ import io.openaev.rest.inject.form.InjectExecutionAction;
 import io.openaev.rest.inject.form.InjectExecutionInput;
 import io.openaev.rest.inject.service.ExecutionProcessingContext;
 import io.openaev.rest.inject.service.InjectService;
-import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.chaining.WorkflowUpdateEventPublisher;
 import io.openaev.service.expectation.ExpectationBehavior;
 import io.openaev.service.expectation.ExpectationBehaviorResolver;
@@ -64,7 +63,6 @@ class InjectExpectationServiceTest {
   @Mock private InjectorContractContentUtils injectorContractContentUtils;
   @Mock private AuditLogger auditLogger;
   @Mock private ExpectationBehaviorResolver expectationBehaviorResolver;
-  @Mock private PreviewFeatureService previewFeatureService;
 
   // Unstubbed: findByExternalReference defaults to Optional.empty(), so vulnerability verdicts
   // keep the legacy Expectations Vulnerability Manager attribution in these tests.
@@ -257,8 +255,8 @@ class InjectExpectationServiceTest {
   }
 
   @Nested
-  @DisplayName("Logging expectation creation behind its preview feature")
-  class LoggingCreationFlag {
+  @DisplayName("Logging expectation creation")
+  class LoggingCreation {
 
     private ExecutableInject executableInjectOf(Inject target) {
       ExecutableInject executableInject = mock(ExecutableInject.class);
@@ -269,31 +267,11 @@ class InjectExpectationServiceTest {
     }
 
     @Test
-    @DisplayName("given_flag_off_should_skip_logging_expectations")
-    void given_flag_off_should_skip_logging_expectations() {
-      // Arrange
-      ExecutableInject executableInject = executableInjectOf(inject);
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION))
-          .thenReturn(false);
-
-      // Act
-      injectExpectationService.computeAndSaveExpectations(
-          executableInject,
-          List.of(createFormExpectation(BaseInjectExpectation.EXPECTATION_TYPE.LOGGING)),
-          "implantType");
-
-      // Assert
-      verify(expectationBehaviorResolver, never()).resolveForForm(any(), any());
-    }
-
-    @Test
-    @DisplayName("given_flag_on_should_create_logging_expectations")
+    @DisplayName("given_logging_content_should_create_logging_expectations")
     @SuppressWarnings("unchecked")
-    void given_flag_on_should_create_logging_expectations() {
+    void given_logging_content_should_create_logging_expectations() {
       // Arrange
       ExecutableInject executableInject = executableInjectOf(inject);
-      when(previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION))
-          .thenReturn(true);
       ExpectationBehavior<BaseInjectExpectation> behavior = mock(ExpectationBehavior.class);
       when(expectationBehaviorResolver.resolveForForm(any(), any())).thenReturn(behavior);
 
@@ -305,26 +283,6 @@ class InjectExpectationServiceTest {
 
       // Assert
       verify(behavior).initializeAndSaveInjectExpectationsFromExecutableInject(any(), any(), any());
-    }
-
-    @Test
-    @DisplayName("given_flag_off_should_still_create_other_expectations")
-    @SuppressWarnings("unchecked")
-    void given_flag_off_should_still_create_other_expectations() {
-      // Arrange
-      ExecutableInject executableInject = executableInjectOf(inject);
-      ExpectationBehavior<BaseInjectExpectation> behavior = mock(ExpectationBehavior.class);
-      when(expectationBehaviorResolver.resolveForForm(any(), any())).thenReturn(behavior);
-
-      // Act
-      injectExpectationService.computeAndSaveExpectations(
-          executableInject,
-          List.of(createFormExpectation(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION)),
-          "implantType");
-
-      // Assert
-      verify(behavior).initializeAndSaveInjectExpectationsFromExecutableInject(any(), any(), any());
-      verify(previewFeatureService, never()).isFeatureEnabled(any());
     }
   }
 

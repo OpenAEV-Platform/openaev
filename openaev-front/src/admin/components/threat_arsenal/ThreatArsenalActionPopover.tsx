@@ -23,7 +23,7 @@ import PayloadLiftDialog from './revocation/PayloadLiftDialog';
 import PayloadRevokeDialog from './revocation/PayloadRevokeDialog';
 import usePayloadRevocation from './revocation/usePayloadRevocation';
 import ThreatArsenalActionEditDrawer from './ThreatArsenalActionEditDrawer';
-import { isCustomizedCopy } from './utils/threatArsenalStatusUtils';
+import { isCustomizedCopy, isUpdatable } from './utils/threatArsenalStatusUtils';
 import useAfterNewVersion from './versions/useAfterNewVersion';
 
 interface PayloadPopoverNewProps {
@@ -59,8 +59,7 @@ const ThreatArsenalActionPopover = ({
   const isUnregistered = action.action_injector_type == null;
   const isFromCollector = action.action_payload?.payload_collector_type != null;
   const customized = isCustomizedCopy(action);
-  // A Filigran payload changes only through Customize.
-  const disableUpdate = isFromCollector || isUnregistered || !!action.action_payload_managed;
+  const disableUpdate = !isUpdatable(action);
   const disableDuplicate = action.action_payload == null || isUnregistered;
   const disableJsonExport = action.action_payload == null || isUnregistered;
   // Orphaned actions can always be purged; collector actions only once deprecated.

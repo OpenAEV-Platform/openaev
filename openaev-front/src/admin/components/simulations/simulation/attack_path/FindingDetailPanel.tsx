@@ -9,7 +9,6 @@ import { useFormatter } from '../../../../../components/i18n';
 import LogicNodeTooltip from '../../../chaining/logic/chaining_flow/NodeTooltip';
 import expectationIconByType from '../../../common/ExpectationIconByType';
 import InjectFormSection from '../../../common/injects/form/InjectFormSection';
-import { useAttackPathShowsLogging } from './attack-path-logging-context';
 import { ExecutionRowStatusBadge } from './ExecutionStatusBadge';
 
 export interface ProducingAction {
@@ -83,9 +82,7 @@ const FindingDetailPanel = ({
     setValueExpanded(false);
   }
   const isValueLong = value.length > VALUE_CLAMP_CHARS;
-  const expectationOrder: (keyof FindingExpectations)[] = useAttackPathShowsLogging()
-    ? ['prevention', 'detection', 'logging', 'vulnerability']
-    : ['prevention', 'detection', 'vulnerability'];
+  const expectationOrder: (keyof FindingExpectations)[] = ['prevention', 'detection', 'logging', 'vulnerability'];
 
   // Colour a verdict per its expectation type: a successful prevention is green, a successful
   // detection is orange, a successful logging is yellow, a failed verdict is red, and an unknown one

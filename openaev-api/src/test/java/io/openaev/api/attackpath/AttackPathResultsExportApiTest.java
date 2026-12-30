@@ -3,7 +3,10 @@ package io.openaev.api.attackpath;
 import static io.openaev.service.attackpath.AttackPathResultsExportService.RESULT_ERROR;
 import static io.openaev.service.attackpath.AttackPathResultsExportService.TERMINAL_OUTPUT_MAX_LENGTH;
 import static io.openaev.service.attackpath.AttackPathResultsExportService.TRUNCATION_MARKER;
+import static io.openaev.utils.fixtures.MarkingDefinitionFixture.createMarkingDefinition;
+import static io.openaev.utils.fixtures.MarkingDefinitionFixture.uniqueDefinition;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
@@ -13,6 +16,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.opencsv.CSVReader;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Agent;
+import io.openaev.database.model.AssetCriticality;
+import io.openaev.database.model.Capability;
+import io.openaev.database.model.Endpoint;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.ExecutionTrace;
 import io.openaev.database.model.ExecutionTraceAction;
@@ -44,6 +50,7 @@ import io.openaev.utils.fixtures.composers.ExecutionTraceComposer;
 import io.openaev.utils.fixtures.composers.ExerciseComposer;
 import io.openaev.utils.fixtures.composers.InjectComposer;
 import io.openaev.utils.fixtures.composers.InjectStatusComposer;
+import io.openaev.utils.fixtures.composers.MarkingDefinitionComposer;
 import io.openaev.utils.fixtures.composers.StepComposer;
 import io.openaev.utils.fixtures.composers.WorkflowComposer;
 import io.openaev.utils.fixtures.tenants.TenantFixture;
@@ -92,6 +99,7 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
   @Autowired private StepComposer stepComposer;
   @Autowired private EndpointComposer endpointComposer;
   @Autowired private AgentComposer agentComposer;
+  @Autowired private MarkingDefinitionComposer markingDefinitionComposer;
 
   @MockitoBean private EnterpriseEditionService enterpriseEditionService;
 
@@ -111,6 +119,7 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
     stepComposer.reset();
     endpointComposer.reset();
     agentComposer.reset();
+    markingDefinitionComposer.reset();
     when(enterpriseEditionService.isEnterpriseLicenseInactive(any())).thenReturn(false);
 
     InjectStatus failed = InjectStatusFixture.createSuccessStatus();
@@ -259,17 +268,64 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
   }
 
   private void linkCredential(AttackPathExecution execution) {
+    linkCredential(execution, "dc-01");
+  }
+
+  private void linkCredential(AttackPathExecution execution, String endpointKey) {
     AttackPathFinding finding = new AttackPathFinding();
     finding.setTenant(tenant);
     finding.setSimulationId(simulation.getId());
     finding.setType("credentials");
     finding.setValue("admin:" + SECRET);
-    finding.setEndpointId("dc-01");
-    finding.setEndpointKey("dc-01");
+    finding.setEndpointId(endpointKey);
+    finding.setEndpointKey(endpointKey);
     AttackPathExecutionFinding link = new AttackPathExecutionFinding();
     link.setExecutionId(execution.getId());
     link.setFindingId(findingRepository.save(finding).getId());
     entityManager.persist(link);
+  }
+
+  private void linkPort(AttackPathExecution execution, String endpointKey) {
+    AttackPathFinding finding = new AttackPathFinding();
+    finding.setTenant(tenant);
+    finding.setSimulationId(simulation.getId());
+    finding.setType("port");
+    finding.setValue("22");
+    finding.setEndpointId(endpointKey);
+    finding.setEndpointKey(endpointKey);
+    AttackPathExecutionFinding link = new AttackPathExecutionFinding();
+    link.setExecutionId(execution.getId());
+    link.setFindingId(findingRepository.save(finding).getId());
+    entityManager.persist(link);
+  }
+
+  /** A second credential on the asset run's endpoint, under a marking nobody was granted. */
+  private void linkMarkedCredential(AttackPathExecution execution) {
+    AttackPathFinding finding = new AttackPathFinding();
+    finding.setTenant(tenant);
+    finding.setSimulationId(simulation.getId());
+    finding.setType("credentials");
+    finding.setValue("root:" + SECRET);
+    finding.setEndpointId("dc-01");
+    finding.setEndpointKey("dc-01");
+    finding.setMarkingLevels(List.of(List.of(ungrantedLevel())));
+    AttackPathExecutionFinding link = new AttackPathExecutionFinding();
+    link.setExecutionId(execution.getId());
+    link.setFindingId(findingRepository.save(finding).getId());
+    entityManager.persist(link);
+  }
+
+  /**
+   * The level of a new definition of its own type, so no group of the reader grants it. A level of
+   * a type the tenant does not define would be ignored.
+   */
+  private String ungrantedLevel() {
+    String type = uniqueDefinition();
+    markingDefinitionComposer
+        .forMarkingDefinition(createMarkingDefinition(type, uniqueDefinition(), 1, "#c62828"))
+        .withTenantId(Tenant.DEFAULT_TENANT_UUID)
+        .persist();
+    return type + ":1";
   }
 
   private String exportUri() {
@@ -332,6 +388,73 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
 
     @Test
     @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("Given a finding on an endpoint, should score every row targeting it, else 0")
+    void given_finding_on_endpoint_should_score_all_its_rows() throws Exception {
+      // Arrange
+      linkCredential(assetRun());
+      assetRun();
+      discoveredRun("open ports: 22");
+      entityManager.flush();
+
+      // Act
+      List<String[]> lines = lines(export());
+
+      // Assert
+      String score = String.valueOf(AssetCriticality.LOW.getChokepointWeight());
+      assertThat(lines.subList(1, 4))
+          .extracting(row -> row[1], row -> row[3])
+          .containsExactlyInAnyOrder(
+              tuple("CORP-DC-01", score),
+              tuple("CORP-DC-01", score),
+              tuple("'" + FORMULA_TARGET, "0"));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
+    @DisplayName("Given a finding on a critical asset, should weigh the score by its criticality")
+    void given_critical_asset_should_weigh_the_score() throws Exception {
+      // Arrange
+      Endpoint endpoint = EndpointFixture.createEndpoint();
+      endpoint.setCriticality(AssetCriticality.HIGH);
+      String assetId = endpointComposer.forEndpoint(endpoint).persist().get().getId();
+      scanRun(assetId, FIRST_RUN);
+      AttackPathExecution run = assetRun();
+      linkCredential(run, assetId);
+      linkPort(run, assetId);
+      entityManager.flush();
+
+      // Act
+      List<String[]> lines = lines(export());
+
+      // Assert
+      assertThat(lines.subList(1, 3))
+          .extracting(row -> row[3])
+          .containsExactlyInAnyOrder(
+              String.valueOf(2 * AssetCriticality.HIGH.getChokepointWeight()), "0");
+    }
+
+    @Test
+    @WithMockUser(
+        withCapabilities = {Capability.ACCESS_ASSESSMENT},
+        autoJoinDefaultTenant = true)
+    @DisplayName("Given a finding hidden by markings, should leave it out of the score")
+    void given_hidden_finding_should_leave_it_out_of_the_score() throws Exception {
+      // Arrange
+      AttackPathExecution run = assetRun();
+      linkCredential(run);
+      linkMarkedCredential(run);
+      entityManager.flush();
+
+      // Act
+      String[] row = lines(export()).get(1);
+
+      // Assert
+      assertThat(row[8]).isEqualTo("1");
+      assertThat(row[3]).isEqualTo(String.valueOf(AssetCriticality.UNKNOWN.getChokepointWeight()));
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true, autoJoinDefaultTenant = true)
     @DisplayName(
         "Given a failed inject on an asset, should write Error, its message and timing, masked")
     void given_failed_inject_should_write_error_row_with_secrets_masked() throws Exception {
@@ -344,6 +467,7 @@ class AttackPathResultsExportApiTest extends IntegrationTest {
 
       // Assert
       assertThat(row[1]).isEqualTo("CORP-DC-01");
+      assertThat(row[2]).isEqualTo(AssetCriticality.UNKNOWN.name());
       assertThat(row[4]).isEqualTo("payload-1");
       assertThat(row[5]).isEqualTo("hydra-payload");
       assertThat(row[6]).doesNotContain(SECRET).contains(SensitiveValueMaskingUtils.MASK);

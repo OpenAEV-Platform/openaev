@@ -23,8 +23,18 @@ class AtomicTestingFormComponent {
   }
 
   async searchAndSelectPayload(payloadName: string) {
+    // The list page has the same search field and stays on screen while this page loads,
+    // the URL already changed: typing there would go back to the list.
+    await expect(this.page.getByText('Create a new atomic test').first()).toBeVisible();
     await this.payloadSearch.fill(payloadName);
-    await this.page.getByText(payloadName).first().click();
+    // The search swaps the cards for skeletons, so a click can be lost: click again until the
+    // drawer's form shows, or the test goes on to look for 'Modify assets' on the picker.
+    await expect(async () => {
+      if (!(await this.submitButton.isVisible())) {
+        await this.page.getByText(payloadName).first().click({ timeout: 3_000 });
+      }
+      await expect(this.submitButton).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
   }
 
   async selectAsset(assetName: string) {

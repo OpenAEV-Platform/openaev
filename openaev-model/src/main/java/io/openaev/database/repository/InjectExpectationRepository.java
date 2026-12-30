@@ -328,10 +328,10 @@ public interface InjectExpectationRepository
               + "AND NOT EXISTS (SELECT 1 FROM inject_expectation_results r "
               + "  WHERE r.inject_expectation_result_inject_expectation_id = e.inject_expectation_id "
               + "  AND r.inject_expectation_result_result LIKE 'Untested%') "
-              // A vulnerability expectation never expires while its execution on the target can
-              // still end: the inject is in progress and the target has no COMPLETE trace yet (the
-              // timeout reaper closes it at the execution timeout)
-              + "AND NOT (e.inject_expectation_type = 'VULNERABILITY' "
+              // A vulnerability, detection or prevention expectation never expires while its
+              // execution on the target can still end: the inject is in progress and the target has
+              // no COMPLETE trace yet (the timeout reaper closes it at the execution timeout)
+              + "AND NOT (e.inject_expectation_type IN ('VULNERABILITY', 'DETECTION', 'PREVENTION') "
               + "  AND EXISTS (SELECT 1 FROM injects_statuses s "
               + "    WHERE s.status_inject = e.inject_id "
               + "    AND s.status_name IN ('QUEUING', 'EXECUTING', 'PENDING') "
@@ -340,6 +340,17 @@ public interface InjectExpectationRepository
               + "      AND t.tenant_id = :tenantId "
               + "      AND t.execution_agent_id = e.agent_id "
               + "      AND t.execution_action = 'COMPLETE')))) "
+              // A payload that started late leaves the security platforms the time to report on it
+              + "AND NOT (e.inject_expectation_type IN ('DETECTION', 'PREVENTION') "
+              + "  AND EXISTS (SELECT 1 FROM injects_statuses s "
+              + "    JOIN execution_traces t ON t.execution_inject_status_id = s.status_id "
+              + "    WHERE s.status_inject = e.inject_id "
+              + "    AND t.tenant_id = :tenantId "
+              + "    AND t.execution_agent_id = e.agent_id "
+              + "    AND t.execution_action = 'START' "
+              + "    AND t.execution_time + (LEAST("
+              + BaseInjectExpectation.COLLECTOR_LATENCY_MARGIN_SECONDS
+              + ", e.inject_expiration_time / 2) * interval '1 second') > now())) "
               + "AND NOT (e.asset_group_id IS NOT NULL "
               + "  AND e.asset_id IS NULL AND e.agent_id IS NULL) "
               + "AND NOT (e.asset_id IS NOT NULL AND e.agent_id IS NULL "

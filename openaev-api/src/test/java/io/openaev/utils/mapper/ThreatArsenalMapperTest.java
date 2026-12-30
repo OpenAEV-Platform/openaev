@@ -99,7 +99,8 @@ class ThreatArsenalMapperTest {
             expectationNode("MANUAL", "Link not clicked", "The link was not followed", 1));
 
     // -- ACT --
-    ThreatArsenalActionFullOutput output = buildMapper().toThreatArsenalActionFullOutput(contract);
+    ThreatArsenalActionFullOutput output =
+        buildMapper().toThreatArsenalActionFullOutput(contract, null);
 
     // -- ASSERT -- the drawer receives the steps in kill-chain order, with their real names.
     List<ThreatArsenalExpectationDetail> details = output.expectationDetails();
@@ -123,7 +124,8 @@ class ThreatArsenalMapperTest {
             expectationNode("DETECTION", "Detection", null, null));
 
     // -- ACT --
-    ThreatArsenalActionFullOutput output = buildMapper().toThreatArsenalActionFullOutput(contract);
+    ThreatArsenalActionFullOutput output =
+        buildMapper().toThreatArsenalActionFullOutput(contract, null);
 
     // -- ASSERT --
     List<ThreatArsenalExpectationDetail> details = output.expectationDetails();
@@ -142,7 +144,8 @@ class ThreatArsenalMapperTest {
     InjectorContract contract = contractWith();
 
     // -- ACT --
-    ThreatArsenalActionFullOutput output = buildMapper().toThreatArsenalActionFullOutput(contract);
+    ThreatArsenalActionFullOutput output =
+        buildMapper().toThreatArsenalActionFullOutput(contract, null);
 
     // -- ASSERT -- null (not empty) so readers fall back to the bare action_expectations types.
     assertNull(output.expectationDetails());

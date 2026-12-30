@@ -21,17 +21,20 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exercise.form.ExercisesGlobalScoresInput;
 import io.openaev.rest.inject.service.InjectDuplicateService;
 import io.openaev.rest.inject.service.InjectService;
+import io.openaev.rest.scenario.service.ScenarioStatisticService;
 import io.openaev.service.*;
 import io.openaev.service.chaining.WorkflowOwnerScope;
 import io.openaev.service.chaining.WorkflowService;
 import io.openaev.service.period.CronService;
 import io.openaev.telemetry.metric_collectors.ActionMetricCollector;
+import io.openaev.utils.InjectExpectationResultUtils;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.ResultUtils;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.fixtures.AssetGroupFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.ExpectationResultsByTypeFixture;
+import io.openaev.utils.fixtures.InjectExpectationFixture;
 import io.openaev.utils.fixtures.TagFixture;
 import io.openaev.utils.mapper.ExerciseMapper;
 import io.openaev.utils.mapper.InjectExpectationMapper;
@@ -39,6 +42,7 @@ import io.openaev.utils.mapper.InjectMapper;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.*;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -430,6 +434,160 @@ class ExerciseServiceUnitTest {
                 ExpectationType.PREVENTION,
                 BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS,
                 getResultDetail(ExpectationType.PREVENTION, scores)));
+  }
+
+  @Nested
+  @DisplayName("Comparing the scores of two simulations of a scenario")
+  class CompareScores {
+
+    private static final String FULL_RUN = "full-run";
+    private static final String RETEST = "retest";
+    private static final Double DETECTED = 100.0;
+    private static final Double NOT_DETECTED = 0.0;
+    private static final Double PENDING = null;
+
+    private record Link(String getId, String getScenarioInjectId)
+        implements InjectRepository.ScenarioInjectLink {}
+
+    /** Each inject of the simulation plays the scenario inject its detection score is keyed on. */
+    private void givenSimulation(String simulationId, Map<String, Double> detectionScores) {
+      givenSimulation(simulationId, detectionScores, true);
+    }
+
+    private void givenSimulation(
+        String simulationId, Map<String, Double> detectionScores, boolean linked) {
+      List<InjectRepository.ScenarioInjectLink> links = new ArrayList<>();
+      List<BaseInjectExpectation> expectations = new ArrayList<>();
+      detectionScores.forEach(
+          (scenarioInjectId, score) -> {
+            Inject inject = new Inject();
+            inject.setId(simulationId + "-" + scenarioInjectId);
+            BaseInjectExpectation expectation =
+                InjectExpectationFixture.createDetectionInjectExpectation(inject, null);
+            expectation.setScore(score);
+            expectations.add(expectation);
+            if (linked) {
+              links.add(new Link(inject.getId(), scenarioInjectId));
+            }
+          });
+      Set<String> injectIds =
+          expectations.stream().map(e -> e.getInject().getId()).collect(Collectors.toSet());
+      when(injectRepository.findScenarioInjectLinksByExerciseId(simulationId)).thenReturn(links);
+      lenient().when(exerciseRepository.findInjectsByExercise(simulationId)).thenReturn(injectIds);
+      lenient()
+          .when(injectExpectationRepository.forComputeGlobalByInjectIds(injectIds))
+          .thenReturn(expectations);
+      lenient()
+          .when(resultUtils.computeGlobalExpectationResults(injectIds))
+          .thenReturn(
+              InjectExpectationResultUtils.getExpectationResultByTypes(
+                  expectations, InjectExpectationResultUtils::getScores));
+    }
+
+    private Map<String, Double> scores(Object... idsAndScores) {
+      Map<String, Double> scores = new LinkedHashMap<>();
+      for (int i = 0; i < idsAndScores.length; i += 2) {
+        scores.put((String) idsAndScores[i], (Double) idsAndScores[i + 1]);
+      }
+      return scores;
+    }
+
+    private Map<String, Double> fullRunHalfDetected() {
+      return scores("a", DETECTED, "b", DETECTED, "c", NOT_DETECTED, "d", NOT_DETECTED);
+    }
+
+    private SimulationScoreComparison compare() {
+      return mockedExerciseService.compareScores(RETEST, FULL_RUN);
+    }
+
+    private boolean isDegraded(SimulationScoreComparison comparison) {
+      return mockedExerciseService.isThereAScoreDegradation(
+          comparison.last(), comparison.previous());
+    }
+
+    private float detection(Map<ExpectationType, ExpectationResultsByType> results) {
+      return ScenarioStatisticService.getRoundedPercentage(results.get(ExpectationType.DETECTION));
+    }
+
+    @Test
+    @DisplayName("given a re-test of an undetected inject still undetected, should not degrade")
+    void given_retestOfUndetectedInjectStillUndetected_should_notDegrade() {
+      givenSimulation(FULL_RUN, fullRunHalfDetected());
+      givenSimulation(RETEST, scores("c", NOT_DETECTED));
+
+      SimulationScoreComparison comparison = compare();
+
+      assertFalse(isDegraded(comparison));
+      assertEquals(Optional.of(1), comparison.partialScopeSize());
+    }
+
+    @Test
+    @DisplayName("given a re-test of a detected inject now undetected, should degrade 100% to 0%")
+    void given_retestOfDetectedInjectNowUndetected_should_degradeOnThatInject() {
+      givenSimulation(FULL_RUN, fullRunHalfDetected());
+      givenSimulation(RETEST, scores("a", NOT_DETECTED));
+
+      SimulationScoreComparison comparison = compare();
+
+      assertTrue(isDegraded(comparison));
+      assertEquals(100f, detection(comparison.previous()));
+      assertEquals(0f, detection(comparison.last()));
+      assertEquals(Optional.of(1), comparison.partialScopeSize());
+    }
+
+    @Test
+    @DisplayName("given the same injects with a lower score, should degrade on the whole scope")
+    void given_sameInjectsWithLowerScore_should_degradeOnWholeScope() {
+      givenSimulation(FULL_RUN, fullRunHalfDetected());
+      givenSimulation(
+          RETEST, scores("a", DETECTED, "b", NOT_DETECTED, "c", NOT_DETECTED, "d", NOT_DETECTED));
+
+      SimulationScoreComparison comparison = compare();
+
+      assertTrue(isDegraded(comparison));
+      assertEquals(50f, detection(comparison.previous()));
+      assertEquals(25f, detection(comparison.last()));
+      assertEquals(Optional.empty(), comparison.partialScopeSize());
+    }
+
+    @Test
+    @DisplayName("given no inject in common, should compare nothing")
+    void given_noInjectInCommon_should_compareNothing() {
+      givenSimulation(FULL_RUN, scores("a", DETECTED, "b", DETECTED));
+      givenSimulation(RETEST, scores("c", NOT_DETECTED));
+
+      SimulationScoreComparison comparison = compare();
+
+      assertFalse(isDegraded(comparison));
+      assertTrue(comparison.last().isEmpty());
+      assertTrue(comparison.previous().isEmpty());
+    }
+
+    @Test
+    @DisplayName("given a common inject still pending, should leave it out of both sides")
+    void given_commonInjectStillPending_should_leaveItOutOfBothSides() {
+      givenSimulation(FULL_RUN, scores("a", DETECTED, "b", DETECTED));
+      givenSimulation(RETEST, scores("a", DETECTED, "b", PENDING));
+
+      SimulationScoreComparison comparison = compare();
+
+      assertFalse(isDegraded(comparison));
+      assertEquals(100f, detection(comparison.last()));
+      assertEquals(Optional.of(1), comparison.partialScopeSize());
+    }
+
+    @Test
+    @DisplayName("given a simulation with no link, should compare the whole simulations")
+    void given_simulationWithNoLink_should_compareWholeSimulations() {
+      givenSimulation(FULL_RUN, fullRunHalfDetected(), false);
+      givenSimulation(RETEST, scores("c", NOT_DETECTED));
+
+      SimulationScoreComparison comparison = compare();
+
+      assertTrue(isDegraded(comparison));
+      assertEquals(50f, detection(comparison.previous()));
+      assertEquals(Optional.empty(), comparison.partialScopeSize());
+    }
   }
 
   private AssetGroup getAssetGroup(String name) {

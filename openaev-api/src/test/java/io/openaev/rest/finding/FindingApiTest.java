@@ -1189,6 +1189,56 @@ class FindingApiTest extends IntegrationTest {
           .andExpect(jsonPath("$.content.[0].finding_value").value("8080"));
     }
 
+    @Test
+    @DisplayName("The list filtered on a CVE holds the findings counted for the XTM counterpart")
+    void given_cveFilters_should_returnTheFindingsCountedForTheCounterpart() throws Exception {
+      // Arrange: the CVE on an asset and without one, plus another type and another CVE
+      String cveId = "CVE-2024-31337";
+      Finding located = FindingFixture.createDefaultCveFindingWithRandomTitle();
+      located.setValue(cveId);
+      findingComposer
+          .forFinding(located)
+          .withEndpoint(endpointComposer.forEndpoint(savedEndpoint))
+          .withInject(injectWrapper)
+          .persist();
+      Finding unlocated = FindingFixture.createDefaultCveFindingWithRandomTitle();
+      unlocated.setValue(cveId.toLowerCase(Locale.ROOT));
+      findingComposer.forFinding(unlocated).withInject(injectWrapper).persist();
+      Finding text = FindingFixture.createDefaultTextFinding();
+      text.setValue(cveId);
+      findingComposer.forFinding(text).withInject(injectWrapper).persist();
+      Finding otherCve = FindingFixture.createDefaultCveFindingWithRandomTitle();
+      otherCve.setValue(cveId + "0");
+      findingComposer.forFinding(otherCve).withInject(injectWrapper).persist();
+
+      SearchPaginationInput input = new SearchPaginationInput();
+      Filters.FilterGroup group = new Filters.FilterGroup();
+      group.setMode(Filters.FilterMode.and);
+      group.setFilters(
+          List.of(
+              buildFilter("finding_type", Filters.FilterOperator.eq, List.of("cve")),
+              buildFilter("finding_value", Filters.FilterOperator.eq, List.of(cveId))));
+      input.setFilterGroup(group);
+      entityManager.flush();
+      entityManager.clear();
+
+      // Act
+      String response =
+          performCallbackRequest(FINDING_URI + "/search", input)
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // Assert: the count reads through the scope the request just set
+      List<FindingRepository.FindingCountRow> counts =
+          findingRepository.countCveFindingsByIdIn(List.of(cveId));
+      assertThat(counts).hasSize(1);
+      assertThat(counts.getFirst().getFindings()).isEqualTo(2);
+      assertThat(counts.getFirst().getAssets()).isEqualTo(1);
+      assertThat((List<String>) JsonPath.read(response, "$.content[*].finding_id"))
+          .containsExactlyInAnyOrder(located.getId(), unlocated.getId());
+    }
+
     // contains is what the asset group detail page sends
     @ParameterizedTest(name = "{0}")
     @EnumSource(

@@ -8,6 +8,7 @@ import static io.openaev.service.attackpath.AttackPathGraphService.YELLOW;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.context.MarkingCtx;
 import io.openaev.context.TxCtx;
+import io.openaev.database.model.AssetCriticality;
 import io.openaev.database.model.ExecutionStatus;
 import io.openaev.database.model.Exercise;
 import io.openaev.database.model.MarkingDefinition;
@@ -20,8 +21,6 @@ import io.openaev.database.repository.attackpath.AttackPathExecutionRepository.E
 import io.openaev.database.repository.attackpath.AttackPathFindingRepository;
 import io.openaev.rest.exercise.service.ExerciseService;
 import io.openaev.rest.inject.service.InjectStatusService;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.UserService;
 import io.openaev.service.attackpath.AttackPathGraphService.AssetLabel;
 import io.openaev.service.attackpath.dto.AttackPathResultRow;
@@ -77,7 +76,6 @@ public class AttackPathResultsExportService {
   private final UserService userService;
   private final MarkingClearanceCacheManager clearanceCacheManager;
   private final MarkingDefinitionService markingDefinitionService;
-  private final PreviewFeatureService previewFeatureService;
 
   /**
    * The rows are read lazily from the caller's transaction, which must exist: the command and
@@ -107,8 +105,8 @@ public class AttackPathResultsExportService {
       Map<String, String> commandLineByInjectId,
       Map<String, String> remediationByStepId,
       Map<String, AssetLabel> assetsById,
-      Map<String, String> contractNames,
-      boolean showsLogging) {}
+      Map<String, Long> chokepointByEndpoint,
+      Map<String, String> contractNames) {}
 
   private Stream<AttackPathResultRow> rows(
       String simulationId, Map<String, AttackPathExecutionRow> executions) {
@@ -139,6 +137,10 @@ public class AttackPathResultsExportService {
             .map(e -> injectIdByStepId.get(e.stepId()))
             .filter(Objects::nonNull)
             .collect(Collectors.toSet());
+    Set<String> assetIds = collect(executions, AttackPathExecutionRow::targetAssetId);
+    // The score reads the criticality by endpoint key, as the graph does.
+    assetIds.addAll(collect(executions, AttackPathExecutionRow::targetKey));
+    Map<String, AssetLabel> assetsById = graphService.assetLabels(assetIds);
     return new Lookups(
         secretsByEndpoint(findings),
         findingCountByExecution(findings),
@@ -151,11 +153,11 @@ public class AttackPathResultsExportService {
         graphService.injectorCommandLines(
             graphService.injectIdsShowingGlobalTraces(networkInjectIds)),
         graphService.remediationNotesByStepIds(stepIds),
-        graphService.assetLabels(collect(executions, AttackPathExecutionRow::targetAssetId)),
+        assetsById,
+        chokepointByEndpoint(simulationId, assetsById),
         graphService.resolveContractNames(
             collect(executions, AttackPathExecutionRow::contractExternalId),
-            executions.iterator().next().tenantId()),
-        showsLogging(executions));
+            executions.iterator().next().tenantId()));
   }
 
   private AttackPathResultRow row(
@@ -172,17 +174,17 @@ public class AttackPathResultsExportService {
     return new AttackPathResultRow(
         stepOrder,
         targetedAsset(e, asset),
-        asset == null ? null : asset.criticality(),
-        null,
+        // No value reads as Unknown, as on the chokepoint card.
+        asset == null || asset.criticality() == null
+            ? AssetCriticality.UNKNOWN.name()
+            : asset.criticality(),
+        lookups.chokepointByEndpoint().getOrDefault(e.targetKey(), 0L),
         e.payloadId() != null ? e.payloadId() : e.contractExternalId(),
         e.payloadName() != null || e.contractExternalId() == null
             ? e.payloadName()
             : lookups.contractNames().get(e.contractExternalId()),
         AttackPathGraphService.maskSecrets(command, secrets),
-        result(
-            injectId == null ? null : lookups.statusByInjectId().get(injectId),
-            e,
-            lookups.showsLogging()),
+        result(injectId == null ? null : lookups.statusByInjectId().get(injectId), e),
         lookups.findingCountByExecution().getOrDefault(e.id(), 0L).intValue(),
         terminalOutput(text.getTerminalOutput(), secrets),
         AttackPathGraphService.maskSecrets(
@@ -195,6 +197,23 @@ public class AttackPathResultsExportService {
         e.executedAt() == null ? null : e.executedAt().toString(),
         end == null ? null : end.toString(),
         durationMs(e.executedAt(), end));
+  }
+
+  /** The score of each endpoint with a finding, counted as the graph counts it. */
+  private Map<String, Long> chokepointByEndpoint(
+      String simulationId, Map<String, AssetLabel> assetsById) {
+    Map<String, Long> scores = new HashMap<>();
+    AttackPathGraphService.findingCountsByEndpoint(
+            findingRepository.findEndpointTypeCounts(simulationId))
+        .forEach(
+            (endpointKey, counts) -> {
+              AssetLabel asset = assetsById.get(endpointKey);
+              scores.put(
+                  endpointKey,
+                  AttackPathGraphService.chokepointScore(
+                      counts, asset == null ? null : asset.criticality()));
+            });
+    return scores;
   }
 
   /** The secret of every credential found on each endpoint, to mask it in free text. */
@@ -274,8 +293,7 @@ public class AttackPathResultsExportService {
    * "Error" when the inject failed, otherwise the verdict the Attack Path shows for the execution,
    * with the same labels as its legend.
    */
-  private static String result(
-      ExecutionStatus status, AttackPathExecutionRow e, boolean showsLogging) {
+  private static String result(ExecutionStatus status, AttackPathExecutionRow e) {
     if (status == ExecutionStatus.ERROR) {
       return RESULT_ERROR;
     }
@@ -284,23 +302,8 @@ public class AttackPathResultsExportService {
       case GREEN -> "Prevented";
       case ORANGE -> "Detected, not prevented";
       case YELLOW -> "Logged only";
-      default ->
-          showsLogging ? "Not prevented, detected or logged" : "Neither prevented nor detected";
+      default -> "Not prevented, detected or logged";
     };
-  }
-
-  /**
-   * Logging verdicts are in play when the preview feature is on, or when an execution was only
-   * logged while it was on: the same rule as the Attack Path legend.
-   */
-  private boolean showsLogging(Collection<AttackPathExecutionRow> executions) {
-    return previewFeatureService.isFeatureEnabled(PreviewFeature.LOGGING_EXPECTATION)
-        || executions.stream()
-            .anyMatch(
-                e ->
-                    YELLOW.equals(
-                        AttackPathGraphService.severity(
-                            e.preventionStatus(), e.detectionStatus(), e.loggingStatus())));
   }
 
   /**

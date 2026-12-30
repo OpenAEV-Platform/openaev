@@ -234,6 +234,7 @@ public class PresetTenantData {
               Capability.MANAGE_THREAT_ARSENALS,
               Capability.DELETE_THREAT_ARSENALS,
               Capability.REVOKE_THREAT_ARSENALS,
+              Capability.APPROVE_THREAT_ARSENALS,
               Capability.ACCESS_DASHBOARDS,
               Capability.MANAGE_DASHBOARDS,
               Capability.DELETE_DASHBOARDS,

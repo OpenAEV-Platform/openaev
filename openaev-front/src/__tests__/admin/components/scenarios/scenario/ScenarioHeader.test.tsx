@@ -1,6 +1,5 @@
 import { TooltipProvider } from '@filigran/design-system';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -81,11 +80,6 @@ vi.mock('../../../../../admin/components/reporting/EntityReportsPanel', () => ({
 
 const { default: ScenarioHeader } = await import('../../../../../admin/components/scenarios/scenario/ScenarioHeader');
 
-const Header = () => {
-  const [open, setOpen] = useState(false);
-  return <ScenarioHeader openInstantiateSimulationAndStart={open} setOpenInstantiateSimulationAndStart={setOpen} />;
-};
-
 const renderHeader = (scenario: Record<string, unknown> = {}) => {
   mocks.scenario = scenario;
   mocks.launchScenario.mockResolvedValue({ simulation_id: 'simulation' });
@@ -93,7 +87,7 @@ const renderHeader = (scenario: Record<string, unknown> = {}) => {
     <TooltipProvider>
       <MemoryRouter initialEntries={['/admin/scenarios/chained']}>
         <Routes>
-          <Route path="/admin/scenarios/:scenarioId" element={<Header />} />
+          <Route path="/admin/scenarios/:scenarioId" element={<ScenarioHeader />} />
         </Routes>
       </MemoryRouter>
     </TooltipProvider>,
@@ -116,6 +110,20 @@ describe('ScenarioHeader normal launch of a chained scenario', () => {
 
     // Assert
     expect(mocks.launchScenario).toHaveBeenCalledWith('chained', expect.anything(), false);
+  });
+
+  it('tells in the launch check that launching a waiting scenario approves it', async () => {
+    // Arrange
+    renderHeader({
+      scenario_id: 'chained',
+      scenario_awaiting_approval: true,
+    });
+
+    // Act
+    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+
+    // Assert
+    expect(await screen.findByText('By launching, you approve this scenario. The simulation starts now.')).toBeTruthy();
   });
 });
 
