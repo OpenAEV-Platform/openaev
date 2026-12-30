@@ -91,8 +91,9 @@ describe('ActionRemediationFormTab', () => {
 
     // Assert
     expect(screen.getByText('No patch')).toBeTruthy();
-    expect(screen.getByText(/The vendor no longer supports this product/)).toBeTruthy();
-    expect(screen.getByText(/Changing this remediation makes it a patch/)).toBeTruthy();
+    // Exact texts: each sentence is on its own line, so a reason without a final period stays readable.
+    expect(screen.getByText('The vendor no longer supports this product')).toBeTruthy();
+    expect(screen.getByText('Changing this remediation makes it a patch and removes this reason.')).toBeTruthy();
   });
 
   it('given saved steps should show them read only', () => {

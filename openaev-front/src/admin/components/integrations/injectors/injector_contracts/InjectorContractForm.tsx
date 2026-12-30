@@ -124,8 +124,8 @@ const InjectorContractForm = ({
         noValidate // disabled tooltip
         onSubmit={handleSubmit(
           data => onSubmit(withRemediation(data)),
-          // The remediation is the only tab whose fields the user may not have looked at.
-          errors => errors.action_remediation && handleChangeTab(REMEDIATION_TAB),
+          // Opens the tab of the field in error, General first: a hidden error makes the button look broken.
+          errors => handleChangeTab(Object.keys(errors).some(field => field !== 'action_remediation') ? 'General' : REMEDIATION_TAB),
         )}
       >
         {showsRemediation && (

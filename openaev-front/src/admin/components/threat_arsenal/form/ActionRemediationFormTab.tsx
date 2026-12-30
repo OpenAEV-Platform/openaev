@@ -139,10 +139,12 @@ const ActionRemediationFormTab = ({ actionId, savedRemediation, onDeleted }: Pro
         <Alert
           severity="warning"
           title={t('There is no patch or fix for this action.')}
-          description={[
-            savedRemediation?.threat_arsenal_remediation_no_patch_reason,
-            t('Changing this remediation makes it a patch and removes this reason.'),
-          ].filter(Boolean).join(' ')}
+          description={(
+            <>
+              <div>{savedRemediation?.threat_arsenal_remediation_no_patch_reason}</div>
+              <div>{t('Changing this remediation makes it a patch and removes this reason.')}</div>
+            </>
+          )}
         />
       )}
 
