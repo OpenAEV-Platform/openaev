@@ -239,11 +239,11 @@ public class BaseInjectExpectation implements Base, Cloneable {
   }
 
   /**
-   * Prefix of the result line the expiration manager writes on a vulnerability expectation it
-   * closed without any proof that a test completed on its target (the inject never ran, ended in an
-   * execution error or timed out). Such an expectation is untested: no score, status {@link
-   * EXPECTATION_STATUS#UNKNOWN}, left out of the score aggregates, and re-scored by a later answer.
-   * Kept in sync with the native queries of InjectExpectationRepository.
+   * Prefix of the result line written on a technical expectation closed without any proof that a
+   * test completed on its target (the inject never ran, ended in an execution error or timed out),
+   * or whose payload ran too late to be observed. Such an expectation is untested: no score, status
+   * {@link EXPECTATION_STATUS#UNKNOWN}, left out of the score aggregates, and re-scored by a later
+   * answer. Kept in sync with the native queries of InjectExpectationRepository.
    */
   public static final String UNTESTED_RESULT_PREFIX = "Untested";
 
@@ -251,8 +251,17 @@ public class BaseInjectExpectation implements Base, Cloneable {
   public static final String UNTESTED_EXECUTION_ERROR =
       UNTESTED_RESULT_PREFIX + ": execution error";
   public static final String UNTESTED_TIMED_OUT = UNTESTED_RESULT_PREFIX + ": timed out";
+  public static final String UNTESTED_RAN_TOO_LATE = UNTESTED_RESULT_PREFIX + ": ran too late";
   public static final String UNTESTED_NO_TARGET_TESTED =
       UNTESTED_RESULT_PREFIX + ": no target tested";
+
+  /**
+   * Time a security platform needs to report on a payload that started. A detection or prevention
+   * expectation whose payload starts later than this before its expiration waits for that time,
+   * then is untested, not failed. Capped at half the expiration time where it is applied, so that a
+   * short window can still be scored.
+   */
+  public static final long COLLECTOR_LATENCY_MARGIN_SECONDS = 1200L;
 
   /** {@code true} when the result line is one of the untested lines. */
   public static boolean isUntestedResult(String result) {
