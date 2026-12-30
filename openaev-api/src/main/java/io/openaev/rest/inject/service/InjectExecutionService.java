@@ -121,6 +121,21 @@ public class InjectExecutionService {
         injectStatusService.updateInjectStatus(inject, agent, input, resolvedStructured);
     addEndDateInjectExpectationTimeSignatureIfNeeded(inject, agent, input, trace);
     rescoreUntestedVulnerabilityLeavesIfNeeded(inject, trace);
+    closeFailedLeavesThatNeverRanIfNeeded(inject, trace);
+  }
+
+  /**
+   * A target closed in error may never have run the payload: its detection and prevention
+   * expectations answered or expired before this trace are read again.
+   */
+  private void closeFailedLeavesThatNeverRanIfNeeded(Inject inject, ExecutionTrace trace) {
+    if (trace == null
+        || trace.getStatus() == null
+        || !trace.getStatus().isError()
+        || !ExecutionTraceAction.COMPLETE.equals(trace.getAction())) {
+      return;
+    }
+    injectExpectationService.closeFailedLeavesThatNeverRan(inject.getId());
   }
 
   /**
