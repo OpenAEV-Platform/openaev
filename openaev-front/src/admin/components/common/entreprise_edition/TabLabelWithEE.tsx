@@ -2,7 +2,7 @@ import { Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 
 import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
-import EEChip from '../../common/entreprise_edition/EEChip';
+import EEChip from './EEChip';
 
 const TabLabelWithEE = ({ label }: { label: string }) => {
   const { isValidated: isEE } = useEnterpriseEdition();

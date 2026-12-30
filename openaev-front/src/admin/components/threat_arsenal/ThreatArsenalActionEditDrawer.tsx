@@ -11,7 +11,7 @@ import PayloadUpdateBanner from './customization/PayloadUpdateBanner';
 import useActionEdit from './hook/useActionEdit';
 import PayloadRevocationBanner from './revocation/PayloadRevocationBanner';
 import ThreatArsenalActionForm from './ThreatArsenalActionForm';
-import { buildInitialValues, toActionInput } from './utils/actionFormValues';
+import { buildInitialValues, toActionInput, toRemediationFormValues } from './utils/actionFormValues';
 import SnapshotRemediationProvider from './utils/SnapshotRemediationProvider';
 import { isShownRevoked } from './utils/threatArsenalStatusUtils';
 import usePayloadVersions from './versions/usePayloadVersions';
@@ -21,9 +21,11 @@ interface Props {
   action: ThreatArsenalAction | null;
   onClose: () => void;
   onSaved: (saved: ThreatArsenalAction) => void;
+  // The tab the form opens on.
+  initialTab?: string;
 }
 
-const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClose, onSaved }) => {
+const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClose, onSaved, initialTab }) => {
   const { t, tPick } = useFormatter();
   const theme = useTheme();
   const edit = useActionEdit(action);
@@ -49,8 +51,11 @@ const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClo
   };
 
   const onSubmitInjectorContractEdit = (data: InjectorContractFormValues) => {
+    // The saved remediation has the shape of the output: the form sends the input, only when it changed.
+    const { action_remediation: _saved, ...details } = edit?.details ?? {};
     onSubmitEdit({
-      ...edit?.details,
+      ...details,
+      action_remediation: data.action_remediation,
       action_name: edit?.details.action_labels ? tPick(edit.details.action_labels) : '',
       action_tags: data.injector_contract_tags,
       action_attack_patterns: data.injector_contract_attack_patterns,
@@ -77,7 +82,9 @@ const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClo
               onSubmit={onSubmitEdit}
               handleClose={onClose}
               editing
+              initialTab={initialTab}
               filigranValues={edit.filigranValues}
+              savedRemediation={edit.details.action_remediation}
               initialValues={{
                 ...buildInitialValues(edit.details, tPick(edit.details.action_labels)),
                 payload_id: payloadId,
@@ -91,8 +98,14 @@ const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClo
               injector_contract_attack_patterns: edit.details.action_attack_patterns,
               injector_contract_domains: edit.details.action_domains,
               injector_contract_tags: edit.details.action_tags,
+              action_remediation: toRemediationFormValues(edit.details.action_remediation),
+            }}
+            remediation={{
+              actionId,
+              saved: edit.details.action_remediation,
             }}
             editing
+            initialTab={initialTab}
             onSubmit={onSubmitInjectorContractEdit}
             handleClose={onClose}
           />

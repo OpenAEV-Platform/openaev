@@ -36,6 +36,16 @@ export const getStatusLabel = (status: PayloadStatus | string | undefined | null
   return STATUS_LABEL_MAP[status as PayloadStatus] ?? null;
 };
 
+/**
+ * An action the Update menu changes: not one of a collector, not an unregistered one, and a Filigran payload
+ * only through Customize.
+ */
+export const isUpdatable = (action: Pick<ThreatArsenalAction, 'action_payload' | 'action_injector_type' | 'action_payload_managed'>) => (
+  action.action_payload?.payload_collector_type == null
+  && action.action_injector_type != null
+  && !action.action_payload_managed
+);
+
 /** A revoked payload shows as revoked, whatever status it has. */
 export const isShownRevoked = (action: Pick<ThreatArsenalAction, 'action_payload_revoked'> | null) => !!action?.action_payload_revoked;
 
