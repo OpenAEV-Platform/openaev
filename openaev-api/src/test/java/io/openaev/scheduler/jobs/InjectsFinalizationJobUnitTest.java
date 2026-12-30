@@ -12,6 +12,7 @@ import io.openaev.notification.model.NotificationEventType;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
 import io.openaev.scheduler.TenantScopedJobRunner;
+import io.openaev.service.InjectExpectationService;
 import io.openaev.service.NotificationEventService;
 import io.openaev.service.SecurityCoverageSendJobService;
 import io.openaev.service.chaining.WorkflowService;
@@ -43,6 +44,7 @@ class InjectsFinalizationJobUnitTest {
   @Mock private SecurityCoverageSendJobService securityCoverageSendJobService;
   @Mock private NotificationEventService notificationEventService;
   @Mock private TenantScopedJobRunner tenantScopedJobRunner;
+  @Mock private InjectExpectationService injectExpectationService;
 
   @InjectMocks private InjectsFinalizationJob finalizationJob;
 

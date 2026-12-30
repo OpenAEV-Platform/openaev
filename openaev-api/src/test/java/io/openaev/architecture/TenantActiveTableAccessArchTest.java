@@ -4919,8 +4919,10 @@ class TenantActiveTableAccessArchTest {
           // traces of the inject of a technical leaf (vulnerability, detection, prevention) to
           // tell a target the payload ran on from one it never ran on. Reached from expireLeaves,
           // run by ExpectationsExpirationManagerJob inside TenantScopedTransaction#forEachTenant
-          // for the tenant being expired, and from the execution callback of that inject
-          // (InjectExecutionService), which already loaded its status:
+          // for the tenant being expired, from the execution callback of that inject
+          // (InjectExecutionService) and its timeout (InjectsFinalizationJob), which already loaded
+          // its status, and from the verdict of a collector, whose expectation is read through its
+          // inject in the scope of the transaction:
           .and()
           .doNotHaveFullyQualifiedName("io.openaev.service.expectation.TargetExecutionProof")
           .should(callOrReferenceMethod(InjectStatus.class, "getTraces"))

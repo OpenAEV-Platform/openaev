@@ -51,6 +51,9 @@ class PaloAltoCortexExecutorContextServiceTest {
   @BeforeEach
   void setUp() {
     lenient().when(executorService.getSendDeadline()).thenReturn(Instant.now().plusSeconds(60));
+    lenient()
+        .when(executorService.getSendDeadline(any()))
+        .thenReturn(Instant.now().plusSeconds(60));
     service.setScheduler(immediateScheduler());
     when(config.getApiBatchExecutionActionPagination()).thenReturn(1);
     when(config.getWindowsScriptUid()).thenReturn("windows-script");
