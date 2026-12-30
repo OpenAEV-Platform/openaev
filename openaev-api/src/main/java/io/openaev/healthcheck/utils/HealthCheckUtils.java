@@ -7,9 +7,7 @@ import static io.openaev.utils.injector_contract.InjectorContractContentUtils.ma
 import static java.time.Instant.now;
 import static java.util.Optional.ofNullable;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.openaev.database.model.*;
@@ -18,8 +16,6 @@ import io.openaev.healthcheck.dto.HealthCheck;
 import io.openaev.healthcheck.enums.ExternalServiceDependency;
 import io.openaev.helper.InjectModelHelper;
 import io.openaev.rest.inject.output.AgentsAndAssetsAgentless;
-import io.openaev.rest.settings.PreviewFeature;
-import io.openaev.service.PreviewFeatureService;
 import io.openaev.service.chaining.ConditionService;
 import io.openaev.service.chaining.StepTargetingService;
 import io.openaev.service.chaining.StepTargetingService.StepTargeting;
@@ -39,8 +35,6 @@ public class HealthCheckUtils {
   // Caps how long health checks and expectations drift may hold a pooled DB connection.
   public static final int READINESS_CHECK_TIMEOUT_SECONDS = 30;
 
-  private static final ObjectMapper mapper = new ObjectMapper();
-
   /** Scope allowlist entry types consumed by asset/IP-centric (technical) steps. */
   private static final Set<ScopeRuleValueType> TECHNICAL_SCOPE_TYPES =
       Set.of(
@@ -57,7 +51,6 @@ public class HealthCheckUtils {
   private final ExecutorUtils executorUtils;
   private final StepTargetingService stepTargetingService;
   private final ConditionService conditionService;
-  private final PreviewFeatureService previewFeatureService;
   private final PayloadRevocationService payloadRevocationService;
   private final InjectorContractContentUtils injectorContractContentUtils;
 
@@ -172,8 +165,7 @@ public class HealthCheckUtils {
 
   /**
    * The types whose expectation waits for a collector. Vulnerability is answered by its injector
-   * (see VulnerabilityBehavior), and Logging expectations are only created while the preview
-   * feature is on.
+   * (see VulnerabilityBehavior).
    */
   private Optional<BaseInjectExpectation.EXPECTATION_TYPE> collectorAnsweredType(String type) {
     return Arrays.stream(BaseInjectExpectation.EXPECTATION_TYPE.values())
@@ -182,9 +174,7 @@ public class HealthCheckUtils {
             expectationType ->
                 expectationType == BaseInjectExpectation.EXPECTATION_TYPE.DETECTION
                     || expectationType == BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION
-                    || (expectationType == BaseInjectExpectation.EXPECTATION_TYPE.LOGGING
-                        && previewFeatureService.isFeatureEnabled(
-                            PreviewFeature.LOGGING_EXPECTATION)))
+                    || expectationType == BaseInjectExpectation.EXPECTATION_TYPE.LOGGING)
         .findFirst();
   }
 
@@ -415,18 +405,6 @@ public class HealthCheckUtils {
       return result;
     }
 
-    ArrayNode injectContractFields;
-
-    try {
-      injectContractFields =
-          (ArrayNode)
-              mapper
-                  .readValue(injectorContract.getContent(), ObjectNode.class)
-                  .get(CONTRACT_CONTENT_FIELDS);
-    } catch (JsonProcessingException e) {
-      throw new RuntimeException("Error parsing injector contract content", e);
-    }
-
     if (injectorContract.getConvertedContent() == null) {
       result.add(
           new HealthCheck(
@@ -436,6 +414,8 @@ public class HealthCheckUtils {
               now()));
       return result;
     }
+    ArrayNode injectContractFields =
+        (ArrayNode) injectorContract.getConvertedContent().get(CONTRACT_CONTENT_FIELDS);
     Map<String, JsonNode> contractFields = injectorContractContentUtils.fields(injectorContract);
 
     for (Set<String> group :

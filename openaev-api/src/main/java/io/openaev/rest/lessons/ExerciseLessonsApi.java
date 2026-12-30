@@ -387,7 +387,8 @@ public class ExerciseLessonsApi extends RestBehavior {
                     lessonsCategory.getTeams().stream().flatMap(team -> team.getUsers().stream()))
             .distinct()
             .toList();
-    mailingService.sendEmail(input.getSubject(), input.getBody(), users, Optional.of(exercise));
+    mailingService.sendTemplatedEmail(
+        input.getSubject(), input.getBody(), users, Optional.of(exercise));
   }
 
   @GetMapping({

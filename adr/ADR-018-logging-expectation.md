@@ -4,7 +4,9 @@
 | --- | --- |
 | Status | Proposed |
 | Related | https://github.com/OpenAEV-Platform/openaev/issues/8362 (backend), https://github.com/OpenAEV-Platform/openaev/issues/8363 (visibility), https://github.com/OpenAEV-Platform/openaev/issues/8639 (collectors and injectors) |
-| Feature flag | `LOGGING_EXPECTATION` |
+| Feature flag | `LOGGING_EXPECTATION`, until https://github.com/OpenAEV-Platform/openaev/pull/10780 removed it |
+| Amended | https://github.com/OpenAEV-Platform/openaev/pull/10753: §4.5 copies the contract's LOGGING expectation instead of Detection's score and group, and covers chaining step templates |
+| Amended | https://github.com/OpenAEV-Platform/openaev/pull/10780: the `LOGGING_EXPECTATION` flag is removed and the Logging expectation is generally available |
 
 ## 1. Context
 
@@ -184,15 +186,17 @@ Version mix:
 
 Product decision: existing injects get LOGGING by default; past results are never modified.
 
-- An inject gets LOGGING only once **its contract offers it**. The platform then adds a LOGGING
-  expectation to every inject of that contract that has Detection or Prevention: score and group copied
-  from its Detection expectation, expected platforms from the contract. Injects that already have
-  LOGGING are skipped.
+- An inject gets LOGGING only once **its contract offers it**. The platform then adds the contract's
+  LOGGING expectation to every inject of that contract that has Detection or Prevention, and to the
+  chaining step templates that carry such an inject, with a score of 100 like every expectation
+  inherited from a contract. Copying Detection's group instead would make the inject differ from its
+  contract, and drift detection would flag it at once. Injects that already have LOGGING are skipped.
 - Three triggers, each firing when a contract **newly** offers LOGGING:
   - a one-shot `RuntimeMigration` per tenant for payload contracts, whose `doMigrate` returns `false`
     while the flag is off so that it only completes once the flag is on;
   - injector registration (`InjectorService`, where the contract content is replaced);
-  - payload upsert, when the regenerated contract gains LOGGING.
+  - payload upsert, when the regenerated contract gains LOGGING: a contract that already offered it
+    triggers nothing.
 - Injects of finished or canceled simulations are not modified: they never run again.
 - Writes are batched. A user who removes LOGGING from an inject does not get it back, since the
   triggers only fire on a contract change. After the backfill, injects and contracts agree, so drift
@@ -218,10 +222,11 @@ Logging appears wherever Detection appears, with the same layout:
 
 ### 4.7 Feature flag and rollout
 
-`LOGGING_EXPECTATION` (`PreviewFeature`, `isFeatureEnabled('LOGGING_EXPECTATION')` in the frontend).
-While it is off: no LOGGING is created or offered, execution ignores LOGGING found in inject content,
-the collector endpoint returns an empty list, the payload upsert drops LOGGING, nothing is sent to
-OpenCTI, and the backfill waits.
+Until https://github.com/OpenAEV-Platform/openaev/pull/10780, the `LOGGING_EXPECTATION` flag (`PreviewFeature`,
+`isFeatureEnabled('LOGGING_EXPECTATION')` in the frontend) guarded the feature. While it was off: no
+LOGGING was created or offered, execution ignored LOGGING found in inject content, the collector
+endpoint returned an empty list, the payload upsert dropped LOGGING, nothing was sent to OpenCTI,
+and the backfill waited.
 
 Delivery order: the type and flag first, then the collector contract (its route, field and trace format
 are frozen up front so pyoaev can be built in parallel), then the platform wiring. pyoaev is released

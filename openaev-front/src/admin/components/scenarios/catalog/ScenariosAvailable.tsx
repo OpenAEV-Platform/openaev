@@ -135,6 +135,7 @@ const ScenariosAvailable = () => {
         scenarioId,
         name,
         type: catalogScenarioType(installed),
+        isAwaitingApproval: false,
       });
     } else {
       navigate(scenarioUrl(scenarioId));

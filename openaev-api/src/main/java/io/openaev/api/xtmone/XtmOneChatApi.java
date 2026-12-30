@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.NullNode;
 import io.openaev.aop.AccessControl;
 import io.openaev.api.xtmone.dto.ChatbotAgentOutput;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.telemetry.metric_collectors.AiMetricCollector;
@@ -75,6 +76,9 @@ public class XtmOneChatApi extends RestBehavior {
 
   @GetMapping(XTM_ONE_URI + "/chat/agents")
   @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: chat data lives in XTM One and is scoped there to the per-user JWT minted by
+  // XtmOneClient. The EE gate matches the other chat endpoints.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<List<ChatbotAgentOutput>> listAgents(TxCtx ctx) {
     if (!config.isConfigured()) {
       return ResponseEntity.ok(List.of());
@@ -84,6 +88,9 @@ public class XtmOneChatApi extends RestBehavior {
 
   @PostMapping(XTM_ONE_URI + "/chat/sessions")
   @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: chat data lives in XTM One and is scoped there to the per-user JWT minted by
+  // XtmOneClient. The EE gate matches the other chat endpoints.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<Map<String, Object>> createSession(
       TxCtx ctx, @RequestBody Map<String, Object> body) {
     if (!config.isConfigured()) {
@@ -165,6 +172,37 @@ public class XtmOneChatApi extends RestBehavior {
     }
     return ResponseEntity.ok(
         client.steerChatMessage(content, conversationId, validClientIdOrNull(clientId)));
+  }
+
+  /**
+   * Stops the conversation's running turn. A refusal carries the upstream {@code detail}: the
+   * chatbot shows it, or closes its stream when XTM One has no such route.
+   */
+  @PostMapping(XTM_ONE_URI + "/chat/messages/cancel")
+  @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: see listSessions - per-user scoping is enforced upstream by the minted JWT.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
+  public ResponseEntity<Map<String, Object>> cancelTurn(
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @RequestBody Map<String, Object> body,
+      @RequestHeader(value = XtmOneClient.CHAT_CLIENT_ID_HEADER, required = false)
+          String clientId) {
+    if (!config.isConfigured()) {
+      return ResponseEntity.badRequest().build();
+    }
+    String conversationId =
+        body.get("conversation_id") != null ? body.get("conversation_id").toString() : null;
+    if (conversationId == null || !CONVERSATION_ID_PATTERN.matcher(conversationId).matches()) {
+      return ResponseEntity.badRequest().build();
+    }
+    boolean awaitingSend = Boolean.TRUE.equals(body.get("awaiting_send"));
+    try {
+      return ResponseEntity.accepted()
+          .body(client.cancelChatTurn(conversationId, awaitingSend, validClientIdOrNull(clientId)));
+    } catch (ResponseStatusException e) {
+      String reason = e.getReason() != null ? e.getReason() : "";
+      return ResponseEntity.status(e.getStatusCode()).body(Map.of("detail", reason));
+    }
   }
 
   @PostMapping(XTM_ONE_URI + "/chat/messages/approve")
@@ -394,6 +432,8 @@ public class XtmOneChatApi extends RestBehavior {
     boolean supportsToolApproval = Boolean.TRUE.equals(body.get("supports_tool_approval"));
     // The chatbot renders the decks, reports and videos of the answer itself.
     boolean supportsArtifacts = Boolean.TRUE.equals(body.get("supports_artifacts"));
+    // The chatbot stops a turn through cancelTurn: a closed stream is then a lost connection.
+    boolean supportsCancel = Boolean.TRUE.equals(body.get("supports_cancel"));
     String panelClientId = validClientIdOrNull(clientId);
 
     StreamingResponseBody responseBody =
@@ -406,6 +446,7 @@ public class XtmOneChatApi extends RestBehavior {
                 context,
                 supportsToolApproval,
                 supportsArtifacts,
+                supportsCancel,
                 panelClientId,
                 SseRelay.to(outputStream, response));
           } catch (ResponseStatusException e) {
@@ -441,6 +482,9 @@ public class XtmOneChatApi extends RestBehavior {
 
   @PostMapping(path = XTM_ONE_URI + "/chat/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: chat data lives in XTM One and is scoped there to the per-user JWT minted by
+  // XtmOneClient. The EE gate matches the other chat endpoints.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<Map<String, Object>> uploadFiles(
       TxCtx ctx,
       @RequestParam("conversation_id") String conversationId,
@@ -484,6 +528,9 @@ public class XtmOneChatApi extends RestBehavior {
    */
   @GetMapping(XTM_ONE_URI + "/chat/files/{fileId}/download")
   @Transactional(propagation = Propagation.NEVER)
+  // skipRBAC: chat data lives in XTM One and is scoped there to the per-user JWT minted by
+  // XtmOneClient. The EE gate matches the other chat endpoints.
+  @AccessControl(skipRBAC = true, isEnterpriseEdition = true)
   public ResponseEntity<byte[]> downloadFile(TxCtx ctx, @PathVariable String fileId) {
     if (!config.isConfigured()) {
       return ResponseEntity.badRequest().build();

@@ -44,9 +44,15 @@ public class InjectDuplicateService {
     return saveInject(inject, duplicatedInject);
   }
 
+  /**
+   * Copies an inject of a simulation into the duplicate of that simulation. The copy plays the same
+   * scenario inject, so it keeps the link to it; an inject duplicated inside its own simulation is
+   * a new inject and gets none.
+   */
   @Transactional
   public Inject duplicateInjectForExercise(Exercise exercise, Inject inject) {
     Inject duplicatedInject = getDuplicatedInjectWithExercise(exercise, inject);
+    duplicatedInject.setScenarioInjectId(inject.getScenarioInjectId());
     return saveInject(inject, duplicatedInject);
   }
 

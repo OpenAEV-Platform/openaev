@@ -54,6 +54,10 @@ public enum ExecutionTraceStatus {
   public static final Set<ExecutionTraceStatus> SUCCESS_STATUSES =
       Set.of(EXECUTED, EXECUTED_WITH_CLEANUP_FAILURE, WARNING, ACCESS_DENIED);
 
+  /** Trace statuses that say the target was reached and answered. WARNING is not one of them. */
+  public static final Set<ExecutionTraceStatus> CONCLUSIVE_STATUSES =
+      Set.of(EXECUTED, EXECUTED_WITH_CLEANUP_FAILURE);
+
   /** Trace statuses that indicate the trace is not counted to resolve the status of inject. */
   public static final Set<ExecutionTraceStatus> NOT_COUNTED =
       Set.of(ASSET_AGENTLESS, ASSET_CLEARANCE_RESTRICTED, AGENT_INACTIVE, AGENT_OVERLOADED, INFO);

@@ -7,6 +7,7 @@ import useAuth from '../../../utils/hooks/useAuth';
 import useEnterpriseEdition from '../../../utils/hooks/useEnterpriseEdition';
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
+import { useIsFeatureEnabled } from '../../../utils/utils';
 import EEChip from '../common/entreprise_edition/EEChip';
 
 /**
@@ -17,6 +18,7 @@ const CustomizationMenuComponent: FunctionComponent = () => {
   const { settings } = useAuth();
   const ability = useAbility();
   const { isValidated: isEnterpriseEdition } = useEnterpriseEdition();
+  const isSocApprovalEnabled = useIsFeatureEnabled('OCTI_APPROVAL_SCENARIO_PROCESS');
   // The autonomous-attack customization is driven by XTM One (the AI brain); show it only when XTM
   // One is connected, matching the launch entry point's own gate.
   const autonomousReady = settings.platform_xtm_one_configured === true;
@@ -49,6 +51,14 @@ const CustomizationMenuComponent: FunctionComponent = () => {
           path: '/admin/settings/customization/autonomous_attack',
           icon: () => (<Icon name="sparkles" size={16} />),
           label: 'Autonomous attack',
+          chip: isEnterpriseEdition ? undefined : <EEChip />,
+        }]
+      : []),
+    ...(isSocApprovalEnabled && ability.can(ACTIONS.ACCESS, SUBJECTS.TENANT_SETTINGS)
+      ? [{
+          path: '/admin/settings/customization/security_coverage',
+          icon: () => (<Icon name="shield-check" size={16} />),
+          label: 'Security Coverage',
           chip: isEnterpriseEdition ? undefined : <EEChip />,
         }]
       : []),

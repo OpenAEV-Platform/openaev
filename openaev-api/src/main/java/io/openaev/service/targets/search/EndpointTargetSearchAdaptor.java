@@ -120,6 +120,8 @@ public class EndpointTargetSearchAdaptor extends SearchAdaptorBase {
                   endpoint.getTags().stream().map(Tag::getId).collect(Collectors.toSet()),
                   markingIds(endpoint),
                   endpoint.getPlatform().name());
+          target.setHostname(endpoint.getHostname());
+          target.setExternalReference(endpoint.getExternalReference());
           if (endpoint.getCategory() != null) {
             target.setTargetCategory(endpoint.getCategory().name());
           }

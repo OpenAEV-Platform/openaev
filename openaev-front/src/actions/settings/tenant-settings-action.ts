@@ -1,7 +1,7 @@
 import { type Dispatch } from 'redux';
 
 import { getReferential, simpleCall, simplePostCall, simplePutCall } from '../../utils/Action';
-import type { Pagination, TenantSettingsUpdateInput, ThemeInput, WidgetToEntitiesInput } from '../../utils/api-types';
+import type { Pagination, SecurityCoverageSettingsInput, TenantSettingsUpdateInput, ThemeInput, WidgetToEntitiesInput } from '../../utils/api-types';
 import * as schema from '../Schema';
 
 const TENANT_SETTINGS_URI = '/api/tenant-settings';
@@ -26,6 +26,16 @@ export const updateTenantSettings = (data: TenantSettingsUpdateInput) => {
 // read right, and the Status column then shows the last seen date without the threshold.
 export const fetchAssetFreshnessSettings = () => {
   return simpleCall(`${TENANT_SETTINGS_URI}/asset-freshness`, undefined, false);
+};
+
+// -- SECURITY COVERAGE --
+
+export const fetchSecurityCoverageSettings = () => {
+  return simpleCall(`${TENANT_SETTINGS_URI}/security-coverage`);
+};
+
+export const updateSecurityCoverageSettings = (data: SecurityCoverageSettingsInput) => {
+  return simplePutCall(`${TENANT_SETTINGS_URI}/security-coverage`, data);
 };
 
 // -- THEME --

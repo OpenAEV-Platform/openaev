@@ -22,6 +22,7 @@ import io.openaev.database.repository.GroupRepository;
 import io.openaev.engine.EngineContext;
 import io.openaev.engine.EsModel;
 import io.openaev.engine.facade.EngineService;
+import io.openaev.engine.security.EngineReadScope;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.EndpointFixture;
 import io.openaev.utils.fixtures.ExerciseFixture;
@@ -206,7 +207,12 @@ public class DashboardSearchTestHelper {
                 assertThat(expected)
                     .allSatisfy(
                         id ->
-                            assertThat(engineService.searchUnscoped(TxCtx.allTenants(), id, null))
+                            assertThat(
+                                    engineService.search(
+                                        TxCtx.allTenants(),
+                                        EngineReadScope.unrestricted(null),
+                                        id,
+                                        null))
                                 .as("document %s is searchable", id)
                                 .isNotEmpty()));
   }

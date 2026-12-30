@@ -2,10 +2,13 @@ package io.openaev.rest.dashboard;
 
 import static io.openaev.rest.dashboard.DashboardSearchTestHelper.IDS;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
 import io.openaev.rest.dashboard.DashboardSearchTestHelper.Seed;
+import io.openaev.service.PreviewFeatureService;
 import io.openaev.utils.mockUser.WithMockUser;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
  * full access capability), and an administrator, read every document of that tenant; any other
  * caller reads the scenarios and simulations it holds a grant on through a group of that tenant,
  * the documents tied to them, and the documents no grant scopes.
+ *
+ * <p>With the {@code MARKING} preview feature off, as on {@code main}: with it on, the search also
+ * applies the capability per type and the markings of the reader scope ({@code EngineReadScope}).
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @Transactional
@@ -34,9 +41,12 @@ class DashboardSearchListingParityApiTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private DashboardSearchTestHelper helper;
+  @MockitoBean private PreviewFeatureService previewFeatureService;
 
   @BeforeEach
   void resetIndex() throws Exception {
+    // The test properties without MARKING
+    when(previewFeatureService.isFeatureEnabled(any())).thenReturn(false);
     helper.reset();
   }
 

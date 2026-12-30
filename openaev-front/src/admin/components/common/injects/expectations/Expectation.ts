@@ -76,11 +76,8 @@ export const POSTURE_EXPECTATION_TYPES: string[] = [
   ...HUMAN_EXPECTATION_TYPES,
 ];
 
-// The expectations a new payload starts with: Logging joins Prevention and Detection while its
-// preview feature is on.
-export const defaultPayloadExpectations = (isLoggingEnabled: boolean): ThreatArsenalActionCreateInput['action_expectations'] => (
-  isLoggingEnabled ? ['PREVENTION', 'DETECTION', 'LOGGING'] : ['PREVENTION', 'DETECTION']
-);
+// The expectations a new payload starts with.
+export const DEFAULT_PAYLOAD_EXPECTATIONS: ThreatArsenalActionCreateInput['action_expectations'] = ['PREVENTION', 'DETECTION', 'LOGGING'];
 
 // i18n key of each expectation type label, the HUMAN_RESPONSE result type included.
 const EXPECTATION_TYPE_LABELS: Record<string, string> = {

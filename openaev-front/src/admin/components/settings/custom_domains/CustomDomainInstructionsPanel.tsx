@@ -1,6 +1,6 @@
 import { Button } from '@filigran/design-system';
 import { CheckCircleOutlined, ErrorOutlineOutlined, VerifiedUserOutlined } from '@mui/icons-material';
-import { Alert, Box, CircularProgress, Typography } from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { type FunctionComponent, useEffect, useState } from 'react';
 
@@ -106,7 +106,7 @@ const CustomDomainInstructionsPanel: FunctionComponent<Props> = ({ customDomain,
           </Typography>
           <CustomDomainStatusChip status={domain.custom_domain_status} />
         </Box>
-        <Button type="button" startIcon={verifying ? <CircularProgress size={16} color="inherit" /> : <VerifiedUserOutlined />} onClick={onVerify} disabled={verifying}>
+        <Button type="button" startIcon={<VerifiedUserOutlined />} loading={verifying} onClick={onVerify}>
           {isVerified ? t('Re-check DNS') : t('Verify domain')}
         </Button>
       </Box>

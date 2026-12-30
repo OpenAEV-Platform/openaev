@@ -1079,8 +1079,8 @@
                         "writeOnly": true
                     },
                     "SCENARIOS_DRY_RUN": {
-                        "default": true,
-                        "description": "Check each release and say what would be sent, sending nothing. Set to false to send it to the platform's catalogue, which needs a platform that receives catalogue releases.",
+                        "default": false,
+                        "description": "Set to true to check each release and say what would be sent, sending nothing to the platform's catalogue.",
                         "type": "boolean"
                     }
                 },
@@ -1951,6 +1951,13 @@
                         "minimum": 0,
                         "type": "integer"
                     },
+                    "NMAP_DEFAULT_MIN_RATE": {
+                        "default": 500,
+                        "description": "--min-rate applied to the TCP contracts when an inject leaves 'Min packets per second' empty: without it nmap slows down when nothing answers and cuts the hosts at the host timeout. Not applied to the UDP contracts, nor with the timing templates T0, T1 and T2. An explicit value on the inject wins (0: no minimum). 0 here means no default.",
+                        "maximum": 100000,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
                     "NMAP_SCAN_TIMEOUT": {
                         "default": null,
                         "description": "Hard ceiling in seconds for a whole Nmap run, greater than 0 when set. When exceeded, nmap is terminated, the hosts it finished are reported, the others are marked not scanned (scan time limit reached) and the inject ends WARNING (ERROR when no host was scanned). Unset (default): derived from the platform's inject execution threshold (runtime setting inject_execution_threshold_minutes) minus 60 s, or 540 s when the platform does not expose it. An inject may set its own ceiling with the scan_timeout_seconds field. Any ceiling is capped below the platform threshold, past which the platform no longer accepts the results.",
@@ -2661,7 +2668,7 @@
                     },
                     "SENTINELONE_LOGGING_ENABLED": {
                         "default": false,
-                        "description": "Search raw events to answer LOGGING expectations. Requires LOGGING_EXPECTATION preview feature and SENTINELONE_ENABLE_DEEP_VISIBILITY_SEARCH.",
+                        "description": "Search raw events to answer LOGGING expectations. Requires SENTINELONE_ENABLE_DEEP_VISIBILITY_SEARCH.",
                         "type": "boolean"
                     },
                     "SENTINELONE_LOGGING_MAX_INTERVAL": {
@@ -2802,7 +2809,7 @@
                     },
                     "SPLUNKES_LOGGING_ENABLED": {
                         "default": false,
-                        "description": "Search raw-event indexes to answer LOGGING expectations. Requires LOGGING_EXPECTATION preview feature and SPLUNKES_LOGGING_INDEXES.",
+                        "description": "Search raw-event indexes to answer LOGGING expectations. Requires SPLUNKES_LOGGING_INDEXES.",
                         "type": "boolean"
                     },
                     "SPLUNKES_LOGGING_INDEXES": {

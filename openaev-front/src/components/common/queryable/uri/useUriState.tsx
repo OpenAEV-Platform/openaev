@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { type Filter, type SearchPaginationInput } from '../../../../utils/api-types';
-import { generateFilterId } from '../filter/FilterUtils';
+import { EXTERNAL_ID_PARAM, generateFilterId } from '../filter/FilterUtils';
 import { buildSearchPagination, listStateFingerprint, SearchPaginationInputSchema } from '../QueryableUtils';
 import { type UriHelpers } from './UriHelpers';
 
@@ -53,6 +53,8 @@ const useUriState = (
   initSearchPaginationInput: SearchPaginationInput,
   onChange: (input: SearchPaginationInput) => void,
   defaultSearchPaginationInput?: Partial<SearchPaginationInput>,
+  // The filters are still the ones of the link that opened the list.
+  isLinked = false,
 ) => {
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -77,9 +79,10 @@ const useUriState = (
         && (initSearchPaginationInput.page ?? 0) === 0
         && listStateFingerprint(initSearchPaginationInput) === listStateFingerprint(defaultSearchPaginationInput)
       ) {
-        if (searchParams.has('query')) {
+        if (searchParams.has('query') || searchParams.has(EXTERNAL_ID_PARAM)) {
           setSearchParams((searchParams) => {
             searchParams.delete('query');
+            searchParams.delete(EXTERNAL_ID_PARAM);
             return searchParams;
           }, { replace: true });
         }
@@ -91,6 +94,11 @@ const useUriState = (
       }, { allowEmptyArrays: true });
       const encodedParams = btoa(params);
       setSearchParams((searchParams) => {
+        // The link stays in the URL while its filters are in place: on Back or reload, the list still
+        // knows they are not the user's preferences. A changed filter must not come back on reload.
+        if (!isLinked) {
+          searchParams.delete(EXTERNAL_ID_PARAM);
+        }
         searchParams.set('query', encodedParams);
         return searchParams;
       }, { replace: true });

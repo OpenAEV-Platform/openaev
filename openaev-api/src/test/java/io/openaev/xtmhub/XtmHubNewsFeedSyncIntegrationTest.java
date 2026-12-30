@@ -294,6 +294,55 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("Product releases")
+  class ProductReleases {
+
+    @Test
+    @DisplayName(
+        "Given a product release, should store it with its metadata, also for the users who only"
+            + " unsubscribed from the GitHub releases")
+    void given_productRelease_should_storeItForSubscribedUsers() {
+      // Arrange
+      saveRegistration(FIRST_TOKEN, firstTenant, LocalDateTime.now().minusDays(2));
+      User withoutGithubReleases = createUser(firstTenant);
+      withoutGithubReleases.setUnsubscribedNewsFeedTypes(new String[] {"GITHUB_RELEASE"});
+      updateUser(withoutGithubReleases);
+      User withoutProductReleases = createUser(firstTenant);
+      withoutProductReleases.setUnsubscribedNewsFeedTypes(new String[] {"PRODUCT_RELEASE"});
+      updateUser(withoutProductReleases);
+      User withoutAnything = createUser(firstTenant);
+      withoutAnything.setUnsubscribedNewsFeedTypes(new String[] {NewsFeedUtils.ALL_TYPES});
+      updateUser(withoutAnything);
+      Map<String, String> metadata = Map.of("product_versions", "[\"3.260310.0\",\"3.260312.0\"]");
+      givenHubReturns(
+          FIRST_TOKEN,
+          new ProvisionedNewsFeedItem(
+              "hub-product-release",
+              "Spring release",
+              "PRODUCT_RELEASE",
+              List.of(),
+              "/redirect/news-feed/hub-product-release",
+              metadata,
+              CREATION_DATE,
+              false));
+
+      // Act
+      xtmHubService.syncNewsFeed();
+
+      // Assert
+      assertThat(itemsOf(withoutGithubReleases))
+          .singleElement()
+          .satisfies(
+              stored -> {
+                assertThat(stored.getType()).isEqualTo(NewsFeedType.PRODUCT_RELEASE.name());
+                assertThat(metadataOf(stored)).isEqualTo(metadata);
+              });
+      assertThat(itemsOf(withoutProductReleases)).isEmpty();
+      assertThat(itemsOf(withoutAnything)).isEmpty();
+    }
+  }
+
+  @Nested
   @DisplayName("Blogposts")
   class BlogPosts {
 
@@ -387,19 +436,6 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
       // Assert
       assertThat(availableTypesOf(firstTenant)).containsExactly("RESOURCE_SCENARIO", "BLOG_POST");
       assertThat(availableTypesOf(secondTenant)).isEmpty();
-    }
-
-    private Map<String, String> metadataOf(NewsFeedItem item) {
-      return jdbcTemplate
-          .queryForList(
-              "SELECT news_feed_item_metadata_key, news_feed_item_metadata_value"
-                  + " FROM news_feed_items_metadata WHERE news_feed_item_id = ?",
-              item.getId())
-          .stream()
-          .collect(
-              Collectors.toMap(
-                  row -> (String) row.get("news_feed_item_metadata_key"),
-                  row -> (String) row.get("news_feed_item_metadata_value")));
     }
 
     // Read with JDBC: the registrations are tenant-isolated, and the test runs no transaction.
@@ -1120,6 +1156,19 @@ class XtmHubNewsFeedSyncIntegrationTest extends IntegrationTest {
     return applicationEvents.stream(BaseEvent.class)
         .filter(event -> event.getInstance() instanceof NewsFeedItem)
         .toList();
+  }
+
+  private Map<String, String> metadataOf(NewsFeedItem item) {
+    return jdbcTemplate
+        .queryForList(
+            "SELECT news_feed_item_metadata_key, news_feed_item_metadata_value"
+                + " FROM news_feed_items_metadata WHERE news_feed_item_id = ?",
+            item.getId())
+        .stream()
+        .collect(
+            Collectors.toMap(
+                row -> (String) row.get("news_feed_item_metadata_key"),
+                row -> (String) row.get("news_feed_item_metadata_value")));
   }
 
   private List<NewsFeedItem> itemsOf(User user) {

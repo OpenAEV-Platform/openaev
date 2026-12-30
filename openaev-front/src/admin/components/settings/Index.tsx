@@ -22,6 +22,7 @@ import Notifiers from './notifiers/Notifiers';
 import Organizations from './organizations/Organizations';
 import Policies from './policies/Policies';
 import Roles from './roles/Roles';
+import SecurityCoverage from './security_coverage/SecurityCoverage';
 import GroupDetail from './security_detail/GroupDetail';
 import OrganizationDetail from './security_detail/OrganizationDetail';
 import RoleDetail from './security_detail/RoleDetail';
@@ -84,6 +85,7 @@ const SecurityLanding = () => {
 
 const Index = () => {
   const isMarkingEnabled = useIsFeatureEnabled('MARKING');
+  const isSocApprovalEnabled = useIsFeatureEnabled('OCTI_APPROVAL_SCENARIO_PROCESS');
   return (
     <Routes>
       <Route path="" element={<Navigate to="parameters" replace={true} />} />
@@ -247,6 +249,17 @@ const Index = () => {
         )}
       />
       <Route path="customization/autonomous_attack" element={errorWrapper(AutonomousAttackSettings)()} />
+      <Route
+        path="customization/security_coverage"
+        element={(
+          isSocApprovalEnabled ? (
+            <ProtectedRoute
+              checks={TENANT_SETTINGS_CHECKS}
+              Component={errorWrapper(SecurityCoverage)()}
+            />
+          ) : <NoAccess />
+        )}
+      />
       {/* Legacy flat paths kept as redirects so old bookmarks keep working. */}
       <Route path="asset_rules" element={<Navigate to="../customization/asset_rules" replace={true} />} />
       <Route path="notifiers" element={<Navigate to="../customization/notifiers" replace={true} />} />

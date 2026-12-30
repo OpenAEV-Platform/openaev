@@ -10,7 +10,6 @@ import { useFormatter } from '../../../../../../../components/i18n';
 import Loader from '../../../../../../../components/Loader';
 import { type InjectExpectationOutput, type Series } from '../../../../../../../utils/api-types';
 import type { GroupOption } from '../../../../../../../utils/Option';
-import { useIsFeatureEnabled } from '../../../../../../../utils/utils';
 import { CustomDashboardContext } from '../../../CustomDashboardContext';
 import { extractGroupOptionsFromCustomDashboardParameters, getSeries, updateSimulationFilterOnSeries } from '../../WidgetUtils';
 
@@ -63,9 +62,6 @@ const WidgetSecurityCoverageSeriesSelection: FunctionComponent<Props> = ({ value
   const { classes } = useStyles();
   const theme = useTheme();
   const { customDashboard } = useContext(CustomDashboardContext);
-  const isLoggingEnabled = useIsFeatureEnabled('LOGGING_EXPECTATION');
-  // Logging is offered only while its preview feature is on.
-  const visiblePerspectives = perspectives.filter(perspective => isLoggingEnabled || perspective.type !== 'LOGGING');
 
   const [simulationId, setSimulationId] = useState<string | undefined>();
   const [loader, setLoader] = useState<boolean>(true);
@@ -105,8 +101,8 @@ const WidgetSecurityCoverageSeriesSelection: FunctionComponent<Props> = ({ value
   }
 
   return (
-    <div className={classes.container} style={{ gridTemplateColumns: `repeat(${visiblePerspectives.length}, 1fr)` }}>
-      {visiblePerspectives.map((perspective) => {
+    <div className={classes.container} style={{ gridTemplateColumns: `repeat(${perspectives.length}, 1fr)` }}>
+      {perspectives.map((perspective) => {
         const isSelected = value.filter(v => v.filter?.filters?.find(f => f.values?.includes(perspective.type))).length > 0;
         const Icon = perspective.icon();
         const title = t(perspective.title);

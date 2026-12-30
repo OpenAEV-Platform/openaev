@@ -130,6 +130,6 @@ public class ExerciseLessonsApiTest extends IntegrationTest {
         tenantTx.execute(
             TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID),
             () -> exerciseRepository.findById(EXERCISE.getId()));
-    verify(mailingService).sendEmail(lessonSubject, lessonBody, List.of(user), exercise);
+    verify(mailingService).sendTemplatedEmail(lessonSubject, lessonBody, List.of(user), exercise);
   }
 }

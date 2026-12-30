@@ -32,16 +32,34 @@ Create a dedicated, non-administrator user for the connector and grant it the
 > [!WARNING]
 > **Decide what the account sees**
 >
-> Observations follow the same access rules as their Scenario and Simulation:
+> Observations follow the access rules of their Scenario and Simulation, and what the account sees
+> depends on the `MARKING` preview feature (see
+> [Enable the feature](#enable-the-feature) for how to set a flag).
+>
+> **`MARKING` off (default)**
 >
 > - an administrator, or an account with `Bypass` or `Access assessment`, sees the observations
 >   of **every** Scenario and Simulation of the Tenant;
 > - any other account only sees the observations of the Scenarios and Simulations it has a grant
->   on. Without any grant, the attack stream is **empty**, with no error.
+>   on, plus the observations that belong to no Scenario or Simulation. Without any grant, the
+>   stream only contains those parentless observations.
 >
-> Data that belongs to no Scenario or Simulation is visible to every holder of
-> `Access observation snapshots` in the Tenant. Grant this capability only to accounts meant to
-> see the whole Tenant inventory.
+> **`MARKING` on**
+>
+> - an administrator, or an account with `Bypass`, sees every observation of the Tenant;
+> - any other account needs the `Access observation snapshots` capability, and sees the
+>   observations of the Scenarios and Simulations it has a grant on (or all of them with
+>   `Access assessment`);
+> - observations that belong to no Scenario or Simulation (the Simulation was deleted, or they come
+>   from an atomic testing) are **hidden** from accounts without `Bypass`, so a grant-only account
+>   can receive fewer observations than with the flag off;
+> - observations about an Asset carrying markings are hidden unless the account holds **all** of
+>   that Asset's markings, and the Asset is also removed from the Asset and security platform
+>   references of the observations that stay visible. Give the connector account the markings of
+>   every Asset it must export, otherwise the inventory is silently incomplete.
+>
+> In both modes a missing grant or clearance returns fewer results, never an error. Grant
+> `Access observation snapshots` only to accounts meant to see this data.
 
 ## Endpoints
 

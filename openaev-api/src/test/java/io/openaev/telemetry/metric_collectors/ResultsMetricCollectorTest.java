@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import io.opentelemetry.api.common.Attributes;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ResultsMetricCollector Tests")
@@ -115,6 +117,57 @@ class ResultsMetricCollectorTest {
           .registerGauge(eq("payloads_upserted_count"), any(), gaugeCaptor.capture());
       assertThat(gaugeCaptor.getValue().get()).isEqualTo(2L);
       assertThat(gaugeCaptor.getValue().get()).isZero();
+    }
+  }
+
+  @Nested
+  @DisplayName("Scenarios created from a coverage")
+  class CoverageScenariosCreated {
+
+    @AfterEach
+    void clearTransactionSynchronization() {
+      if (TransactionSynchronizationManager.isSynchronizationActive()) {
+        TransactionSynchronizationManager.clearSynchronization();
+      }
+    }
+
+    @Test
+    @DisplayName("a creation is counted once its transaction commits, then reset on collect")
+    void given_activeTransaction_should_countOnlyOnceItCommits() {
+      // Arrange
+      Supplier<Long> gauge = registeredGauge();
+      TransactionSynchronizationManager.initSynchronization();
+
+      // Act
+      collector.recordCoverageScenarioCreated();
+
+      // Assert
+      assertThat(gauge.get()).isZero();
+      TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
+      assertThat(gauge.get()).isEqualTo(1L);
+      assertThat(gauge.get()).isZero();
+    }
+
+    @Test
+    @DisplayName("a creation that rolls back is never counted")
+    void given_rolledBackTransaction_should_neverCount() {
+      // Arrange
+      Supplier<Long> gauge = registeredGauge();
+      TransactionSynchronizationManager.initSynchronization();
+
+      // Act
+      collector.recordCoverageScenarioCreated();
+      TransactionSynchronizationManager.clearSynchronization();
+
+      // Assert
+      assertThat(gauge.get()).isZero();
+    }
+
+    private Supplier<Long> registeredGauge() {
+      collector.init();
+      verify(metricRegistry)
+          .registerGauge(eq("coverage_scenarios_created_count"), any(), gaugeCaptor.capture());
+      return gaugeCaptor.getValue();
     }
   }
 

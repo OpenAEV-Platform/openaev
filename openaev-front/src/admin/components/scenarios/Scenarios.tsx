@@ -29,6 +29,9 @@ import ScenariosHero from './page/ScenariosHero';
 import ScenariosSidebar from './page/ScenariosSidebar';
 import { type ScenarioRow } from './scenarioRow';
 
+// Wide enough for a card footer holding a status chip, three platforms and the Launch action.
+const SCENARIO_CARD_MIN_WIDTH = 340;
+
 const AVAILABLE_FILTER_NAMES = [
   'scenario_author',
   'scenario_category',
@@ -151,6 +154,7 @@ const Scenarios = () => {
               items={scenarios}
               loading={loadingFirstPage}
               emptyState={emptyState}
+              minCardWidth={SCENARIO_CARD_MIN_WIDTH}
               renderItem={scenario => (
                 <ScenarioCard
                   key={scenario.scenario_id}

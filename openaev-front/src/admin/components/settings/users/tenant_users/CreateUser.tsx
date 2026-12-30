@@ -31,7 +31,7 @@ const CreateUser: FunctionComponent<CreateUserProps> = ({ onCreate, disabled, di
   return (
     <UserCreate
       onSubmit={handleSubmit}
-      type="TENANT"
+      scope="TENANT"
       disabled={disabled}
       disabledMessage={disabledMessage}
     />

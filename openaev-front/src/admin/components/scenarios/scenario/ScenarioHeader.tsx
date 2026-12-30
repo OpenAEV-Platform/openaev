@@ -18,9 +18,9 @@ import {
   TuneOutlined,
   UpdateOutlined,
 } from '@mui/icons-material';
-import { Box, Dialog, DialogActions, DialogContent, DialogContentText } from '@mui/material';
+import { Box } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 
 import { fetchScenarioAutonomousConfig, launchAutonomousFromScenario, planAutonomousScenario, saveScenarioAutonomousConfig } from '../../../../actions/autonomous/autonomous-actions';
@@ -37,7 +37,6 @@ import {
   fetchScenario,
   fetchScenarioExpectationsDrift,
   fetchScenarioTeams,
-  launchScenario,
   realignScenarioExpectations,
   updateScenarioRecurrence,
 } from '../../../../actions/scenarios/scenario-actions';
@@ -46,7 +45,6 @@ import { fetchScenarioInjectsSimple } from '../../../../actions/scenarios/scenar
 import { type TeamsHelper } from '../../../../actions/teams/team-helper';
 import { DetailHero, HeroStat } from '../../../../components/common/detail/EntityDetailCommon';
 import Drawer from '../../../../components/common/Drawer';
-import Transition from '../../../../components/common/Transition';
 import { useFormatter } from '../../../../components/i18n';
 import ItemCategory from '../../../../components/ItemCategory';
 import ItemSeverity from '../../../../components/ItemSeverity';
@@ -66,7 +64,7 @@ import useAuth from '../../../../utils/hooks/useAuth';
 import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
 import { type Cron } from '../../../../utils/period/Cron';
-import handle from '../../../../utils/period/Period';
+import scheduleSentence from '../../../../utils/period/scheduleSentence';
 import useScenarioPermissions from '../../../../utils/permissions/useScenarioPermissions';
 import { truncate } from '../../../../utils/String';
 import isXtmOneAvailable from '../../ariane/xtmOneAvailability';
@@ -86,9 +84,9 @@ import ExploreInGraphButton from '../../graph/ExploreInGraphButton';
 import TriggerSubscribeButton from '../../profile/triggers/TriggerSubscribeButton';
 import EntityReportsPanel from '../../reporting/EntityReportsPanel';
 import { CONTEXTUAL_ENTITY_WIDGET_IDS, contextualResultsUrl } from '../../workspaces/custom_dashboards/results/contextualWidgets';
+import { toLaunchTarget } from '../launch/launchTarget';
 import ScenarioLaunchReadiness from '../launch/ScenarioLaunchReadiness';
 import useLaunchCheck from '../launch/useLaunchCheck';
-import useOpenLaunchedSimulation from '../launch/useOpenLaunchedSimulation';
 import useScenarioLaunch from '../launch/useScenarioLaunch';
 import {
   SCENARIO_CONFIGURATION_QUERY_PARAM,
@@ -98,11 +96,10 @@ import {
 import ScenarioConfiguration from './ScenarioConfiguration';
 import { useScenarioHealthchecks } from './ScenarioHealthchecksContext';
 import ScenarioPopover from './ScenarioPopover';
+import ScenarioStatus, { SCENARIO_NOT_SCHEDULED_STATUS } from './ScenarioStatus';
 import { SCENARIO_TYPE_CHAINED, SCENARIO_TYPE_TIME_BASED } from './ScenarioType';
 
 interface ScenarioHeaderProps {
-  setOpenInstantiateSimulationAndStart: Dispatch<SetStateAction<boolean>>;
-  openInstantiateSimulationAndStart: boolean;
   /** The autonomous run owning this scenario (plan-mode design session or a live autonomous launch),
    *  or null. Drives the hero's status chip + lifecycle controls, and gates the launch actions. */
   autonomousRun?: AutonomousRun | null;
@@ -116,8 +113,6 @@ interface ScenarioHeaderProps {
 }
 
 const ScenarioHeader = ({
-  openInstantiateSimulationAndStart,
-  setOpenInstantiateSimulationAndStart,
   autonomousRun = null,
   onAutonomousRunUpdate,
   onAutonomousRunCleared,
@@ -126,7 +121,6 @@ const ScenarioHeader = ({
   const { t, locale, fld } = useFormatter();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const openLaunchedSimulation = useOpenLaunchedSimulation();
   const location = useLocation();
   const theme = useTheme();
   const { scenarioId } = useParams() as { scenarioId: Scenario['scenario_id'] };
@@ -447,10 +441,6 @@ const ScenarioHeader = ({
     setExpectationsDrift(result.data);
   };
 
-  // The schedule chip / tooltip derive directly from the store: the dialog
-  // owns its own form state.
-  const cronObject = useMemo(() => handle(scenario.scenario_recurrence), [scenario.scenario_recurrence]);
-
   const onSubmit = (cron: Cron, start: string, end?: string) => {
     dispatch(updateScenarioRecurrence(scenarioId, {
       scenario_recurrence: cron.toCronExpression(),
@@ -473,11 +463,7 @@ const ScenarioHeader = ({
   // One launch check for the header's button and the drawer it opens.
   const launchCheck = useLaunchCheck(scenarioId);
   const { launch, launchDrawer } = useScenarioLaunch(onAutonomousRunCleared, launchCheck);
-  const handleLaunchNormal = () => launch({
-    scenarioId,
-    name: scenario.scenario_name,
-    type: scenarioType,
-  });
+  const handleLaunchNormal = () => launch(toLaunchTarget(scenario, scenarioType));
 
   // AI builder - Save: persist the configuration on the scenario WITHOUT starting anything. The
   // scenario stays a normal, editable chained scenario; the operator can build or launch it later
@@ -717,21 +703,19 @@ const ScenarioHeader = ({
     );
   }
 
-  const humanReadableScheduling = () => {
-    if (!cronObject?.isValid()) {
-      return null;
-    }
-    let sentence = `${cronObject.toTranslatableStringArray(locale).map(element => t(element)).join(' ')}`;
-    if (scenario.scenario_recurrence_end) {
-      sentence += ` ${t('recurrence_from')} ${fld(scenario.scenario_recurrence_start)}`;
-      sentence += ` ${t('recurrence_to')} ${fld(scenario.scenario_recurrence_end)}`;
-    } else {
-      sentence += ` ${t('recurrence_starting_from')} ${fld(scenario.scenario_recurrence_start)}`;
-    }
-    return sentence;
-  };
-
-  const scheduleLabel = cronObject?.isValid() ? humanReadableScheduling() : t('Not scheduled');
+  // The schedule chip's tooltip derives directly from the store: the dialog owns its own form state.
+  const scheduleLabel = scheduleSentence(
+    scenario.scenario_recurrence,
+    {
+      start: scenario.scenario_recurrence_start,
+      end: scenario.scenario_recurrence_end,
+    },
+    {
+      t,
+      locale,
+      fld,
+    },
+  ) ?? t(SCENARIO_NOT_SCHEDULED_STATUS);
 
   return (
     <>
@@ -751,11 +735,14 @@ const ScenarioHeader = ({
               )}
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Chip label={isScheduled ? t('Scheduled') : t('Not scheduled')} severity="low" />
+                  {/* ScenarioStatus forwards no ref, which the trigger needs. */}
+                  <span>
+                    <ScenarioStatus scenario={scenario} />
+                  </span>
                 </TooltipTrigger>
                 {(scheduleLabel ?? '') && <TooltipContent>{scheduleLabel ?? ''}</TooltipContent>}
               </Tooltip>
-              {scheduledByName && (
+              {isScheduled && scheduledByName && !scenario.scenario_awaiting_approval && (
                 <Chip
                   startIcon={<PersonOutlined sx={{ fontSize: 14 }} />}
                   label={`${t('Scheduled by')} ${scheduledByName}`}
@@ -1044,38 +1031,6 @@ const ScenarioHeader = ({
         }}
         onSubmit={onSubmit}
       />
-      <Dialog
-        open={openInstantiateSimulationAndStart}
-        onClose={() => setOpenInstantiateSimulationAndStart(false)}
-        slots={{ transition: Transition }}
-        slotProps={{ paper: { elevation: 1 } }}
-      >
-        <DialogContent>
-          <DialogContentText>
-            {t('A simulation will be launched based on this scenario and will start immediately. Are you sure you want to proceed?')}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button type="button" priority="secondary" onClick={() => setOpenInstantiateSimulationAndStart(false)}>
-            {t('Cancel')}
-          </Button>
-          <Button
-            type="button"
-            onClick={async () => {
-              setOpenInstantiateSimulationAndStart(false);
-              const { simulation_id } = await launchScenario(scenarioId);
-              // A normal launch supersedes any settled AI outcome server-side (the by-scenario run
-              // lookup now 404s), so forget the latched run: the overview reverts to the manual view
-              // instead of keeping the stale AI plan outcome + status chip until a full page reload.
-              onAutonomousRunCleared?.();
-              // Only the autonomous launch stays on the scenario: see handleAiLaunch.
-              openLaunchedSimulation(simulation_id, scenarioType);
-            }}
-          >
-            {t('Confirm')}
-          </Button>
-        </DialogActions>
-      </Dialog>
       <Drawer
         open={openConfiguration}
         handleClose={() => setOpenConfiguration(false)}

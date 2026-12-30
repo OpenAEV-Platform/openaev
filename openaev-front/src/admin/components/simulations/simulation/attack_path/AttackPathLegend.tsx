@@ -7,7 +7,6 @@ import { useEffect, useRef, useState } from 'react';
 import { SECTION_LABEL_SX } from '../../../../../components/common/detail/detailStyles';
 import { useFormatter } from '../../../../../components/i18n';
 import { attackPathCausalColor, attackPathChokepointColor, attackPathStatusLabel } from './attack-path-colors';
-import { useAttackPathShowsLogging } from './attack-path-logging-context';
 
 interface Props {
   // Bumped by the parent whenever a side panel opens, so the legend folds away to avoid competing
@@ -30,7 +29,6 @@ const legendSectionSx = {
 const AttackPathLegend = ({ collapseSignal }: Props) => {
   const theme = useTheme();
   const { t } = useFormatter();
-  const showsLogging = useAttackPathShowsLogging();
   const [open, setOpen] = useState(false);
 
   // Fold the legend when a panel opens (ignoring the initial mount), without locking it: reopening
@@ -78,15 +76,13 @@ const AttackPathLegend = ({ collapseSignal }: Props) => {
       color: theme.palette.designSystem.alert.warning.primary,
       label: t('Detected / partial'),
     },
-    ...(showsLogging
-      ? [{
-          color: theme.palette.designSystem.alert.alert.primary,
-          label: t('Logged only'),
-        }]
-      : []),
+    {
+      color: theme.palette.designSystem.alert.alert.primary,
+      label: t('Logged only'),
+    },
     {
       color: theme.palette.error.main,
-      label: t(attackPathStatusLabel('RED', showsLogging)),
+      label: t(attackPathStatusLabel('RED')),
     },
   ];
   const colors: {

@@ -26,6 +26,10 @@ public class ScenarioSpecification {
     return (root, query, cb) -> cb.isNull(root.get("recurrence"));
   }
 
+  public static Specification<Scenario> notAwaitingApproval() {
+    return (root, query, cb) -> cb.isFalse(root.get("awaitingApproval"));
+  }
+
   /** Whether a chaining {@link Workflow} TEMPLATE exists for the scenario (i.e. it is chained). */
   private static Predicate hasChainingWorkflow(
       Root<Scenario> root, CriteriaQuery<?> query, CriteriaBuilder cb) {

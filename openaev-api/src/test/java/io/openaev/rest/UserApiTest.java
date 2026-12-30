@@ -21,6 +21,7 @@ import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.repository.*;
 import io.openaev.rest.user.form.login.LoginUserInput;
 import io.openaev.rest.user.form.login.ResetUserInput;
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -108,6 +110,26 @@ class UserApiTest extends IntegrationTest {
         LoginUserInput loginUserInput =
             UserFixture.getDefault().login("unknown@filigran.io").password("dontcare").build();
 
+        mvc.perform(
+                post("/api/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(loginUserInput))
+                    .with(csrf()))
+            .andExpect(status().is4xxClientError());
+      }
+
+      @DisplayName("A service account cannot log in with a password")
+      @Test
+      void given_serviceAccountWithPassword_should_refuseLogin() throws Exception {
+        // Arrange
+        User serviceAccount = UserFixture.getUser("Service", "Login", "service-login@test.invalid");
+        serviceAccount.setType(UserType.SERVICE);
+        serviceAccount.setPassword(UserFixture.ENCODED_PASSWORD);
+        userComposer.forUser(serviceAccount).persist();
+        LoginUserInput loginUserInput =
+            UserFixture.getDefaultWithPwd().login(serviceAccount.getEmail()).build();
+
+        // Act & Assert
         mvc.perform(
                 post("/api/login")
                     .contentType(MediaType.APPLICATION_JSON)
@@ -294,6 +316,34 @@ class UserApiTest extends IntegrationTest {
               });
       assertEquals("Code de récupération OpenAEV: reset_token", subjectCaptor.getValue());
       assertEquals(EMAIL, userCaptor.getValue().get(0).getEmail());
+    }
+
+    @DisplayName("A service account is sent no reset email")
+    @Test
+    void given_serviceAccount_should_sendNoResetEmail() throws Exception {
+      // Arrange
+      User serviceAccount =
+          UserFixture.getUser("Service", "Reset", "service-reset@openaev.invalid");
+      serviceAccount.setType(UserType.SERVICE);
+      User saved = userRepository.save(serviceAccount);
+      ResetUserInput input = UserFixture.getResetUserInput(saved.getEmail());
+
+      try {
+        // Act
+        mvc.perform(
+                post("/api/reset")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(asJsonString(input))
+                    .with(csrf()))
+            .andExpect(status().isOk());
+
+        // Assert: the email is sent from a background thread, so give it time to show up
+        verify(mailingService, Mockito.after(1000).never())
+            .sendEmail(anyString(), anyString(), any());
+      } finally {
+        tenantTx.execute(
+            TxCtx.forTenant(Tenant.DEFAULT_TENANT_UUID), () -> userRepository.delete(saved));
+      }
     }
 
     @DisplayName("Asking reset twice invalidates previous token")

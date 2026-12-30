@@ -38,4 +38,25 @@ public enum CounterpartKind {
       case THREAT, ALERT -> trimmed;
     };
   }
+
+  /**
+   * The key a normalised key falls back to when the other product does not hold it as is, or null.
+   *
+   * <p>An asset keyed by a fully qualified hostname (lab-web-01.lab.local) is often known to the
+   * other product by its short name (lab-web-01): the first DNS label is its fallback. An IP
+   * address, a MAC address, a single-label name and every other kind have none.
+   */
+  public String fallback(String normalisedKey) {
+    if (this != ASSET || normalisedKey == null) {
+      return null;
+    }
+    int dot = normalisedKey.indexOf('.');
+    if (dot <= 0 || dot == normalisedKey.length() - 1 || normalisedKey.indexOf(':') >= 0) {
+      return null;
+    }
+    if (normalisedKey.chars().allMatch(c -> c == '.' || Character.isDigit(c))) {
+      return null;
+    }
+    return normalisedKey.substring(0, dot);
+  }
 }

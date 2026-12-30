@@ -1,6 +1,6 @@
-import { Button, IconButton, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
+import { Button, IconButton, Spinner, Tooltip, TooltipContent, TooltipTrigger } from '@filigran/design-system';
 import { FileDownloadOutlined } from '@mui/icons-material';
-import { alpha, Box, CircularProgress, Popover, Skeleton, Typography } from '@mui/material';
+import { alpha, Box, Popover, Skeleton, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { FileChartOutline } from 'mdi-material-ui';
 import { type FunctionComponent, type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
@@ -392,7 +392,7 @@ const EntityReportsPanel: FunctionComponent<Props> = ({ contextType, contextId, 
                   gap: 1,
                 }}
                 >
-                  <CircularProgress size={18} />
+                  <Spinner size="md" />
                   <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                     {t('Generating report...')}
                   </Typography>

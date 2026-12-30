@@ -24,10 +24,12 @@ import io.openaev.notification.engine.NotificationResourceCatalog;
 import io.openaev.notification.model.NotificationEvent;
 import io.openaev.notification.model.NotificationEventType;
 import io.openaev.rest.exercise.service.ExerciseService;
+import io.openaev.rest.exercise.service.SimulationScoreComparison;
 import io.openaev.utils.InjectExpectationResultUtils.ExpectationResultsByType;
 import io.openaev.utils.InjectExpectationResultUtils.ResultDistribution;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +38,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
@@ -111,7 +114,15 @@ class ScenarioNotificationEventHandlerTest {
         .thenReturn(last);
     when(exerciseService.previousFinishedSimulation(eq(SCENARIO_ID), eq(LAST_END)))
         .thenReturn(previous);
-    when(exerciseService.getGlobalResults(anyString())).thenReturn(List.of());
+    givenComparison(Map.of(), Map.of(), Optional.empty());
+  }
+
+  private void givenComparison(
+      Map<ExpectationType, ExpectationResultsByType> last,
+      Map<ExpectationType, ExpectationResultsByType> previous,
+      Optional<Integer> partialScopeSize) {
+    when(exerciseService.compareScores("sim-last", "sim-previous"))
+        .thenReturn(new SimulationScoreComparison(last, previous, partialScopeSize));
   }
 
   @Nested
@@ -165,10 +176,10 @@ class ScenarioNotificationEventHandlerTest {
       // -- ARRANGE --
       givenTwoFinishedSimulations(scenarioWithTenant(TENANT_ID));
       if (withLogging) {
-        when(exerciseService.getGlobalResults("sim-previous"))
-            .thenReturn(List.of(loggingResults(1, 0)));
-        when(exerciseService.getGlobalResults("sim-last"))
-            .thenReturn(List.of(loggingResults(0, 1)));
+        givenComparison(
+            Map.of(ExpectationType.LOGGING, loggingResults(0, 1)),
+            Map.of(ExpectationType.LOGGING, loggingResults(1, 0)),
+            Optional.empty());
       }
       when(exerciseService.isThereAScoreDegradation(anyMap(), anyMap())).thenReturn(true);
 
@@ -184,6 +195,26 @@ class ScenarioNotificationEventHandlerTest {
               withLogging
                   ? "detection 0% -> 0%, logging 100% -> 0% (previous simulation"
                   : "detection 0% -> 0% (previous simulation");
+    }
+
+    @ParameterizedTest(name = "{0} injects compared")
+    @CsvSource({"1, on the 1 inject with", "2, on the 2 injects with"})
+    @DisplayName("given a partial scope, should say on how many injects the scores are compared")
+    void given_partialScope_should_sayOnHowManyInjects(int count, String expected) {
+      // -- ARRANGE --
+      givenTwoFinishedSimulations(scenarioWithTenant(TENANT_ID));
+      givenComparison(Map.of(), Map.of(), Optional.of(count));
+      when(exerciseService.isThereAScoreDegradation(anyMap(), anyMap())).thenReturn(true);
+
+      // -- ACT --
+      handler.handle(simulationCompleted());
+
+      // -- ASSERT --
+      ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+      verify(notificationEngineService)
+          .handleEventWithMessage(any(), anyString(), anyString(), any(), message.capture());
+      assertThat(message.getValue())
+          .contains("detection 0% -> 0% " + expected + " a result in both simulations (previous");
     }
 
     private ExpectationResultsByType loggingResults(int logged, int notLogged) {

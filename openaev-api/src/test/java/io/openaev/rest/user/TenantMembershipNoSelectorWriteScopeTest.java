@@ -127,18 +127,14 @@ public class TenantMembershipNoSelectorWriteScopeTest extends IntegrationTest {
   }
 
   private static UserInput userInput(String email) {
-    return new UserInput(
-        email,
-        "NoSelector",
-        "Guard",
-        UserFixture.RAW_PASSWORD,
-        null,
-        null,
-        null,
-        null,
-        List.of(),
-        false,
-        List.of());
+    return UserInput.builder()
+        .email(email)
+        .firstname("NoSelector")
+        .lastname("Guard")
+        .plainPassword(UserFixture.RAW_PASSWORD)
+        .tagIds(List.of())
+        .tenantIds(List.of())
+        .build();
   }
 
   private static PlayerInput playerInput(String email) {

@@ -20,6 +20,7 @@ import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.payload.service.PayloadService;
 import io.openaev.service.InjectExpectationService;
 import io.openaev.service.payload.PayloadRevocationService;
+import io.openaev.utils.command.CmdTemplate;
 import io.openaev.utils.command.CommandArgumentBinder;
 import io.openaev.utils.command.CommandBindingException;
 import jakarta.annotation.Resource;
@@ -247,29 +248,7 @@ public class ExecutableInjectService {
   }
 
   public static String formatMultilineCommand(String command) {
-    String[] lines = command.split("\n");
-    StringBuilder formattedCommand = new StringBuilder();
-
-    for (int i = 0; i < lines.length; i++) {
-      String line = lines[i];
-      String trimmedLine = line.trim();
-      if (trimmedLine.isEmpty()) {
-        continue;
-      }
-      formattedCommand.append(trimmedLine);
-
-      boolean isLastLine = (i == lines.length - 1);
-      boolean isAfterParentheses = trimmedLine.endsWith("(");
-      boolean isBeforeParentheses = !isLastLine && lines[i + 1].trim().startsWith(")");
-
-      if (!isAfterParentheses && !isBeforeParentheses && !isLastLine) {
-        formattedCommand.append(" & ");
-      } else {
-        formattedCommand.append(" ");
-      }
-    }
-
-    return formattedCommand.toString();
+    return CmdTemplate.toSingleLine(command);
   }
 
   private String processAndEncodeCommand(

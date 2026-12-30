@@ -374,7 +374,7 @@ public class InjectorContractContentUtils {
   }
 
   /** The fields by key of an already parsed contract content, empty when there is none. */
-  public Map<String, JsonNode> fields(JsonNode content) {
+  public static Map<String, JsonNode> fields(JsonNode content) {
     Map<String, JsonNode> fields = new LinkedHashMap<>();
     if (content == null) {
       return fields;

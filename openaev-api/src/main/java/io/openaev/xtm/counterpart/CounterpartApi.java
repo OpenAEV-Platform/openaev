@@ -136,7 +136,7 @@ public class CounterpartApi extends RestBehavior {
   @Operation(summary = "Find our assets by hostname, for another XTM product")
   public List<LocalObjectOutput> localAssets(
       TxCtx ctx, @PathVariable String tenantId, @Valid @RequestBody CounterpartLookupInput input) {
-    return local(ctx, CounterpartKind.ASSET, input);
+    return local(ctx, tenantId, CounterpartKind.ASSET, input);
   }
 
   @LogExecutionTime
@@ -146,7 +146,7 @@ public class CounterpartApi extends RestBehavior {
   @Operation(summary = "Find our attack patterns by MITRE id, for another XTM product")
   public List<LocalObjectOutput> localAttackPatterns(
       TxCtx ctx, @PathVariable String tenantId, @Valid @RequestBody CounterpartLookupInput input) {
-    return local(ctx, CounterpartKind.ATTACK_PATTERN, input);
+    return local(ctx, tenantId, CounterpartKind.ATTACK_PATTERN, input);
   }
 
   @LogExecutionTime
@@ -156,7 +156,7 @@ public class CounterpartApi extends RestBehavior {
   @Operation(summary = "Find our vulnerabilities by CVE id, for another XTM product")
   public List<LocalObjectOutput> localVulnerabilities(
       TxCtx ctx, @PathVariable String tenantId, @Valid @RequestBody CounterpartLookupInput input) {
-    return local(ctx, CounterpartKind.VULNERABILITY, input);
+    return local(ctx, tenantId, CounterpartKind.VULNERABILITY, input);
   }
 
   @LogExecutionTime
@@ -166,7 +166,7 @@ public class CounterpartApi extends RestBehavior {
   @Operation(summary = "Find our scenarios generated from the given STIX ids")
   public List<LocalObjectOutput> localThreats(
       TxCtx ctx, @PathVariable String tenantId, @Valid @RequestBody CounterpartLookupInput input) {
-    return local(ctx, CounterpartKind.THREAT, input);
+    return local(ctx, tenantId, CounterpartKind.THREAT, input);
   }
 
   @LogExecutionTime
@@ -176,12 +176,12 @@ public class CounterpartApi extends RestBehavior {
   @Operation(summary = "Find the injects our collected alerts answered, by alert link")
   public List<LocalObjectOutput> localAlerts(
       TxCtx ctx, @PathVariable String tenantId, @Valid @RequestBody CounterpartLookupInput input) {
-    return local(ctx, CounterpartKind.ALERT, input);
+    return local(ctx, tenantId, CounterpartKind.ALERT, input);
   }
 
   private List<LocalObjectOutput> local(
-      TxCtx ctx, CounterpartKind kind, CounterpartLookupInput input) {
-    return localObjectService.find(kind, input.keys(), access(ctx)).stream()
+      TxCtx ctx, String tenantId, CounterpartKind kind, CounterpartLookupInput input) {
+    return localObjectService.find(tenantId, kind, input.keys(), access(ctx)).stream()
         .map(LocalObjectOutput::from)
         .toList();
   }

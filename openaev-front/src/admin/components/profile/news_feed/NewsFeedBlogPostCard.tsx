@@ -11,8 +11,8 @@ import {
   buildHubRedirectUrl,
   getNewsFeedMetadataValue,
   NEWS_FEED_METADATA_KEYS,
-  parseNewsFeedAuthorNames,
   parseNewsFeedReadMinutes,
+  parseNewsFeedStringList,
 } from './newsFeedUtils';
 
 // Avatars shown before the "+N" of the group.
@@ -33,7 +33,7 @@ const NewsFeedBlogPostCard = ({ item }: Props) => {
   const imageUrl = toHttpUrl(getNewsFeedMetadataValue(metadata, NEWS_FEED_METADATA_KEYS.IMAGE_URL));
   const isImageShown = imageUrl !== undefined && imageUrl !== brokenImageUrl;
   const imageAlt = getNewsFeedMetadataValue(metadata, NEWS_FEED_METADATA_KEYS.IMAGE_ALT) ?? '';
-  const authors = parseNewsFeedAuthorNames(getNewsFeedMetadataValue(metadata, NEWS_FEED_METADATA_KEYS.AUTHOR_NAMES));
+  const authors = parseNewsFeedStringList(getNewsFeedMetadataValue(metadata, NEWS_FEED_METADATA_KEYS.AUTHOR_NAMES));
   const readMinutes = parseNewsFeedReadMinutes(getNewsFeedMetadataValue(metadata, NEWS_FEED_METADATA_KEYS.READ_MINUTES));
   const tags = item.news_feed_item_tags.filter(tag => tag.length > 0);
 

@@ -8,7 +8,7 @@ import { DetailHero } from '../../../../components/common/detail/EntityDetailCom
 import { useFormatter } from '../../../../components/i18n';
 import PlatformIcon from '../../../../components/PlatformIcon';
 import type { InjectResultOverviewOutput, InjectStatus as InjectStatusType, InjectStatusOutput } from '../../../../utils/api-types';
-import handle from '../../../../utils/period/Period';
+import scheduleSentence from '../../../../utils/period/scheduleSentence';
 import { truncate } from '../../../../utils/String';
 import InjectIcon from '../../common/injects/InjectIcon';
 import InjectStatus from '../../common/injects/status/InjectStatus';
@@ -65,22 +65,18 @@ const InjectHero: FunctionComponent<Props> = ({ injectResultOverview, actions })
   // Recurring scheduling chip (atomic testings only): mirrors the scenario
   // hero Scheduled chip with the human-readable schedule as tooltip.
   const isScheduled = !!injectResultOverview.inject_recurrence;
-  const scheduleLabel = useMemo(() => {
-    const cronObject = handle(injectResultOverview.inject_recurrence);
-    if (!cronObject?.isValid()) {
-      return null;
-    }
-    let sentence = cronObject.toTranslatableStringArray(locale).map(element => t(element)).join(' ');
-    // Open-ended schedules are legal (null start fires immediately, null end never expires):
-    // omit the fragment instead of rendering "from None" via fld(undefined).
-    if (injectResultOverview.inject_recurrence_start) {
-      sentence += ` ${t(injectResultOverview.inject_recurrence_end ? 'recurrence_from' : 'recurrence_starting_from')} ${fld(injectResultOverview.inject_recurrence_start)}`;
-    }
-    if (injectResultOverview.inject_recurrence_end) {
-      sentence += ` ${t('recurrence_to')} ${fld(injectResultOverview.inject_recurrence_end)}`;
-    }
-    return sentence;
-  }, [injectResultOverview.inject_recurrence, injectResultOverview.inject_recurrence_start, injectResultOverview.inject_recurrence_end, locale]);
+  const scheduleLabel = useMemo(() => scheduleSentence(
+    injectResultOverview.inject_recurrence,
+    {
+      start: injectResultOverview.inject_recurrence_start,
+      end: injectResultOverview.inject_recurrence_end,
+    },
+    {
+      t,
+      locale,
+      fld,
+    },
+  ), [injectResultOverview.inject_recurrence, injectResultOverview.inject_recurrence_start, injectResultOverview.inject_recurrence_end, locale]);
 
   // Surface the concrete failure reason on the status chip: the global execution
   // traces hold the real error (e.g. unmet dependencies), while the chip would

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.Getter;
+import lombok.Setter;
 import org.hibernate.Hibernate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -32,6 +33,13 @@ public class ExecutableInject {
   private final String stepId;
 
   @JsonIgnore private final List<MultipartFile> directAttachments = new ArrayList<>();
+
+  /**
+   * Text composed in full by the platform (password reset, notifications): delivered as is, never
+   * evaluated as a template.
+   */
+  @JsonIgnore @Setter private boolean preRendered;
+
   @JsonIgnore private List<AssetToExecute> assetsToExecute;
 
   /** The target resolution split by marking clearance. {@code null} until cached. */

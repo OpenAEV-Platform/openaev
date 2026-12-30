@@ -127,8 +127,6 @@ const IndexScenarioComponent: FunctionComponent<{
   } else if (location.pathname.includes(`/admin/scenarios/${scenario.scenario_id}/tests`)) {
     tabValue = `/admin/scenarios/${scenario.scenario_id}/tests`;
   }
-  const [openInstantiateSimulationAndStart, setOpenInstantiateSimulationAndStart] = useState<boolean>(false);
-
   // Chained scenarios expose Scope / Logic / Attack path (workflow-backed); time-based scenarios
   // keep the classic Injects / Tests / Lessons tab set. The Lessons tab is available in both
   // flows when the scenario has lessons enabled. Autonomy is a launch-time mode now, so the AI
@@ -165,7 +163,6 @@ const IndexScenarioComponent: FunctionComponent<{
   // panel, and Scope / Logic still go read-only while the orchestrator owns them (see hasCockpit).
   const overviewElement = errorWrapper(ScenarioComponent)({
     autonomousRun,
-    setOpenInstantiateSimulationAndStart,
     onAutonomousRunCleared,
     timelineEvents: hasCockpit ? cockpitTimeline : undefined,
   });
@@ -194,8 +191,6 @@ const IndexScenarioComponent: FunctionComponent<{
                 ]}
               />
               <ScenarioHeader
-                setOpenInstantiateSimulationAndStart={setOpenInstantiateSimulationAndStart}
-                openInstantiateSimulationAndStart={openInstantiateSimulationAndStart}
                 autonomousRun={autonomousRun}
                 onAutonomousRunUpdate={onAutonomousRunUpdate}
                 onAutonomousRunCleared={onAutonomousRunCleared}

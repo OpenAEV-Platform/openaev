@@ -29,6 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.classic.methods.HttpDelete;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
+import org.apache.hc.client5.http.classic.methods.HttpUriRequestBase;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
@@ -491,6 +492,52 @@ public class XtmOneClient {
       log.warn("[XTM One] Steer message error: ", e);
       throw new ResponseStatusException(
           HttpStatus.INTERNAL_SERVER_ERROR, "[XTM One] Unexpected error while steering", e);
+    }
+  }
+
+  /**
+   * Stops the conversation's running turn, which outlives its stream once a send declared {@code
+   * supports_cancel}. The upstream status and reason are kept: the chatbot tells an XTM One without
+   * this route ({@code Not Found}) from a conversation it does not know.
+   *
+   * @param awaitingSend the Stop was pressed before the chatbot's own send started its turn
+   * @param clientId the chat panel ({@code X-Chat-Client-Id}) stopping the turn, or {@code null}
+   */
+  @SuppressWarnings("unchecked")
+  public Map<String, Object> cancelChatTurn(
+      String conversationId, boolean awaitingSend, String clientId) {
+    if (!config.isConfigured()) {
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, "[XTM One] Service is not configured");
+    }
+    try (CloseableHttpClient httpClient = httpClientFactory.httpClientNoRetry()) {
+      String jwt = issueJwtForCurrentUser();
+      Map<String, Object> body = new HashMap<>();
+      body.put("conversation_id", conversationId);
+      if (awaitingSend) body.put("awaiting_send", true);
+      String json = objectMapper.writeValueAsString(body);
+
+      HttpPost httpPost = chatPostBuilder("/api/v1/platform/chat/messages/cancel", jwt, json);
+      addClientIdHeader(httpPost, clientId);
+      httpPost.setConfig(RequestConfig.custom().setResponseTimeout(Timeout.ofSeconds(10)).build());
+
+      return httpClient.execute(
+          httpPost,
+          response -> {
+            if (response.getCode() == 200 || response.getCode() == 202) {
+              return objectMapper.readValue(EntityUtils.toString(response.getEntity()), Map.class);
+            }
+            throw mapUpstreamErrorPreservingStatus(response);
+          });
+    } catch (ResponseStatusException e) {
+      throw e;
+    } catch (Exception e) {
+      if (e.getCause() instanceof ResponseStatusException rse) {
+        throw rse;
+      }
+      log.warn("[XTM One] Cancel turn error: ", e);
+      throw new ResponseStatusException(
+          HttpStatus.INTERNAL_SERVER_ERROR, "[XTM One] Unexpected error while stopping", e);
     }
   }
 
@@ -1199,6 +1246,7 @@ public class XtmOneClient {
         context,
         supportsToolApproval,
         supportsArtifacts,
+        false,
         null,
         streamConsumer);
   }
@@ -1207,6 +1255,9 @@ public class XtmOneClient {
    * Same as {@link #streamChatMessage(String, String, String, Map, boolean, boolean,
    * StreamConsumer)}, naming the chat panel ({@code X-Chat-Client-Id}) so XTM One never relays the
    * turn back to the panel that sent it on the conversation's event stream.
+   *
+   * @param supportsCancel whether the chatbot stops a turn through {@link #cancelChatTurn}: XTM One
+   *     may then keep the turn running when this stream closes
    */
   public void streamChatMessage(
       String content,
@@ -1215,6 +1266,7 @@ public class XtmOneClient {
       Map<String, Object> context,
       boolean supportsToolApproval,
       boolean supportsArtifacts,
+      boolean supportsCancel,
       String clientId,
       StreamConsumer streamConsumer) {
     if (!config.isConfigured()) {
@@ -1230,6 +1282,7 @@ public class XtmOneClient {
       if (context != null && !context.isEmpty()) body.put("context", context);
       if (supportsToolApproval) body.put("supports_tool_approval", true);
       if (supportsArtifacts) body.put("supports_artifacts", true);
+      if (supportsCancel) body.put("supports_cancel", true);
       String json = objectMapper.writeValueAsString(body);
 
       HttpPost httpPost = chatPostBuilder("/api/v1/platform/chat/messages", jwt, json);
@@ -1288,7 +1341,7 @@ public class XtmOneClient {
           response -> {
             if (response.getCode() == 200) {
               try (InputStream stream = response.getEntity().getContent()) {
-                streamConsumer.accept(stream);
+                relayAbortingUpstreamOnFailure(httpGet, stream, streamConsumer);
               }
               return null;
             }
@@ -1303,6 +1356,16 @@ public class XtmOneClient {
       log.debug("[XTM One] Conversation events stream ended: {}", e.getClass().getSimpleName());
       throw new ResponseStatusException(
           HttpStatus.SERVICE_UNAVAILABLE, "[XTM One] Conversation events stream failed", e);
+    }
+  }
+
+  static void relayAbortingUpstreamOnFailure(
+      HttpUriRequestBase request, InputStream stream, StreamConsumer consumer) throws IOException {
+    try {
+      consumer.accept(stream);
+    } catch (IOException | RuntimeException e) {
+      request.abort();
+      throw e;
     }
   }
 

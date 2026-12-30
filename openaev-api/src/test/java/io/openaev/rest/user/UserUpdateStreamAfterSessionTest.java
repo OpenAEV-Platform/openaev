@@ -175,18 +175,13 @@ public class UserUpdateStreamAfterSessionTest extends IntegrationTest {
             StreamService.DEFAULT_BUFFER_SIZE);
     FluxSink<Object> sink = consumerOfDefaultTenant(stream);
     UserInput input =
-        new UserInput(
-            member.getEmail(),
-            "Changed-" + UUID.randomUUID(),
-            "User",
-            null,
-            null,
-            null,
-            null,
-            null,
-            List.of(tag.getId()),
-            false,
-            List.of());
+        UserInput.builder()
+            .email(member.getEmail())
+            .firstname("Changed-" + UUID.randomUUID())
+            .lastname("User")
+            .tagIds(List.of(tag.getId()))
+            .tenantIds(List.of())
+            .build();
     long publishedBefore = applicationEvents.stream(BaseEvent.class).count();
 
     // -- EXECUTE --

@@ -75,7 +75,8 @@ public class MvcConfig implements WebMvcConfigurer {
 
   @Bean
   protected ConcurrentTaskExecutor getTaskExecutor() {
-    return new ConcurrentTaskExecutor(Executors.newFixedThreadPool(20));
+    return new ConcurrentTaskExecutor(
+        Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("async-mvc-", 0).factory()));
   }
 
   private void addPathStaticResolver(

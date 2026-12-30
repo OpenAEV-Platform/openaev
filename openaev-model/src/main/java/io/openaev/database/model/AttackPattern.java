@@ -57,7 +57,7 @@ public class AttackPattern implements TenantBase {
   @JsonProperty("attack_pattern_description")
   private String description;
 
-  @Queryable(searchable = true, sortable = true)
+  @Queryable(searchable = true, filterable = true, sortable = true)
   @Column(name = "attack_pattern_external_id")
   @JsonProperty("attack_pattern_external_id")
   @NotBlank

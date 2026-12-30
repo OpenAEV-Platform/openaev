@@ -28,6 +28,7 @@ import io.openaev.engine.query.EsSeries;
 import io.openaev.engine.query.EsSeriesData;
 import io.openaev.rest.attack_pattern.form.AttackPatternCreateInput;
 import io.openaev.rest.exception.ElementNotFoundException;
+import io.openaev.service.engine.EngineReadScopeResolver;
 import io.openaev.telemetry.metric_collectors.AiMetricCollector;
 import io.openaev.utils.SecurityCoverageUtils;
 import io.openaev.utils.mapper.RawUserAuthMapper;
@@ -65,6 +66,7 @@ class AttackPatternServiceTest {
   @Mock private AiMetricCollector aiMetricCollector;
   @Mock private UserRepository userRepository;
   @Mock private EngineService engineService;
+  @Mock private EngineReadScopeResolver scopeResolver;
   @Mock private RawUserAuthMapper rawUserAuthMapper;
 
   @InjectMocks private AttackPatternService attackPatternService;

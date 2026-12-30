@@ -54,7 +54,7 @@ const PlatformUserPopover: FunctionComponent<Props> = ({
       onSubmitUpdate={handleUpdate}
       onSubmitDelete={handleDelete}
       deleteMessage={t('Do you want to delete this platform user?')}
-      type="PLATFORM"
+      scope="PLATFORM"
       permissions={{
         manage: [ACTIONS.MANAGE, SUBJECTS.PLATFORM_USERS_GROUPS_AND_ROLES],
         delete: [ACTIONS.DELETE, SUBJECTS.PLATFORM_USERS_GROUPS_AND_ROLES],

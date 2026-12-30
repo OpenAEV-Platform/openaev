@@ -12,11 +12,10 @@ import io.openaev.IntegrationTest;
 import io.openaev.context.TenantScopedTransaction;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Capability;
-import io.openaev.database.raw.RawGrant;
-import io.openaev.database.raw.RawUserAuth;
 import io.openaev.engine.EngineContext;
 import io.openaev.engine.facade.EngineService;
 import io.openaev.engine.model.EsSearch;
+import io.openaev.engine.security.EngineReadScope;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utilstest.RabbitMQTestListener;
@@ -60,23 +59,7 @@ class EndpointDeleteIndexEventTest extends IntegrationTest {
 
   private static final String TENANT_ENDPOINT_URI = TENANT_PREFIX + "/endpoints";
 
-  private static final RawUserAuth INDEX_READER =
-      new RawUserAuth() {
-        @Override
-        public String getUser_id() {
-          return "index-reader-" + UUID.randomUUID();
-        }
-
-        @Override
-        public boolean getUser_admin() {
-          return true;
-        }
-
-        @Override
-        public Set<RawGrant> getUser_grants() {
-          return Set.of();
-        }
-      };
+  private static final EngineReadScope INDEX_READER = EngineReadScope.unrestricted(null);
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;

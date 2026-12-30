@@ -99,7 +99,6 @@ const legacyJsFiles = [
   'src/components/CountryField.jsx',
   'src/components/CustomTooltip.jsx',
   'src/components/DeprecatedColorPickerField.jsx',
-  'src/components/Empty.jsx',
   'src/components/FileField.jsx',
   'src/components/ItemBoolean.jsx',
   'src/components/ItemNumberDifference.jsx',

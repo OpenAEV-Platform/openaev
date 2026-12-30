@@ -6,6 +6,7 @@ import io.openaev.database.raw.RawExerciseSimple;
 import io.openaev.database.raw.RawScenario;
 import io.openaev.database.raw.RawScenarioSimpleIndexing;
 import io.openaev.database.raw.RawScenarioWorkflowFields;
+import jakarta.persistence.LockModeType;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.Collection;
@@ -407,6 +408,18 @@ public interface ScenarioRepository
   Optional<Scenario> findByExercises_Id(String exerciseId);
 
   Optional<Scenario> findByIdAndTenantId(String id, String tenantId);
+
+  /**
+   * A scenario that waits for its approval, under a row lock ({@code SELECT ... FOR UPDATE}) held
+   * until the caller's transaction ends. The approval happens once: a concurrent Launch waits, then
+   * the scenario no longer matches and it gets nothing.
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query(
+      "SELECT s FROM Scenario s WHERE s.tenant.id = :tenantId AND s.id = :id"
+          + " AND s.awaitingApproval = true")
+  Optional<Scenario> findWaitingForUpdateByTenantIdAndId(
+      @Param("tenantId") String tenantId, @Param("id") String id);
 
   /** The scenarios among the given ids that belong to the given tenant. */
   @NotNull

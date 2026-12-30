@@ -1,0 +1,13 @@
+{
+  "fep": "FEP-0001",
+  "source": "XTM-Flow/filigran-flow@d6149205365cab017a067d7f5a38244b5c5676b4",
+  "files": {
+    ".flow/checkers/FEP-0001/README.md": "35bdf8ee163228e30fdb0e930be1e90fd815b16859b41cf442a36ccadee36abf",
+    ".flow/checkers/FEP-0001/check.py": "c80bcc82ea038cddcbda33427d9070c0bb55e1fc96cbb2c5873ede7469cf094d",
+    ".github/workflows/flow-fep-0001.yml": "af9f4c9f1bb66eb862f241e91640c22ec9c6ec7f35c43889352ea26908d54ef5"
+  },
+  "enforce_from": "2027-02-01",
+  "gate": {
+    ".github/workflows/flow-checkers.yml": "6b2106174b42b0ee7cc9ca0ca1d01370e51e9cd275875baa2e5651c0064f4949"
+  }
+}

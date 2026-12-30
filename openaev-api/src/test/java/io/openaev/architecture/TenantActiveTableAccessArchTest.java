@@ -103,6 +103,7 @@ import io.openaev.database.repository.PayloadRepository;
 import io.openaev.database.repository.PhishingEmailTemplateRepository;
 import io.openaev.database.repository.PhishingLandingPageRepository;
 import io.openaev.database.repository.PhishingResultRepository;
+import io.openaev.database.repository.RemediationRepository;
 import io.openaev.database.repository.ReportingGenerationRepository;
 import io.openaev.database.repository.ReportingRepository;
 import io.openaev.database.repository.ReportingScheduleRepository;
@@ -320,6 +321,7 @@ import io.openaev.service.scenario.ScenarioService;
 import io.openaev.service.stix.SecurityCoverageInjectService;
 import io.openaev.service.stix.SecurityCoverageService;
 import io.openaev.service.targets.search.AgentTargetSearchAdaptor;
+import io.openaev.service.threat_arsenal.RemediationService;
 import io.openaev.service.threat_arsenal.ThreatArsenalImportService;
 import io.openaev.service.threat_arsenal.ThreatArsenalService;
 import io.openaev.telemetry.metric_collectors.CredentialMetricCollector;
@@ -473,6 +475,7 @@ class TenantActiveTableAccessArchTest {
           "phishing_landing_pages",
           "attackpath_execution_collector",
           "attackpath_execution_remediation",
+          "remediations",
           "asset_agent_jobs",
           "payloads",
           "vulnerabilities",
@@ -2389,6 +2392,22 @@ class TenantActiveTableAccessArchTest {
                   + " allowlisted here");
 
   @ArchTest
+  static final ArchRule remediations_repository_access_is_reviewed =
+      noClasses()
+          .that()
+          .doNotBelongToAnyOf(
+              // Called only by ThreatArsenalApi and ThreatArsenalService, whose entrypoints carry
+              // TxCtx (TenantScopedEntrypointsTxCtxArchTest); every query names its tenant too:
+              RemediationService.class)
+          .should()
+          .dependOnClassesThat()
+          .areAssignableTo(RemediationRepository.class)
+          .because(
+              "remediations is tenant-active: an accessor without a tenant scope"
+                  + " silently reads zero rows. New accessors must carry a scope and be allowlisted"
+                  + " here");
+
+  @ArchTest
   static final ArchRule payloads_repository_access_is_reviewed =
       noClasses()
           .that()
@@ -3614,8 +3633,8 @@ class TenantActiveTableAccessArchTest {
     claim(ActionStep.class, "run", at(StepEventService.class, "run")),
     claim(StepEventService.class, "run", at(StepEventService.class, "handleReadyStepEvent")),
     claim(Processable.class, "process", at(MigrationProcessor.class, "init")),
-    // sendEmail is called by its own overloads, by the lessons endpoint (TxCtx), by the
-    // notification dispatch (below) and by the services that open a forTenant scope around it.
+    // sendEmail is called by its own overloads, by the notification dispatch (below) and by the
+    // services that open a forTenant scope around it.
     claim(
         io.openaev.service.MailingService.class,
         "sendEmail",
@@ -3632,17 +3651,7 @@ class TenantActiveTableAccessArchTest {
             String.class,
             List.class,
             String.class),
-        overload(
-            io.openaev.service.MailingService.class,
-            "sendEmail",
-            String.class,
-            String.class,
-            List.class,
-            Optional.class),
-        at(
-            io.openaev.rest.lessons.ExerciseLessonsApi.class,
-            "sendExerciseLessons",
-            Scope.TX_CTX_ENTRY_POINT),
+        at(io.openaev.service.MailingService.class, "sendTemplatedEmail"),
         at(
             io.openaev.notification.engine.NotificationDispatchService.class,
             "handleEmailNotification"),
@@ -3667,6 +3676,14 @@ class TenantActiveTableAccessArchTest {
             io.openaev.xtmhub.XtmHubEmailService.class,
             "sendTenantLostConnectivityEmail",
             Scope.OPENED_AROUND_LAMBDA)),
+    // The only caller of sendTemplatedEmail is the lessons endpoint, which takes a TxCtx.
+    claim(
+        io.openaev.service.MailingService.class,
+        "sendTemplatedEmail",
+        at(
+            io.openaev.rest.lessons.ExerciseLessonsApi.class,
+            "sendExerciseLessons",
+            Scope.TX_CTX_ENTRY_POINT)),
     claim(
         io.openaev.notification.engine.NotificationDispatchService.class,
         "handleEmailNotification",
@@ -4817,8 +4834,9 @@ class TenantActiveTableAccessArchTest {
               // transactions that carry a TxCtx and pass the one tenant of their scope to the
               // query:
               PayloadVersionService.class,
-              // Runtime migration, under the migration processor's forTenant scope:
-              io.openaev.processor.core.V20261119_Add_logging_expectation_to_manual_payloads.class)
+              // Called by the Logging runtime migration (its processor's forTenant scope) and by
+              // the payload upsert (its request's TxCtx), each with the tenant of the contract:
+              io.openaev.service.expectation.LoggingExpectationBackfillService.class)
           .should()
           .dependOnClassesThat()
           .areAssignableTo(InjectRepository.class)

@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.config.cache.LicenseCacheManager;
 import io.openaev.database.model.Setting;
 import io.openaev.database.repository.SettingRepository;
 import io.openaev.opencti.config.XtmConfig;
@@ -24,6 +25,7 @@ class TenantSettingsServiceAssetFreshnessTest {
           settingRepository,
           mock(OpenAEVConfig.class),
           mock(ThemeAssetUrlValidator.class),
+          mock(LicenseCacheManager.class),
           mock(XtmConfig.class));
 
   @Test

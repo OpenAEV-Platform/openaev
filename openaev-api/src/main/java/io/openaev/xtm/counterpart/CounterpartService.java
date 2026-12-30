@@ -113,10 +113,18 @@ public class CounterpartService {
     boolean unavailable = false;
     if (!missing.isEmpty()) {
       try {
-        Map<String, Counterpart> found = provider.resolve(tenantId, kind, missing);
+        Set<String> asked = new LinkedHashSet<>(missing);
+        for (String key : missing) {
+          String fallback = kind.fallback(key);
+          if (fallback != null) {
+            asked.add(fallback);
+          }
+        }
+        Map<String, Counterpart> found = provider.resolve(tenantId, kind, asked);
         for (String key : missing) {
           Optional<Counterpart> value =
-              Optional.ofNullable(found.get(key)).map(c -> visibleTo(provider, kind, c));
+              Optional.ofNullable(matchFor(kind, key, found))
+                  .map(c -> visibleTo(provider, kind, c));
           cache.put(cacheKey(tenantId, userId, provider, kind, key), value);
           known.put(key, value);
         }
@@ -144,6 +152,31 @@ public class CounterpartService {
       }
     }
     return out;
+  }
+
+  /**
+   * The counterpart found for a requested key: its exact match first, else the match of its
+   * fallback key ({@link CounterpartKind#fallback}), re-keyed to the requested key so the screen
+   * finds it under the key it asked for.
+   */
+  static Counterpart matchFor(CounterpartKind kind, String key, Map<String, Counterpart> found) {
+    Counterpart exact = found.get(key);
+    if (exact != null) {
+      return exact;
+    }
+    String fallback = kind.fallback(key);
+    Counterpart byShortName = fallback == null ? null : found.get(fallback);
+    if (byShortName == null) {
+      return null;
+    }
+    return new Counterpart(
+        key,
+        byShortName.product(),
+        byShortName.entityId(),
+        byShortName.entityType(),
+        byShortName.name(),
+        byShortName.url(),
+        byShortName.facts());
   }
 
   /** The counterpart as the caller may see it: the link alone unless read as the caller. */

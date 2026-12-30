@@ -227,6 +227,17 @@ public class ExerciseMapper {
    * @return list of exercise simple DTOs with resolved targets and scores
    */
   public List<ExerciseSimple> getExerciseSimples(List<RawExerciseSimple> exercises) {
+    return toExerciseSimples(exercises, true);
+  }
+
+  /** The global score is left empty: computing it for an unbounded list can run for hours. */
+  public List<ExerciseSimple> getExerciseSimplesWithoutGlobalScore(
+      List<RawExerciseSimple> exercises) {
+    return toExerciseSimples(exercises, false);
+  }
+
+  private List<ExerciseSimple> toExerciseSimples(
+      List<RawExerciseSimple> exercises, boolean withGlobalScore) {
     // -- MAP TO GENERATE TARGETSIMPLEs
     Set<String> exerciseIds =
         exercises.stream().map(RawExerciseSimple::getExercise_id).collect(Collectors.toSet());
@@ -246,8 +257,10 @@ public class ExerciseMapper {
     ContentTargetsByExerciseIds contentTargets = contentTargetsByExerciseIds(exerciseIds);
 
     Map<String, List<RawInjectExpectationIndexing>> expectationMap =
-        injectExpectationRepository.rawForComputeGlobalByExerciseIds(exerciseIds).stream()
-            .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getExercise_id));
+        withGlobalScore
+            ? injectExpectationRepository.rawForComputeGlobalByExerciseIds(exerciseIds).stream()
+                .collect(Collectors.groupingBy(RawInjectExpectationIndexing::getExercise_id))
+            : Map.of();
 
     List<ExerciseSimple> exerciseSimples = new ArrayList<>();
 
@@ -260,7 +273,8 @@ public class ExerciseMapper {
               assetGroupMap.getOrDefault(exercise.getExercise_id(), emptyList()),
               contentTargets.aiTargets().getOrDefault(exercise.getExercise_id(), emptyList()),
               contentTargets.manualTargets().getOrDefault(exercise.getExercise_id(), emptyList()),
-              expectationMap.getOrDefault(exercise.getExercise_id(), emptyList()));
+              expectationMap.getOrDefault(exercise.getExercise_id(), emptyList()),
+              withGlobalScore);
       exerciseSimples.add(simple);
     }
 
@@ -274,15 +288,18 @@ public class ExerciseMapper {
       List<Object[]> assetGroups,
       List<Object[]> aiTargets,
       List<Object[]> manualTargets,
-      List<RawInjectExpectationIndexing> expectations) {
+      List<RawInjectExpectationIndexing> expectations,
+      boolean withGlobalScore) {
 
     ExerciseSimple simple = fromRawExerciseSimple(rawExercise);
 
     if (rawExercise.getInject_ids() != null) {
       // -- GLOBAL SCORE ---
-      simple.setExpectationResultByTypes(
-          injectExpectationMapper.extractExpectationResultByTypesFromRaw(
-              rawExercise.getInject_ids(), expectations));
+      if (withGlobalScore) {
+        simple.setExpectationResultByTypes(
+            injectExpectationMapper.extractExpectationResultByTypesFromRaw(
+                rawExercise.getInject_ids(), expectations));
+      }
       // -- TARGETS --
       List<TargetSimple> allTargets =
           Stream.of(
