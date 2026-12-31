@@ -35,6 +35,7 @@ public class KillChainPhaseCreateInput {
   @JsonProperty("phase_description")
   private String description;
 
+  // Null means "not sent", which differs from 0, the first position.
   @JsonProperty("phase_order")
-  private Long order = 0L;
+  private Long order;
 }

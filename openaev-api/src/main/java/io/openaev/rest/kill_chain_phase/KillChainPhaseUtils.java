@@ -1,5 +1,6 @@
 package io.openaev.rest.kill_chain_phase;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -10,6 +11,10 @@ public final class KillChainPhaseUtils {
 
   private KillChainPhaseUtils() {}
 
+  /**
+   * Tactic order for the MITRE ATT&amp;CK Enterprise matrix, keyed by the tactic short name. {@code
+   * defense-evasion} is the former name of {@code stealth}, still sent by older bundles.
+   */
   public static Map<String, Long> orderFromMitreAttack() {
     Map<String, Long> map = new HashMap<>();
     map.put("reconnaissance", 0L);
@@ -19,13 +24,15 @@ public final class KillChainPhaseUtils {
     map.put("persistence", 4L);
     map.put("privilege-escalation", 5L);
     map.put("defense-evasion", 6L);
-    map.put("credential-access", 7L);
-    map.put("discovery", 8L);
-    map.put("lateral-movement", 9L);
-    map.put("collection", 10L);
-    map.put("command-and-control", 11L);
-    map.put("exfiltration", 12L);
-    map.put("impact", 13L);
+    map.put("stealth", 6L);
+    map.put("defense-impairment", 7L);
+    map.put("credential-access", 8L);
+    map.put("discovery", 9L);
+    map.put("lateral-movement", 10L);
+    map.put("collection", 11L);
+    map.put("command-and-control", 12L);
+    map.put("exfiltration", 13L);
+    map.put("impact", 14L);
     return map;
   }
 
@@ -56,14 +63,15 @@ public final class KillChainPhaseUtils {
   }
 
   /**
-   * Resolves the canonical order for a kill chain phase from its kill chain name and short name,
-   * falling back to {@code 0L} when the short name is unknown for the given kill chain.
+   * Resolves the canonical order for a kill chain phase from its kill chain name and short name. A
+   * short name unknown for the given kill chain goes after the known ones.
    */
   public static Long orderFor(String killChainName, String shortName) {
     Map<String, Long> map =
         MITRE_ATLAS_KILL_CHAIN_NAME.equalsIgnoreCase(killChainName)
             ? orderFromMitreAtlas()
             : orderFromMitreAttack();
-    return map.getOrDefault(shortName, 0L);
+    Long order = map.get(shortName);
+    return order != null ? order : Collections.max(map.values()) + 1;
   }
 }

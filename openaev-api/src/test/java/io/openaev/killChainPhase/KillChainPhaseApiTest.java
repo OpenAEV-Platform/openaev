@@ -28,6 +28,7 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.KillChainPhaseRepository;
 import io.openaev.database.specification.KillChainPhaseSpecification;
 import io.openaev.rest.kill_chain_phase.KillChainPhaseApi;
+import io.openaev.rest.kill_chain_phase.KillChainPhaseUtils;
 import io.openaev.rest.kill_chain_phase.form.KillChainPhaseCreateInput;
 import io.openaev.rest.kill_chain_phase.form.KillChainPhaseUpsertInput;
 import io.openaev.rest.kill_chain_phase.service.KillChainPhaseService;
@@ -44,6 +45,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -468,6 +471,108 @@ public class KillChainPhaseApiTest extends IntegrationTest {
       KillChainPhase persisted = findByNaturalKey("exec").orElseThrow();
       assertEquals("Execution updated", persisted.getName());
       assertEquals(STIX_ID, persisted.getStixId(), "STIX id must survive the stix-less duplicate");
+    }
+
+    private KillChainPhaseCreateInput createInput(String shortName, Long order) {
+      KillChainPhaseCreateInput input = createInput(shortName, "Execution", STIX_ID);
+      input.setOrder(order);
+      return input;
+    }
+
+    private void upsert(KillChainPhaseCreateInput... inputs) throws Exception {
+      mvc.perform(
+              post("/api/kill_chain_phases/upsert")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(upsertInput(inputs)))
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+    }
+
+    private Long storedOrder(String shortName) {
+      return findByNaturalKey(shortName).orElseThrow().getOrder();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, 9L})
+    @DisplayName("Upsert applies the order sent to an existing phase, 0 included")
+    void given_order_sent_should_reorder_existing_phase(long order) throws Exception {
+      grantSingleTenantMembership();
+      upsert(createInput("exec", 5L));
+
+      upsert(createInput("exec", order));
+
+      assertEquals(order, storedOrder("exec"));
+    }
+
+    @Test
+    @DisplayName("Upsert keeps the stored order of an existing phase when no order is sent")
+    void given_no_order_should_keep_stored_order() throws Exception {
+      grantSingleTenantMembership();
+      upsert(createInput("exec", 5L));
+
+      // Raw JSON without the key, as sent by a collector that does not know the order
+      mvc.perform(
+              post("/api/kill_chain_phases/upsert")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      """
+                      {"kill_chain_phases": [{
+                        "phase_kill_chain_name": "%s",
+                        "phase_shortname": "exec",
+                        "phase_name": "Execution renamed",
+                        "phase_external_id": "TA-UPSERT-TEST"
+                      }]}
+                      """
+                          .formatted(KILL_CHAIN))
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+
+      assertEquals("Execution renamed", findByNaturalKey("exec").orElseThrow().getName());
+      assertEquals(5L, storedOrder("exec"));
+    }
+
+    @Test
+    @DisplayName("Upsert honours order 0 on a new phase")
+    void given_order_zero_should_create_phase_first() throws Exception {
+      grantSingleTenantMembership();
+
+      upsert(createInput("exec", 0L));
+
+      assertEquals(0L, storedOrder("exec"));
+    }
+
+    @Test
+    @DisplayName("Upsert gives the platform default order to a new phase when no order is sent")
+    void given_no_order_should_create_phase_with_default_order() throws Exception {
+      grantSingleTenantMembership();
+
+      upsert(createInput("exec", null));
+
+      assertEquals(KillChainPhaseUtils.orderFor(KILL_CHAIN, "exec"), storedOrder("exec"));
+    }
+
+    @Test
+    @DisplayName("A duplicate entry without an order keeps the order sent by the first one")
+    void given_duplicate_without_order_should_keep_order_sent() throws Exception {
+      grantSingleTenantMembership();
+
+      upsert(createInput("exec", 5L), createInput("exec", null));
+
+      assertEquals(5L, storedOrder("exec"));
+    }
+
+    @Test
+    @DisplayName("Creating a phase without an order stores it at order 0")
+    void given_no_order_on_create_should_store_zero() throws Exception {
+      grantSingleTenantMembership();
+
+      mvc.perform(
+              post("/api/kill_chain_phases")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(asJsonString(createInput("exec", null)))
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful())
+          .andExpect(jsonPath("$.phase_order").value(0));
     }
 
     private int countByNaturalKey(String shortName) {
