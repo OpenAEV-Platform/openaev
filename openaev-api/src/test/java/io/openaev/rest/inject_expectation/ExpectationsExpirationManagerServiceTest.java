@@ -2037,6 +2037,8 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       InjectorContract contract =
           injectorContractRepository.findById(savedInjectorContract.getId()).orElseThrow();
       contract.setNeedsExecutor(true);
+      payload.setId(null);
+      payload.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
       contract.setPayload(payloadRepository.save(payload));
       injectorContractRepository.save(contract);
       em.flush();
