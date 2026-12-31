@@ -142,6 +142,7 @@ class SnapshotObservationMapperTest {
       es.setVulnerability_observation_scenario_name("my-scenario");
       es.setVulnerability_observation_simulation_name("my-simulation");
       es.setVulnerability_observation_last_verified_at(Instant.parse("2024-01-02T00:00:00Z"));
+      es.setVulnerability_observation_injector_type("openaev_nmap");
 
       // -- ACT --
       VulnerabilityObservationOutput output = mapper.toOutput(es);
@@ -166,6 +167,7 @@ class SnapshotObservationMapperTest {
       assertThat((String) JsonPath.read(json, "$.last_simulation_name")).isEqualTo("my-simulation");
       assertThat((String) JsonPath.read(json, "$.last_verified_at"))
           .isEqualTo("2024-01-02T00:00:00Z");
+      assertThat((String) JsonPath.read(json, "$.injector_type")).isEqualTo("openaev_nmap");
     }
 
     @Test

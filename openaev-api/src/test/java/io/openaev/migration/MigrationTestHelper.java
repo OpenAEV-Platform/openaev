@@ -9,6 +9,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Optional;
 import org.flywaydb.core.api.configuration.Configuration;
 import org.flywaydb.core.api.migration.BaseJavaMigration;
 import org.flywaydb.core.api.migration.Context;
@@ -84,6 +87,67 @@ public final class MigrationTestHelper {
       migration.migrate(context);
     }
     return null;
+  }
+
+  /** Runs the migration on the session connection, as Flyway does inside the test transaction. */
+  static void runMigration(EntityManager entityManager, BaseJavaMigration migration) {
+    withConnection(entityManager, connection -> migration.migrate(contextOn(connection)));
+  }
+
+  /** Runs a parameterised update on the session connection. */
+  static void execute(EntityManager entityManager, String sql, Object... parameters) {
+    withConnection(
+        entityManager,
+        connection -> {
+          try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            for (int index = 0; index < parameters.length; index++) {
+              statement.setObject(index + 1, parameters[index]);
+            }
+            statement.executeUpdate();
+          }
+        });
+  }
+
+  /** The cursor and keyset id an {@code indexing_status} row stores for a model. */
+  record StoredCursor(Instant cursor, String lastId) {}
+
+  /** Replaces the {@code indexing_status} row of a model. */
+  static void putCursor(EntityManager entityManager, String model, Instant cursor, String lastId) {
+    removeCursor(entityManager, model);
+    execute(
+        entityManager,
+        "INSERT INTO indexing_status"
+            + " (indexing_status_type, indexing_status_indexing_date, indexing_status_last_id)"
+            + " VALUES (?, ?, ?)",
+        model,
+        Timestamp.from(cursor),
+        lastId);
+  }
+
+  static void removeCursor(EntityManager entityManager, String model) {
+    execute(entityManager, "DELETE FROM indexing_status WHERE indexing_status_type = ?", model);
+  }
+
+  /** The stored cursor and keyset id of a model, or empty when its row is missing. */
+  static Optional<StoredCursor> storedCursor(EntityManager entityManager, String model) {
+    StoredCursor[] found = new StoredCursor[1];
+    withConnection(
+        entityManager,
+        connection -> {
+          try (PreparedStatement statement =
+              connection.prepareStatement(
+                  "SELECT indexing_status_indexing_date, indexing_status_last_id"
+                      + " FROM indexing_status WHERE indexing_status_type = ?")) {
+            statement.setString(1, model);
+            try (ResultSet resultSet = statement.executeQuery()) {
+              if (resultSet.next()) {
+                found[0] =
+                    new StoredCursor(resultSet.getTimestamp(1).toInstant(), resultSet.getString(2));
+              }
+            }
+          }
+        });
+    return Optional.ofNullable(found[0]);
   }
 
   static void read(Connection connection, String table) throws SQLException {
