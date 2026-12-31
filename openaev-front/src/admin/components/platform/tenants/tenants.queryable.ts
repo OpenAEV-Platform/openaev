@@ -2,7 +2,7 @@ import { createElement, type CSSProperties } from 'react';
 
 import { initSorting } from '../../../../components/common/queryable/Page';
 import type { Header } from '../../../../components/common/SortHeadersList';
-import DangerZone from '../../../../components/common/tag/DangerZone';
+import nameWithDangerZone from '../../../../components/common/tag/nameWithDangerZone';
 import type { SortField, TenantOutput } from '../../../../utils/api-types';
 import TenantStatus from './TenantStatus';
 
@@ -28,21 +28,11 @@ export const getTenantHeaders: (t: (text: string) => string, defaultTenantId?: s
     field: FIELD_TENANT_NAME,
     label: t('Tenant name'),
     isSortable: true,
-    value: (tenant: TenantOutput) =>
-      tenant.tenant_id === defaultTenantId
-        ? createElement(
-            'div',
-            {
-              style: {
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              },
-            },
-            tenant.tenant_name,
-            createElement(DangerZone, { tooltip: t('This is the default tenant. It can be renamed but cannot be deleted.') }),
-          )
-        : tenant.tenant_name,
+    value: (tenant: TenantOutput) => nameWithDangerZone(
+      tenant.tenant_name,
+      tenant.tenant_id === defaultTenantId,
+      t('This is the default tenant. It can be renamed but cannot be deleted.'),
+    ),
   },
   {
     field: FIELD_TENANT_DELETED_AT,

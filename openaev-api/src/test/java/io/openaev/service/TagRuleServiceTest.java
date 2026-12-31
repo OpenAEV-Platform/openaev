@@ -12,6 +12,7 @@ import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.AssetGroupRepository;
 import io.openaev.database.repository.TagRepository;
 import io.openaev.database.repository.TagRuleRepository;
+import io.openaev.exception.ProtectedEntityException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exception.ForbiddenException;
 import io.openaev.utils.fixtures.AssetGroupFixture;
@@ -77,7 +78,7 @@ class TagRuleServiceTest {
     when(tagRuleRepository.findById(TAG_RULE_ID)).thenReturn(Optional.of(expected));
 
     assertThrows(
-        ForbiddenException.class,
+        ProtectedEntityException.class,
         () -> {
           tagRuleService.deleteTagRule(TAG_RULE_ID);
         });

@@ -17,4 +17,11 @@ public class TenantGroupFixture {
     group.setDescription(GROUP_DESCRIPTION);
     return group;
   }
+
+  /** A protected group, like the administrators group of a tenant: it cannot be deleted. */
+  public static Group getProtectedGroup(String name) {
+    Group group = getGroup(name);
+    group.setProtectedGroup(true);
+    return group;
+  }
 }

@@ -4,8 +4,10 @@ import { createElement } from 'react';
 
 import { initSorting } from '../../../../../components/common/queryable/Page';
 import type { Header } from '../../../../../components/common/SortHeadersList';
+import nameWithDangerZone from '../../../../../components/common/tag/nameWithDangerZone';
 import ItemMarkings from '../../../../../components/ItemMarkings';
 import type { SortField, TenantGroupOutput } from '../../../../../utils/api-types';
+import PROTECTED_GROUP_MESSAGE from '../protectedGroupMessage';
 
 // Local Storage
 export const LOCAL_STORAGE_KEY_TENANT_GROUP = 'tenant_groups';
@@ -41,7 +43,7 @@ export const getTenantGroupHeaders: (
       field: FIELD_NAME,
       label: t('Name'),
       isSortable: true,
-      value: (group: TenantGroupOutput) => group.group_name,
+      value: (group: TenantGroupOutput) => nameWithDangerZone(group.group_name, group.group_protected, t(PROTECTED_GROUP_MESSAGE)),
     },
     {
       field: FIELD_DESCRIPTION,

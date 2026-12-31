@@ -1,3 +1,4 @@
+import { TooltipProvider } from '@filigran/design-system';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FORM_ERROR } from 'final-form';
 import { type ComponentType, type ReactNode } from 'react';
@@ -75,6 +76,18 @@ const renderAndSubmit = (onUpdate: () => void) => {
   return submission.done;
 };
 
+const openMenu = (group: typeof GROUP & { group_protected?: boolean }) => {
+  const store = createStore((state: object = {}) => state, applyMiddleware(thunk));
+  render(
+    <Provider store={store}>
+      <TooltipProvider>
+        <GroupPopover group={group} groupUsersIds={[]} groupRolesIds={[]} groupMarkingIds={[]} />
+      </TooltipProvider>
+    </Provider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+};
+
 describe('GroupPopover', () => {
   beforeEach(() => {
     submission.done = Promise.resolve();
@@ -116,6 +129,26 @@ describe('GroupPopover', () => {
       // Assert
       await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(GROUP));
       expect(screen.queryByTestId('drawer')).toBeNull();
+    });
+  });
+
+  describe('when the group is the protected administrators group', () => {
+    it.each([
+      [true, 'true'],
+      [false, 'false'],
+    ])('given_protected_%s_should_set_delete_disabled_%s', (isProtected, expectedDisabled) => {
+      // Arrange
+      const group = {
+        ...GROUP,
+        group_protected: isProtected,
+      };
+
+      // Act
+      openMenu(group);
+
+      // Assert
+      expect(screen.getByRole('menuitem', { name: 'Delete' }).getAttribute('aria-disabled') ?? 'false').toBe(expectedDisabled);
+      expect(screen.getByRole('menuitem', { name: 'Update' }).getAttribute('aria-disabled') ?? 'false').toBe('false');
     });
   });
 });

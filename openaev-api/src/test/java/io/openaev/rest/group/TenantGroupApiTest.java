@@ -1178,6 +1178,67 @@ public class TenantGroupApiTest extends IntegrationTest {
   }
 
   @Nested
+  @DisplayName("Protected administrators group")
+  class ProtectedGroup {
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given a protected tenant group, should expose it as protected")
+    void given_protectedGroup_should_exposeProtectedFlag() throws Exception {
+      // -------- Arrange --------
+      Group group =
+          tenantGroupComposer
+              .forGroup(TenantGroupFixture.getProtectedGroup("ProtectedRead"))
+              .persist()
+              .get();
+
+      // -------- Act --------
+      String response =
+          mvc.perform(
+                  get(tenantUri(TENANT_GROUP_URI) + "/" + group.getId())
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -------- Assert --------
+      assertEquals(true, JsonPath.read(response, "$.group_protected"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.DELETE_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given a protected tenant group, should refuse to delete it")
+    void given_protectedGroup_should_refuseDelete() throws Exception {
+      // -------- Arrange --------
+      Group group =
+          tenantGroupComposer
+              .forGroup(TenantGroupFixture.getProtectedGroup("ProtectedDelete"))
+              .persist()
+              .get();
+      entityManager.flush();
+
+      // -------- Act --------
+      String response =
+          mvc.perform(
+                  delete(tenantUri(TENANT_GROUP_URI) + "/" + group.getId())
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isBadRequest())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -------- Assert --------
+      assertNotNull(JsonPath.read(response, "$.message"));
+      entityManager.flush();
+      entityManager.clear();
+      assertTrue(groupRepository.findById(group.getId()).isPresent());
+    }
+  }
+
+  @Nested
   @DisplayName("Tenant Isolation")
   class TenantIsolation {
 

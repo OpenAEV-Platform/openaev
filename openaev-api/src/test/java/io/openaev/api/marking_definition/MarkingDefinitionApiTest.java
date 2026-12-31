@@ -336,7 +336,13 @@ class MarkingDefinitionApiTest extends IntegrationTest {
 
       // Act & Assert
       mvc.perform(delete(URI + "/{id}", Tenant.DEFAULT_TENANT_UUID, saved.getId()).with(csrf()))
-          .andExpect(status().is4xxClientError());
+          .andExpect(status().isBadRequest())
+          .andExpect(
+              jsonPath("$.message")
+                  .value(
+                      "The marking definition TLP:RED is protected (Danger Zone) and cannot be"
+                          + " deleted"));
+      assertThat(repository.findById(saved.getId())).isPresent();
     }
 
     @Test
