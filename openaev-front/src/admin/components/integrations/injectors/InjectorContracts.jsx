@@ -208,7 +208,6 @@ const InjectorContracts = () => {
         createButton={injector?.injector_custom_contracts ? (
           <CreateInjectorContract
             injector={injector}
-            injectorContracts={injectorContracts}
             killChainPhasesMap={killChainPhasesMap}
             attackPatternsMap={attackPatternsMap}
             onCreated={() => {

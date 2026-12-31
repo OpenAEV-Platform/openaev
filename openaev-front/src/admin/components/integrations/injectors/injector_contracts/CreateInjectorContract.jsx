@@ -5,12 +5,18 @@ import { Component } from 'react';
 import { connect } from 'react-redux';
 import { v4 as uuid } from 'uuid';
 
-import { addInjectorContract } from '../../../../../actions/InjectorContracts.ts';
+import { addInjectorContract, searchInjectorContracts } from '../../../../../actions/InjectorContracts.ts';
 import ButtonCreate from '../../../../../components/common/ButtonCreate';
 import Drawer from '../../../../../components/common/Drawer';
+import { buildFilter } from '../../../../../components/common/queryable/filter/FilterUtils';
+import { initSorting } from '../../../../../components/common/queryable/Page';
+import { buildSearchPagination } from '../../../../../components/common/queryable/QueryableUtils';
 import inject18n from '../../../../../components/i18n';
+import SimpleError from '../../../../../components/SimpleError';
 import { parseExecutionThresholdMinutes } from '../../../../../utils/executionThreshold';
 import InjectorContractCustomForm from './InjectorContractCustomForm';
+
+const TEMPLATES_PAGE_SIZE = 1000;
 
 class CreateInjectorContractComponent extends Component {
   constructor(props) {
@@ -19,18 +25,60 @@ class CreateInjectorContractComponent extends Component {
       open: false,
       activeStep: 0,
       selectedInjectorContract: null,
+      templates: [],
+      templatesFailed: false,
     };
+    this.templatesRequest = 0;
+  }
+
+  componentWillUnmount() {
+    this.templatesRequest += 1;
   }
 
   handleOpen() {
     this.setState({ open: true });
+    this.loadTemplates();
+  }
+
+  loadTemplates() {
+    const { injector } = this.props;
+    this.templatesRequest += 1;
+    const request = this.templatesRequest;
+    const searchTemplatesPage = page => searchInjectorContracts(buildSearchPagination({
+      page,
+      size: TEMPLATES_PAGE_SIZE,
+      sorts: initSorting('injector_contract_labels'),
+      filterGroup: {
+        mode: 'and',
+        filters: [buildFilter('injector_contract_injectors', [injector.injector_id], 'contains')],
+      },
+    })).then(({ data }) => data);
+    searchTemplatesPage(0)
+      .then(firstPage => Promise.all(
+        Array.from({ length: Math.max(firstPage.totalPages - 1, 0) }, (_, index) => searchTemplatesPage(index + 1)),
+      ).then(nextPages => [firstPage, ...nextPages].flatMap(page => page.content)))
+      .then(
+        (templates) => {
+          if (request === this.templatesRequest) {
+            this.setState({ templates });
+          }
+        },
+        () => {
+          if (request === this.templatesRequest) {
+            this.setState({ templatesFailed: true });
+          }
+        },
+      );
   }
 
   handleClose() {
+    this.templatesRequest += 1;
     this.setState({
       open: false,
       activeStep: 0,
       selectedInjectorContract: null,
+      templates: [],
+      templatesFailed: false,
     });
   }
 
@@ -46,10 +94,10 @@ class CreateInjectorContractComponent extends Component {
   }
 
   onSubmit(data, fields) {
-    const { injector, injectorContracts } = this.props;
-    const { selectedInjectorContract } = this.state;
+    const { injector } = this.props;
+    const { selectedInjectorContract, templates } = this.state;
 
-    const injectorContract = injectorContracts.find(
+    const injectorContract = templates.find(
       n => n.injector_contract_id === selectedInjectorContract,
     );
 
@@ -111,10 +159,11 @@ class CreateInjectorContractComponent extends Component {
   }
 
   renderInjectorContracts() {
-    const { injectorContracts, tPick } = this.props;
+    const { tPick } = this.props;
+    const { templates } = this.state;
     return (
       <List>
-        {injectorContracts.map((injectorContract) => {
+        {templates.map((injectorContract) => {
           return (
             <ListItemButton
               key={injectorContract.injector_contract_id}
@@ -133,8 +182,8 @@ class CreateInjectorContractComponent extends Component {
   }
 
   render() {
-    const { t, injectorContracts } = this.props;
-    const { open, activeStep, selectedInjectorContract } = this.state;
+    const { t } = this.props;
+    const { open, activeStep, selectedInjectorContract, templates, templatesFailed } = this.state;
     return (
       <>
         <ButtonCreate onClick={this.handleOpen.bind(this)} />
@@ -152,14 +201,14 @@ class CreateInjectorContractComponent extends Component {
                 <StepLabel>{t('Create the injector contract')}</StepLabel>
               </Step>
             </Stepper>
-            {activeStep === 0 && this.renderInjectorContracts()}
+            {activeStep === 0 && (templatesFailed ? <SimpleError /> : this.renderInjectorContracts())}
             {activeStep === 1 && (
               <InjectorContractCustomForm
                 editing={false}
                 onSubmit={this.onSubmit.bind(this)}
                 initialValues={{ injector_contract_attack_patterns: [] }}
                 handleClose={this.handleClose.bind(this)}
-                contractTemplate={injectorContracts.filter(n => n.injector_contract_id === selectedInjectorContract).at(0)}
+                contractTemplate={templates.filter(n => n.injector_contract_id === selectedInjectorContract).at(0)}
               />
             )}
           </>
@@ -172,7 +221,6 @@ class CreateInjectorContractComponent extends Component {
 CreateInjectorContractComponent.propTypes = {
   t: PropTypes.func,
   injector: PropTypes.object,
-  injectorContracts: PropTypes.array,
   killChainPhasesMap: PropTypes.object,
   attackPatternsMap: PropTypes.object,
   addInjectorContract: PropTypes.func,
