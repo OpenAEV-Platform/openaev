@@ -89,7 +89,7 @@ public class V6_20261230120000000__Add_payload_approval_data_model extends BaseJ
         """
         CREATE UNIQUE INDEX IF NOT EXISTS payloads_identity_version_unique
           ON payloads (payload_identity, payload_version)
-          WHERE payload_status != 'DRAFT'
+          WHERE payload_status IS DISTINCT FROM 'DRAFT'
         """);
   }
 

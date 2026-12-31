@@ -4,6 +4,7 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static io.openaev.migration.MigrationTestHelper.contextOn;
 import static io.openaev.migration.MigrationTestHelper.withConnection;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.openaev.IntegrationTest;
 import io.openaev.utils.mockUser.WithMockUser;
@@ -195,6 +196,24 @@ class PayloadApprovalDataModelMigrationTest extends IntegrationTest {
                           .formatted(identity))
                   .getSingleResult())
           .isEqualTo(2L);
+    }
+
+    @Test
+    @DisplayName("Given two non-drafts with no status should reject the same version string")
+    void given_twoNonDraftsWithNoStatus_should_rejectSameVersion() {
+      // Arrange
+      String identity = newIdentity(null);
+      String insert =
+          "INSERT INTO payloads (payload_id, payload_type, payload_name, tenant_id,"
+              + " payload_identity, payload_version, payload_status, payload_execution_arch,"
+              + " payload_arguments, payload_prerequisites) VALUES ('%s', 'Command', 'p', '%s',"
+              + " '%s', '1.0.0', NULL, 'ALL_ARCHITECTURES', '[]', '[]')";
+      execute(insert, UUID.randomUUID(), DEFAULT_TENANT_UUID, identity);
+
+      // Act / Assert
+      assertThatThrownBy(
+              () -> execute(insert, UUID.randomUUID(), DEFAULT_TENANT_UUID, identity))
+          .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
