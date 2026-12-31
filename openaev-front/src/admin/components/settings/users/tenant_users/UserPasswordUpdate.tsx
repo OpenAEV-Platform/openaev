@@ -9,23 +9,23 @@ import { useAppDispatch } from '../../../../../utils/hooks';
 import UserPasswordForm from './UserPasswordForm';
 
 interface UserPasswordUpdateProps {
-  userId: UserOutput['user_id'];
+  user: UserOutput;
   open: boolean;
   onClose: () => void;
 }
 
-const UserPasswordUpdate: FunctionComponent<UserPasswordUpdateProps> = ({ userId, open, onClose }) => {
+const UserPasswordUpdate: FunctionComponent<UserPasswordUpdateProps> = ({ user, open, onClose }) => {
   const { t } = useFormatter();
   const dispatch = useAppDispatch();
 
   const handleSubmit = useCallback(async (data: AdminPasswordInput) => {
-    const result: unknown = await dispatch(setPlatformUserPassword(userId, data));
+    const result: unknown = await dispatch(setPlatformUserPassword(user.user_id, data));
     if (!isReferentialError(result)) onClose();
-  }, [dispatch, userId, onClose]);
+  }, [dispatch, user.user_id, onClose]);
 
   return (
     <Drawer open={open} handleClose={onClose} title={t('Update password')}>
-      <UserPasswordForm onSubmit={handleSubmit} handleClose={onClose} />
+      <UserPasswordForm email={user.user_email} onSubmit={handleSubmit} handleClose={onClose} />
     </Drawer>
   );
 };

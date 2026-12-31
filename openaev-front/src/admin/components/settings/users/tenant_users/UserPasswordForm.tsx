@@ -13,11 +13,13 @@ import { type AdminPasswordInput } from '../../../../../utils/api-types';
 import { zodImplement } from '../../../../../utils/Zod';
 
 interface UserPasswordFormProps {
+  /** The account whose password is set, shown so that the right one is changed. */
+  email: string;
   onSubmit: (data: AdminPasswordInput) => Promise<unknown>;
   handleClose: () => void;
 }
 
-const UserPasswordForm: FunctionComponent<UserPasswordFormProps> = ({ onSubmit, handleClose }) => {
+const UserPasswordForm: FunctionComponent<UserPasswordFormProps> = ({ email, onSubmit, handleClose }) => {
   const { t } = useFormatter();
   const theme = useTheme();
 
@@ -61,6 +63,7 @@ const UserPasswordForm: FunctionComponent<UserPasswordFormProps> = ({ onSubmit, 
           gap: theme.spacing(2),
         }}
       >
+        <Text variant="content-base" as="p">{email}</Text>
         <TextFieldController required name="password" type="password" label={t('New password')} />
         <TextFieldController required name="password_validation" type="password" label={t('Confirmation')} />
         <SwitchFieldController name="password_change_required" label={t('Require a password change at next login')} />

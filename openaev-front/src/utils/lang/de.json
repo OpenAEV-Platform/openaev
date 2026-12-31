@@ -675,6 +675,7 @@
   "Background color": "Hintergrundfarbe",
   "backlabel": "backlabel",
   "backuri": "backuri",
+  "Bad current password": "Das aktuelle Passwort ist falsch",
   "Bad Gateway": "Fehlerhaftes Gateway",
   "Bad request": "Fehlerhafte Anfrage",
   "Bad response": "Fehlerhafte Antwort",

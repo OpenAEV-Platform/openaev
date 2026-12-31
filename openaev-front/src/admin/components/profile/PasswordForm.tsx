@@ -13,9 +13,11 @@ import { zodImplement } from '../../../utils/Zod';
 // password_confirmation only lives in the form, it is never sent to the API
 export type PasswordFormInput = UpdateMePasswordInput & { password_confirmation: string };
 
+export type PasswordFormErrors = Partial<Record<keyof PasswordFormInput, string>>;
+
 interface PasswordFormProps {
-  /** Resolves to true when the password was updated. */
-  onSubmit: (data: PasswordFormInput) => Promise<boolean>;
+  /** Resolves to true when the password was updated, or to the untranslated reason of each refused field. */
+  onSubmit: (data: PasswordFormInput) => Promise<boolean | PasswordFormErrors>;
 }
 
 const emptyValues: PasswordFormInput = {
@@ -48,6 +50,7 @@ const PasswordForm: FunctionComponent<PasswordFormProps> = ({ onSubmit }) => {
   const {
     handleSubmit,
     reset,
+    setError,
     formState: {
       isSubmitting,
       isDirty,
@@ -56,8 +59,14 @@ const PasswordForm: FunctionComponent<PasswordFormProps> = ({ onSubmit }) => {
 
   // Clear the passwords once saved; keep them on error so the user can fix them.
   const submit = async (data: PasswordFormInput) => {
-    if (await onSubmit(data)) {
+    const result = await onSubmit(data);
+    if (result === true) {
       reset(emptyValues);
+    } else if (result) {
+      (Object.keys(emptyValues) as (keyof PasswordFormInput)[]).forEach((name) => {
+        const reason = result[name];
+        if (reason) setError(name, { message: t(reason) });
+      });
     }
   };
 

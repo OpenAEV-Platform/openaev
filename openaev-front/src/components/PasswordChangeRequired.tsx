@@ -3,7 +3,7 @@ import { useTheme } from '@mui/material/styles';
 
 import { logout } from '../actions/Application';
 import { updateMeRequiredPassword } from '../actions/users/User';
-import PasswordForm, { type PasswordFormInput } from '../admin/components/profile/PasswordForm';
+import PasswordForm, { type PasswordFormErrors, type PasswordFormInput } from '../admin/components/profile/PasswordForm';
 import { isReferentialError } from '../utils/Action';
 import { useAppDispatch } from '../utils/hooks';
 import { useFormatter } from './i18n';
@@ -22,7 +22,7 @@ const PasswordChangeRequired = () => {
   // The answer updates the current user in the store, which opens the application.
   const handleSubmit = (data: PasswordFormInput) => dispatch(
     updateMeRequiredPassword(data.user_current_password, data.user_plain_password),
-  ).then((result: unknown) => !isReferentialError(result));
+  ).then((result: unknown) => !isReferentialError(result) || (result as PasswordFormErrors));
 
   return (
     <>

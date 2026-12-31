@@ -91,6 +91,7 @@ describe('UserPopover password action', () => {
   it('sets the password and requires its change by default', async () => {
     renderFor({});
     fireEvent.click(screen.getByRole('button', { name: 'Update password' }));
+    expect(await screen.findByText('u1@example.com')).toBeDefined();
     fireEvent.change(await screen.findByLabelText(/^New password/), { target: { value: 'first' } });
     fireEvent.change(screen.getByLabelText(/^Confirmation/), { target: { value: 'first' } });
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));

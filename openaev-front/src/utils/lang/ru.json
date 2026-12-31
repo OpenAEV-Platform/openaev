@@ -675,6 +675,7 @@
   "Background color": "Цвет фона",
   "backlabel": "backlabel",
   "backuri": "backuri",
+  "Bad current password": "Текущий пароль неверен",
   "Bad Gateway": "Плохой шлюз",
   "Bad request": "Плохой запрос",
   "Bad response": "Неверный ответ",

@@ -126,7 +126,7 @@ const UserPopover: FunctionComponent<UserPopoverProps> = ({
       )}
       {canSetPassword && (
         <UserPasswordUpdate
-          userId={user.user_id}
+          user={user}
           open={isPasswordOpen}
           onClose={handleClosePassword}
         />

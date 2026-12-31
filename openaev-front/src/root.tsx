@@ -125,15 +125,20 @@ const Root = () => {
   // The server refuses every other call of this session until the password is changed.
   if (me.user_password_change_required) {
     return (
-      <StyledEngineProvider injectFirst>
-        <ConnectedIntlProvider>
-          <ConnectedThemeProvider>
-            <CssBaseline />
-            <Message />
-            <PasswordChangeRequired />
-          </ConnectedThemeProvider>
-        </ConnectedIntlProvider>
-      </StyledEngineProvider>
+      <UserContext.Provider value={userContextValue}>
+        <StyledEngineProvider injectFirst>
+          <ConnectedIntlProvider>
+            <ConnectedThemeProvider>
+              <EnterpriseEditionProvider>
+                <CssBaseline />
+                <Message />
+                <ErrorHandler />
+                <PasswordChangeRequired />
+              </EnterpriseEditionProvider>
+            </ConnectedThemeProvider>
+          </ConnectedIntlProvider>
+        </StyledEngineProvider>
+      </UserContext.Provider>
     );
   }
 
