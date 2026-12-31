@@ -43,13 +43,6 @@ class PayloadApprovalDataModelMigrationTest extends IntegrationTest {
     return id;
   }
 
-  private void linkLatestVersion(String identity, String payload) {
-    execute(
-        "UPDATE payload_identities SET payload_identity_latest_version = '%s'"
-            + " WHERE payload_identity_id = '%s'",
-        payload, identity);
-  }
-
   private String latestApproved(String identity) {
     List<String> rows =
         entityManager
@@ -211,8 +204,7 @@ class PayloadApprovalDataModelMigrationTest extends IntegrationTest {
       execute(insert, UUID.randomUUID(), DEFAULT_TENANT_UUID, identity);
 
       // Act / Assert
-      assertThatThrownBy(
-              () -> execute(insert, UUID.randomUUID(), DEFAULT_TENANT_UUID, identity))
+      assertThatThrownBy(() -> execute(insert, UUID.randomUUID(), DEFAULT_TENANT_UUID, identity))
           .isInstanceOf(IllegalStateException.class);
     }
 
@@ -228,6 +220,70 @@ class PayloadApprovalDataModelMigrationTest extends IntegrationTest {
                           + " WHERE indexname = 'payloads_identity_version_unique'")
                   .getSingleResult();
       assertThat(definition).contains("UNIQUE").contains("DRAFT");
+    }
+  }
+
+  @Nested
+  @DisplayName("Collector payloads deprecated before the migration")
+  class CollectorPayloads {
+
+    private String newCollectorIdentity() {
+      String typeId = UUID.randomUUID().toString();
+      execute(
+          "INSERT INTO collector_types (collector_type_id, collector_type_name, tenant_id)"
+              + " VALUES ('%s', '%s', '%s')",
+          typeId, "type-" + typeId, DEFAULT_TENANT_UUID);
+      String identity = UUID.randomUUID().toString();
+      execute(
+          "INSERT INTO payload_identities (payload_identity_id, tenant_id, payload_source,"
+              + " payload_collector_type) VALUES ('%s', '%s', 'COMMUNITY', '%s')",
+          identity, DEFAULT_TENANT_UUID, typeId);
+      return identity;
+    }
+
+    private String statusOf(String payload) {
+      return (String)
+          entityManager
+              .createNativeQuery(
+                  "SELECT payload_status FROM payloads WHERE payload_id = '%s'".formatted(payload))
+              .getSingleResult();
+    }
+
+    @Test
+    @DisplayName("Given a deprecated collector payload should keep its status and stay latest")
+    void given_deprecatedCollectorPayload_should_keepStatusAndStayLatest() {
+      // Arrange
+      String identity = newCollectorIdentity();
+      String deprecated = newPayload(identity, "1.0.0", "DEPRECATED");
+      entityManager.flush();
+
+      // Act
+      runMigration();
+
+      // Assert
+      assertThat(statusOf(deprecated)).isEqualTo("DEPRECATED");
+      assertThat(latestApproved(identity)).isEqualTo(deprecated);
+    }
+
+    @Test
+    @DisplayName("Given a deprecated collector payload should be deletable after the migration")
+    void given_deprecatedCollectorPayload_should_beDeletableAfterMigration() {
+      // Arrange
+      String identity = newCollectorIdentity();
+      String deprecated = newPayload(identity, "1.0.0", "DEPRECATED");
+      entityManager.flush();
+      runMigration();
+
+      // Act
+      execute("DELETE FROM payloads WHERE payload_id = '%s'", deprecated);
+
+      // Assert
+      assertThat(
+              entityManager
+                  .createNativeQuery(
+                      "SELECT count(*) FROM payloads WHERE payload_id = '%s'".formatted(deprecated))
+                  .getSingleResult())
+          .isEqualTo(0L);
     }
   }
 }
