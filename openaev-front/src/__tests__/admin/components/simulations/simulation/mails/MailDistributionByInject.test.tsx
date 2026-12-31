@@ -101,11 +101,11 @@ describe('MailDistributionByInject', () => {
     expect(mockSamplePreview).not.toHaveBeenCalled();
   });
 
-  it('given injects loaded without their number of mails, should count the simulation mails of each inject (#10056)', () => {
-    // Arrange: the simple injects route leaves inject_communications_number empty and can overwrite the full injects
+  it('given more mails than the store keeps, should draw the server count of each inject (#10226)', () => {
+    // Arrange: the store keeps at most 5,000 mails, so it holds only part of the mails of a large simulation
     mockHelperState.injects = [
-      inject('inject-1', 'Phishing mail', null),
-      inject('inject-2', 'Ransom note', null),
+      inject('inject-1', 'Phishing mail', 6000),
+      inject('inject-2', 'Ransom note', 1),
       inject('inject-3', 'Silent inject', null),
     ];
     mockHelperState.communications = [...communications('inject-1', 2), ...communications('inject-2', 1)];
@@ -121,7 +121,7 @@ describe('MailDistributionByInject', () => {
     expect(renderedBars()).toEqual([
       {
         x: 'Phishing mail',
-        y: 2,
+        y: 6000,
       },
       {
         x: 'Ransom note',
