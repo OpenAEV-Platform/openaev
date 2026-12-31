@@ -2,6 +2,7 @@ package io.openaev.service.platform.groups;
 
 import static io.openaev.database.model.CapabilityScope.PLATFORM;
 import static io.openaev.database.specification.GroupSpecification.platformScope;
+import static io.openaev.database.specification.ServiceAccountMembershipSpecification.extract;
 import static io.openaev.service.account.PrivilegeEscalationValidator.addedOrRemoved;
 import static io.openaev.service.account.PrivilegeEscalationValidator.assertCanAssignCapabilities;
 import static io.openaev.service.account.PrivilegeEscalationValidator.capabilitiesOfAllRoles;
@@ -111,9 +112,11 @@ public class PlatformGroupService {
 
   @Transactional(readOnly = true)
   public Page<Group> search(@NotNull SearchPaginationInput searchPaginationInput) {
+    var serviceAccounts = extract(searchPaginationInput.getFilterGroup());
     return buildPaginationJPA(
         (Specification<Group> spec, org.springframework.data.domain.Pageable pageable) ->
-            groupRepository.findAll(platformScope().and(spec), pageable),
+            groupRepository.findAll(
+                platformScope().and(spec).and(serviceAccounts.onGroups()), pageable),
         searchPaginationInput,
         Group.class);
   }

@@ -15,7 +15,7 @@ import { type CapabilityScope } from '../../../../utils/permissions/types';
 import useRoles from './hooks/useRoles';
 import RoleCreate from './RoleCreate';
 import RolePopover from './RolePopover';
-import { ENTITY_ROLE_PREFIX, getRoleHeaders, ROLE_FILTERS, ROLE_INLINE_STYLES, ROLE_SORTS } from './roles.queryable';
+import { ENTITY_ROLE_PREFIX, getRoleHeaders, ROLE_INLINE_STYLES, ROLE_LIST_FILTERS, ROLE_SORTS } from './roles.queryable';
 import { useRoleScope } from './RoleScopeContext';
 
 const CREATE_TITLE = {
@@ -51,7 +51,7 @@ const RolesTab = () => {
         searchPaginationInput={searchPaginationInput}
         setContent={setRoleList}
         entityPrefix={ENTITY_ROLE_PREFIX}
-        availableFilterNames={ROLE_FILTERS}
+        availableFilterNames={ROLE_LIST_FILTERS}
         queryableHelpers={queryableHelpers}
         topBarButtons={(
           <RoleCreate

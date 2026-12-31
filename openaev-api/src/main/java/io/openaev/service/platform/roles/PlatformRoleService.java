@@ -1,6 +1,7 @@
 package io.openaev.service.platform.roles;
 
 import static io.openaev.database.specification.RoleSpecification.platformScope;
+import static io.openaev.database.specification.ServiceAccountMembershipSpecification.extract;
 import static io.openaev.service.account.PrivilegeEscalationValidator.addedOrRemoved;
 import static io.openaev.service.account.PrivilegeEscalationValidator.assertCanAssignCapabilities;
 import static io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA;
@@ -105,9 +106,11 @@ public class PlatformRoleService {
 
   @Transactional(readOnly = true)
   public Page<Role> search(@NotNull SearchPaginationInput searchPaginationInput) {
+    var serviceAccounts = extract(searchPaginationInput.getFilterGroup());
     return buildPaginationJPA(
         (Specification<Role> spec, org.springframework.data.domain.Pageable pageable) ->
-            roleRepository.findAll(platformScope().and(spec), pageable),
+            roleRepository.findAll(
+                platformScope().and(spec).and(serviceAccounts.onRoles()), pageable),
         searchPaginationInput,
         Role.class);
   }

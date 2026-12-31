@@ -18,6 +18,11 @@ import io.openaev.api.groups.dto.GroupUpdateMarkingsInput;
 import io.openaev.api.groups.dto.TenantGroupCreateInput;
 import io.openaev.config.cache.MarkingClearanceCacheManager;
 import io.openaev.database.model.*;
+import io.openaev.database.model.Filters.Filter;
+import io.openaev.database.model.Filters.FilterGroup;
+import io.openaev.database.model.Filters.FilterOperator;
+import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.repository.GrantRepository;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.rest.group.form.GroupGrantInput;
@@ -1253,6 +1258,123 @@ public class TenantGroupApiTest extends IntegrationTest {
       assertTrue(
           status == 403 || status == 404,
           "Expected 403 or 404 but got " + status + " — cross-tenant group read was NOT blocked");
+    }
+  }
+
+  @Nested
+  @DisplayName("Service accounts filter")
+  class ServiceAccountFilter {
+
+    private User member(UserType type) {
+      User user =
+          UserFixture.getUser("Filter", "Member", "member-" + UUID.randomUUID() + "@filigran.io");
+      user.setType(type);
+      return userComposer.forUser(user).persist().get();
+    }
+
+    private void groupWithMembers(String name, UserType... types) {
+      Group group = tenantGroupComposer.forGroup(TenantGroupFixture.getGroup(name)).persist().get();
+      for (UserType type : types) {
+        group.getUsers().add(member(type));
+      }
+      groupRepository.save(group);
+    }
+
+    private void seedGroupWithServiceAccount(String name, Tenant tenant) {
+      Group group = TenantGroupFixture.getGroup(name);
+      group.setTenant(tenant);
+      group.getUsers().add(member(UserType.SERVICE));
+      groupFixtureWriter.save(group);
+    }
+
+    private List<String> groupNames(FilterOperator operator, String value) throws Exception {
+      return namesFiltered(
+          tenantUri(TENANT_GROUP_URI) + "/search", "$.content[*].group_name", operator, value);
+    }
+
+    private List<String> namesFiltered(
+        String uri, String path, FilterOperator operator, String value) throws Exception {
+      Filter filter = new Filter();
+      filter.setId("service-accounts");
+      filter.setKey("service_accounts");
+      filter.setOperator(operator);
+      filter.setValues(List.of(value));
+      FilterGroup filterGroup = new FilterGroup();
+      filterGroup.setFilters(new ArrayList<>(List.of(filter)));
+      SearchPaginationInput input = new SearchPaginationInput();
+      input.setSize(100);
+      input.setPage(0);
+      input.setFilterGroup(filterGroup);
+
+      String response =
+          mvc.perform(
+                  post(uri)
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      return JsonPath.read(response, path);
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given WITH, should return only the groups that contain a service account")
+    void given_with_should_return_groups_with_a_service_account() throws Exception {
+      // -------- Arrange --------
+      groupWithMembers("SvcGroupWith", UserType.SERVICE, UserType.STANDARD);
+      groupWithMembers("PlainGroupWith", UserType.STANDARD);
+
+      // -------- Act --------
+      List<String> names = groupNames(FilterOperator.eq, "WITH");
+
+      // -------- Assert --------
+      assertTrue(names.contains("SvcGroupWith"));
+      assertFalse(names.contains("PlainGroupWith"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given not equals WITH, should return only the groups with no service account")
+    void given_notWith_should_return_groups_without_a_service_account() throws Exception {
+      // -------- Arrange --------
+      groupWithMembers("SvcGroupNot", UserType.SERVICE);
+      groupWithMembers("PlainGroupNot", UserType.STANDARD);
+
+      // -------- Act --------
+      List<String> names = groupNames(FilterOperator.not_eq, "WITH");
+
+      // -------- Assert --------
+      assertTrue(names.contains("PlainGroupNot"));
+      assertFalse(names.contains("SvcGroupNot"));
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("Given a group of another tenant with a service account, should not return it")
+    void given_groupOfAnotherTenant_should_not_return_it() throws Exception {
+      // -------- Arrange --------
+      Set<Capability> read = Set.of(Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES);
+      Tenant tenantX = tenantIsolationHelper.createTenantWithCapabilities("Filter Tenant X", read);
+      Tenant tenantY = tenantIsolationHelper.createTenantWithCapabilities("Filter Tenant Y", read);
+      seedGroupWithServiceAccount("SvcGroupTenantX", tenantX);
+      seedGroupWithServiceAccount("SvcGroupTenantY", tenantY);
+      entityManager.flush();
+      entityManager.clear();
+
+      // -------- Act --------
+      List<String> names =
+          namesFiltered(
+              "/api/tenants/" + tenantX.getId() + "/groups/search",
+              "$.content[*].group_name",
+              FilterOperator.eq,
+              "WITH");
+
+      // -------- Assert --------
+      assertEquals(List.of("SvcGroupTenantX"), names);
     }
   }
 }

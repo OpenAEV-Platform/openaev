@@ -80,7 +80,7 @@ export const getTenantGroupHeaders: (
 };
 
 // Filters
-export const TENANT_GROUP_FILTERS = [FIELD_NAME, FIELD_DESCRIPTION];
+export const TENANT_GROUP_FILTERS = [FIELD_NAME, FIELD_DESCRIPTION, 'service_accounts'];
 
 // Sorts
 export const TENANT_GROUP_SORTS: SortField[] = initSorting(FIELD_NAME);

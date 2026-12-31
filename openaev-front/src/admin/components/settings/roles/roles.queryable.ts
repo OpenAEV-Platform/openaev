@@ -35,6 +35,7 @@ export const getRoleHeaders: (t: (text: string) => string) => Header[] = (t: (te
 
 // Filters
 export const ROLE_FILTERS = [FIELD_NAME, FIELD_DESCRIPTION];
+export const ROLE_LIST_FILTERS = [...ROLE_FILTERS, 'service_accounts'];
 
 // Sorts
 export const ROLE_SORTS: SortField[] = initSorting(FIELD_NAME);

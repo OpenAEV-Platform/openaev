@@ -3,6 +3,7 @@ package io.openaev.rest.role;
 import static io.openaev.api.platform.roles.PlatformRoleApi.PLATFORM_ROLES_URI;
 import static io.openaev.rest.exception.PrivilegeGrantException.UNHELD_CAPABILITIES;
 import static io.openaev.utils.JsonTestUtils.asJsonString;
+import static io.openaev.utils.fixtures.UserFixture.getUser;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,8 +15,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Filters.Filter;
+import io.openaev.database.model.Filters.FilterGroup;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.Role;
+import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.ee.EnterpriseEditionService;
@@ -692,6 +697,89 @@ public class PlatformRoleApiTest extends IntegrationTest {
 
       // -------- Assert --------
       assertEquals(Integer.valueOf(0), JsonPath.read(response, "$.totalElements"));
+    }
+  }
+
+  @Nested
+  @DisplayName("Service accounts filter")
+  class ServiceAccountFilter {
+
+    @Autowired private UserComposer userComposer;
+
+    private void roleHeldBy(String roleName, UserType memberType) {
+      Role role =
+          platformRoleComposer
+              .forPlatformRole(PlatformRoleFixture.getPlatformRole(roleName))
+              .persist()
+              .get();
+      User member = getUser("Filter", "Member", "member-" + UUID.randomUUID() + "@filigran.io");
+      member.setType(memberType);
+      Group group =
+          platformGroupComposer
+              .forPlatformGroup(PlatformGroupFixture.getPlatformGroup("Group of " + roleName))
+              .persist()
+              .get();
+      group.getUsers().add(userComposer.forUser(member).persist().get());
+      group.getRoles().add(role);
+      groupRepository.save(group);
+    }
+
+    private List<String> roleNamesFiltered(String value) throws Exception {
+      Filter filter = new Filter();
+      filter.setId("service-accounts");
+      filter.setKey("service_accounts");
+      filter.setValues(List.of(value));
+      FilterGroup filterGroup = new FilterGroup();
+      filterGroup.setFilters(new ArrayList<>(List.of(filter)));
+      SearchPaginationInput input = new SearchPaginationInput();
+      input.setSize(100);
+      input.setPage(0);
+      input.setFilterGroup(filterGroup);
+
+      String response =
+          mvc.perform(
+                  post(PLATFORM_ROLES_URI + "/search")
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      return JsonPath.read(response, "$.content[*].role_name");
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given WITH, should return only the roles held by a service account")
+    void given_with_should_return_roles_held_by_a_service_account() throws Exception {
+      // -------- Arrange --------
+      roleHeldBy("SvcRoleWith", UserType.SERVICE);
+      roleHeldBy("PlainRoleWith", UserType.STANDARD);
+
+      // -------- Act --------
+      List<String> names = roleNamesFiltered("WITH");
+
+      // -------- Assert --------
+      assertTrue(names.contains("SvcRoleWith"));
+      assertFalse(names.contains("PlainRoleWith"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_PLATFORM_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given WITHOUT, should return only the roles no service account holds")
+    void given_without_should_return_roles_without_a_service_account() throws Exception {
+      // -------- Arrange --------
+      roleHeldBy("SvcRoleWithout", UserType.SERVICE);
+      roleHeldBy("PlainRoleWithout", UserType.STANDARD);
+
+      // -------- Act --------
+      List<String> names = roleNamesFiltered("WITHOUT");
+
+      // -------- Assert --------
+      assertTrue(names.contains("PlainRoleWithout"));
+      assertFalse(names.contains("SvcRoleWithout"));
     }
   }
 }

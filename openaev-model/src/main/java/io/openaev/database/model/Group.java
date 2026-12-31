@@ -147,6 +147,19 @@ public class Group implements DualScopeBase {
     return id.equals(base.getId());
   }
 
+  // No column: declares the filter for the schema, ServiceAccountMembershipSpecification applies
+  // it.
+  @Queryable(
+      filterable = true,
+      label = "Service accounts",
+      refEnumClazz = ServiceAccountMembership.class,
+      overrideOperators = {Filters.FilterOperator.eq, Filters.FilterOperator.not_eq})
+  @JsonProperty("service_accounts")
+  @JsonIgnore
+  public String getServiceAccounts() {
+    return null;
+  }
+
   @Override
   public int hashCode() {
     return Objects.hash(id);

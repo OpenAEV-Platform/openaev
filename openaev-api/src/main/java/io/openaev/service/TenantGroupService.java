@@ -24,6 +24,7 @@ import io.openaev.database.model.User;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.MarkingDefinitionRepository;
 import io.openaev.database.repository.UserRepository;
+import io.openaev.database.specification.ServiceAccountMembershipSpecification;
 import io.openaev.processor.datapack.PresetTenantData;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.rest.exception.ForbiddenException;
@@ -209,9 +210,12 @@ public class TenantGroupService {
   @Transactional(readOnly = true)
   public Page<Group> search(
       SearchPaginationInput searchPaginationInput, @NotNull final Collection<String> tenantIds) {
+    ServiceAccountMembershipSpecification.ServiceAccountFilters serviceAccounts =
+        ServiceAccountMembershipSpecification.extract(searchPaginationInput.getFilterGroup());
     return io.openaev.utils.pagination.PaginationUtils.buildPaginationJPA(
         (Specification<Group> spec, org.springframework.data.domain.Pageable pageable) ->
-            groupRepository.findAll(tenantScope(tenantIds).and(spec), pageable),
+            groupRepository.findAll(
+                tenantScope(tenantIds).and(spec).and(serviceAccounts.onGroups()), pageable),
         searchPaginationInput,
         Group.class);
   }

@@ -135,12 +135,14 @@ io.openaev.service.UserService.findWithRoles tables=marking_definitions
 # group are platform roles (the database refuses a link of a tenant role to a platform group). A
 # platform role is readable with no scope (DualScopeRolesBootTest, PinsUnscopedPlatformRead), so
 # these reads return every row they look for. Pinned by PlatformRoleApiTest and by
-# GroupPrivilegeCheckHiddenRolesTest (ReadablePlatformRoles). Waived for roles only.
+# GroupPrivilegeCheckHiddenRolesTest (ReadablePlatformRoles). Waived for roles only, except the two
+# searches: the role one also reads groups for the "Service accounts" filter, and a platform role
+# is linked to platform groups only (the database refuses the other link), readable with no scope.
 io.openaev.service.platform.groups.PlatformGroupService.findById tables=roles,groups
 io.openaev.service.platform.groups.PlatformGroupService.lambda$search$1 tables=roles,groups
 io.openaev.service.platform.roles.PlatformRoleService.findById tables=roles
 io.openaev.service.platform.roles.PlatformRoleService.findByIds tables=roles
-io.openaev.service.platform.roles.PlatformRoleService.lambda$search$2 tables=roles
+io.openaev.service.platform.roles.PlatformRoleService.lambda$search$2 tables=roles,groups
 io.openaev.service.platform.roles.PlatformRoleService.delete tables=roles
 # Also the service account count of a platform role: only platform groups link it, so every row read has
 # no tenant. Pinned by PlatformRoleApiTest (ServiceAccounts).
