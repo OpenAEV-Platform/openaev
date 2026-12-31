@@ -10,7 +10,6 @@ import {
   updateInjectMitigation,
 } from '../../../../actions/mitigations/mitigation-actions';
 import Loader from '../../../../components/Loader';
-import { isAiEligibleSecurityPlatformName } from '../../../../constants/Entities';
 import {
   type DetectionRemediationOutput,
   type MitigationOutput,
@@ -21,10 +20,9 @@ import { useAbility } from '../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../utils/permissions/types';
 import { PermissionsContext } from '../../common/Context';
 import DetectionRuleCard from '../../mitigations/DetectionRuleCard';
-import MitigationPanel, { type Vendor } from '../../mitigations/MitigationPanel';
-import { withoutReplacedTemplates } from '../../mitigations/mitigationUtils';
+import MitigationPanel from '../../mitigations/MitigationPanel';
+import { hasDetectionRuleCard, type Vendor, withoutReplacedTemplates } from '../../mitigations/mitigationUtils';
 import useMitigationEditor from '../../mitigations/useMitigationEditor';
-import DetectionRemediationUseAriane from '../../threat_arsenal/form/DetectionRemediationUseAriane';
 import { InjectResultOverviewOutputContext } from '../InjectResultOverviewOutputContext';
 
 // The vendors of the deployed collectors, then the platforms that only have a detection rule written before
@@ -82,22 +80,12 @@ const AtomicTestingMitigation = () => {
 
   const renderDetectionRule = (vendor: Vendor) => {
     const rule = rules.find(candidate => candidate.detection_remediation_security_platform === vendor.asset_id);
-    const canGenerate = isAiEligibleSecurityPlatformName(vendor.asset_name);
-    if (!rule?.detection_remediation_values?.trim() && !canGenerate) {
-      return null;
-    }
-    return (
+    return hasDetectionRuleCard(vendor, rule?.detection_remediation_values) && (
       <DetectionRuleCard
+        vendor={vendor}
         content={rule?.detection_remediation_values}
         author={rule?.detection_remediation_author_rule}
-        action={canGenerate && (
-          <DetectionRemediationUseAriane
-            securityPlatformId={vendor.asset_id}
-            securityPlatformName={vendor.asset_name}
-            detectionRemediationContent={rule?.detection_remediation_values}
-            onSubmit={agentSlug => postDetectionRemediationAIRulesByInject(injectId, vendor.asset_id, agentSlug).then(loadRules)}
-          />
-        )}
+        onGenerate={agentSlug => postDetectionRemediationAIRulesByInject(injectId, vendor.asset_id, agentSlug).then(loadRules)}
       />
     );
   };

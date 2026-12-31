@@ -1,4 +1,17 @@
-import { type ExpectationResultsByType, type MitigationOutput } from '../../../utils/api-types';
+import { isAiEligibleSecurityPlatformName } from '../../../constants/Entities';
+import { type ExpectationResultsByType, type MitigationOutput, type SecurityPlatformSimpleOutput } from '../../../utils/api-types';
+
+// A vendor is a security platform. Its type is unknown when only an old detection rule names it.
+export type Vendor = Pick<SecurityPlatformSimpleOutput, 'asset_id' | 'asset_name'>
+  & Partial<Pick<SecurityPlatformSimpleOutput, 'security_platform_type'>>;
+
+export type ControlType = NonNullable<MitigationOutput['mitigation_control_type']>;
+
+export const CONTROL_TYPE_LABEL: Record<ControlType, string> = {
+  DETECTION: 'Detection',
+  PREVENTION: 'Prevention',
+  HARDENING: 'Hardening',
+};
 
 // A template of the action and a mitigation written for one result answer the same need when they target
 // the same vendor, control type and environment.
@@ -21,11 +34,26 @@ export const vendorMitigations = (mitigations: MitigationOutput[], vendorId: str
   mitigation => mitigation.mitigation_type !== 'COLLECTOR' && mitigation.mitigation_security_platform === vendorId,
 );
 
-// Generic mitigations come from collectors (Sigma rules, MITRE ATT&CK mitigations), grouped by the collector.
+// The detection rule card shows a rule, or offers to generate one where XTM One can.
+export const hasDetectionRuleCard = (vendor: Vendor, content?: string) => (
+  !!content?.trim() || isAiEligibleSecurityPlatformName(vendor.asset_name)
+);
+
+const RULE_LEVELS = ['critical', 'high', 'medium', 'low', 'informational'];
+
+// A mitigation without a known level (MITRE ATT&CK has none) comes last.
+const levelRank = ({ mitigation_details: details }: MitigationOutput) => {
+  const rank = RULE_LEVELS.indexOf(details?.mitigation_rule_level?.toLowerCase() ?? '');
+  return rank === -1 ? RULE_LEVELS.length : rank;
+};
+
+// Generic mitigations come from collectors (Sigma rules, MITRE ATT&CK mitigations), grouped by the collector,
+// the most severe rules first.
 export const collectorMitigationsBySource = (mitigations: MitigationOutput[]): [string, MitigationOutput[]][] => {
   const groups = new Map<string, MitigationOutput[]>();
   mitigations
     .filter(mitigation => mitigation.mitigation_type === 'COLLECTOR')
+    .sort((a, b) => levelRank(a) - levelRank(b))
     .forEach((mitigation) => {
       const source = mitigation.mitigation_source ?? '';
       groups.set(source, [...(groups.get(source) ?? []), mitigation]);

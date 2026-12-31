@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   collectorMitigationsBySource,
+  hasDetectionRuleCard,
   isPreventionNotMet,
   vendorMitigations,
   withoutReplacedTemplates,
@@ -114,6 +115,47 @@ describe('collectorMitigationsBySource', () => {
       ['MITRE ATT&CK', ['mitre-1']],
       ['', ['no-source']],
     ]);
+  });
+
+  it('given rules of several levels should put the most severe first and keep the order of equal levels', () => {
+    // Arrange
+    const aRule = (id: string, level?: string) => aMitigation(id, {
+      mitigation_type: 'COLLECTOR',
+      mitigation_source: 'Sigma',
+      mitigation_details: { mitigation_rule_level: level },
+    });
+    const mitigations = [
+      aRule('no-level'),
+      aRule('informational', 'informational'),
+      aRule('medium-1', 'medium'),
+      aRule('low', 'low'),
+      aRule('critical', 'Critical'),
+      aRule('medium-2', 'medium'),
+      aRule('high', 'high'),
+    ];
+
+    // Act
+    const [[, rules]] = collectorMitigationsBySource(mitigations);
+
+    // Assert
+    expect(rules.map(m => m.mitigation_id)).toEqual(
+      ['critical', 'high', 'medium-1', 'medium-2', 'low', 'informational', 'no-level'],
+    );
+  });
+});
+
+describe('hasDetectionRuleCard', () => {
+  it.each([
+    ['Splunk ES', undefined, true],
+    ['CrowdStrike Falcon', '', true],
+    ['Microsoft Defender', '<p>rule</p>', true],
+    ['Microsoft Defender', ' ', false],
+    ['Microsoft Defender', undefined, false],
+  ])('given vendor %s with rule %s should return %s', (name, content, expected) => {
+    expect(hasDetectionRuleCard({
+      asset_id: 'vendor',
+      asset_name: name,
+    }, content)).toBe(expected);
   });
 });
 

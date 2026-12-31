@@ -1,23 +1,21 @@
 import { Alert, Button, Chip, Link, Paper, Text } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
 
+import { type AttackPatternHelper } from '../../../actions/attack_patterns/attackpattern-helper';
+import AttackPatternChip from '../../../components/AttackPatternChip';
 import { useFormatter } from '../../../components/i18n';
-import { type MitigationOutput } from '../../../utils/api-types';
+import { useHelper } from '../../../store';
+import { type AttackPattern, type MitigationOutput } from '../../../utils/api-types';
 import { humanizeEnum } from '../assets/asset-categories';
 import GuidanceContentView from '../remediations/GuidanceContentView';
 import RemediationAuthorChip from '../remediations/RemediationAuthorChip';
+import { CONTROL_TYPE_LABEL } from './mitigationUtils';
 
 interface Props {
   mitigation: MitigationOutput;
   onEdit?: () => void;
   onDelete?: () => void;
 }
-
-const CONTROL_TYPE_LABEL: Record<NonNullable<MitigationOutput['mitigation_control_type']>, string> = {
-  DETECTION: 'Detection',
-  PREVENTION: 'Prevention',
-  HARDENING: 'Hardening',
-};
 
 // Collector sources may be anything: only web addresses become links.
 const isWebUrl = (url?: string): url is string => !!url && /^https?:\/\//i.test(url);
@@ -26,7 +24,14 @@ const MitigationCard = ({ mitigation, onEdit, onDelete }: Props) => {
   const { t } = useFormatter();
   const theme = useTheme();
 
+  const { attackPatternsMap }: { attackPatternsMap: Record<string, AttackPattern | undefined> } = useHelper(
+    (helper: AttackPatternHelper) => ({ attackPatternsMap: helper.getAttackPatternsMap() }),
+  );
+
   const details = mitigation.mitigation_details;
+  const attackPatterns = (mitigation.mitigation_attack_patterns ?? [])
+    .map(id => attackPatternsMap[id])
+    .filter((attackPattern): attackPattern is AttackPattern => !!attackPattern);
   const fromCollector = mitigation.mitigation_type === 'COLLECTOR';
   const environment = [
     mitigation.mitigation_platform,
@@ -71,6 +76,11 @@ const MitigationCard = ({ mitigation, onEdit, onDelete }: Props) => {
           {details?.mitigation_rule_level && <Chip label={t('Rule level: {level}', { level: details.mitigation_rule_level })} />}
           {details?.mitigation_rule_status && <Chip label={t('Status: {status}', { status: details.mitigation_rule_status })} />}
         </div>
+        {attackPatterns.length > 0 && (
+          <div style={row}>
+            {attackPatterns.map(attackPattern => <AttackPatternChip key={attackPattern.attack_pattern_id} attackPattern={attackPattern} />)}
+          </div>
+        )}
         {mitigation.mitigation_outdated && (
           <Alert
             severity="warning"

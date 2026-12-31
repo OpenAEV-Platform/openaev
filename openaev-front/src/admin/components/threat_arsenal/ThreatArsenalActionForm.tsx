@@ -210,7 +210,8 @@ const ThreatArsenalActionForm = ({
   const {
     handleSubmit,
     control,
-    formState: { isDirty, isSubmitting, defaultValues, dirtyFields },
+    // Read here and not in a tab: a tab opened later would see an untouched form as invalid.
+    formState: { isDirty, isSubmitting, isValid: isFormValid, defaultValues, dirtyFields },
   } = methods;
 
   const getTabForField = (fieldName: string): string | undefined => {
@@ -344,7 +345,7 @@ const ThreatArsenalActionForm = ({
             {currentTab === 'DetectionRules' && (
               <LockedFields>
                 {isRemediationEnabled
-                  ? <ActionMitigationFormTab actionId={initialValues?.action_id || undefined} />
+                  ? <ActionMitigationFormTab actionId={initialValues?.action_id || undefined} isValidForm={isFormValid} />
                   : <RemediationFormTabs actionId={initialValues?.action_id} />}
               </LockedFields>
             )}

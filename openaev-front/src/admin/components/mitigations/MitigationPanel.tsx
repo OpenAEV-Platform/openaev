@@ -5,15 +5,13 @@ import { type ReactNode, useState } from 'react';
 
 import Empty from '../../../components/Empty';
 import { useFormatter } from '../../../components/i18n';
-import { type MitigationOutput, type SecurityPlatformSimpleOutput } from '../../../utils/api-types';
+import ItemSecurityPlatformType from '../../../components/ItemSecurityPlatformType';
+import { type MitigationOutput } from '../../../utils/api-types';
 import useEnterpriseEdition from '../../../utils/hooks/useEnterpriseEdition';
 import { buildTenantApiPath } from '../../../utils/url-helper';
 import EEChip from '../common/entreprise_edition/EEChip';
 import MitigationCard from './MitigationCard';
-import { collectorMitigationsBySource, vendorMitigations } from './mitigationUtils';
-
-// A vendor is a security platform; only its id and name are shown.
-export type Vendor = Pick<SecurityPlatformSimpleOutput, 'asset_id' | 'asset_name'>;
+import { collectorMitigationsBySource, type Vendor, vendorMitigations } from './mitigationUtils';
 
 export interface MitigationEdition {
   onAdd: (vendorId: string) => void;
@@ -80,7 +78,16 @@ const MitigationPanel = ({ mitigations, vendors, renderDetectionRule, edition }:
           gap: theme.spacing(1),
         }}
         >
-          <Text variant="title-sm" as="h3" style={{ margin: 0 }}>{vendor.asset_name}</Text>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: theme.spacing(1),
+            minWidth: 0,
+          }}
+          >
+            <Text variant="title-sm" as="h3" style={{ margin: 0 }}>{vendor.asset_name}</Text>
+            {vendor.security_platform_type && <ItemSecurityPlatformType type={vendor.security_platform_type} />}
+          </div>
           {edition && (
             <Button size="sm" priority="secondary" onClick={() => edition.onAdd(vendor.asset_id)}>
               <Add fontSize="small" />

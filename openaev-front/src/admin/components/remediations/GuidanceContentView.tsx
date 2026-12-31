@@ -3,6 +3,7 @@ import { useTheme } from '@mui/material/styles';
 
 import { useFormatter } from '../../../components/i18n';
 import { type GuidanceContent } from '../../../utils/api-types';
+import GuidanceCode from './GuidanceCode';
 import RemediationSteps from './RemediationSteps';
 
 interface Props { content: GuidanceContent }
@@ -38,14 +39,7 @@ const GuidanceContentView = ({ content }: Props) => {
           }}
         >
           {rule.rule_language && <Text variant="content-compact" className="text-default-secondary">{rule.rule_language}</Text>}
-          <pre style={{
-            margin: 0,
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-          }}
-          >
-            <Text variant="content-code">{rule.rule_content}</Text>
-          </pre>
+          <GuidanceCode>{rule.rule_content}</GuidanceCode>
         </div>
       ))}
       {(prerequisites.length > 0 || impact || rollback || references.length > 0) && (
@@ -66,8 +60,10 @@ const GuidanceContentView = ({ content }: Props) => {
             <AccordionItem value="impact">
               <AccordionTrigger>{t('Impact and rollback')}</AccordionTrigger>
               <AccordionContent>
-                {impact && <Text variant="content-base">{t('Impact: {impact}', { impact })}</Text>}
-                {rollback && <Text variant="content-base">{t('Rollback: {rollback}', { rollback })}</Text>}
+                <ul style={{ margin: 0 }}>
+                  {impact && <li><Text variant="content-base">{t('Impact: {impact}', { impact })}</Text></li>}
+                  {rollback && <li><Text variant="content-base">{t('Rollback: {rollback}', { rollback })}</Text></li>}
+                </ul>
               </AccordionContent>
             </AccordionItem>
           )}
