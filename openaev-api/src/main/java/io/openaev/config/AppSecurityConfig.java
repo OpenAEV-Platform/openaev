@@ -104,8 +104,7 @@ public class AppSecurityConfig {
   public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http.addFilterBefore(tokenAuthenticationFilter(), UsernamePasswordAuthenticationFilter.class)
         .addFilterAfter(rateLimitFilter(), TokenAuthenticationFilter.class)
-        .addFilterAfter(
-            new PasswordChangeRequiredFilter(mapper), PreliminaryRateLimitFilter.class)
+        .addFilterAfter(new PasswordChangeRequiredFilter(mapper), PreliminaryRateLimitFilter.class)
         .requestCache(Customizer.withDefaults())
         .requestCache(cache -> cache.requestCache(new HttpSessionRequestCache()))
         .csrf(

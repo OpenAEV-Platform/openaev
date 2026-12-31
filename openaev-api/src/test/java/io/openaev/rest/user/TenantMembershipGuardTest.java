@@ -89,7 +89,6 @@ public class TenantMembershipGuardTest extends IntegrationTest {
         .email("membership-" + UUID.randomUUID() + "@filigran.io")
         .firstname("Membership")
         .lastname("Guard")
-        .plainPassword(UserFixture.RAW_PASSWORD)
         .tagIds(List.of())
         .tenantIds(List.of())
         .build();

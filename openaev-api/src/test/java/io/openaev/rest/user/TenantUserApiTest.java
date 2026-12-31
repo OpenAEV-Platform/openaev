@@ -58,6 +58,16 @@ public class TenantUserApiTest extends IntegrationTest {
         .email("capability-" + UUID.randomUUID() + "@filigran.io")
         .firstname("Capability")
         .lastname("Test")
+        .tagIds(List.of())
+        .tenantIds(List.of())
+        .build();
+  }
+
+  private static UserInput userInputWithInitialPassword() {
+    return UserInput.builder()
+        .email("initial-password-" + UUID.randomUUID() + "@filigran.io")
+        .firstname("Initial")
+        .lastname("Password")
         .plainPassword(UserFixture.RAW_PASSWORD)
         .tagIds(List.of())
         .tenantIds(List.of())
@@ -205,6 +215,44 @@ public class TenantUserApiTest extends IntegrationTest {
           userService.isUserPasswordValid(userService.user(userId), newPassword),
           "A profile update set the user's password");
       assertEquals(originalEmail, userService.user(userId).getEmail());
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Managing users does not allow choosing the password of a new account")
+    void given_initialPasswordFromATenantManager_should_beForbidden() throws Exception {
+      UserInput input = userInputWithInitialPassword();
+
+      mvc.perform(
+              post(tenantUri(TENANT_USER_URI))
+                  .content(asJsonString(input))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .accept(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().isForbidden());
+
+      assertTrue(userRepository.findByEmailIgnoreCase(input.email()).isEmpty());
+    }
+
+    @Test
+    @WithMockUser(isAdmin = true)
+    @DisplayName("A platform administrator chooses the password of a new account")
+    void given_initialPasswordFromAPlatformAdministrator_should_setIt() throws Exception {
+      String response =
+          mvc.perform(
+                  post(tenantUri(TENANT_USER_URI))
+                      .content(asJsonString(userInputWithInitialPassword()))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().is2xxSuccessful())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      User created = userService.user(JsonPath.read(response, "$.user_id"));
+      assertTrue(userService.isUserPasswordValid(created, UserFixture.RAW_PASSWORD));
+      assertTrue(created.isPasswordChangeRequired());
     }
   }
 

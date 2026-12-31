@@ -76,12 +76,7 @@ public class UserFixture {
   }
 
   public static UserInput getUserInput(String email, String firstName, String lastName) {
-    return UserInput.builder()
-        .email(email)
-        .firstname(firstName)
-        .lastname(lastName)
-        .plainPassword(RAW_PASSWORD)
-        .build();
+    return UserInput.builder().email(email).firstname(firstName).lastname(lastName).build();
   }
 
   public static UserInput getUserInput(String email) {
