@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import UserForm from '../../../../../admin/components/settings/users/tenant_users/UserForm';
@@ -25,5 +25,15 @@ describe('UserForm', () => {
     expect(await screen.findByText(MESSAGE)).toBeDefined();
     expect(email.getAttribute('aria-invalid')).toBe('true');
     expect(screen.queryByRole('alert', { name: MESSAGE })).toBeNull();
+  });
+
+  it('RFC-OAEV-0025/TST-009 clears a refusal when the account type changes', async () => {
+    const { rerender } = render(form(null));
+    rerender(form(MESSAGE));
+    await screen.findByText(MESSAGE);
+
+    fireEvent.click(screen.getByRole('button', { name: /Service account/ }));
+
+    await waitFor(() => expect(screen.queryByText(MESSAGE)).toBeNull());
   });
 });

@@ -171,4 +171,18 @@ describe('useAddTenantUser', () => {
     expect(onCreate).toHaveBeenCalledExactlyOnceWith(CREATED);
     expect(await submitted).toBe(false);
   });
+
+  it('RFC-OAEV-0025/TST-006 closes the form without an error when a retried request answers in another format', async () => {
+    mockAddTenantUser.mockResolvedValue({ user_id: 'bob' });
+    const { result, onCreate } = setup();
+
+    let close;
+    await act(async () => {
+      close = await result.current.submit(INPUT);
+    });
+
+    expect(close).toBe(true);
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(mockNotifyError).not.toHaveBeenCalled();
+  });
 });

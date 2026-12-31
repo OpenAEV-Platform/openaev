@@ -35,7 +35,8 @@ const useAddTenantUser = (onCreate?: (user: User) => void) => {
 
   const add = useCallback(async (data: UserInput, rejectExisting: boolean) => {
     const result: UserResult = await dispatch(addTenantUser(data, rejectExisting));
-    onCreate?.(result.entities.users[result.result]);
+    // A request retried after a 503 answers without the normalized entities.
+    if (result?.entities?.users) onCreate?.(result.entities.users[result.result]);
   }, [dispatch, onCreate]);
 
   const submit = useCallback(async (data: UserInput): Promise<boolean> => {
