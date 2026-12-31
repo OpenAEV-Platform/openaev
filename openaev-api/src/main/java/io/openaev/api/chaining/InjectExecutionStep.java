@@ -40,6 +40,7 @@ import io.openaev.service.*;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
 import io.openaev.service.chaining.*;
+import io.openaev.service.expectation.ExpectationBehaviorResolver;
 import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.ConditionUtils;
 import io.openaev.utils.InjectUtils;
@@ -105,6 +106,7 @@ public class InjectExecutionStep implements ActionStep {
   private final AttackPathExecutionIngestionService attackPathIngestion;
   private final AttackPathFindingIngestionService attackPathFindingIngestion;
   private final InjectExpectationService injectExpectationService;
+  private final ExpectationBehaviorResolver expectationBehaviorResolver;
   private final ExecutableInjectService executableInjectService;
   private final ExerciseTeamUserService exerciseTeamUserService;
   private final ExecutionContextService executionContextService;
@@ -753,11 +755,15 @@ public class InjectExecutionStep implements ActionStep {
     }
 
     List<BaseInjectExpectation> expectations =
-        injectExpectationService.findAllByInjectId(injectId, inject.getTenant().getId());
+        injectExpectationService.findAllOfAnyTypeByInjectId(injectId);
 
     boolean hasExecutionTraces = !injectStatus.getTraces().isEmpty();
     boolean allExpectationsResolved =
-        expectations.stream().noneMatch(expectation -> expectation.getResults().isEmpty());
+        expectations.stream()
+            .filter(
+                expectation ->
+                    expectationBehaviorResolver.resolveFor(expectation).isLeaf(expectation))
+            .allMatch(expectation -> expectation.getScore() != null || expectation.isUntested());
 
     if (hasExecutionTraces && allExpectationsResolved) {
       log.info(

@@ -7,6 +7,7 @@ import static org.springframework.util.StringUtils.hasText;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.openaev.aop.WorkflowUpdateEvent;
 import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditEventOrigin;
 import io.openaev.aop.audit_log.AuditEventScope;
@@ -607,6 +608,7 @@ public class InjectStatusService {
    * @return the persisted status
    */
   @Transactional
+  @WorkflowUpdateEvent(injectId = "#injectStatus.inject.id")
   public InjectStatus saveAndStreamInject(@NotNull InjectStatus injectStatus) {
     InjectStatus saved = this.injectStatusRepository.save(injectStatus);
     // Reload the inject inside this transaction: callers typically hold a detached inject (Quartz
