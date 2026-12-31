@@ -51,11 +51,17 @@ interface Props {
   aggregateAgentAlerts?: boolean;
 }
 
-const GRID_TEMPLATE_COLUMNS = 'minmax(180px, 2fr) 150px 140px 160px 80px 40px';
-// Sum of the column minimums (750px) + 5 column gaps (8px each) + right
+// The backend writes this on a result whose platform reported a block that did not stop the payload
+// (see PreventionBehavior).
+const isBlockAfterCompletion = (result: InjectExpectationResult) =>
+  result.metadata?.not_prevented_reason === 'payload_completed' && result.result === 'Not Prevented';
+
+// The status column holds the longest translated status (Russian) and its information icon.
+const GRID_TEMPLATE_COLUMNS = 'minmax(180px, 2fr) 150px 170px 160px 80px 40px';
+// Sum of the column minimums (780px) + 5 column gaps (8px each) + right
 // padding: anything smaller lets the grid tracks overflow the row box on small
 // screens, so the hover background would stop before the actions column.
-const ROW_MIN_WIDTH = 800;
+const ROW_MIN_WIDTH = 830;
 
 const InjectExpectationResultList = ({
   injectExpectation,
@@ -333,6 +339,32 @@ const InjectExpectationResultList = ({
                     label={t(expectationResult.result)}
                     status={expectationResult.result}
                   />
+                )}
+                {isBlockAfterCompletion(expectationResult) && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Box
+                        component="span"
+                        role="img"
+                        tabIndex={0}
+                        aria-label={t('A block was reported, but the payload ran to completion.')}
+                        onClick={e => e.stopPropagation()}
+                        sx={{
+                          'display': 'inline-flex',
+                          'marginLeft': 0.5,
+                          'flexShrink': 0,
+                          'borderRadius': 1,
+                          'color': 'text.secondary',
+                          'cursor': 'help',
+                          // The global `:focus { outline: 0 }` would hide the keyboard focus: the ring is drawn here.
+                          '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}` },
+                        }}
+                      >
+                        <InfoOutlined aria-hidden sx={{ fontSize: 15 }} />
+                      </Box>
+                    </TooltipTrigger>
+                    <TooltipContent>{t('A block was reported, but the payload ran to completion.')}</TooltipContent>
+                  </Tooltip>
                 )}
               </Box>
               <Box sx={cellSx}>

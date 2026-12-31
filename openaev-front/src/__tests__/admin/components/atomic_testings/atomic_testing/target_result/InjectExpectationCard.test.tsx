@@ -85,4 +85,33 @@ describe('InjectExpectationCard', () => {
     // Assert
     expect(screen.queryByTestId('alert-number')).toBeNull();
   });
+
+  const prevention = (result: string, metadata: Record<string, string>) => expectation({
+    inject_expectation_type: 'PREVENTION',
+    inject_expectation_asset: 'asset-1',
+    inject_expectation_results: [{
+      inject_expectation_id: 'result-1',
+      sourceId: 'collector-1',
+      sourceType: 'collector',
+      sourceName: 'EDR',
+      result,
+      metadata,
+    }],
+  });
+
+  it('given a block reported on a payload that completed, should say why it is not prevented', () => {
+    // Act
+    renderAgentlessCard(prevention('Not Prevented', { not_prevented_reason: 'payload_completed' }));
+
+    // Assert
+    expect(screen.queryByRole('img', { name: 'A block was reported, but the payload ran to completion.' })).not.toBeNull();
+  });
+
+  it('given a payload that was never blocked, should show no reason', () => {
+    // Act
+    renderAgentlessCard(prevention('Not Prevented', {}));
+
+    // Assert
+    expect(screen.queryByRole('img', { name: 'A block was reported, but the payload ran to completion.' })).toBeNull();
+  });
 });

@@ -145,6 +145,7 @@
   "24 hours": "24小时",
   "a": "a",
   "a background transaction cannot open with Missing: it would be fail-closed by construction and read nothing. Carry a real tenant scope.": "后台事务不能以 Missing 打开：它在设计上会处于关闭状态，无法读取任何内容。请传入真实的租户范围。",
+  "A block was reported, but the payload ran to completion.": "已报告拦截，但载荷已执行完毕。",
   "A chained scenario only acts inside its scope. It is saved on the installed scenario.": "链式场景只在其范围内执行。范围会保存在已安装的场景中。",
   "A chained scenario requires a defined scope.": "连锁方案需要一个已定义的范围。",
   "A chained simulation requires a defined scope.": "连锁模拟需要一个已定义的范围。",

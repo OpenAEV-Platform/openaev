@@ -145,6 +145,7 @@
   "24 hours": "24 ore",
   "a": "a",
   "a background transaction cannot open with Missing: it would be fail-closed by construction and read nothing. Carry a real tenant scope.": "una transazione in background non può essere avviata con Missing: sarebbe chiusa per costruzione e non leggerebbe nulla. Fornisci un ambito tenant reale.",
+  "A block was reported, but the payload ran to completion.": "È stato segnalato un blocco, ma il payload è stato eseguito fino alla fine.",
   "A chained scenario only acts inside its scope. It is saved on the installed scenario.": "Uno scenario concatenato agisce solo all'interno del suo perimetro. Viene salvato nello scenario installato.",
   "A chained scenario requires a defined scope.": "Uno scenario concatenato richiede un ambito definito.",
   "A chained simulation requires a defined scope.": "Una simulazione concatenata richiede un ambito definito.",

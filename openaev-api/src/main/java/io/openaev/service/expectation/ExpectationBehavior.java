@@ -216,6 +216,18 @@ public abstract class ExpectationBehavior<T extends BaseInjectExpectation> {
   }
 
   /**
+   * Withdraws from the leaves the success of a source that the execution result contradicts. No
+   * leaf by default.
+   *
+   * @param expectations the answered expectations
+   * @return the leaf expectations that lost a success
+   */
+  public List<? extends BaseInjectExpectation> withdrawContradictedSuccesses(
+      List<? extends BaseInjectExpectation> expectations) {
+    return List.of();
+  }
+
+  /**
    * Builds the expiration verdict of an unanswered leaf. Defaults to a failure: silence means
    * nothing was prevented, detected or validated within the window.
    *

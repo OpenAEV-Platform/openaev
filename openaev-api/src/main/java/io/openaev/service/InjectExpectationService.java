@@ -36,6 +36,7 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.expectation.ExpectationBehavior;
 import io.openaev.service.expectation.ExpectationBehaviorResolver;
 import io.openaev.service.expectation.ExpectationVerdict;
+import io.openaev.service.expectation.PreventionBehavior;
 import io.openaev.utils.TargetType;
 import io.openaev.utils.injector_contract.InjectorContractContentUtils;
 import jakarta.annotation.Nullable;
@@ -404,6 +405,39 @@ public class InjectExpectationService {
   }
 
   /**
+   * Withdraws the preventions already credited on an agent once its execution result shows that the
+   * payload ran to completion: the collector answered before that trace. The score is the same as
+   * when the answer comes after it.
+   *
+   * @param injectId the inject that received an execution trace
+   * @param agentId the agent that reported it
+   * @return the number of leaves that lost a prevention
+   */
+  public int withdrawPreventionsOfCompletedPayload(
+      @NotNull final String injectId, @NotNull final String agentId) {
+    List<BaseInjectExpectation> prevented =
+        injectExpectationRepository.findAllByInjectAndAgent(injectId, agentId).stream()
+            .filter(e -> PREVENTION.equals(e.getType()))
+            .filter(e -> e.getScore() != null && e.getScore() >= e.getExpectedScore())
+            .toList();
+    if (prevented.isEmpty()) {
+      return 0;
+    }
+    List<BaseInjectExpectation> withdrawn =
+        updateLeavesThenRecomputeParents(
+                prevented,
+                (behavior, expectationsOfBehavior) ->
+                    behavior.withdrawContradictedSuccesses(expectationsOfBehavior))
+            .updatedLeaves();
+    withdrawn.forEach(
+        leaf ->
+            leaf.getResults().stream()
+                .filter(PreventionBehavior::isWithdrawn)
+                .forEach(result -> logExpectationResultEvent(leaf, result)));
+    return withdrawn.size();
+  }
+
+  /**
    * Scores of every expectation of the injects of the given expectations, keyed by ID. A pending
    * expectation maps to {@code null}.
    */
@@ -554,7 +588,8 @@ public class InjectExpectationService {
   /**
    * Writes on the leaves of each expectation its own verdict: unlike the other entry points, each
    * answered expectation may carry a different verdict. A source answers without knowing whether
-   * the payload ran: its negative verdict on a payload that never ran closes the leaf as untested.
+   * the payload ran: its negative verdict on a payload that never ran closes the leaf as untested,
+   * and a block it reports on a payload that ran to completion is no prevention.
    *
    * @param behavior the behavior of the expectations
    * @param expectations the expectations answered by the source, all handled by {@code behavior}
@@ -571,6 +606,7 @@ public class InjectExpectationService {
           behavior.applyResultToLeaves(expectation, verdictsById.get(expectation.getId())));
     }
     behavior.closeLeavesThatNeverRan(updatedLeaves);
+    behavior.withdrawContradictedSuccesses(updatedLeaves);
     return updatedLeaves;
   }
 

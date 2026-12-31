@@ -122,6 +122,25 @@ public class InjectExecutionService {
     addEndDateInjectExpectationTimeSignatureIfNeeded(inject, agent, input, trace);
     rescoreUntestedVulnerabilityLeavesIfNeeded(inject, trace);
     closeFailedLeavesThatNeverRanIfNeeded(inject, trace);
+    withdrawPreventionsOfCompletedPayloadIfNeeded(inject, agent, trace);
+  }
+
+  /**
+   * A security platform may have reported a block before the result of the command: it is read
+   * again with that result, then once more when the agent completes, for an answer received
+   * meanwhile.
+   */
+  private void withdrawPreventionsOfCompletedPayloadIfNeeded(
+      Inject inject, @Nullable Agent agent, ExecutionTrace trace) {
+    if (agent == null
+        || trace == null
+        || trace.getStatus() == null
+        || !trace.getStatus().isSuccess()
+        || !(ExecutionTraceAction.EXECUTION.equals(trace.getAction())
+            || ExecutionTraceAction.COMPLETE.equals(trace.getAction()))) {
+      return;
+    }
+    injectExpectationService.withdrawPreventionsOfCompletedPayload(inject.getId(), agent.getId());
   }
 
   /**

@@ -145,6 +145,7 @@
   "24 hours": "24 часа",
   "a": "a",
   "a background transaction cannot open with Missing: it would be fail-closed by construction and read nothing. Carry a real tenant scope.": "фоновая транзакция не может быть открыта с Missing: она будет закрыта по построению и ничего не прочитает. Передайте реальную область тенанта.",
+  "A block was reported, but the payload ran to completion.": "Сообщалось о блокировке, но полезная нагрузка выполнилась полностью.",
   "A chained scenario only acts inside its scope. It is saved on the installed scenario.": "Цепочечный сценарий действует только в пределах своей области. Она сохраняется в установленном сценарии.",
   "A chained scenario requires a defined scope.": "Сценарий цепочки требует определенной области действия.",
   "A chained simulation requires a defined scope.": "Имитация цепочки требует определенной области действия.",
