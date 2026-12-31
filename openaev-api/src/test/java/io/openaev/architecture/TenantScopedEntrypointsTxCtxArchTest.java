@@ -699,6 +699,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.rest.role.TenantRoleApi#roles",
           "io.openaev.rest.role.TenantRoleApi#search",
           "io.openaev.rest.role.TenantRoleApi#update",
+          "io.openaev.api.roles.TenantRoleServiceAccountApi#countServiceAccounts",
           // groups (v2, dual-scope): the tenant group endpoints read and write the groups of the
           // tenants of the request scope, the platform group endpoints the platform rows, and the
           // others reach a group through a membership, a recipient or a delete
@@ -724,6 +725,7 @@ class TenantScopedEntrypointsTxCtxArchTest {
           "io.openaev.api.platform.users.PlatformUserApi#create",
           "io.openaev.api.platform.users.PlatformUserApi#update",
           "io.openaev.api.platform.roles.PlatformRoleApi#delete",
+          "io.openaev.api.platform.roles.PlatformRoleApi#countServiceAccounts",
           "io.openaev.rest.user.PlayerApi#deletePlayer",
           "io.openaev.rest.user.PlayerApi#bulkDeletePlayers",
           "io.openaev.rest.user.TenantUserApi#create",

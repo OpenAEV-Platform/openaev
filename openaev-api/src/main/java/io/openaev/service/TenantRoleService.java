@@ -96,6 +96,13 @@ public class TenantRoleService {
   }
 
   @Transactional(readOnly = true)
+  public long countServiceAccounts(
+      @NotBlank final String roleId, @NotNull final Collection<String> tenantIds) {
+    loadInTenants(roleId, tenantIds);
+    return userService.countServiceAccountsOfRole(roleId);
+  }
+
+  @Transactional(readOnly = true)
   public List<Role> findAllByIdInTenant(
       @NotBlank final String tenantId, @NotNull final Collection<String> roleIds) {
     return roleRepository.findAllByIdInAndTenantId(roleIds, tenantId);

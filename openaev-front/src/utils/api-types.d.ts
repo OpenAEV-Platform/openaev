@@ -13927,6 +13927,11 @@ export interface Series {
   name?: string;
 }
 
+export interface ServiceAccountCountOutput {
+  /** @format int64 */
+  service_account_count: number;
+}
+
 export interface SessionOutput {
   /**
    * Session creation time

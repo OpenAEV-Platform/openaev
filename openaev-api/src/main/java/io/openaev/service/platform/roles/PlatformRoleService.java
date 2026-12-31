@@ -90,6 +90,15 @@ public class PlatformRoleService {
   }
 
   @Transactional(readOnly = true)
+  public long countServiceAccounts(@NotBlank final String roleId) {
+    // Not findById: a self-call would bypass the Spring proxy.
+    if (roleRepository.findAllByIdInAndTenantIsNull(List.of(roleId)).isEmpty()) {
+      throw new EntityNotFoundException("Platform role not found: " + roleId);
+    }
+    return userService.countServiceAccountsOfRole(roleId);
+  }
+
+  @Transactional(readOnly = true)
   public List<Role> findByIds(List<String> ids) {
     return roleRepository.findAllByIdInAndTenantIsNull(ids);
   }

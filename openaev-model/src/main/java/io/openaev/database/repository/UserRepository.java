@@ -152,6 +152,12 @@ public interface UserRepository
       nativeQuery = true)
   List<RawUserIdentity> rawIdentitiesOfTenant(@Param("tenantId") String tenantId);
 
+  /** The service accounts that get the role through at least one of their groups, each once. */
+  @Query(
+      "select count(distinct u.id) from User u join u.groups g join g.roles r"
+          + " where r.id = :roleId and u.type = io.openaev.database.model.UserType.SERVICE")
+  long countServiceAccountsOfRole(@Param("roleId") String roleId);
+
   /**
    * Users who receive the XTM Hub news feed: the platform users of at least one of the given
    * tenants, that is admins and members of a group of these tenants or of the platform. Players

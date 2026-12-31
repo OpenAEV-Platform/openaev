@@ -3,6 +3,7 @@ package io.openaev.utils.fixtures;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.database.model.Group;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.rest.user.form.login.LoginUserInput;
 import io.openaev.rest.user.form.login.ResetUserInput;
 import io.openaev.rest.user.form.user.ChangePasswordInput;
@@ -69,6 +70,12 @@ public class UserFixture {
 
   public static User getUser(String firstName, String lastName, String email) {
     return getUser(firstName, lastName, email, false);
+  }
+
+  public static User getServiceAccount(String email) {
+    User user = getUser("Service", "Account", email);
+    user.setType(UserType.SERVICE);
+    return user;
   }
 
   public static User getAdminUser(String firstName, String lastName, String email) {

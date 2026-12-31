@@ -4235,7 +4235,7 @@
   "Serverless_function": "Бессерверная функция",
   "Service": "Сервис",
   "Service account": "Служебная учетная запись",
-  "Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.": "Не удалось проверить служебные учетные записи, поэтому эту группу удалить невозможно. Закройте это окно и попробуйте ещё раз.",
+  "Service accounts could not be checked, so the deletion is not possible. Close this window and try again.": "Не удалось проверить служебные учетные записи, поэтому удаление невозможно. Закройте это окно и попробуйте ещё раз.",
   "Service Unavailable": "Служба недоступна",
   "Service_account": "Служебная учетная запись",
   "Session": "Сессия",

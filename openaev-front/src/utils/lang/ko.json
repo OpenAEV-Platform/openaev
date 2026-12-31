@@ -4235,7 +4235,7 @@
   "Serverless_function": "서버리스 함수",
   "Service": "서비스",
   "Service account": "서비스 계정",
-  "Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.": "서비스 계정을 확인할 수 없으므로 이 그룹을 삭제할 수 없습니다. 이 창을 닫고 다시 시도하십시오.",
+  "Service accounts could not be checked, so the deletion is not possible. Close this window and try again.": "서비스 계정을 확인할 수 없으므로 삭제가 불가능합니다. 이 창을 닫고 다시 시도해 주십시오.",
   "Service Unavailable": "서비스를 사용할 수 없음",
   "Service_account": "서비스 계정",
   "Session": "세션",

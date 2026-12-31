@@ -1,33 +1,30 @@
 import { type DependencyList, useEffect, useState } from 'react';
 
-interface GroupMembers<T> {
+interface LoadedValue<T> {
   /** `null` until loaded, and after a failure. */
-  members: T[] | null;
+  value: T | null;
   failed: boolean;
 }
 
-/**
- * Members of a group, loaded again each time `deps` change. A `null` loader loads nothing and keeps
- * the last result.
- */
-const useGroupMembers = <T>(load: (() => Promise<T[]>) | null, deps: DependencyList): GroupMembers<T> => {
-  const [state, setState] = useState<GroupMembers<T>>({
-    members: null,
+/** A value loaded again each time `deps` change. A `null` loader loads nothing and keeps the last result. */
+const useLoadedValue = <T>(load: (() => Promise<T>) | null, deps: DependencyList): LoadedValue<T> => {
+  const [state, setState] = useState<LoadedValue<T>>({
+    value: null,
     failed: false,
   });
   useEffect(() => {
     if (!load) return undefined;
-    // The answer of an earlier load must not stand for the current members.
+    // The answer of an earlier load must not stand for the current value.
     let superseded = false;
     setState({
-      members: null,
+      value: null,
       failed: false,
     });
     load()
-      .then((members) => {
+      .then((value) => {
         if (!superseded) {
           setState({
-            members,
+            value,
             failed: false,
           });
         }
@@ -36,7 +33,7 @@ const useGroupMembers = <T>(load: (() => Promise<T[]>) | null, deps: DependencyL
       .catch(() => {
         if (!superseded) {
           setState({
-            members: null,
+            value: null,
             failed: true,
           });
         }
@@ -48,4 +45,4 @@ const useGroupMembers = <T>(load: (() => Promise<T[]>) | null, deps: DependencyL
   return state;
 };
 
-export default useGroupMembers;
+export default useLoadedValue;

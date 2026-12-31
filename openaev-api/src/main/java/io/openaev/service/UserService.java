@@ -181,6 +181,12 @@ public class UserService {
         .toList();
   }
 
+  /** The service accounts that get the role through at least one of their groups. */
+  @Transactional(readOnly = true)
+  public long countServiceAccountsOfRole(@NotBlank final String roleId) {
+    return userRepository.countServiceAccountsOfRole(roleId);
+  }
+
   /**
    * Returns the XTM Hub news feed types the user unsubscribed from. Read from the database rather
    * than from {@link #currentUser()}, whose admin cache is not refreshed by an update.

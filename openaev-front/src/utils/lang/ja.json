@@ -4235,7 +4235,7 @@
   "Serverless_function": "サーバーレス関数",
   "Service": "サービス",
   "Service account": "サービスアカウント",
-  "Service accounts could not be checked, so this group cannot be deleted. Close this window and try again.": "サービスアカウントを確認できなかったため、このグループを削除できません。このウィンドウを閉じて、もう一度お試しください。",
+  "Service accounts could not be checked, so the deletion is not possible. Close this window and try again.": "サービスアカウントを確認できなかったため、削除できません。このウィンドウを閉じて、もう一度お試しください。",
   "Service Unavailable": "サービス利用不可",
   "Service_account": "サービスアカウント",
   "Session": "セッション",

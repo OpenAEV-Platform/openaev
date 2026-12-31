@@ -1,7 +1,7 @@
 import type { Dispatch } from 'redux';
 
 import { delReferential, postReferential, putReferential, simpleCall, simplePostCall } from '../../utils/Action';
-import { type RoleInput, type RoleOutput, type SearchPaginationInput } from '../../utils/api-types';
+import { type RoleInput, type RoleOutput, type SearchPaginationInput, type ServiceAccountCountOutput } from '../../utils/api-types';
 import { role, ROLE_SCHEMA_KEY } from './role-schema';
 
 const ROLES_URI = '/api/roles';
@@ -23,6 +23,10 @@ export const findRoles = (roleIds: RoleOutput['role_id'][]) =>
       .map(roleId => rolesById.get(roleId))
       .filter((role): role is RoleOutput => role !== undefined);
   });
+
+export const countRoleServiceAccounts = (roleId: RoleOutput['role_id']) =>
+  simpleCall(`${ROLES_URI}/${roleId}/service-accounts/count`)
+    .then((result: { data: ServiceAccountCountOutput }) => result.data.service_account_count);
 
 // -- SEARCH --
 
