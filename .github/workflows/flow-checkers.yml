@@ -18,7 +18,7 @@ permissions:
 
 # a newer event of the same pull request decides: the run it replaces stops
 concurrency:
-  group: flow-checkers-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  group: flow-checkers-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
