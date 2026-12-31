@@ -36,4 +36,22 @@ describe('UserForm', () => {
 
     await waitFor(() => expect(screen.queryByText(MESSAGE)).toBeNull());
   });
+
+  it('RFC-OAEV-0025/TST-009 clears a refusal when the email is corrected after a submission', async () => {
+    const onSubmit = vi.fn();
+    const view = (errorMessage: string | null) => (
+      <UserForm editing={false} scope="TENANT" onSubmit={onSubmit} handleClose={() => {}} errorMessage={errorMessage} />
+    );
+    const { rerender } = render(view(null));
+    const email = screen.getByRole('textbox', { name: /Email address/ });
+    fireEvent.change(email, { target: { value: 'bob@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    rerender(view(MESSAGE));
+    await screen.findByText(MESSAGE);
+
+    fireEvent.change(email, { target: { value: 'alice@example.com' } });
+
+    await waitFor(() => expect(screen.queryByText(MESSAGE)).toBeNull());
+  });
 });
