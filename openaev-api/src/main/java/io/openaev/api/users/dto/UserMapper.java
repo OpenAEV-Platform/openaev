@@ -178,6 +178,7 @@ public class UserMapper {
         .tags(tagIds)
         .admin(user.isAdmin())
         .type(user.getType())
+        .ssoManaged(user.isSsoManaged())
         .tenants(tenantOutputs)
         .build();
   }

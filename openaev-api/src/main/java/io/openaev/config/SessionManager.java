@@ -68,6 +68,9 @@ public class SessionManager {
    */
   public static final String AUTH_SESSION_CONTEXT = "AUTH_SESSION_CONTEXT";
 
+  /** Session attribute set at login when the user must change its password before anything else. */
+  public static final String PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED";
+
   private static final String ANONYMOUS_ID = "anonymous";
   static final String EXPIRY_REASON_TIMEOUT = "inactivity_timeout";
   private static final String EXPIRY_REASON_INVALIDATED = "invalidated";
@@ -116,6 +119,24 @@ public class SessionManager {
     request
         .getSession()
         .setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, userId);
+    // The session may be reused by another login: the restriction is the one of this login only.
+    allowWithoutPasswordChange(request);
+  }
+
+  /** Restricts the current session to the change of the password of its user. */
+  public static void requirePasswordChange(HttpServletRequest request) {
+    request.getSession().setAttribute(PASSWORD_CHANGE_REQUIRED, Boolean.TRUE);
+  }
+
+  /** Lifts the restriction of {@link #requirePasswordChange}. */
+  public static void allowWithoutPasswordChange(HttpServletRequest request) {
+    request.getSession().removeAttribute(PASSWORD_CHANGE_REQUIRED);
+  }
+
+  /** Whether the current session only gives access to the change of the password of its user. */
+  public static boolean isPasswordChangeRequired(HttpServletRequest request) {
+    HttpSession session = request.getSession(false);
+    return session != null && Boolean.TRUE.equals(session.getAttribute(PASSWORD_CHANGE_REQUIRED));
   }
 
   // -- SESSION REGISTRY --

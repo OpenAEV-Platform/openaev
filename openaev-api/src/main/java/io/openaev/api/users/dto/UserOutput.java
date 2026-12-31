@@ -25,6 +25,7 @@ public record UserOutput(
     @JsonProperty(ALIAS_TAGS) Set<String> tags,
     @JsonProperty(ALIAS_ADMIN) boolean admin,
     @JsonProperty(ALIAS_TYPE) @NotNull UserType type,
+    @JsonProperty(ALIAS_SSO_MANAGED) boolean ssoManaged,
     @JsonProperty(ALIAS_TENANTS) List<UserTenantOutput> tenants) {
 
   public record UserTenantOutput(
@@ -36,6 +37,8 @@ public record UserOutput(
   public static final String ALIAS_LASTNAME = "user_lastname";
   public static final String ALIAS_ADMIN = "user_admin";
   public static final String ALIAS_TYPE = "user_type";
+  public static final String ALIAS_SSO_MANAGED = "user_sso_managed";
+  public static final String ALIAS_PASSWORD_CHANGE_REQUIRED = "user_password_change_required";
   public static final String ALIAS_PGP_KEY = "user_pgp_key";
   public static final String ALIAS_PHONE = "user_phone";
   public static final String ALIAS_PHONE2 = "user_phone2";

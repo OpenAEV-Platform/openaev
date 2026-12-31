@@ -74,6 +74,7 @@ public class UserQueryHelper {
           tagIdsExpression.alias(ALIAS_TAGS),
           userRoot.get("admin").alias(ALIAS_ADMIN),
           userRoot.get("type").alias(ALIAS_TYPE),
+          userRoot.get("ssoManaged").alias(ALIAS_SSO_MANAGED),
           tenantIdsExpression.alias(ALIAS_TENANTS),
           tenantNamesExpression.alias(QUERY_ALIAS_TENANT_NAMES));
       cq.groupBy(userRoot.get("id"));
@@ -99,6 +100,7 @@ public class UserQueryHelper {
         tagIdsExpression.alias(ALIAS_TAGS),
         userRoot.get("admin").alias(ALIAS_ADMIN),
         userRoot.get("type").alias(ALIAS_TYPE),
+        userRoot.get("ssoManaged").alias(ALIAS_SSO_MANAGED),
         tenantIdsExpression.alias(ALIAS_TENANTS),
         tenantNamesExpression.alias(QUERY_ALIAS_TENANT_NAMES));
 
@@ -152,6 +154,7 @@ public class UserQueryHelper {
                   .tags(tagIds)
                   .admin(tuple.get(ALIAS_ADMIN, Boolean.class))
                   .type(tuple.get(ALIAS_TYPE, UserType.class))
+                  .ssoManaged(tuple.get(ALIAS_SSO_MANAGED, Boolean.class))
                   .tenants(tenants)
                   .build();
             })

@@ -1,6 +1,7 @@
 package io.openaev.api.platform.users;
 
 import io.openaev.aop.AccessControl;
+import io.openaev.api.users.dto.AdminPasswordInput;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.api.users.dto.UserOutput;
@@ -8,6 +9,7 @@ import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
 import io.openaev.database.model.User;
+import io.openaev.rest.exception.InputValidationException;
 import io.openaev.service.UserCreationScope;
 import io.openaev.service.UserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -50,6 +52,7 @@ public class PlatformUserApi {
   @ResponseStatus(HttpStatus.CREATED)
   @Transactional
   public UserOutput create(TxCtx ctx, @Valid @RequestBody UserInput input) {
+    userService.assertMaySetInitialPassword(userService.currentUser(), input);
     return toPlatformOutput(userService.createUser(ctx, input, UserCreationScope.PLATFORM));
   }
 
@@ -105,6 +108,25 @@ public class PlatformUserApi {
   public UserOutput update(
       TxCtx ctx, @PathVariable String userId, @Valid @RequestBody UserInput input) {
     return toPlatformOutput(userService.updateUser(ctx, userService.currentUser(), userId, input));
+  }
+
+  // Without the Enterprise Edition gate of its siblings: a platform with no mail server recovers an
+  // account through this route only. The service refuses a caller who is not a platform
+  // administrator, which the capability below does not say.
+  @Operation(
+      summary = "Set the password of a user",
+      description = "Platform administrators only. Refused for an account managed by SSO.")
+  @AccessControl(
+      resourceId = "#userId",
+      actionPerformed = Action.WRITE,
+      resourceType = ResourceType.PLATFORM_USER)
+  @PutMapping("/{userId}/password")
+  @Transactional
+  public UserOutput setPassword(
+      TxCtx ctx, @PathVariable String userId, @Valid @RequestBody AdminPasswordInput input)
+      throws InputValidationException {
+    return toPlatformOutput(
+        userService.setPasswordAsAdministrator(ctx, userService.currentUser(), userId, input));
   }
 
   // -- DELETE --

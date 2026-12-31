@@ -28,6 +28,7 @@ public class UserEventService {
   private static final int DEFAULT_WINDOW_DAYS = 7;
   public static final String PAYLOAD_PROVIDER = "provider";
   public static final String PAYLOAD_REASON = "reason";
+  public static final String PAYLOAD_ADMINISTRATOR = "administrator_id";
 
   @Resource private ObjectMapper mapper;
   private final UserEventRepository userEventRepository;
@@ -62,6 +63,17 @@ public class UserEventService {
   public CompletableFuture<Void> createUserCreatedEvent(User user, String provider) {
     JsonNode payload = mapper.createObjectNode().put(PAYLOAD_PROVIDER, provider);
     return createEvent(USER_CREATED, user, payload);
+  }
+
+  /**
+   * Records, in the transaction of the write, that an administrator set the password of a user: the
+   * trace exists on every edition, whether the audit logs are exported or not. It never holds the
+   * password.
+   */
+  @Transactional
+  public void recordPasswordSetByAdministrator(User user, User administrator) {
+    JsonNode payload = mapper.createObjectNode().put(PAYLOAD_ADMINISTRATOR, administrator.getId());
+    createEvent(UserEventType.PASSWORD_SET_BY_ADMINISTRATOR, user, payload);
   }
 
   private CompletableFuture<Void> createEvent(UserEventType type, User user, JsonNode payload) {

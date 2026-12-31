@@ -16,6 +16,7 @@ import io.openaev.database.model.User;
 import io.openaev.ratelimit.config.RateLimitConfig;
 import io.openaev.ratelimit.filter.PreliminaryRateLimitFilter;
 import io.openaev.ratelimit.service.RateLimitService;
+import io.openaev.security.PasswordChangeRequiredFilter;
 import io.openaev.security.SsoRefererAuthenticationFailureHandler;
 import io.openaev.security.SsoRefererAuthenticationSuccessHandler;
 import io.openaev.security.TokenAuthenticationFilter;
@@ -103,6 +104,8 @@ public class AppSecurityConfig {
   public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
     http.addFilterBefore(tokenAuthenticationFilter(), UsernamePasswordAuthenticationFilter.class)
         .addFilterAfter(rateLimitFilter(), TokenAuthenticationFilter.class)
+        .addFilterAfter(
+            new PasswordChangeRequiredFilter(mapper), PreliminaryRateLimitFilter.class)
         .requestCache(Customizer.withDefaults())
         .requestCache(cache -> cache.requestCache(new HttpSessionRequestCache()))
         .csrf(

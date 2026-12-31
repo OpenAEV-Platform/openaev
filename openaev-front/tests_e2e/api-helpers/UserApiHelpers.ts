@@ -15,6 +15,8 @@ class UserApiHelpers {
       data: {
         user_email: email,
         user_plain_password: password,
+        // The tests sign in with this password.
+        user_password_change_required: false,
         user_firstname: firstname,
       },
     });

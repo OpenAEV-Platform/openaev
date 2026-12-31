@@ -91,6 +91,9 @@ public class UserApi extends RestBehavior {
         userService.createUserSession(user);
         // Capture auth context in session for reliable expiry audit metadata.
         SessionManager.markAuthenticatedSession(httpRequest, user.getId());
+        if (user.isPasswordChangeRequired()) {
+          SessionManager.requirePasswordChange(httpRequest);
+        }
         // Enforce the max concurrent sessions platform setting (oldest sessions are evicted).
         sessionManager.enforceSessionLimit(user.getId(), httpRequest.getSession().getId());
         userEventService.createLoginSuccessEvent(user);

@@ -5,8 +5,11 @@ import ButtonPopover from '../../../../../components/common/ButtonPopover';
 import DialogDelete from '../../../../../components/common/DialogDelete';
 import { useFormatter } from '../../../../../components/i18n';
 import { type UserInput, type UserOutput } from '../../../../../utils/api-types';
+import useAuth from '../../../../../utils/hooks/useAuth';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { type Actions, PERMISSION_REQUIRED, type Subjects } from '../../../../../utils/permissions/types';
+import passwordNotManagedHere from './passwordNotManagedHere';
+import UserPasswordUpdate from './UserPasswordUpdate';
 import UserUpdate from './UserUpdate';
 
 type ActionType = 'Update' | 'Delete';
@@ -37,6 +40,7 @@ const UserPopover: FunctionComponent<UserPopoverProps> = ({
 }) => {
   const { t } = useFormatter();
   const ability = useAbility();
+  const { me } = useAuth();
 
   // Edition
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -47,6 +51,14 @@ const UserPopover: FunctionComponent<UserPopoverProps> = ({
     onSubmitUpdate(data);
     handleCloseEdit();
   }, [onSubmitUpdate, handleCloseEdit]);
+
+  // Password: only a platform administrator sets it, whatever the scope of the screen.
+  const canSetPassword = me.user_is_platform_administrator === true
+    && user.user_type !== 'SERVICE'
+    && user.user_id !== me.user_id;
+  const [isPasswordOpen, setIsPasswordOpen] = useState(false);
+  const handleOpenPassword = useCallback(() => setIsPasswordOpen(true), []);
+  const handleClosePassword = useCallback(() => setIsPasswordOpen(false), []);
 
   // Deletion
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -78,6 +90,16 @@ const UserPopover: FunctionComponent<UserPopoverProps> = ({
         disabledMessage: PERMISSION_REQUIRED,
       });
     }
+    if (canSetPassword) {
+      const reason = passwordNotManagedHere(user);
+      result.push({
+        label: t('Update password'),
+        action: handleOpenPassword,
+        userRight: true,
+        disabled: reason !== null,
+        disabledMessage: reason ?? '',
+      });
+    }
     if (actions.includes('Delete')) {
       result.push({
         label: t('Delete'),
@@ -88,7 +110,7 @@ const UserPopover: FunctionComponent<UserPopoverProps> = ({
       });
     }
     return result;
-  }, [actions, ability, permissions, handleOpenEdit, handleOpenDelete, t]);
+  }, [actions, ability, permissions, user, canSetPassword, handleOpenEdit, handleOpenPassword, handleOpenDelete, t]);
 
   return (
     <>
@@ -100,6 +122,13 @@ const UserPopover: FunctionComponent<UserPopoverProps> = ({
           onClose={handleCloseEdit}
           onSubmit={handleUpdate}
           scope={scope}
+        />
+      )}
+      {canSetPassword && (
+        <UserPasswordUpdate
+          userId={user.user_id}
+          open={isPasswordOpen}
+          onClose={handleClosePassword}
         />
       )}
       {actions.includes('Delete') && (
