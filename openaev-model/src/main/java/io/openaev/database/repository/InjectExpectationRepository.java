@@ -664,15 +664,35 @@ public interface InjectExpectationRepository
                 AND child_ie.inject_expectation_type = parent_ie.inject_expectation_type
                 AND child_ie.inject_expectation_updated_at > :from)
     ),
+    child_updates AS (
+        -- A child can change without rewriting its parent (same score after the rollup), so the
+        -- parent is dated by its latest child too.
+        SELECT parent_ie.inject_expectation_id,
+               MAX(child_ie.inject_expectation_updated_at) AS child_updated_at
+        FROM changed_expectations ce
+        JOIN injects_expectations parent_ie ON parent_ie.inject_expectation_id = ce.inject_expectation_id
+        JOIN injects_expectations child_ie
+          ON child_ie.inject_id = parent_ie.inject_id
+         AND child_ie.user_id IS NULL
+         AND child_ie.inject_expectation_type = parent_ie.inject_expectation_type
+         AND (parent_ie.asset_id IS NULL OR child_ie.asset_id = parent_ie.asset_id)
+         AND (parent_ie.asset_group_id IS NULL OR child_ie.asset_group_id = parent_ie.asset_group_id)
+         AND (
+           child_ie.agent_id IS NOT NULL
+           OR (parent_ie.asset_id IS NULL AND parent_ie.asset_group_id IS NOT NULL
+               AND child_ie.asset_id IS NOT NULL))
+        GROUP BY parent_ie.inject_expectation_id
+    ),
     ranked_expectations AS (
         SELECT ce.inject_expectation_id,
-               GREATEST(ie.inject_expectation_updated_at, i.inject_updated_at, COALESCE(ic.injector_contract_updated_at, ie.inject_expectation_updated_at)) AS sort_ts
+               GREATEST(ie.inject_expectation_updated_at, i.inject_updated_at, COALESCE(ic.injector_contract_updated_at, ie.inject_expectation_updated_at), cu.child_updated_at) AS sort_ts
         FROM changed_expectations ce
         JOIN injects_expectations ie ON ie.inject_expectation_id = ce.inject_expectation_id
         JOIN injects i ON i.inject_id = ie.inject_id
         LEFT JOIN injectors_contracts ic ON ic.injector_contract_id = i.inject_injector_contract
                                         AND ic.tenant_id = i.tenant_id
-        WHERE GREATEST(ie.inject_expectation_updated_at, i.inject_updated_at, COALESCE(ic.injector_contract_updated_at, ie.inject_expectation_updated_at)) > :from
+        LEFT JOIN child_updates cu ON cu.inject_expectation_id = ie.inject_expectation_id
+        WHERE GREATEST(ie.inject_expectation_updated_at, i.inject_updated_at, COALESCE(ic.injector_contract_updated_at, ie.inject_expectation_updated_at), cu.child_updated_at) > :from
         ORDER BY sort_ts ASC
         LIMIT :limit
     ),
@@ -683,12 +703,13 @@ public interface InjectExpectationRepository
                ie.inject_expectation_group, ie.inject_expectation_created_at,
                ie.exercise_id, ie.inject_id, ie.user_id, ie.team_id, ie.agent_id, ie.asset_id, ie.asset_group_id,
                i.tenant_id, i.inject_title, i.inject_injector_contract AS contract_id,
-               GREATEST(ie.inject_expectation_updated_at, i.inject_updated_at, COALESCE(ic.injector_contract_updated_at, ie.inject_expectation_updated_at)) AS inject_expectation_updated_at
+               GREATEST(ie.inject_expectation_updated_at, i.inject_updated_at, COALESCE(ic.injector_contract_updated_at, ie.inject_expectation_updated_at), cu.child_updated_at) AS inject_expectation_updated_at
         FROM injects_expectations ie
         JOIN ranked_expectations re ON ie.inject_expectation_id = re.inject_expectation_id
         LEFT JOIN injects i ON i.inject_id = ie.inject_id
         LEFT JOIN injectors_contracts ic ON ic.injector_contract_id = i.inject_injector_contract
                                         AND ic.tenant_id = i.tenant_id
+        LEFT JOIN child_updates cu ON cu.inject_expectation_id = ie.inject_expectation_id
     ),
     ap_agg AS (
         -- Keyed on (contract, tenant), like the link table itself: a contract id is shared across
@@ -720,19 +741,27 @@ public interface InjectExpectationRepository
         GROUP BY se.exercise_id
     ),
     sp_self AS (
-        -- Collectors / assets referenced in THIS expectation own results.
-        -- The collectors join is tenant-correlated: the indexing sweep runs under an all-tenant
-        -- scope (multi-tenancy v2), and built-in collectors share the same collector_id across
-        -- tenants, so a bare sourceId join would attribute the security platform of another tenant.
-        SELECT b.inject_expectation_id,
-               COALESCE(array_agg(DISTINCT c.collector_security_platform::text) FILTER (WHERE c.collector_security_platform IS NOT NULL), ARRAY[]::text[])
-               || COALESCE(array_agg(DISTINCT a.asset_id::text) FILTER (WHERE a.asset_id IS NOT NULL), ARRAY[]::text[]) AS ids
+        -- One row per platform result of THIS expectation. The platform is the one saved on the
+        -- result when it was written. Without one, it is the current platform of the collector, or
+        -- the source itself for a result entered on behalf of a platform. The collectors join is
+        -- tenant-correlated: the indexing sweep runs under an all-tenant scope (multi-tenancy v2),
+        -- and built-in collectors share the same collector_id across tenants, so a bare sourceId
+        -- join would attribute the security platform of another tenant.
+        SELECT b.inject_expectation_id, b.inject_expectation_group, b.inject_expectation_id AS leaf_id,
+               COALESCE(saved.asset_id::text,
+                        CASE WHEN ier.inject_expectation_result_source_asset_id IS NULL
+                             THEN c.collector_security_platform::text END,
+                        a.asset_id::text) AS platform_id,
+               ier.inject_expectation_result_score AS score,
+               b.inject_expectation_expected_score AS expected_score,
+               ier.inject_expectation_result_result AS result
         FROM base b
-        LEFT JOIN inject_expectation_results ier ON b.inject_expectation_id = ier.inject_expectation_result_inject_expectation_id
+        JOIN inject_expectation_results ier ON b.inject_expectation_id = ier.inject_expectation_result_inject_expectation_id
         LEFT JOIN collectors c ON ier.inject_expectation_result_source_id = c.collector_id::text
                               AND c.tenant_id = b.tenant_id
         LEFT JOIN assets a ON ier.inject_expectation_result_source_id = a.asset_id::text
-        GROUP BY b.inject_expectation_id
+        LEFT JOIN assets saved ON ier.inject_expectation_result_source_asset_id = saved.asset_id::text
+                              AND saved.tenant_id = b.tenant_id
     ),
     agent_security_platforms AS (
         -- Security platforms contributed by the LEAVES of the parent doc, scoped to the SAME
@@ -745,9 +774,14 @@ public interface InjectExpectationRepository
         -- joining only on inject_id would attribute every platform that returned any result for
         -- any expectation of the inject (e.g. blame a platform that detected for a prevention
         -- miss on another asset, or on an asset of another targeted group).
-        SELECT b.inject_expectation_id,
-               COALESCE(array_agg(DISTINCT child_c.collector_security_platform::text) FILTER (WHERE child_c.collector_security_platform IS NOT NULL), ARRAY[]::text[])
-               || COALESCE(array_agg(DISTINCT child_a.asset_id::text) FILTER (WHERE child_a.asset_id IS NOT NULL), ARRAY[]::text[]) AS security_platform_ids
+        SELECT b.inject_expectation_id, b.inject_expectation_group, child_ie.inject_expectation_id AS leaf_id,
+               COALESCE(child_saved.asset_id::text,
+                        CASE WHEN child_ier.inject_expectation_result_source_asset_id IS NULL
+                             THEN child_c.collector_security_platform::text END,
+                        child_a.asset_id::text) AS platform_id,
+               child_ier.inject_expectation_result_score AS score,
+               child_ie.inject_expectation_expected_score AS expected_score,
+               child_ier.inject_expectation_result_result AS result
         FROM base b
         JOIN injects_expectations child_ie
           ON child_ie.inject_id = b.inject_id
@@ -765,11 +799,50 @@ public interface InjectExpectationRepository
                    AND agent_ie.agent_id IS NOT NULL
                    AND agent_ie.asset_id = child_ie.asset_id
                    AND agent_ie.inject_expectation_type = child_ie.inject_expectation_type)))
-        LEFT JOIN inject_expectation_results child_ier ON child_ie.inject_expectation_id = child_ier.inject_expectation_result_inject_expectation_id
+        JOIN inject_expectation_results child_ier ON child_ie.inject_expectation_id = child_ier.inject_expectation_result_inject_expectation_id
         LEFT JOIN collectors child_c ON child_ier.inject_expectation_result_source_id = child_c.collector_id::text
                                     AND child_c.tenant_id = b.tenant_id
         LEFT JOIN assets child_a ON child_ier.inject_expectation_result_source_id = child_a.asset_id::text
-        GROUP BY b.inject_expectation_id
+        LEFT JOIN assets child_saved ON child_ier.inject_expectation_result_source_asset_id = child_saved.asset_id::text
+                                    AND child_saved.tenant_id = b.tenant_id
+    ),
+    sp_leaf_verdicts AS (
+        -- Verdict of a platform on one leaf (an agent, or an agentless asset). An untested result
+        -- (BaseInjectExpectation.UNTESTED_RESULT_PREFIX) is dropped: the platform had nothing to
+        -- answer there. For a vulnerability, a confirmed finding wins over a clean or pending
+        -- result, as in VulnerabilityBehavior.computeLeafScore.
+        SELECT r.inject_expectation_id, r.inject_expectation_group, r.platform_id, r.leaf_id,
+               CASE WHEN t.inject_expectation_type = 'VULNERABILITY'
+                         AND bool_or(r.score < r.expected_score
+                                     AND COALESCE(r.result, '') <> 'Expired') THEN FALSE
+                    WHEN bool_or(r.score >= r.expected_score) THEN TRUE
+                    WHEN bool_or(r.score IS NULL) THEN NULL
+                    ELSE FALSE END AS succeeded
+        FROM (SELECT * FROM sp_self UNION ALL SELECT * FROM agent_security_platforms) r
+        JOIN base t ON t.inject_expectation_id = r.inject_expectation_id
+        WHERE r.platform_id IS NOT NULL
+          AND NOT (r.score IS NULL AND COALESCE(r.result, '') LIKE 'Untested%')
+        GROUP BY r.inject_expectation_id, r.inject_expectation_group, t.inject_expectation_type,
+                 r.platform_id, r.leaf_id
+    ),
+    sp_verdicts AS (
+        -- Rollup of the leaves with the rule of the expectation: at least one (group) or all. Same
+        -- rule at the asset and asset group levels, as in InjectExpectationUtils.computeChildrenScore.
+        SELECT v.inject_expectation_id, v.platform_id,
+               CASE WHEN v.inject_expectation_group THEN bool_or(v.succeeded IS TRUE)
+                    ELSE bool_and(v.succeeded IS TRUE) END AS succeeded,
+               CASE WHEN v.inject_expectation_group THEN bool_and(v.succeeded IS FALSE)
+                    ELSE bool_or(v.succeeded IS FALSE) END AS failed
+        FROM sp_leaf_verdicts v
+        GROUP BY v.inject_expectation_id, v.inject_expectation_group, v.platform_id
+    ),
+    sp_agg AS (
+        SELECT inject_expectation_id,
+               array_agg(platform_id) AS security_platform_ids,
+               array_agg(platform_id) FILTER (WHERE succeeded) AS succeeded_ids,
+               array_agg(platform_id) FILTER (WHERE failed) AS failed_ids
+        FROM sp_verdicts
+        GROUP BY inject_expectation_id
     )
     SELECT b.inject_expectation_id, b.inject_expectation_name, b.inject_expectation_description, b.inject_expectation_type,
            b.inject_expectation_score, b.inject_expectation_expected_score, b.inject_expiration_time,
@@ -780,14 +853,15 @@ public interface InjectExpectationRepository
            apa.attack_pattern_ids,
            da.domain_ids,
            sa.scenario_id,
-           COALESCE(spself.ids, ARRAY[]::text[]) || COALESCE(asp.security_platform_ids, ARRAY[]::text[]) AS security_platform_ids
+           COALESCE(spa.security_platform_ids, ARRAY[]::text[]) AS security_platform_ids,
+           COALESCE(spa.succeeded_ids, ARRAY[]::text[]) AS security_platform_succeeded_ids,
+           COALESCE(spa.failed_ids, ARRAY[]::text[]) AS security_platform_failed_ids
     FROM base b
     LEFT JOIN ap_agg apa ON apa.injector_contract_id = b.contract_id AND apa.tenant_id = b.tenant_id
     LEFT JOIN dom_agg da ON da.injector_contract_id = b.contract_id AND da.tenant_id = b.tenant_id
     LEFT JOIN track_agg ta ON ta.inject_id = b.inject_id
     LEFT JOIN scen_agg sa ON sa.exercise_id = b.exercise_id
-    LEFT JOIN sp_self spself ON spself.inject_expectation_id = b.inject_expectation_id
-    LEFT JOIN agent_security_platforms asp ON asp.inject_expectation_id = b.inject_expectation_id
+    LEFT JOIN sp_agg spa ON spa.inject_expectation_id = b.inject_expectation_id
     WHERE b.agent_id IS NULL
     ORDER BY b.inject_expectation_updated_at ASC
     """,

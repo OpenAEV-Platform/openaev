@@ -344,6 +344,8 @@ const useSearchOptions = () => {
         });
         break;
       case 'base_security_platforms_side':
+      case 'base_security_platforms_succeeded_side':
+      case 'base_security_platforms_failed_side':
         searchSecurityPlatformAsOption(search).then((response) => {
           setOptions(response.data);
         });

@@ -224,9 +224,14 @@ public record EngineReadScope(
           simulation.setBase_assets_side(visible(simulation.getBase_assets_side(), hiddenAssetIds));
       case EsFinding finding ->
           finding.setBase_endpoint_side(visible(finding.getBase_endpoint_side(), hiddenAssetIds));
-      case EsInjectExpectation expectation ->
-          expectation.setBase_security_platforms_side(
-              visible(expectation.getBase_security_platforms_side(), hiddenAssetIds));
+      case EsInjectExpectation expectation -> {
+        expectation.setBase_security_platforms_side(
+            visible(expectation.getBase_security_platforms_side(), hiddenAssetIds));
+        expectation.setBase_security_platforms_succeeded_side(
+            visible(expectation.getBase_security_platforms_succeeded_side(), hiddenAssetIds));
+        expectation.setBase_security_platforms_failed_side(
+            visible(expectation.getBase_security_platforms_failed_side(), hiddenAssetIds));
+      }
       case EsAttackObservation observation -> {
         observation.setBase_security_platforms_side(
             visible(observation.getBase_security_platforms_side(), hiddenAssetIds));

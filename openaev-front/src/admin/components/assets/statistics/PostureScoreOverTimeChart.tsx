@@ -9,6 +9,7 @@ import Loader from '../../../../components/Loader';
 import { type EsSeries, type Filter, type FilterGroup, type Widget } from '../../../../utils/api-types';
 import { sampleSuccessRateSeries } from '../../../../utils/SampleCharts';
 import SamplePreview from '../../workspaces/custom_dashboards/widgets/viz/sample/SamplePreview';
+import expectationOutcomeFilters from '../expectationOutcomeFilters';
 import buildTrendAreaOptions from './trendChartOptions';
 
 const filter = (key: string, values: string[], operator: Filter['operator'] = 'eq'): Filter => ({
@@ -51,7 +52,6 @@ const PostureScoreOverTimeChart: FunctionComponent<Props> = ({ scopeField, entit
     setTrend(null);
     const expectation = (extra: Filter[]) => group(
       filter('base_entity', ['expectation-inject']),
-      filter(scopeField, [entityId], scopeOperator),
       ...extra,
     );
     const trendConfig = {
@@ -59,11 +59,11 @@ const PostureScoreOverTimeChart: FunctionComponent<Props> = ({ scopeField, entit
       series: [
         {
           name: 'SUCCESS',
-          filter: expectation([filter('inject_expectation_status', ['SUCCESS'])]),
+          filter: expectation(expectationOutcomeFilters(scopeField, entityId, scopeOperator, 'SUCCESS')),
         },
         {
           name: 'FAILED',
-          filter: expectation([filter('inject_expectation_status', ['FAILED'])]),
+          filter: expectation(expectationOutcomeFilters(scopeField, entityId, scopeOperator, 'FAILED')),
         },
       ],
       mode: 'temporal',

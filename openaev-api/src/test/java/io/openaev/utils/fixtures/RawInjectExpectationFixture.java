@@ -135,6 +135,16 @@ public class RawInjectExpectationFixture {
     }
 
     @Override
+    public Set<String> getSecurity_platform_succeeded_ids() {
+      return Set.of();
+    }
+
+    @Override
+    public Set<String> getSecurity_platform_failed_ids() {
+      return Set.of();
+    }
+
+    @Override
     public Set<String> getDomain_ids() {
       return domainIds;
     }

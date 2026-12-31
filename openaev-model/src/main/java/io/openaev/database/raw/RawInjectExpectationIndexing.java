@@ -154,6 +154,12 @@ public interface RawInjectExpectationIndexing extends RawTenant {
    */
   Set<String> getSecurity_platform_ids();
 
+  /** Security platforms whose own results met the expectation. */
+  Set<String> getSecurity_platform_succeeded_ids();
+
+  /** Security platforms whose own results missed the expectation. */
+  Set<String> getSecurity_platform_failed_ids();
+
   /**
    * Returns the set of security domain IDs expected to detect/prevent the inject.
    *

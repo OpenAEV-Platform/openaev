@@ -5780,7 +5780,11 @@ export interface EsInjectExpectation {
   /** @uniqueItems true */
   base_security_domains_side?: string[];
   /** @uniqueItems true */
+  base_security_platforms_failed_side?: string[];
+  /** @uniqueItems true */
   base_security_platforms_side?: string[];
+  /** @uniqueItems true */
+  base_security_platforms_succeeded_side?: string[];
   base_simulation_side?: string;
   base_team_side?: string;
   base_tenant_side?: string;

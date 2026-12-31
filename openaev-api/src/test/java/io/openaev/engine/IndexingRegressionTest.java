@@ -26,6 +26,7 @@ import io.openaev.utilstest.RabbitMQTestListener;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -820,6 +821,288 @@ class IndexingRegressionTest extends IntegrationTest {
               es ->
                   assertThat(es.getBase_security_platforms_side())
                       .contains(securityPlatform.get().getId()));
+    }
+
+    @Test
+    @DisplayName("Each security platform gets the verdict of its own results")
+    void given_onePlatformSucceedingAndOneFailing_should_indexEachVerdict() {
+      // Arrange
+      Collector detecting = persistCollectorWithPlatform("collector-detecting");
+      Collector missing = persistCollectorWithPlatform("collector-missing");
+      Collector silent = persistCollectorWithPlatform("collector-silent");
+      BaseInjectExpectation assetExpectation =
+          InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+      persistInjectWith(
+          injectExpectationComposer
+              .forExpectation(assetExpectation)
+              .withEndpoint(persistEndpoint())
+              .withResult(collectorResult(detecting, 100.0))
+              .withResult(collectorResult(missing, 0.0))
+              .withResult(collectorResult(silent, null)));
+
+      // Act
+      EsInjectExpectation indexed = fetchIndexed(assetExpectation);
+
+      // Assert
+      assertThat(indexed.getBase_security_platforms_side())
+          .containsExactlyInAnyOrder(
+              platformOf(detecting), platformOf(missing), platformOf(silent));
+      assertThat(indexed.getBase_security_platforms_succeeded_side())
+          .containsExactly(platformOf(detecting));
+      assertThat(indexed.getBase_security_platforms_failed_side())
+          .containsExactly(platformOf(missing));
+    }
+
+    @ParameterizedTest(name = "at least one: {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("The verdict of a platform on an asset follows the rule of the expectation")
+    void given_oneAgentOfTwoSucceeding_should_rollUpPlatformVerdictWithTheExpectationRule(
+        boolean expectationGroup) {
+      // Arrange
+      Collector collector = persistCollectorWithPlatform("collector-two-agents");
+      Agent first = AgentFixture.createDefaultAgentService();
+      first.setExecutedByUser("first");
+      Agent second = AgentFixture.createDefaultAgentService();
+      second.setExecutedByUser("second");
+      AgentComposer.Composer firstAgent = agentComposer.forAgent(first);
+      AgentComposer.Composer secondAgent = agentComposer.forAgent(second);
+      EndpointComposer.Composer endpoint =
+          endpointComposer
+              .forEndpoint(EndpointFixture.createEndpoint())
+              .withAgent(firstAgent)
+              .withAgent(secondAgent)
+              .persist();
+      DetectionInjectExpectation assetExpectation =
+          InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+      assetExpectation.setExpectationGroup(expectationGroup);
+      persistInjectWith(
+          injectExpectationComposer.forExpectation(assetExpectation).withEndpoint(endpoint),
+          injectExpectationComposer
+              .forExpectation(InjectExpectationFixture.createDefaultDetectionInjectExpectation())
+              .withEndpoint(endpoint)
+              .withAgent(firstAgent)
+              .withResult(collectorResult(collector, 0.0)),
+          injectExpectationComposer
+              .forExpectation(InjectExpectationFixture.createDefaultDetectionInjectExpectation())
+              .withEndpoint(endpoint)
+              .withAgent(secondAgent)
+              .withResult(collectorResult(collector, 100.0)));
+
+      // Act
+      EsInjectExpectation indexed = fetchIndexed(assetExpectation);
+
+      // Assert
+      assertThat(indexed.getBase_security_platforms_succeeded_side().isEmpty())
+          .isNotEqualTo(expectationGroup);
+      assertThat(indexed.getBase_security_platforms_failed_side().isEmpty())
+          .isEqualTo(expectationGroup);
+    }
+
+    @ParameterizedTest(name = "at least one asset: {0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("The verdict of a platform on an asset group follows the rule of the expectation")
+    void given_assetGroup_should_rollUpPlatformVerdictWithTheExpectationRule(
+        boolean expectationGroup) {
+      // Arrange
+      Collector collector = persistCollectorWithPlatform("collector-group");
+      AssetGroupComposer.Composer assetGroup =
+          assetGroupComposer
+              .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("platform verdicts"))
+              .persist();
+      DetectionInjectExpectation groupExpectation =
+          InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+      groupExpectation.setExpectationGroup(expectationGroup);
+      persistInjectWith(
+          injectExpectationComposer.forExpectation(groupExpectation).withAssetGroup(assetGroup),
+          injectExpectationComposer
+              .forExpectation(InjectExpectationFixture.createDefaultDetectionInjectExpectation())
+              .withAssetGroup(assetGroup)
+              .withEndpoint(persistEndpoint())
+              .withResult(collectorResult(collector, 100.0)),
+          injectExpectationComposer
+              .forExpectation(InjectExpectationFixture.createDefaultDetectionInjectExpectation())
+              .withAssetGroup(assetGroup)
+              .withEndpoint(persistEndpoint())
+              .withResult(collectorResult(collector, 0.0)));
+
+      // Act
+      EsInjectExpectation indexed = fetchIndexed(groupExpectation);
+
+      // Assert
+      assertThat(indexed.getBase_security_platforms_succeeded_side().isEmpty())
+          .isNotEqualTo(expectationGroup);
+      assertThat(indexed.getBase_security_platforms_failed_side().isEmpty())
+          .isEqualTo(expectationGroup);
+    }
+
+    @Test
+    @DisplayName("An untested asset is left out of the verdict of a platform")
+    void given_untestedAsset_should_leaveItOutOfThePlatformVerdict() {
+      // Arrange
+      Collector collector = persistCollectorWithPlatform("collector-untested");
+      AssetGroupComposer.Composer assetGroup =
+          assetGroupComposer
+              .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("untested asset"))
+              .persist();
+      DetectionInjectExpectation groupExpectation =
+          InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+      groupExpectation.setExpectationGroup(false);
+      InjectExpectationResult untested = collectorResult(collector, null);
+      untested.setResult(BaseInjectExpectation.UNTESTED_NEVER_RAN);
+      persistInjectWith(
+          injectExpectationComposer.forExpectation(groupExpectation).withAssetGroup(assetGroup),
+          injectExpectationComposer
+              .forExpectation(InjectExpectationFixture.createDefaultDetectionInjectExpectation())
+              .withAssetGroup(assetGroup)
+              .withEndpoint(persistEndpoint())
+              .withResult(collectorResult(collector, 100.0)),
+          injectExpectationComposer
+              .forExpectation(InjectExpectationFixture.createDefaultDetectionInjectExpectation())
+              .withAssetGroup(assetGroup)
+              .withEndpoint(persistEndpoint())
+              .withResult(untested));
+
+      // Act
+      EsInjectExpectation indexed = fetchIndexed(groupExpectation);
+
+      // Assert
+      assertThat(indexed.getBase_security_platforms_succeeded_side())
+          .containsExactly(platformOf(collector));
+      assertThat(indexed.getBase_security_platforms_failed_side()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A platform with only untested results is not attached to the expectation")
+    void given_onlyUntestedResults_should_notIndexThePlatform() {
+      // Arrange
+      Collector collector = persistCollectorWithPlatform("collector-only-untested");
+      InjectExpectationResult untested = collectorResult(collector, null);
+      untested.setResult(BaseInjectExpectation.UNTESTED_NEVER_RAN);
+      BaseInjectExpectation assetExpectation =
+          InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+      persistInjectWith(
+          injectExpectationComposer
+              .forExpectation(assetExpectation)
+              .withEndpoint(persistEndpoint())
+              .withResult(untested));
+
+      // Act
+      EsInjectExpectation indexed = fetchIndexed(assetExpectation);
+
+      // Assert
+      assertThat(indexed.getBase_security_platforms_side()).isEmpty();
+      assertThat(indexed.getBase_security_platforms_succeeded_side()).isEmpty();
+      assertThat(indexed.getBase_security_platforms_failed_side()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A result keeps its saved platform when its collector is linked to another one")
+    void given_relinkedCollector_should_keepThePlatformSavedOnTheResult() {
+      // Arrange
+      Collector collector = persistCollectorWithPlatform("collector-relinked");
+      String savedPlatformId =
+          securityPlatformComposer
+              .forSecurityPlatform(SecurityPlatformFixture.createDefault("previous EDR", "EDR"))
+              .persist()
+              .get()
+              .getId();
+      InjectExpectationResult result = collectorResult(collector, 100.0);
+      result.setSourceAssetId(savedPlatformId);
+      AssetGroupComposer.Composer assetGroup =
+          assetGroupComposer
+              .forAssetGroup(AssetGroupFixture.createDefaultAssetGroup("relinked collector"))
+              .persist();
+      DetectionInjectExpectation groupExpectation =
+          InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+      DetectionInjectExpectation assetExpectation =
+          InjectExpectationFixture.createDefaultDetectionInjectExpectation();
+      persistInjectWith(
+          injectExpectationComposer.forExpectation(groupExpectation).withAssetGroup(assetGroup),
+          injectExpectationComposer
+              .forExpectation(assetExpectation)
+              .withAssetGroup(assetGroup)
+              .withEndpoint(persistEndpoint())
+              .withResult(result));
+
+      // Act
+      EsInjectExpectation indexedAsset = fetchIndexed(assetExpectation);
+      EsInjectExpectation indexedGroup = fetchIndexed(groupExpectation);
+
+      // Assert
+      assertThat(indexedAsset.getBase_security_platforms_side()).containsExactly(savedPlatformId);
+      assertThat(indexedGroup.getBase_security_platforms_side()).containsExactly(savedPlatformId);
+    }
+
+    @Test
+    @DisplayName("A confirmed vulnerability wins over a clean result of the same platform")
+    void given_cleanAndVulnerableResultsOfOnePlatform_should_indexThePlatformAsFailed() {
+      // Arrange
+      Collector clean = persistCollectorWithPlatform("collector-clean");
+      Collector finding = CollectorFixture.createDefaultCollector("collector-finding");
+      finding.setSecurityPlatform(clean.getSecurityPlatform());
+      collectorComposer.forCollector(finding).persist();
+      BaseInjectExpectation vulnerabilityExpectation =
+          InjectExpectationFixture.createVulnerabilityInjectExpectation(null, null);
+      vulnerabilityExpectation.setName("Vulnerability");
+      persistInjectWith(
+          injectExpectationComposer
+              .forExpectation(vulnerabilityExpectation)
+              .withEndpoint(persistEndpoint())
+              .withResult(collectorResult(clean, 100.0))
+              .withResult(collectorResult(finding, 0.0)));
+
+      // Act
+      EsInjectExpectation indexed = fetchIndexed(vulnerabilityExpectation);
+
+      // Assert
+      assertThat(indexed.getBase_security_platforms_failed_side())
+          .containsExactly(platformOf(clean));
+      assertThat(indexed.getBase_security_platforms_succeeded_side()).isEmpty();
+    }
+
+    private Collector persistCollectorWithPlatform(String name) {
+      return collectorComposer
+          .forCollector(CollectorFixture.createDefaultCollector(name))
+          .withSecurityPlatform(
+              securityPlatformComposer.forSecurityPlatform(
+                  SecurityPlatformFixture.createDefault(name, "EDR")))
+          .persist()
+          .get();
+    }
+
+    private String platformOf(Collector collector) {
+      return collector.getSecurityPlatform().getId();
+    }
+
+    private EndpointComposer.Composer persistEndpoint() {
+      return endpointComposer.forEndpoint(EndpointFixture.createEndpoint()).persist();
+    }
+
+    private InjectExpectationResult collectorResult(Collector collector, Double score) {
+      return InjectExpectationResult.builder()
+          .sourceId(collector.getId())
+          .sourceType("collector")
+          .sourceName(collector.getName())
+          .result("result")
+          .score(score)
+          .date(Instant.now())
+          .build();
+    }
+
+    private void persistInjectWith(InjectExpectationComposer.Composer... expectations) {
+      InjectComposer.Composer injectWrapper =
+          injectComposer.forInject(InjectFixture.getDefaultInject());
+      Arrays.stream(expectations).forEach(injectWrapper::withExpectation);
+      injectWrapper.persist();
+      entityManager.flush();
+      entityManager.clear();
+    }
+
+    private EsInjectExpectation fetchIndexed(BaseInjectExpectation expectation) {
+      return injectExpectationHandler.fetch(FROM, 5000).stream()
+          .filter(es -> es.getBase_id().equals(expectation.getId()))
+          .findFirst()
+          .orElseThrow();
     }
 
     @Test
