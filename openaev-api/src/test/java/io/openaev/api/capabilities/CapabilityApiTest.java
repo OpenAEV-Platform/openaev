@@ -3,8 +3,10 @@ package io.openaev.api.capabilities;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.http.HttpHeaders.CACHE_CONTROL;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.openaev.IntegrationTest;
@@ -19,12 +21,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.CacheManager;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@Transactional
 @WithMockUser(isAdmin = true)
 @DisplayName("Capability API tests")
 class CapabilityApiTest extends IntegrationTest {
@@ -68,6 +74,20 @@ class CapabilityApiTest extends IntegrationTest {
     var cache = cacheManager.getCache("global");
     if (cache != null) {
       cache.clear();
+    }
+  }
+
+  @Nested
+  @DisplayName("Client caching")
+  class ClientCaching {
+
+    @Test
+    @DisplayName("Should forbid the client from storing the tree, which follows preview features")
+    void given_capability_tree_should_forbid_client_caching() throws Exception {
+      // -- ACT & ASSERT --
+      mvc.perform(get(CAPABILITIES_URI))
+          .andExpect(status().isOk())
+          .andExpect(header().string(CACHE_CONTROL, containsString("no-store")));
     }
   }
 
