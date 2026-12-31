@@ -185,4 +185,31 @@ describe('useAddTenantUser', () => {
     expect(onCreate).not.toHaveBeenCalled();
     expect(mockNotifyError).not.toHaveBeenCalled();
   });
+
+  it('RFC-OAEV-0025/TST-010 still lists the account when the dialog is closed while Add is pending', async () => {
+    let answer: () => void = () => {};
+    mockAddTenantUser.mockImplementationOnce(() => refusal('USER_EXISTS_OUTSIDE_TENANT'))
+      .mockImplementation(() => new Promise((resolve) => {
+        answer = () => resolve(SAVED);
+      }));
+    const { result, onCreate } = setup();
+
+    let submitted: Promise<boolean> | undefined;
+    await act(async () => {
+      submitted = result.current.submit(INPUT);
+    });
+    let confirmed: Promise<void> | undefined;
+    act(() => {
+      confirmed = result.current.confirm();
+    });
+    act(() => result.current.cancel());
+    await act(async () => {
+      answer();
+      await confirmed;
+    });
+
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith(CREATED);
+    expect(result.current.confirmationOpen).toBe(false);
+    expect(await submitted).toBe(false);
+  });
 });
