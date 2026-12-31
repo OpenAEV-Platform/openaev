@@ -1,10 +1,9 @@
-import { Alert } from '@filigran/design-system';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ManageAccounts, PersonOutlined } from '@mui/icons-material';
 // fds:keep-mui the text-labelled ToggleButtonGroup stays on MUI: the library ButtonGroup items are icon-only (LIBRARY-FEEDBACK #57)
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type SyntheticEvent } from 'react';
+import { type FunctionComponent, type SyntheticEvent, useEffect } from 'react';
 import { FormProvider, type Resolver, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -81,7 +80,12 @@ const UserForm: FunctionComponent<UserFormProps> = ({
     defaultValues: initialValues,
   });
 
-  const { formState: { isSubmitting, isDirty } } = methods;
+  const { formState: { isSubmitting, isDirty }, setError } = methods;
+
+  // A refusal of the API is shown as any other error of the e-mail field.
+  useEffect(() => {
+    if (errorMessage) setError('user_email', { message: errorMessage }, { shouldFocus: true });
+  }, [errorMessage, setError]);
   const isServiceAccount = useWatch({
     control: methods.control,
     name: 'user_type',
@@ -89,6 +93,8 @@ const UserForm: FunctionComponent<UserFormProps> = ({
 
   const selectUserType = (userType: UserInput['user_type']) => {
     methods.setValue('user_type', userType, { shouldDirty: true });
+    // A refusal about the account type no longer holds.
+    methods.clearErrors('user_email');
     if (userType === 'SERVICE') {
       // These fields are hidden for a service account: nothing typed before must be sent.
       (['user_organization', 'user_phone', 'user_phone2', 'user_pgp_key'] as const)
@@ -145,7 +151,6 @@ const UserForm: FunctionComponent<UserFormProps> = ({
           label={t('Email address')}
           disabled={editing}
         />
-        {errorMessage && <Alert severity="error" title={errorMessage} />}
         <TextFieldController name="user_firstname" label={t('Firstname')} />
         <TextFieldController name="user_lastname" label={t('Lastname')} />
         {scope === 'PLATFORM' && <TenantFieldController name="user_tenants" label={t('Tenants')} />}
