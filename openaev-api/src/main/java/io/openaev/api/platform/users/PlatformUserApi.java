@@ -5,6 +5,7 @@ import io.openaev.api.users.dto.AdminPasswordInput;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.api.users.dto.UserMapper;
 import io.openaev.api.users.dto.UserOutput;
+import io.openaev.config.RequireTenantSelector;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.Action;
 import io.openaev.database.model.ResourceType;
@@ -123,7 +124,9 @@ public class PlatformUserApi {
   @PutMapping("/{userId}/password")
   @Transactional
   public UserOutput setPassword(
-      TxCtx ctx, @PathVariable String userId, @Valid @RequestBody AdminPasswordInput input)
+      @RequireTenantSelector(singleTenant = true) TxCtx ctx,
+      @PathVariable String userId,
+      @Valid @RequestBody AdminPasswordInput input)
       throws InputValidationException {
     return toPlatformOutput(
         userService.setPasswordAsAdministrator(ctx, userService.currentUser(), userId, input));

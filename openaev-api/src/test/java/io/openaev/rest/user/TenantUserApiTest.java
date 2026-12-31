@@ -265,7 +265,6 @@ public class TenantUserApiTest extends IntegrationTest {
           .email("promoted-" + UUID.randomUUID() + "@filigran.io")
           .firstname("Promoted")
           .lastname("Test")
-          .plainPassword(UserFixture.RAW_PASSWORD)
           .tagIds(List.of())
           .admin(true)
           .tenantIds(List.of())

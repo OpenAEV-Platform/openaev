@@ -1,5 +1,4 @@
-import { Button, Paper, Text } from '@filigran/design-system';
-import { AppBar, Toolbar } from '@mui/material';
+import { Button, Header, HeaderGroup, Paper, Text } from '@filigran/design-system';
 import { useTheme } from '@mui/material/styles';
 
 import { logout } from '../actions/Application';
@@ -27,18 +26,20 @@ const PasswordChangeRequired = () => {
 
   return (
     <>
-      <AppBar position="static">
-        <Toolbar sx={{ justifyContent: 'space-between' }}>
+      <Header>
+        <HeaderGroup>
           <img
             src={theme.logo}
             alt="logo"
             style={{ height: 25 }}
           />
+        </HeaderGroup>
+        <HeaderGroup>
           <Button type="button" priority="tertiary" onClick={handleLogout}>
             {t('Logout')}
           </Button>
-        </Toolbar>
-      </AppBar>
+        </HeaderGroup>
+      </Header>
       <div style={{
         maxWidth: 480,
         margin: `${theme.spacing(8)} auto 0`,
