@@ -6,6 +6,7 @@ import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.WorkflowRepository;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.rest.inject.service.InjectStatusService;
+import io.openaev.service.InjectExpectationService;
 import io.openaev.service.NotificationEventService;
 import io.openaev.service.attackpath.ingestion.AttackPathExecutionIngestionService;
 import io.openaev.telemetry.metric_collectors.ResultsMetricCollector;
@@ -35,6 +36,7 @@ public class WorkflowEndService {
   private final WorkflowStateStore workflowStateStore;
   private final AttackPathExecutionIngestionService attackPathExecutionIngestionService;
   private final NotificationEventService notificationEventService;
+  private final InjectExpectationService injectExpectationService;
 
   private static final Set<ExecutionStatus> ACTIVE_INJECT_STATUSES =
       Set.of(ExecutionStatus.QUEUING, ExecutionStatus.EXECUTING, ExecutionStatus.PENDING);
@@ -243,6 +245,10 @@ public class WorkflowEndService {
       return;
     }
 
+    if (cause == WORKFLOW_END_CAUSE.TIMEOUT || cause == WORKFLOW_END_CAUSE.CANCELED) {
+      injectExpectationService.concludePendingPhishingExpectations(
+          injectService.findBySimulationId(workflowRun.getSimulation().getId()));
+    }
     // END ACTIVE INJECT
     stopActiveInjects(workflowRun.getSimulation().getId(), cause);
     // DELETE ASSET AGENT JOBS

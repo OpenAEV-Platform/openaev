@@ -1,9 +1,7 @@
 package io.openaev.service.expectation;
 
-import static io.openaev.injectors.phishing.service.PhishingTrackingService.NO_INTERACTION_MESSAGE;
-import static io.openaev.utils.inject_expectation_result.ExpectationResultBuilder.buildForPlayerManualValidation;
-
 import io.openaev.database.model.BaseInjectExpectation;
+import io.openaev.database.model.Collector;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.database.model.ManualInjectExpectation;
@@ -17,7 +15,8 @@ import org.springframework.stereotype.Component;
 /**
  * Specialized manual behavior for phishing injects.
  *
- * <p>Phishing uses MANUAL expectations but initializes them as "resisted" at send time.
+ * <p>Phishing uses MANUAL expectations, left unscored at send time: a click or a submission fails
+ * them, silence until expiry means the recipient resisted.
  */
 @Component
 @Order(0)
@@ -47,6 +46,12 @@ public class PhishingBehavior extends ManualBehavior {
 
   @Override
   protected InjectExpectationResult buildDefaultPlayerResult(Double expectedScore) {
-    return buildForPlayerManualValidation(NO_INTERACTION_MESSAGE, expectedScore);
+    return null;
+  }
+
+  @Override
+  public ExpectationVerdict buildExpirationVerdict(
+      BaseInjectExpectation leaf, Collector collector) {
+    return ExpectationVerdict.fromCollector(collector, leaf.getExpectedScore());
   }
 }
