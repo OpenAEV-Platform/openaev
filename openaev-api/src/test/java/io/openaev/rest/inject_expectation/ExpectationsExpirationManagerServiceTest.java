@@ -2033,15 +2033,24 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
       em.clear();
     }
 
+    /**
+     * Links the payload in SQL: replacing it on the entity makes Hibernate delete the previous one,
+     * and the delete guard then queries during the flush.
+     */
     private void setPayload(Payload payload) {
-      InjectorContract contract =
-          injectorContractRepository.findById(savedInjectorContract.getId()).orElseThrow();
-      contract.setNeedsExecutor(true);
+      setNeedsExecutor(true);
       payload.setId(null);
       payload.setTenant(new Tenant(Tenant.DEFAULT_TENANT_UUID));
-      contract.setPayload(payloadRepository.save(payload));
-      injectorContractRepository.save(contract);
+      String payloadId = payloadRepository.save(payload).getId();
       em.flush();
+      int updated =
+          em.createNativeQuery(
+                  "UPDATE injectors_contracts SET injector_contract_payload = :payloadId"
+                      + " WHERE injector_contract_id = :contractId")
+              .setParameter("payloadId", payloadId)
+              .setParameter("contractId", savedInjectorContract.getId())
+              .executeUpdate();
+      assertEquals(1, updated);
       em.clear();
     }
 
