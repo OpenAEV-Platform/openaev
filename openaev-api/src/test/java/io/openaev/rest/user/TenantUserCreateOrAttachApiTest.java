@@ -6,14 +6,21 @@ import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
 import static io.openaev.rest.user.AdminTargetTestHelper.BEFORE_FIRSTNAME;
 import static io.openaev.rest.user.AdminTargetTestHelper.BEFORE_PGP;
 import static io.openaev.rest.user.AdminTargetTestHelper.BEFORE_PHONE;
+import static io.openaev.service.account.ExistingAccountException.ALREADY_MEMBER;
+import static io.openaev.service.account.ExistingAccountException.EXISTS_OUTSIDE_TENANT;
+import static io.openaev.service.account.ExistingAccountException.TYPE_MISMATCH;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.TestInstance.Lifecycle.PER_CLASS;
 
+import io.openaev.api.users.dto.UserInput;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.UserType;
 import io.openaev.rest.user.AdminTargetTestHelper.Target;
 import io.openaev.rest.user.AdminTargetTestHelper.UserRows;
 import io.openaev.service.account.AccountNotAddableException;
 import io.openaev.utils.mockUser.WithMockUser;
+import java.util.List;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -179,6 +186,125 @@ class TenantUserCreateOrAttachApiTest extends ExistingAccountApiTestHelper {
 
       // Assert
       assertAttachedAndAnswered(account, answer);
+    }
+  }
+
+  @Nested
+  @DisplayName("The call asks to reject an existing account")
+  class RejectExistingAccount {
+
+    @ParameterizedTest
+    @EnumSource(Route.class)
+    @WithMockUser
+    @DisplayName("RFC-OAEV-0025/TST-001 A member of the tenant is refused and nothing is written")
+    void given_memberOfTenant_should_refuseAsAlreadyMember(Route route) throws Exception {
+      // Arrange
+      String tenantX = callerManagesTenantX(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES);
+      Account account = seed(Target.PLAIN_MEMBER, Membership.WRITE_TENANT, tenantX);
+      UserRows before = helper.rowsOf(account.userId(), tenantX);
+
+      // Act
+      Answer answer = call(rejectExisting(usersRouteOf(route, tenantX)), userInputOf(account));
+
+      // Assert
+      assertConflict(answer, ALREADY_MEMBER);
+      assertThat(helper.rowsOf(account.userId(), tenantX).groupIds())
+          .as("groups of the member")
+          .isEqualTo(before.groupIds());
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName(
+        "RFC-OAEV-0025/TST-002 A tenant user manager gets the 403 for an account of another tenant,"
+            + " whatever the type it asks for")
+    void given_accountOfOtherTenant_should_keepTheForbiddenAnswer() throws Exception {
+      // Arrange
+      String tenantX = callerManagesTenantX(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES);
+      Account account = seed(Target.PLAIN_MEMBER, Membership.OTHER_TENANT, tenantX);
+
+      // Act
+      Answer answer =
+          call(rejectExisting(usersRouteOf(Route.TENANT, tenantX)), serviceAccountInput(account));
+
+      // Assert
+      assertNotAttachedNorAnswered(account, answer);
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName(
+        "RFC-OAEV-0025/TST-003 A platform administrator is told the account types differ, and nobody"
+            + " is attached")
+    void given_otherType_should_refuseAsTypeMismatch() throws Exception {
+      // Arrange
+      Account account = seedOfSecondTenant(secondTenant());
+
+      // Act
+      Answer answer =
+          callAs(
+              rejectExisting(usersRouteOf(Route.TENANT, DEFAULT_TENANT_UUID)),
+              serviceAccountInput(account),
+              helper.rootCaller());
+
+      // Assert
+      assertConflict(answer, TYPE_MISMATCH);
+      assertThat(helper.rowsOf(account.userId(), account.tenantId()).member()).isFalse();
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName(
+        "RFC-OAEV-0025/TST-003 A platform administrator is asked to confirm an account of another"
+            + " tenant, and nobody is attached")
+    void given_sameTypeOutsideTenant_should_refuseAsExistingOutsideTenant() throws Exception {
+      // Arrange
+      Account account = seedOfSecondTenant(secondTenant());
+
+      // Act
+      Answer answer =
+          callAs(
+              rejectExisting(usersRouteOf(Route.TENANT, DEFAULT_TENANT_UUID)),
+              userInputOf(account),
+              helper.rootCaller());
+
+      // Assert
+      assertConflict(answer, EXISTS_OUTSIDE_TENANT);
+      assertThat(helper.rowsOf(account.userId(), account.tenantId()).member()).isFalse();
+    }
+
+    @Test
+    @WithMockUser
+    @DisplayName("RFC-OAEV-0025/TST-008 A new e-mail is created")
+    void given_newEmail_should_createTheUser() throws Exception {
+      // Arrange
+      String tenantX = callerManagesTenantX(Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES);
+      String email = newEmail();
+
+      // Act
+      Answer answer = call(rejectExisting(usersRouteOf(Route.TENANT, tenantX)), userInput(email));
+
+      // Assert
+      assertThat(answer.status()).isBetween(200, 299);
+      assertThat(createdAccount(email, tenantX).member()).isTrue();
+    }
+
+    private String rejectExisting(String route) {
+      return route + "?reject_existing=true";
+    }
+
+    private UserInput serviceAccountInput(Account account) {
+      return UserInput.builder()
+          .email(stored(account.userId()).getEmail())
+          .tagIds(List.of())
+          .tenantIds(List.of())
+          .type(UserType.SERVICE)
+          .build();
+    }
+
+    private void assertConflict(Answer answer, String code) {
+      assertThat(answer.status()).as("status of the refused call").isEqualTo(409);
+      assertThatJson(answer.body()).node("message").isString().isEqualTo(code);
     }
   }
 

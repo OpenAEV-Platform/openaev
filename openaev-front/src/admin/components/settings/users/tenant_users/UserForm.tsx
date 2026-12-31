@@ -3,7 +3,7 @@ import { ManageAccounts, PersonOutlined } from '@mui/icons-material';
 // fds:keep-mui the text-labelled ToggleButtonGroup stays on MUI: the library ButtonGroup items are icon-only (LIBRARY-FEEDBACK #57)
 import { ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { type FunctionComponent, type SyntheticEvent } from 'react';
+import { type FunctionComponent, type SyntheticEvent, useEffect } from 'react';
 import { FormProvider, type Resolver, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -19,11 +19,12 @@ import { type UserInput } from '../../../../../utils/api-types';
 import { PHONE_REGEX, zodImplement } from '../../../../../utils/Zod';
 
 interface UserFormProps {
-  onSubmit: (data: UserInput) => void;
+  onSubmit: (data: UserInput) => Promise<unknown> | void;
   initialValues?: Partial<UserInput>;
   editing: boolean;
   handleClose: () => void;
   scope: UserScope;
+  errorMessage?: string | null;
 }
 
 const UserForm: FunctionComponent<UserFormProps> = ({
@@ -45,6 +46,7 @@ const UserForm: FunctionComponent<UserFormProps> = ({
   editing,
   handleClose,
   scope,
+  errorMessage,
 }) => {
   const { t } = useFormatter();
   const theme = useTheme();
@@ -78,7 +80,12 @@ const UserForm: FunctionComponent<UserFormProps> = ({
     defaultValues: initialValues,
   });
 
-  const { formState: { isSubmitting, isDirty } } = methods;
+  const { formState: { isSubmitting, isDirty }, setError } = methods;
+
+  // A refusal of the API is shown as any other error of the e-mail field.
+  useEffect(() => {
+    if (errorMessage) setError('user_email', { message: errorMessage }, { shouldFocus: true });
+  }, [errorMessage, setError]);
   const isServiceAccount = useWatch({
     control: methods.control,
     name: 'user_type',
@@ -86,6 +93,8 @@ const UserForm: FunctionComponent<UserFormProps> = ({
 
   const selectUserType = (userType: UserInput['user_type']) => {
     methods.setValue('user_type', userType, { shouldDirty: true });
+    // A refusal about the account type no longer holds.
+    methods.clearErrors('user_email');
     if (userType === 'SERVICE') {
       // These fields are hidden for a service account: nothing typed before must be sent.
       (['user_organization', 'user_phone', 'user_phone2', 'user_pgp_key'] as const)

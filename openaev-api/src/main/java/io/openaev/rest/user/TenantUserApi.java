@@ -19,6 +19,7 @@ import io.openaev.service.tenants.TenantUserService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -57,8 +58,13 @@ public class TenantUserApi extends RestBehavior {
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
   @Transactional
-  public UserOutput create(TxCtx ctx, @Valid @RequestBody UserInput input) {
-    return tenantUserService.createOrAttach(ctx, userService.currentUser(), input);
+  public UserOutput create(
+      TxCtx ctx,
+      @Valid @RequestBody UserInput input,
+      @Parameter(description = "Refuse an existing account with a 409 instead of attaching it")
+          @RequestParam(name = "reject_existing", defaultValue = "false")
+          boolean rejectExisting) {
+    return tenantUserService.createOrAttach(ctx, userService.currentUser(), input, rejectExisting);
   }
 
   // -- READ --

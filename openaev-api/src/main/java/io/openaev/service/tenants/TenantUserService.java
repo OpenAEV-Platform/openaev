@@ -35,6 +35,7 @@ import io.openaev.service.TenantGroupService;
 import io.openaev.service.UserCreationScope;
 import io.openaev.service.UserService;
 import io.openaev.service.account.AccountNotAddableException;
+import io.openaev.service.account.ExistingAccountException;
 import io.openaev.service.account.PrivilegeEscalationValidator;
 import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.organization.OrganizationService;
@@ -78,20 +79,34 @@ public class TenantUserService implements DependenciesManager {
   // -- CREATE --
 
   /**
-   * Creates a user and attaches it to the tenant of the request's write scope, or silently attaches
-   * an existing user.
+   * Creates a user and attaches it to the tenant of the request's write scope, or attaches an
+   * existing user unless asked to reject it.
    *
    * @param caller the user who asks for the creation
+   * @param rejectExisting whether an existing account is refused instead of attached
+   * @throws ExistingAccountException when {@code rejectExisting} and the e-mail has an account
    * @throws AccountNotAddableException when the caller may not attach the existing account, see
    *     {@link #assertCallerMayWriteExisting}
    */
-  public UserOutput createOrAttach(TxCtx ctx, User caller, UserInput input) {
+  public UserOutput createOrAttach(
+      TxCtx ctx, User caller, UserInput input, boolean rejectExisting) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     BaseEvent.attributeRequestEventsTo(tenantId, User.class);
     var existingUser = userRepository.findByEmailIgnoreCase(input.email());
     if (existingUser.isPresent()) {
       lockMembershipOf(existingUser.get());
+      // A member is already listed: telling so discloses nothing, whoever the caller is.
+      if (rejectExisting && isMember(existingUser.get().getId(), tenantId)) {
+        throw new ExistingAccountException(ExistingAccountException.ALREADY_MEMBER);
+      }
+      // Before the refusals below, which tell about an account outside the tenant.
       assertCallerMayWriteExisting(caller, existingUser.get(), tenantId);
+      if (rejectExisting) {
+        throw new ExistingAccountException(
+            existingUser.get().getType() == input.type()
+                ? ExistingAccountException.EXISTS_OUTSIDE_TENANT
+                : ExistingAccountException.TYPE_MISMATCH);
+      }
       String userId = existingUser.get().getId();
       attachToTenant(userId, tenantId);
       userService.assignAutoAssignGroups(userId, List.of(tenantId));

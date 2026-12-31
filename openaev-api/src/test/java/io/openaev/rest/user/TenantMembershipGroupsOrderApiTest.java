@@ -266,7 +266,8 @@ class TenantMembershipGroupsOrderApiTest extends ExistingAccountApiTestHelper {
   private Consumer<TxCtx> attachOf(Account... accounts) {
     User caller = testUserHolder.get();
     List<UserInput> inputs = Arrays.stream(accounts).map(this::userInputOf).toList();
-    return ctx -> inputs.forEach(input -> tenantUserService.createOrAttach(ctx, caller, input));
+    return ctx ->
+        inputs.forEach(input -> tenantUserService.createOrAttach(ctx, caller, input, false));
   }
 
   /**
