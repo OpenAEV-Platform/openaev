@@ -9,7 +9,4 @@ public record PayloadCustomizationOutput(
         @JsonProperty("customization_base_action_id")
         @NotBlank
         String baseActionId,
-    @JsonProperty("customization_base_version") @NotBlank String baseVersion,
-    @Schema(description = "The newer Filigran version the copy can take; empty when none")
-        @JsonProperty("customization_update")
-        PayloadCustomizationUpdateOutput update) {}
+    @JsonProperty("customization_base_version") @NotBlank String baseVersion) {}

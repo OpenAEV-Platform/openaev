@@ -20,7 +20,6 @@ vi.mock('../../../../../actions/threat_arsenals/threatArsenal-actions', () => ({
   fetchThreatArsenalUsages: mocks.usages,
 }));
 vi.mock('../../../../../admin/components/threat_arsenal/versions/usePayloadVersions', () => ({ default: mocks.versions }));
-vi.mock('../../../../../admin/components/threat_arsenal/customization/useCustomization', () => ({ default: () => null }));
 vi.mock('../../../../../admin/components/threat_arsenal/catalog/useCatalogPayloadVersions', () => ({ default: () => [] }));
 vi.mock('../../../../../admin/components/threat_arsenal/hook/useActionDetails', () => ({
   default: () => ({
@@ -28,7 +27,6 @@ vi.mock('../../../../../admin/components/threat_arsenal/hook/useActionDetails', 
     loading: false,
   }),
 }));
-vi.mock('../../../../../admin/components/threat_arsenal/customization/PayloadUpdateBanner', () => ({ default: () => null }));
 vi.mock('../../../../../components/common/Drawer', () => ({ default: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock('../../../../../admin/components/threat_arsenal/ThreatArsenalActionOverview', () => ({ default: ({ toMove }: { toMove?: number }) => <div data-testid="overview">{`${toMove}`}</div> }));
 

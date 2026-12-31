@@ -11333,48 +11333,6 @@ export interface PayloadCustomizationOutput {
   customization_base_action_id: string;
   /** @minLength 1 */
   customization_base_version: string;
-  /** The newer Filigran version the copy can take; empty when none */
-  customization_update?: PayloadCustomizationUpdateOutput;
-}
-
-export interface PayloadCustomizationUpdateInput {
-  /** Keep mine or take Filigran's, for every conflicting block */
-  update_choices?: Record<string, "KEEP_MINE" | "TAKE_APPLIED" | "EDIT">;
-  /**
-   * The Filigran version reviewed
-   * @minLength 1
-   */
-  update_payload_id: string;
-}
-
-export interface PayloadCustomizationUpdateOutput {
-  /** The fields Filigran or the copy changed since the base version */
-  update_fields: PayloadFieldUpdateOutput[];
-  /** @minLength 1 */
-  update_payload_id: string;
-  /** The release notes of the newer versions, newest first */
-  update_release_notes: PayloadReleaseNoteOutput[];
-  /** @minLength 1 */
-  update_version: string;
-}
-
-export interface PayloadFieldUpdateOutput {
-  field_applied?: JsonNode;
-  /** The value of the base version; empty when it has none */
-  field_base?: JsonNode;
-  /** The fields of a block conflict together: one choice settles them all */
-  field_block: "EXECUTION" | "PLATFORMS";
-  field_local?: JsonNode;
-  field_name:
-    | "COMMAND_EXECUTOR"
-    | "COMMAND_CONTENT"
-    | "CLEANUP_EXECUTOR"
-    | "CLEANUP_COMMAND"
-    | "PLATFORMS"
-    | "ARGUMENTS"
-    | "PREREQUISITES";
-  /** What the update does with the field; a conflict needs a choice */
-  field_status: "TAKE_APPLIED" | "KEEP_MINE" | "CONFLICT" | "ADDED" | "REMOVED";
 }
 
 export interface PayloadInput {
@@ -11557,13 +11515,6 @@ export interface PayloadPrerequisite {
   executor: string;
   /** @minLength 1 */
   get_command: string;
-}
-
-export interface PayloadReleaseNoteOutput {
-  /** @minLength 1 */
-  release_changelog: string;
-  /** @minLength 1 */
-  release_version: string;
 }
 
 export interface PayloadRevocationInput {

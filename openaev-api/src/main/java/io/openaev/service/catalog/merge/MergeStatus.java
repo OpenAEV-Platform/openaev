@@ -7,8 +7,4 @@ public enum MergeStatus {
   CONFLICT,
   ADDED,
   REMOVED;
-
-  public boolean keepsMine(MergeChoice choice) {
-    return this == CONFLICT ? choice == MergeChoice.KEEP_MINE : this == KEEP_MINE;
-  }
 }

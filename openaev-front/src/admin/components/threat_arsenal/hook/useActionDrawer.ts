@@ -5,11 +5,9 @@ import { useFormatter } from '../../../../components/i18n';
 import { type PayloadVersionOutput, type ThreatArsenalAction } from '../../../../utils/api-types';
 import { MESSAGING$ } from '../../../../utils/Environment';
 import useCatalogPayloadVersions from '../catalog/useCatalogPayloadVersions';
-import useCustomization from '../customization/useCustomization';
 import { olderUsageCount } from '../versions/usages/usageCounts';
 import useUsageCounts from '../versions/usages/useUsageCounts';
 import useUsagesByVersion from '../versions/usages/useUsagesByVersion';
-import useAfterNewVersion from '../versions/useAfterNewVersion';
 import usePayloadVersions from '../versions/usePayloadVersions';
 import useShownVersion from '../versions/useShownVersion';
 import { notInstalledVersions } from '../versions/versionRows';
@@ -20,14 +18,12 @@ const increment = (key: number) => key + 1;
 
 /**
  * What the drawer of an action shows: its versions and the one picked, the details of the shown one, the
- * catalogue versions not installed, the usages left on older versions and the customization of a copy.
+ * catalogue versions not installed and the usages left on older versions.
  */
 const useActionDrawer = (
   open: boolean,
   action: ThreatArsenalAction | null,
   initialTab: OpenedTab | undefined,
-  onUpdate?: (action: ThreatArsenalAction, replacedId?: string) => void,
-  onShowSaved?: (action: ThreatArsenalAction) => void,
 ) => {
   const { t, tPick } = useFormatter();
   const [tab, setTab] = useState<string>(initialTab ? 'versions' : 'overview');
@@ -56,7 +52,6 @@ const useActionDrawer = (
         ids: new Set(previous.ids).add(payload_id),
       }));
   const usages = useUsagesByVersion(versions?.filter(version => openedVersions.ids.has(version.payload_id)) ?? [], usagesKey);
-  const customization = useCustomization(open ? action : null);
   const { shownId, show, installed, shownAction, notInstalledVersion } = useShownVersion(action, versions);
 
   // Always fetch the full details: both payload-based contracts (execution, arguments, cleanup) and
@@ -91,8 +86,6 @@ const useActionDrawer = (
       .finally(() => setInstalling(null));
   };
 
-  const afterSave = useAfterNewVersion(action?.injector_contract_id ?? '', onUpdate, onShowSaved);
-
   return {
     tab,
     setTab,
@@ -102,12 +95,10 @@ const useActionDrawer = (
     usages,
     openVersion,
     reloadUsages,
-    customization,
     shownId,
     show,
     installed,
     shownAction,
-    otherVersion,
     details,
     loading,
     notInstalled,
@@ -116,7 +107,6 @@ const useActionDrawer = (
     toMove,
     installing,
     install,
-    afterSave,
   };
 };
 

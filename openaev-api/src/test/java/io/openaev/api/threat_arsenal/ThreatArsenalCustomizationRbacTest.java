@@ -24,7 +24,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,21 +70,6 @@ class ThreatArsenalCustomizationRbacTest extends IntegrationTest {
                   .with(csrf()))
           .andExpect(status().isForbidden());
       assertThat(payloadRepository.findAll()).noneMatch(Payload::isCustomized);
-    }
-
-    @Test
-    @DisplayName("refuses to update a customized copy")
-    void given_readOnlyUser_should_refuseToUpdate() throws Exception {
-      // Act & Assert
-      mvc.perform(
-              post(
-                      TENANT_THREAT_ARSENAL_URL + "/{actionId}/customization/update",
-                      DEFAULT_TENANT_UUID,
-                      action.getId())
-                  .with(csrf())
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content("{\"update_payload_id\":\"any\",\"update_choices\":{}}"))
-          .andExpect(status().isForbidden());
     }
   }
 }

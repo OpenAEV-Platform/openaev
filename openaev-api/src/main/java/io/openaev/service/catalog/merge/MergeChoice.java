@@ -33,10 +33,5 @@ public enum MergeChoice {
     return true;
   }
 
-  /** Keeps one of the two versions as it is, with no value written by the user. */
-  public boolean isSide() {
-    return fits(false, null);
-  }
-
   public abstract <T> T value(T applied, T local, T edit);
 }

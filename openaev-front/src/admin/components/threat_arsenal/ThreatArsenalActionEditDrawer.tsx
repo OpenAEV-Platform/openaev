@@ -7,7 +7,6 @@ import { useFormatter } from '../../../components/i18n';
 import { type ThreatArsenalAction } from '../../../utils/api-types';
 import { type ThreatArsenalActionCreateCustomInput } from '../../../utils/api-types-custom';
 import InjectorContractForm, { type InjectorContractFormValues } from '../integrations/injectors/injector_contracts/InjectorContractForm';
-import PayloadUpdateBanner from './customization/PayloadUpdateBanner';
 import useActionEdit from './hook/useActionEdit';
 import PayloadRevocationBanner from './revocation/PayloadRevocationBanner';
 import ThreatArsenalActionForm from './ThreatArsenalActionForm';
@@ -70,7 +69,6 @@ const ThreatArsenalActionEditDrawer: FunctionComponent<Props> = ({ action, onClo
       title={customized ? `${t('Customize')} · ${name}` : `${t('Update the action :')} ${name}`}
     >
       <>
-        <PayloadUpdateBanner actionId={actionId} customization={edit?.customization ?? null} canUpdate onUpdated={saved} />
         {revoked && (
           <div style={{ marginBottom: theme.spacing(2) }}>
             <PayloadRevocationBanner version={revoked} />
