@@ -22,12 +22,14 @@ import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectExpectationResult;
 import io.openaev.database.model.InjectStatus;
 import io.openaev.database.model.InjectorContract;
+import io.openaev.database.model.PayloadType;
 import io.openaev.database.model.TechnicalInjectExpectation;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Whether the payload of an inject ran on the target of a technical leaf expectation, read from the
@@ -36,7 +38,31 @@ import java.util.Optional;
  */
 final class TargetExecutionProof {
 
+  /** The payloads whose main step is a command, with an exit code. */
+  private static final Set<PayloadType> PAYLOADS_WITH_A_COMMAND =
+      Set.of(PayloadType.COMMAND, PayloadType.EXECUTABLE);
+
   private TargetExecutionProof() {}
+
+  /**
+   * What the main command of the payload did on the agent of the leaf. {@link
+   * MainCommandOutcome#UNKNOWN} for a leaf without agent and for a payload without a command (file
+   * drop, DNS resolution), whose exit code says nothing about a block.
+   */
+  static MainCommandOutcome mainCommandOutcome(BaseInjectExpectation leaf) {
+    if (!(leaf instanceof TechnicalInjectExpectation technical) || technical.getAgent() == null) {
+      return MainCommandOutcome.UNKNOWN;
+    }
+    boolean runsACommand =
+        Optional.ofNullable(leaf.getInject())
+            .flatMap(Inject::getPayload)
+            .map(payload -> PAYLOADS_WITH_A_COMMAND.contains(payload.getTypeEnum()))
+            .orElse(false);
+    return runsACommand
+        ? MainCommandOutcome.of(
+            relevantTraces(leaf).stream().filter(t -> t.getAgent() != null).toList())
+        : MainCommandOutcome.UNKNOWN;
+  }
 
   /**
    * A test completed on the target of the leaf when a real source answered it, or when the inject

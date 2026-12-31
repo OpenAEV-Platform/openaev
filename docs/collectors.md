@@ -42,6 +42,16 @@ When the Collector answers an Asset or an asset group expectation, OpenAEV appli
 > }
 > ```
 
+A block does not always stop the attack: an EDR can report it after the payload ended. When a Collector of an **EDR** or an **XDR** reports a prevention, OpenAEV reads the result of the main command on each Agent, whether it arrives before or after the answer:
+
+| Main command | Prevention result |
+|---|---|
+| Refused (`ACCESS_DENIED`) | **Prevented** |
+| Completed (exit code 0) | **Not Prevented**, with `not_prevented_reason: payload_completed` in the metadata of the result |
+| No result yet, or an unclear one: timeout, non-zero exit code, exit code 0 with a refusal in the error output | **Prevented** |
+
+The prerequisites and the cleanup are not read, and the detection result does not change. Payloads without a command (file drop, DNS resolution) keep the answer of the Collector.
+
 ## Logging expectations
 
 A logging expectation checks that the attack left raw events in the product, whatever its alerts say. A Collector answers it only if it declares it:

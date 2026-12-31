@@ -17,6 +17,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class InjectExecutionServiceTest {
 
@@ -145,6 +147,60 @@ class InjectExecutionServiceTest {
       // Assert
       verify(injectExpectationService, never())
           .addEndDateSignatureToInjectExpectationsByAgent(any(), any(), any());
+    }
+  }
+
+  @Nested
+  @DisplayName("Preventions read again with the execution result")
+  class PreventionsOfCompletedPayload {
+
+    private Inject inject;
+    private Agent agent;
+    private InjectExecutionInput input;
+
+    @BeforeEach
+    void setUp() {
+      inject = mock(Inject.class);
+      when(inject.getId()).thenReturn("inject-id");
+      when(inject.getStatus()).thenReturn(Optional.of(new InjectStatus()));
+      agent = mock(Agent.class);
+      when(agent.getId()).thenReturn("agent-id");
+      input = new InjectExecutionInput();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ExecutionTraceAction.class,
+        names = {"EXECUTION", "COMPLETE"})
+    @DisplayName("Given a result of the command or the end of the agent, should read them again")
+    void given_executionResult_should_readPreventionsAgain(ExecutionTraceAction action) {
+      // Arrange
+      when(injectStatusService.updateInjectStatus(inject, agent, input, null))
+          .thenReturn(ExecutionTrace.getNewSuccessTrace("done", action));
+
+      // Act
+      service.processInjectExecutionWithAgent(inject, agent, input);
+
+      // Assert
+      verify(injectExpectationService)
+          .withdrawPreventionsOfCompletedPayload("inject-id", "agent-id");
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ExecutionTraceAction.class,
+        names = {"PREREQUISITE_EXECUTION", "CLEANUP_EXECUTION"})
+    @DisplayName("Given a prerequisite or a cleanup, should not read them")
+    void given_prerequisiteOrCleanup_should_notReadPreventions(ExecutionTraceAction action) {
+      // Arrange
+      when(injectStatusService.updateInjectStatus(inject, agent, input, null))
+          .thenReturn(ExecutionTrace.getNewSuccessTrace("done", action));
+
+      // Act
+      service.processInjectExecutionWithAgent(inject, agent, input);
+
+      // Assert
+      verify(injectExpectationService, never()).withdrawPreventionsOfCompletedPayload(any(), any());
     }
   }
 }

@@ -145,6 +145,7 @@
   "24 hours": "24時間",
   "a": "a",
   "a background transaction cannot open with Missing: it would be fail-closed by construction and read nothing. Carry a real tenant scope.": "バックグラウンドトランザクションは Missing では開始できません。構造上クローズされ、何も読み取れないためです。実際のテナントスコープを渡してください。",
+  "A block was reported, but the payload ran to completion.": "ブロックが報告されましたが、ペイロードは最後まで実行されました。",
   "A chained scenario only acts inside its scope. It is saved on the installed scenario.": "チェーンシナリオはスコープ内でのみ動作します。スコープはインストールされたシナリオに保存されます。",
   "A chained scenario requires a defined scope.": "チェイニングシナリオには、定義済みのスコープが必要です。",
   "A chained simulation requires a defined scope.": "連鎖シミュレーションには、定義されたスコープが必要です。",

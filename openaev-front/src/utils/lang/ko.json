@@ -145,6 +145,7 @@
   "24 hours": "24시간",
   "a": "a",
   "a background transaction cannot open with Missing: it would be fail-closed by construction and read nothing. Carry a real tenant scope.": "백그라운드 트랜잭션은 Missing으로 열 수 없습니다. 구조상 닫힌 상태가 되어 아무것도 읽지 못합니다. 실제 테넌트 범위를 전달하세요.",
+  "A block was reported, but the payload ran to completion.": "차단이 보고되었지만 페이로드는 끝까지 실행되었습니다.",
   "A chained scenario only acts inside its scope. It is saved on the installed scenario.": "연결된 시나리오는 범위 안에서만 동작합니다. 범위는 설치된 시나리오에 저장됩니다.",
   "A chained scenario requires a defined scope.": "연쇄 시나리오에는 정의된 범위가 필요합니다.",
   "A chained simulation requires a defined scope.": "체인 시뮬레이션에는 정의된 범위가 필요합니다.",

@@ -79,6 +79,7 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
   @Autowired private InjectorRepository injectorRepository;
   @Autowired private InjectorContractRepository injectorContractRepository;
   @Autowired private InjectExpectationRepository injectExpectationRepository;
+  @Autowired private PayloadRepository payloadRepository;
   @Autowired private SecurityPlatformRepository securityPlatformRepository;
   @Autowired private InjectExpectationService injectExpectationService;
   @Autowired private ExpectationsExpirationManagerService expectationsExpirationManagerService;
@@ -2005,6 +2006,292 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
 
       // Assert
       assertFailed();
+    }
+  }
+
+  @Nested
+  @DisplayName("Prevention reported on a payload that ran to completion")
+  class PreventionOfACompletedPayload {
+
+    private static final String COMPLETED = "{\"stdout\":\"done\",\"stderr\":\"\",\"exit_code\":0}";
+    private static final String COMPLETED_WITH_STDERR =
+        "{\"stdout\":\"done\",\"stderr\":\"DNS request timed out.\",\"exit_code\":0}";
+    private static final String REFUSED =
+        "{\"stdout\":\"\",\"stderr\":\"Access is denied. (os error 5)\",\"exit_code\":-1}";
+    private static final String FAILED = "{\"stdout\":\"\",\"stderr\":\"failed\",\"exit_code\":1}";
+
+    @BeforeEach
+    void saveExpectations() {
+      setPayload(PayloadFixture.createDefaultCommand());
+      injectExpectationService.computeAndSaveExpectations(
+          newExecutableInjectWithTargets(),
+          List.of(
+              createExpectation(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION, "Prevention"),
+              createExpectation(BaseInjectExpectation.EXPECTATION_TYPE.DETECTION, "Detection")),
+          "implantType");
+      em.flush();
+      em.clear();
+    }
+
+    private void setPayload(Payload payload) {
+      InjectorContract contract =
+          injectorContractRepository.findById(savedInjectorContract.getId()).orElseThrow();
+      contract.setNeedsExecutor(true);
+      contract.setPayload(payloadRepository.save(payload));
+      injectorContractRepository.save(contract);
+      em.flush();
+      em.clear();
+    }
+
+    private List<BaseInjectExpectation> leaves(
+        BaseInjectExpectation.EXPECTATION_TYPE type, Agent agent) {
+      return injectExpectationRepository
+          .findAllByInjectAndAgent(savedInject.getId(), agent.getId())
+          .stream()
+          .filter(e -> type.equals(e.getType()))
+          .toList();
+    }
+
+    private List<BaseInjectExpectation> parents(BaseInjectExpectation.EXPECTATION_TYPE type) {
+      return injectExpectationRepository.findAllByInjectId(savedInject.getId()).stream()
+          .filter(e -> type.equals(e.getType()))
+          .filter(e -> e instanceof TechnicalInjectExpectation t && t.getAgent() == null)
+          .toList();
+    }
+
+    private void report(
+        Agent agent, ExecutionTraceAction action, ExecutionTraceStatus status, String message) {
+      Inject inject = injectRepository.findById(savedInject.getId()).orElseThrow();
+      InjectStatus injectStatus =
+          inject.getStatus().orElseGet(InjectStatusFixture::createPendingInjectStatus);
+      injectStatus.setInject(inject);
+      injectStatus.addTrace(
+          status, message, action, agentRepository.findById(agent.getId()).orElseThrow());
+      inject.setStatus(injectStatus);
+      injectRepository.save(inject);
+      em.flush();
+      em.clear();
+      injectExpectationService.withdrawPreventionsOfCompletedPayload(
+          savedInject.getId(), agent.getId());
+      em.flush();
+      em.clear();
+    }
+
+    private void reportExecution(ExecutionTraceStatus status, String message) {
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        report(agent, ExecutionTraceAction.EXECUTION, status, message);
+      }
+    }
+
+    private void blockReportedByTheCollector() {
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        for (BaseInjectExpectation.EXPECTATION_TYPE type :
+            List.of(
+                BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+                BaseInjectExpectation.EXPECTATION_TYPE.DETECTION)) {
+          for (BaseInjectExpectation leaf : leaves(type, agent)) {
+            injectExpectationService.updateInjectExpectationFromCollector(
+                leaf.getId(),
+                InjectExpectationUpdateFromCollectorInput.builder()
+                    .collectorId(savedEDRCollector.getId())
+                    .result("ignored")
+                    .isSuccess(true)
+                    .metadata(Map.of("alertId", "alert"))
+                    .build());
+          }
+        }
+      }
+      em.flush();
+      em.clear();
+    }
+
+    private void assertNotPrevented(Agent agent) {
+      List<BaseInjectExpectation> leaves =
+          leaves(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION, agent);
+      assertThat(leaves).isNotEmpty();
+      for (BaseInjectExpectation leaf : leaves) {
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.FAILED, leaf.getResponse());
+        InjectExpectationResult result = collectorResult(leaf);
+        assertEquals("Not Prevented", result.getResult());
+        assertThat(result.getMetadata())
+            .containsEntry("not_prevented_reason", "payload_completed")
+            .containsEntry("alertId", "alert");
+      }
+    }
+
+    private void assertPrevented(Agent agent) {
+      List<BaseInjectExpectation> leaves =
+          leaves(BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION, agent);
+      assertThat(leaves).isNotEmpty();
+      for (BaseInjectExpectation leaf : leaves) {
+        assertEquals(BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS, leaf.getResponse());
+        assertEquals("Prevented", collectorResult(leaf).getResult());
+      }
+    }
+
+    private InjectExpectationResult collectorResult(BaseInjectExpectation leaf) {
+      return leaf.getResults().stream()
+          .filter(r -> savedEDRCollector.getId().equals(r.getSourceId()))
+          .findFirst()
+          .orElseThrow();
+    }
+
+    private void assertParents(
+        BaseInjectExpectation.EXPECTATION_TYPE type,
+        BaseInjectExpectation.EXPECTATION_STATUS status) {
+      assertThat(parents(type))
+          .isNotEmpty()
+          .allSatisfy(parent -> assertEquals(status, parent.getResponse()));
+    }
+
+    private void assertNothingPreventedAndDetectionKept() {
+      assertNotPrevented(savedAgent1);
+      assertNotPrevented(savedAgent2);
+      assertParents(
+          BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+          BaseInjectExpectation.EXPECTATION_STATUS.FAILED);
+      assertParents(
+          BaseInjectExpectation.EXPECTATION_TYPE.DETECTION,
+          BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS);
+    }
+
+    @Test
+    @DisplayName("Block reported after the main command completed: not prevented, detection kept")
+    void given_completedPayload_should_notCreditTheBlock() {
+      // Arrange
+      reportExecution(ExecutionTraceStatus.WARNING, COMPLETED_WITH_STDERR);
+
+      // Act
+      blockReportedByTheCollector();
+
+      // Assert
+      assertNothingPreventedAndDetectionKept();
+    }
+
+    @Test
+    @DisplayName("Block reported before the execution result: same final score")
+    void given_blockReportedBeforeTheResult_should_withdrawIt() {
+      // Arrange
+      blockReportedByTheCollector();
+      assertPrevented(savedAgent1);
+
+      // Act
+      reportExecution(ExecutionTraceStatus.EXECUTED, COMPLETED);
+
+      // Assert
+      assertNothingPreventedAndDetectionKept();
+    }
+
+    @Test
+    @DisplayName("Cleanup and prerequisite refused, main command completed: not prevented")
+    void given_onlyCleanupRefused_should_notCreditTheBlock() {
+      // Arrange
+      for (Agent agent : List.of(savedAgent1, savedAgent2)) {
+        report(
+            agent,
+            ExecutionTraceAction.PREREQUISITE_EXECUTION,
+            ExecutionTraceStatus.ACCESS_DENIED,
+            REFUSED);
+        report(agent, ExecutionTraceAction.EXECUTION, ExecutionTraceStatus.EXECUTED, COMPLETED);
+        report(
+            agent,
+            ExecutionTraceAction.CLEANUP_EXECUTION,
+            ExecutionTraceStatus.ACCESS_DENIED,
+            REFUSED);
+      }
+
+      // Act
+      blockReportedByTheCollector();
+
+      // Assert
+      assertNothingPreventedAndDetectionKept();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(
+        value = ExecutionTraceStatus.class,
+        names = {"ACCESS_DENIED", "ERROR", "TIMEOUT"})
+    @DisplayName("Main command refused, or ended without a clear result: prevented")
+    void given_noCompletedCommand_should_creditTheBlock(ExecutionTraceStatus status) {
+      // Arrange
+      reportExecution(status, ExecutionTraceStatus.ACCESS_DENIED.equals(status) ? REFUSED : FAILED);
+
+      // Act
+      blockReportedByTheCollector();
+
+      // Assert
+      assertPrevented(savedAgent1);
+      assertPrevented(savedAgent2);
+      assertParents(
+          BaseInjectExpectation.EXPECTATION_TYPE.PREVENTION,
+          BaseInjectExpectation.EXPECTATION_STATUS.SUCCESS);
+    }
+
+    @Test
+    @DisplayName("No execution result: prevented")
+    void given_noExecutionResult_should_creditTheBlock() {
+      // Act
+      blockReportedByTheCollector();
+
+      // Assert
+      assertPrevented(savedAgent1);
+      assertPrevented(savedAgent2);
+    }
+
+    @Test
+    @DisplayName("Each agent is judged on its own result")
+    void given_oneAgentRefusedAndOneCompleted_should_judgeEachAgent() {
+      // Arrange
+      report(
+          savedAgent1, ExecutionTraceAction.EXECUTION, ExecutionTraceStatus.ACCESS_DENIED, REFUSED);
+      report(savedAgent2, ExecutionTraceAction.EXECUTION, ExecutionTraceStatus.EXECUTED, COMPLETED);
+
+      // Act
+      blockReportedByTheCollector();
+
+      // Assert
+      assertPrevented(savedAgent1);
+      assertNotPrevented(savedAgent2);
+    }
+
+    @Test
+    @DisplayName("Payload without a command: prevented")
+    void given_payloadWithoutCommand_should_creditTheBlock() {
+      // Arrange
+      setPayload(PayloadFixture.createDefaultDnsResolution());
+      reportExecution(ExecutionTraceStatus.EXECUTED, COMPLETED);
+
+      // Act
+      blockReportedByTheCollector();
+
+      // Assert
+      assertPrevented(savedAgent1);
+    }
+
+    @Test
+    @DisplayName("Block reported by a SIEM: prevented")
+    void given_siemCollector_should_creditTheBlock() {
+      // Arrange
+      Collector collector = collectorRepository.findById(savedEDRCollector.getId()).orElseThrow();
+      collector
+          .getSecurityPlatform()
+          .setSecurityPlatformType(SecurityPlatform.SECURITY_PLATFORM_TYPE.SIEM);
+      injectExpectationRepository
+          .findAllByInjectId(savedInject.getId())
+          .forEach(
+              e ->
+                  e.getResults().stream()
+                      .filter(r -> savedEDRCollector.getId().equals(r.getSourceId()))
+                      .forEach(r -> r.setSourcePlatform("SIEM")));
+      em.flush();
+      em.clear();
+      reportExecution(ExecutionTraceStatus.EXECUTED, COMPLETED);
+
+      // Act
+      blockReportedByTheCollector();
+
+      // Assert
+      assertPrevented(savedAgent1);
     }
   }
 

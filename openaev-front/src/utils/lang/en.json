@@ -145,6 +145,7 @@
   "24 hours": "24 hours",
   "a": "a",
   "a background transaction cannot open with Missing: it would be fail-closed by construction and read nothing. Carry a real tenant scope.": "a background transaction cannot open with Missing: it would be fail-closed by construction and read nothing. Carry a real tenant scope.",
+  "A block was reported, but the payload ran to completion.": "A block was reported, but the payload ran to completion.",
   "A chained scenario only acts inside its scope. It is saved on the installed scenario.": "A chained scenario only acts inside its scope. It is saved on the installed scenario.",
   "A chained scenario requires a defined scope.": "A chained scenario requires a defined scope.",
   "A chained simulation requires a defined scope.": "A chained simulation requires a defined scope.",
