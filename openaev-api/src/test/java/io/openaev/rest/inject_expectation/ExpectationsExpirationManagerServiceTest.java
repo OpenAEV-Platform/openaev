@@ -2272,7 +2272,8 @@ public class ExpectationsExpirationManagerServiceTest extends IntegrationTest {
     @DisplayName("Block reported by a SIEM: prevented")
     void given_siemCollector_should_creditTheBlock() {
       // Arrange
-      Collector collector = collectorRepository.findById(savedEDRCollector.getId()).orElseThrow();
+      Collector collector =
+          collectorRepository.findByCollectorId(savedEDRCollector.getId()).orElseThrow();
       collector
           .getSecurityPlatform()
           .setSecurityPlatformType(SecurityPlatform.SECURITY_PLATFORM_TYPE.SIEM);
