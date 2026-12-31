@@ -1,5 +1,5 @@
 import { Button } from '@filigran/design-system';
-import { Dialog as DialogMUI, DialogActions, DialogContent, DialogContentText } from '@mui/material';
+import { Dialog as DialogMUI, DialogActions, DialogContent, DialogContentText, DialogTitle } from '@mui/material';
 import type React from 'react';
 import { type FunctionComponent, useEffect, useState } from 'react';
 
@@ -10,6 +10,7 @@ interface DialogConfirmationProps {
   open: boolean;
   handleClose: () => void;
   handleSubmit: ((resetLoading?: () => void) => void | Promise<void>) | null | undefined; // Updated: Callback is now optional
+  title?: string;
   text: string;
   submitLabel: string;
   /** Tone of the confirm button. Use 'error' for destructive/irreversible confirmations: the
@@ -27,6 +28,7 @@ const DialogConfirmation: FunctionComponent<DialogConfirmationProps> = ({
   open = false,
   handleClose,
   handleSubmit = undefined,
+  title,
   text,
   submitLabel,
   submitColor = 'primary',
@@ -74,6 +76,7 @@ const DialogConfirmation: FunctionComponent<DialogConfirmationProps> = ({
       slotProps={{ paper: { elevation: 1 } }}
       slots={{ transition: Transition }}
     >
+      {title && <DialogTitle>{title}</DialogTitle>}
       <DialogContent>
         {richContent || (
           <DialogContentText>

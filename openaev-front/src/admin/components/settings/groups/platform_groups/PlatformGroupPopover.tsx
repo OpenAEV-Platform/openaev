@@ -2,16 +2,18 @@ import { type FunctionComponent, useCallback, useMemo, useState } from 'react';
 
 import {
   deletePlatformGroup,
+  fetchPlatformGroupUserIds,
   updatePlatformGroupRoles,
   updatePlatformGroupUsers,
 } from '../../../../../actions/platform/platform-group/platform-group-action';
+import { findPlatformUsers } from '../../../../../actions/platform/users/platform-user-action';
 import ButtonPopover from '../../../../../components/common/ButtonPopover';
-import DialogDelete from '../../../../../components/common/DialogDelete';
 import { useFormatter } from '../../../../../components/i18n';
 import type { PlatformGroupOutput } from '../../../../../utils/api-types';
 import { useAppDispatch } from '../../../../../utils/hooks';
 import { useAbility } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
+import GroupDeleteDialog from '../GroupDeleteDialog';
 import PlatformGroupManageRoles from './PlatformGroupManageRoles';
 import PlatformGroupManageUsers from './PlatformGroupManageUsers';
 import PlatformGroupUpdate from './PlatformGroupUpdate';
@@ -50,6 +52,10 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
   const handleOpenDelete = useCallback(() => {
     setIsDeleteOpen(true);
   }, []);
+  const loadMembers = async () => {
+    const { data: userIds } = await fetchPlatformGroupUserIds(platformGroup.platform_group_id);
+    return userIds.length > 0 ? (await findPlatformUsers(userIds)).data : [];
+  };
   const handleCloseDelete = useCallback(() => {
     setIsDeleteOpen(false);
   }, []);
@@ -151,11 +157,13 @@ const PlatformGroupPopover: FunctionComponent<Props> = ({
         )}
       {actions.includes('Delete')
         && (
-          <DialogDelete
+          <GroupDeleteDialog
             open={isDeleteOpen}
-            handleClose={handleCloseDelete}
-            handleSubmit={handleDelete}
-            text={`${t('Do you want to delete this platform group?')}`}
+            groupName={platformGroup.platform_group_name}
+            loadMembers={loadMembers}
+            confirmationText={t('Do you want to delete this platform group?')}
+            onClose={handleCloseDelete}
+            onDelete={handleDelete}
           />
         )}
     </>

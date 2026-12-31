@@ -4,7 +4,6 @@ import { Box, List, ListItem, ListItemButton, ListItemIcon, ListItemText, Skelet
 import { type CSSProperties, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 
-import type { UserHelper } from '../../../../actions/helper';
 import {
   fetchPlatformGroupById,
   fetchPlatformGroupRoleIds,
@@ -13,14 +12,14 @@ import {
 import { findPlatformRoles } from '../../../../actions/platform/platform-role/platform-role-action';
 import { findPlatformUsers } from '../../../../actions/platform/users/platform-user-action';
 import { fetchAllRoles, fetchGroupById } from '../../../../actions/security/securityDetail-actions';
-import { fetchUsers } from '../../../../actions/users/User';
+import { findUsers } from '../../../../actions/users/User';
 import Breadcrumbs from '../../../../components/Breadcrumbs';
 import { DetailHero, DetailSections, Field, InformationGrid, Section, SectionLabel } from '../../../../components/common/detail/EntityDetailCommon';
+import PaginatedList from '../../../../components/common/list/PaginatedList';
 import { initSorting, type Page } from '../../../../components/common/queryable/Page';
 import PaginationComponentV2 from '../../../../components/common/queryable/pagination/PaginationComponentV2';
 import { buildSearchPagination } from '../../../../components/common/queryable/QueryableUtils';
 import SortHeadersComponentV2 from '../../../../components/common/queryable/sort/SortHeadersComponentV2';
-import useBodyItemsStyles from '../../../../components/common/queryable/style/style';
 import { useQueryable } from '../../../../components/common/queryable/useQueryableWithLocalStorage';
 import { type Header } from '../../../../components/common/SortHeadersList';
 import Empty from '../../../../components/Empty';
@@ -29,32 +28,22 @@ import ItemMarkings from '../../../../components/ItemMarkings';
 import Loader from '../../../../components/Loader';
 import PaginatedListLoader from '../../../../components/PaginatedListLoader';
 import { GROUP_BASE_URL, ROLE_BASE_URL, USER_BASE_URL } from '../../../../constants/BaseUrls';
-import { useHelper } from '../../../../store';
 import { type PlatformGroupOutput, type RoleOutput, type SearchPaginationInput, type TenantGroupOutput, type UserOutput } from '../../../../utils/api-types';
-import { useAppDispatch } from '../../../../utils/hooks';
-import useDataLoader from '../../../../utils/hooks/useDataLoader';
 import { CAPABILITY_SCOPES } from '../../../../utils/permissions/types';
 import { useIsFeatureEnabled } from '../../../../utils/utils';
 import { SETTINGS_LABEL } from '../../nav/config/settings.config';
 import PlatformGroupPopover from '../groups/platform_groups/PlatformGroupPopover';
 import GroupPopover from '../groups/tenant_groups/GroupPopover';
+import useGroupMembers from '../groups/useGroupMembers';
 import SecurityMenu from '../SecurityMenu';
+import UserIcon from '../users/UserIcon';
+import { getUserHeaders } from '../users/users.queryable';
 import useSecurityScope from '../useSecurityScope';
 import { SecurityDetailNotFound } from './SecurityDetailNotFound';
 
 interface RelatedItem {
   id: string;
   name: string;
-}
-
-// Unified member row shared by the tenant scope (Redux users map) and the
-// platform scope (UserOutput list), so the members list renders one way.
-interface MemberRow {
-  user_id: string;
-  user_email: string;
-  user_firstname?: string;
-  user_lastname?: string;
-  user_admin?: boolean;
 }
 
 const memberInlineStyles: Record<string, CSSProperties> = {
@@ -64,11 +53,12 @@ const memberInlineStyles: Record<string, CSSProperties> = {
   user_admin: { width: '21%' },
 };
 
+// A stable reference: the members list reloads whenever its source changes.
+const NO_MEMBERS: UserOutput[] = [];
+
 const GroupDetail = () => {
   const { t } = useFormatter();
-  const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const bodyItemsStyles = useBodyItemsStyles();
   const { groupId } = useParams() as { groupId: string };
   const { scope } = useSecurityScope();
   const isPlatform = scope === CAPABILITY_SCOPES.PLATFORM;
@@ -78,42 +68,21 @@ const GroupDetail = () => {
   const [platformGroup, setPlatformGroup] = useState<PlatformGroupOutput | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [roles, setRoles] = useState<RoleOutput[]>([]);
-  const [platformMembers, setPlatformMembers] = useState<UserOutput[]>([]);
   const [platformRoles, setPlatformRoles] = useState<RoleOutput[]>([]);
-  // In platform scope the members and roles resolve through two chained calls
-  // (ids first, details later): gate the empty states on these flags so the
-  // lists show skeletons instead of flashing "No member/role" while loading.
-  const [platformMembersReady, setPlatformMembersReady] = useState(false);
+  // The platform roles resolve through two chained calls (ids first, details
+  // later): gate the empty state on this flag so the list shows skeletons
+  // instead of flashing "No role" while loading.
   const [platformRolesReady, setPlatformRolesReady] = useState(false);
-
-  const { usersMap } = useHelper((helper: UserHelper) => ({ usersMap: helper.getUsersMap() }));
-  useDataLoader(() => {
-    if (!isPlatform) {
-      dispatch(fetchUsers());
-    }
-  });
 
   useEffect(() => {
     setGroup(null);
     setPlatformGroup(null);
     setNotFound(false);
-    setPlatformMembersReady(!isPlatform);
     setPlatformRolesReady(!isPlatform);
     if (isPlatform) {
       fetchPlatformGroupById(groupId)
         .then(response => setPlatformGroup(response.data as PlatformGroupOutput))
         .catch(() => setNotFound(true));
-      fetchPlatformGroupUserIds(groupId)
-        .then((response) => {
-          const ids = (response.data ?? []) as string[];
-          if (ids.length === 0) {
-            setPlatformMembers([]);
-            return undefined;
-          }
-          return findPlatformUsers(ids).then(usersResponse => setPlatformMembers((usersResponse.data ?? []) as UserOutput[]));
-        })
-        .catch(() => {})
-        .finally(() => setPlatformMembersReady(true));
       fetchPlatformGroupRoleIds(groupId)
         .then((response) => {
           const ids = (response.data ?? []) as string[];
@@ -133,40 +102,35 @@ const GroupDetail = () => {
     }
   }, [groupId, isPlatform]);
 
+  const loadMembers = async () => {
+    const ids = isPlatform
+      ? ((await fetchPlatformGroupUserIds(groupId)).data ?? []) as string[]
+      : group!.group_users ?? [];
+    if (ids.length === 0) {
+      return [];
+    }
+    const { data } = await (isPlatform ? findPlatformUsers(ids) : findUsers(ids));
+    return (data ?? []) as UserOutput[];
+  };
+  // Also reloads the tenant members when the group changes, e.g. after "Manage users".
+  const { members: loadedMembers, failed: membersFailed } = useGroupMembers(
+    isPlatform || group ? loadMembers : null,
+    [groupId, isPlatform, group?.group_id, group?.group_users],
+  );
+  const members = loadedMembers ?? NO_MEMBERS;
+
   const rolesMap = useMemo(
     () => Object.fromEntries(roles.map(role => [role.role_id, role.role_name])),
     [roles],
   );
 
-  const members: MemberRow[] = useMemo(() => {
-    if (isPlatform) {
-      return platformMembers.map(member => ({
-        user_id: member.user_id,
-        user_email: member.user_email,
-        user_firstname: member.user_firstname,
-        user_lastname: member.user_lastname,
-        user_admin: member.user_admin,
-      }));
-    }
-    return (group?.group_users ?? []).map((memberId) => {
-      const user = usersMap[memberId];
-      return {
-        user_id: memberId,
-        user_email: user?.user_email ?? memberId,
-        user_firstname: user?.user_firstname,
-        user_lastname: user?.user_lastname,
-        user_admin: user?.user_admin,
-      };
-    });
-  }, [isPlatform, platformMembers, group, usersMap]);
-
   // Members list: standard toolbar (search + sortable columns + pagination)
   // paginated client-side - the membership is already fully loaded for both
   // scopes and users are not server-searchable by group.
-  const [memberRows, setMemberRows] = useState<MemberRow[]>([]);
+  const [memberRows, setMemberRows] = useState<UserOutput[]>([]);
   const [membersPageLoading, setMembersPageLoading] = useState(true);
   const { queryableHelpers, searchPaginationInput } = useQueryable(buildSearchPagination({ sorts: initSorting('user_email') }));
-  const membersLoading = membersPageLoading || !platformMembersReady;
+  const membersLoading = membersPageLoading || (!loadedMembers && !membersFailed);
 
   // The members source resolves asynchronously (group ids first, user details
   // later), so re-run the client-side fetch whenever it actually changes -
@@ -176,14 +140,14 @@ const GroupDetail = () => {
     setMembersVersion(version => version + 1);
   }, [members]);
 
-  const fetchMembers = useCallback((input: SearchPaginationInput): Promise<{ data: Page<MemberRow> }> => {
+  const fetchMembers = useCallback((input: SearchPaginationInput): Promise<{ data: Page<UserOutput> }> => {
     const search = (input.textSearch ?? '').trim().toLowerCase();
     const filtered = search
       ? members.filter(member => [member.user_email, member.user_firstname, member.user_lastname]
           .some(value => value?.toLowerCase().includes(search)))
       : members;
     const sort = input.sorts?.[0];
-    const property = (sort?.property ?? 'user_email') as keyof MemberRow;
+    const property = (sort?.property ?? 'user_email') as keyof UserOutput;
     const direction = sort?.direction === 'DESC' ? -1 : 1;
     const sorted = [...filtered].sort((a, b) => direction * String(a[property] ?? '').localeCompare(String(b[property] ?? '')));
     const page = input.page ?? 0;
@@ -194,34 +158,17 @@ const GroupDetail = () => {
         totalElements: sorted.length,
         totalPages: size > 0 ? Math.ceil(sorted.length / size) : 0,
         pageable: { pageNumber: page },
-      } as Page<MemberRow>,
+      } as Page<UserOutput>,
     });
   }, [members]);
 
   const memberHeaders: Header[] = useMemo(() => [
-    {
-      field: 'user_email',
-      label: 'Email address',
-      isSortable: true,
-      value: (member: MemberRow) => member.user_email,
-    },
-    {
-      field: 'user_firstname',
-      label: 'Firstname',
-      isSortable: true,
-      value: (member: MemberRow) => member.user_firstname || '-',
-    },
-    {
-      field: 'user_lastname',
-      label: 'Lastname',
-      isSortable: true,
-      value: (member: MemberRow) => member.user_lastname || '-',
-    },
+    ...getUserHeaders(t),
     {
       field: 'user_admin',
       label: 'Administrator',
       isSortable: true,
-      value: (member: MemberRow) => (member.user_admin
+      value: (member: UserOutput) => (member.user_admin
         ? <Chip label={t('Administrator')} severity="info" />
         : <>-</>),
     },
@@ -285,7 +232,7 @@ const GroupDetail = () => {
             title={title}
             chips={(
               <>
-                <Chip label={String(t('{count} members', { count: members.length }))} />
+                {loadedMembers && <Chip label={String(t('{count} members', { count: members.length }))} />}
                 <Chip label={String(t('{count} roles', { count: roleItems.length }))} />
               </>
             )}
@@ -392,42 +339,20 @@ const GroupDetail = () => {
               {membersLoading && (
                 <PaginatedListLoader Icon={PermIdentityOutlined} headers={memberHeaders} headerStyles={memberInlineStyles} number={5} />
               )}
-              {!membersLoading && memberRows.map(member => (
-                <ListItem
-                  key={member.user_id}
-                  divider
-                  disablePadding
-                  secondaryAction={<KeyboardArrowRight color="action" />}
-                >
-                  <ListItemButton
-                    style={{ height: 50 }}
-                    component={Link}
-                    to={`${USER_BASE_URL}/${member.user_id}${scopeSuffix}`}
-                  >
-                    <ListItemIcon>
-                      <PermIdentityOutlined color="primary" />
-                    </ListItemIcon>
-                    <ListItemText
-                      primary={(
-                        <div style={bodyItemsStyles.bodyItems}>
-                          {memberHeaders.map(header => (
-                            <div
-                              key={header.field}
-                              style={{
-                                ...bodyItemsStyles.bodyItem,
-                                ...memberInlineStyles[header.field],
-                              }}
-                            >
-                              {header.value?.(member)}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    />
-                  </ListItemButton>
-                </ListItem>
-              ))}
-              {!membersLoading && memberRows.length === 0 && <Empty message={t('No member in this group.')} />}
+              {!membersLoading && (
+                <PaginatedList<UserOutput>
+                  renderIcon={member => <UserIcon user={member} standardIcon={PermIdentityOutlined} />}
+                  secondaryAction={() => <KeyboardArrowRight color="action" />}
+                  headers={memberHeaders}
+                  items={memberRows}
+                  rowKey="user_id"
+                  rowLink={member => `${USER_BASE_URL}/${member.user_id}${scopeSuffix}`}
+                  itemWidth={memberInlineStyles}
+                />
+              )}
+              {!membersLoading && memberRows.length === 0 && (
+                <Empty message={membersFailed ? t('The members of this group could not be loaded.') : t('No member in this group.')} />
+              )}
             </List>
           </div>
         </Box>

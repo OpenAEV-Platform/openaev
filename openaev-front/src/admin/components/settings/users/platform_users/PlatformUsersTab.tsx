@@ -15,17 +15,17 @@ import { type UserOutput } from '../../../../../utils/api-types';
 import { Can } from '../../../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../../../utils/permissions/types';
 import UserIcon from '../UserIcon';
+import {
+  ENTITY_USER_PREFIX,
+  getPlatformUserHeaders,
+  LOCAL_STORAGE_KEY_PLATFORM_USER,
+  PLATFORM_USER_INLINE_STYLES,
+  PLATFORM_USER_SORTS,
+  USER_FILTERS,
+} from '../users.queryable';
 import usePlatformUsers from './hooks/usePlatformUsers';
 import PlatformUserCreate from './PlatformUserCreate';
 import PlatformUserPopover from './PlatformUserPopover';
-import {
-  ENTITY_PLATFORM_USER_PREFIX,
-  getPlatformUserHeaders,
-  LOCAL_STORAGE_KEY_PLATFORM_USER,
-  PLATFORM_USER_FILTERS,
-  PLATFORM_USER_INLINE_STYLES,
-  PLATFORM_USER_SORTS,
-} from './platformUsers.queryable';
 
 const PlatformUsersTab = () => {
   const { t } = useFormatter();
@@ -52,8 +52,8 @@ const PlatformUsersTab = () => {
         fetch={fetchPlatformUsers}
         searchPaginationInput={searchPaginationInput}
         setContent={setPlatformUserList}
-        entityPrefix={ENTITY_PLATFORM_USER_PREFIX}
-        availableFilterNames={PLATFORM_USER_FILTERS}
+        entityPrefix={ENTITY_USER_PREFIX}
+        availableFilterNames={USER_FILTERS}
         queryableHelpers={queryableHelpers}
         topBarButtons={(
           <Can I={ACTIONS.MANAGE} a={SUBJECTS.PLATFORM_USERS_GROUPS_AND_ROLES}>

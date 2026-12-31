@@ -794,7 +794,6 @@
         "openaev-front/src/admin/components/settings/experience/xtm_hub/XtmHubProcessLoader.tsx",
         "openaev-front/src/admin/components/settings/experience/xtm_hub/XtmHubSettings.tsx",
         "openaev-front/src/admin/components/settings/experience/xtm_hub/XtmHubTab.tsx",
-        "openaev-front/src/admin/components/settings/groups/tenant_groups/GroupPopover.jsx",
         "openaev-front/src/admin/components/settings/kill_chain_phases/KillChainPhaseForm.tsx",
         "openaev-front/src/admin/components/settings/notifiers/NotifierForm.tsx",
         "openaev-front/src/admin/components/settings/organizations/OrganizationForm.tsx",
