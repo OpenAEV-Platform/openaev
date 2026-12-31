@@ -3,6 +3,7 @@ package io.openaev.database.model.catalog;
 import static java.time.Instant.now;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.openaev.database.model.Payload;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.TenantBase;
 import io.openaev.database.model.User;
@@ -93,6 +94,12 @@ public class ContentChange implements TenantBase {
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "content_change_user", updatable = false)
   private User user;
+
+  // The payload of a change made to a draft, since several drafts can share a version string.
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "content_change_payload_id", updatable = false)
+  @JsonIgnore
+  private Payload payload;
 
   @Column(name = "content_change_created_at", updatable = false)
   @NotNull
