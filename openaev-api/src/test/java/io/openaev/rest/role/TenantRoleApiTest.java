@@ -11,15 +11,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Filters.Filter;
+import io.openaev.database.model.Filters.FilterGroup;
+import io.openaev.database.model.Filters.FilterOperator;
+import io.openaev.database.model.Group;
 import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
+import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.RoleRepository;
 import io.openaev.rest.role.form.RoleInput;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PlatformRoleFixture;
+import io.openaev.utils.fixtures.TenantGroupFixture;
 import io.openaev.utils.fixtures.TenantRoleFixture;
+import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.fixtures.composers.PlatformRoleComposer;
+import io.openaev.utils.fixtures.composers.TenantGroupComposer;
 import io.openaev.utils.fixtures.composers.TenantRoleComposer;
+import io.openaev.utils.fixtures.composers.UserComposer;
 import io.openaev.utils.mockUser.WithMockUser;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import java.util.*;
@@ -669,6 +680,102 @@ public class TenantRoleApiTest extends IntegrationTest {
       assertTrue(
           status == 403 || status == 404,
           "Expected 403 or 404 but got " + status + " — cross-tenant role delete was NOT blocked");
+    }
+  }
+
+  @Nested
+  @DisplayName("Service accounts filter")
+  class ServiceAccountFilter {
+
+    @Autowired private UserComposer userComposer;
+    @Autowired private TenantGroupComposer tenantGroupComposer;
+    @Autowired private GroupRepository groupRepository;
+
+    private User member(UserType type) {
+      User user =
+          UserFixture.getUser("Filter", "Member", "member-" + UUID.randomUUID() + "@filigran.io");
+      user.setType(type);
+      return userComposer.forUser(user).persist().get();
+    }
+
+    private void roleHeldBy(String roleName, UserType memberType) {
+      Role role = tenantRoleComposer.forRole(TenantRoleFixture.getRole(roleName)).persist().get();
+      Group group =
+          tenantGroupComposer
+              .forGroup(TenantGroupFixture.getGroup("Group of " + roleName))
+              .persist()
+              .get();
+      group.getUsers().add(member(memberType));
+      group.getRoles().add(role);
+      groupRepository.save(group);
+    }
+
+    private List<String> roleNames(String value) throws Exception {
+      return namesFiltered(
+          tenantUri("/api/tenants/{tenantId}/roles/search"),
+          "$.content[*].role_name",
+          FilterOperator.eq,
+          value);
+    }
+
+    private List<String> namesFiltered(
+        String uri, String path, FilterOperator operator, String value) throws Exception {
+      Filter filter = new Filter();
+      filter.setId("service-accounts");
+      filter.setKey("service_accounts");
+      filter.setOperator(operator);
+      filter.setValues(List.of(value));
+      FilterGroup filterGroup = new FilterGroup();
+      filterGroup.setFilters(new ArrayList<>(List.of(filter)));
+      SearchPaginationInput input = new SearchPaginationInput();
+      input.setSize(100);
+      input.setPage(0);
+      input.setFilterGroup(filterGroup);
+
+      String response =
+          mvc.perform(
+                  post(uri)
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      return JsonPath.read(response, path);
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given WITH, should return only the roles held by a service account")
+    void given_with_should_return_roles_held_by_a_service_account() throws Exception {
+      // -------- Arrange --------
+      roleHeldBy("SvcRoleWith", UserType.SERVICE);
+      roleHeldBy("PlainRoleWith", UserType.STANDARD);
+
+      // -------- Act --------
+      List<String> names = roleNames("WITH");
+
+      // -------- Assert --------
+      assertTrue(names.contains("SvcRoleWith"));
+      assertFalse(names.contains("PlainRoleWith"));
+    }
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.ACCESS_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given WITHOUT, should return only the roles no service account holds")
+    void given_without_should_return_roles_without_a_service_account() throws Exception {
+      // -------- Arrange --------
+      roleHeldBy("SvcRoleWithout", UserType.SERVICE);
+      roleHeldBy("PlainRoleWithout", UserType.STANDARD);
+
+      // -------- Act --------
+      List<String> names = roleNames("WITHOUT");
+
+      // -------- Assert --------
+      assertTrue(names.contains("PlainRoleWithout"));
+      assertFalse(names.contains("SvcRoleWithout"));
     }
   }
 }

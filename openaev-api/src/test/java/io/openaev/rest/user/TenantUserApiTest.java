@@ -17,6 +17,9 @@ import com.jayway.jsonpath.JsonPath;
 import io.openaev.IntegrationTest;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Filters.Filter;
+import io.openaev.database.model.Filters.FilterGroup;
+import io.openaev.database.model.Filters.FilterOperator;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
 import io.openaev.database.model.UserType;
@@ -26,6 +29,8 @@ import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.fixtures.PaginationFixture;
 import io.openaev.utils.fixtures.UserFixture;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utils.pagination.SearchPaginationInput;
+import java.util.*;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -359,6 +364,63 @@ public class TenantUserApiTest extends IntegrationTest {
           0,
           JsonPath.<List<String>>read(listResponse, "$[?(@.user_id == '" + userId + "')]").size(),
           "Tenant X's user leaked into tenant Y's list");
+    }
+  }
+
+  @Nested
+  @DisplayName("Account type filter")
+  class AccountTypeFilter {
+
+    @Test
+    @WithMockUser(withCapabilities = {Capability.MANAGE_TENANT_USERS_GROUPS_AND_ROLES})
+    @DisplayName("Given SERVICE, should return only the service accounts of the tenant")
+    void given_service_should_return_only_service_accounts() throws Exception {
+      // -------- Arrange --------
+      UserInput service =
+          UserInput.builder()
+              .email("filter-service-" + UUID.randomUUID() + "@filigran.io")
+              .firstname("Service")
+              .lastname("Account")
+              .tagIds(List.of())
+              .type(UserType.SERVICE)
+              .build();
+      mvc.perform(
+              post(tenantUri(TENANT_USER_URI))
+                  .content(asJsonString(service))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .with(csrf()))
+          .andExpect(status().is2xxSuccessful());
+      createUser();
+
+      Filter filter = new Filter();
+      filter.setId("account-type");
+      filter.setKey("user_type");
+      filter.setOperator(FilterOperator.eq);
+      filter.setValues(List.of(UserType.SERVICE.name()));
+      FilterGroup filterGroup = new FilterGroup();
+      filterGroup.setFilters(new ArrayList<>(List.of(filter)));
+      SearchPaginationInput input = new SearchPaginationInput();
+      input.setSize(100);
+      input.setPage(0);
+      input.setFilterGroup(filterGroup);
+
+      // -------- Act --------
+      String response =
+          mvc.perform(
+                  post(tenantUri(TENANT_USER_URI) + "/search")
+                      .content(asJsonString(input))
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .accept(MediaType.APPLICATION_JSON)
+                      .with(csrf()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      // -------- Assert --------
+      List<String> types = JsonPath.read(response, "$.content[*].user_type");
+      assertFalse(types.isEmpty());
+      assertTrue(types.stream().allMatch(UserType.SERVICE.name()::equals));
     }
   }
 }

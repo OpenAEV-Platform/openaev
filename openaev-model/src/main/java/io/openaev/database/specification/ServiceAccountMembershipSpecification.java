@@ -20,10 +20,10 @@ import java.util.List;
 import org.springframework.data.jpa.domain.Specification;
 
 /**
- * The "Service accounts" filter of the platform groups and roles lists: "With a service account" or
- * "Without", on the current membership. It is not a column, so the generic filter engine does not
- * know it: the service takes it out of the filter group with {@link #extract} before the generic
- * engine runs, then applies the specifications of {@link ServiceAccountFilters}.
+ * The "Service accounts" filter of the groups and roles lists, platform and tenant: "With a service
+ * account" or "Without", on the current membership. It is not a column, so the generic filter engine
+ * does not know it: the service takes it out of the filter group with {@link #extract} before the
+ * generic engine runs, then applies the specifications of {@link ServiceAccountFilters}.
  */
 public final class ServiceAccountMembershipSpecification {
 

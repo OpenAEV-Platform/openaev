@@ -11,6 +11,7 @@ import io.openaev.database.model.Role;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.repository.GroupRepository;
 import io.openaev.database.repository.RoleRepository;
+import io.openaev.database.specification.ServiceAccountMembershipSpecification;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.utils.pagination.SearchPaginationInput;
@@ -136,9 +137,12 @@ public class TenantRoleService {
   @Transactional(readOnly = true)
   public Page<Role> search(
       SearchPaginationInput searchPaginationInput, @NotNull final Collection<String> tenantIds) {
+    ServiceAccountMembershipSpecification.ServiceAccountFilters serviceAccounts =
+        ServiceAccountMembershipSpecification.extract(searchPaginationInput.getFilterGroup());
     return buildPaginationJPA(
         (Specification<Role> spec, org.springframework.data.domain.Pageable pageable) ->
-            roleRepository.findAll(tenantScope(tenantIds).and(spec), pageable),
+            roleRepository.findAll(
+                tenantScope(tenantIds).and(spec).and(serviceAccounts.onRoles()), pageable),
         searchPaginationInput,
         Role.class);
   }
