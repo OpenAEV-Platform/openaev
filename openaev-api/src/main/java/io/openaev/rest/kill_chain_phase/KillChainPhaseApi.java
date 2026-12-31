@@ -104,6 +104,9 @@ public class KillChainPhaseApi extends RestBehavior {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     KillChainPhase killChainPhase = new KillChainPhase();
     killChainPhase.setUpdateAttributes(input);
+    if (input.getOrder() == null) {
+      killChainPhase.setOrder(0L);
+    }
     killChainPhase.setTenant(new Tenant(tenantId));
     return killChainPhaseRepository.save(killChainPhase);
   }

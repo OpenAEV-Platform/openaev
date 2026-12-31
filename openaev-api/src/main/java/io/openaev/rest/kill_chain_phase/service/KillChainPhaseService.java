@@ -60,9 +60,9 @@ public class KillChainPhaseService {
         phase = byStixId.get(stixId);
       }
       if (phase == null) {
-        phase = resolveExisting(input, writeTenant).orElseGet(KillChainPhase::new);
+        phase = resolveExisting(input, writeTenant).orElseGet(() -> newPhase(input, writeTenant));
       }
-      apply(phase, input, writeTenant);
+      apply(phase, input);
       byNaturalKey.put(naturalKey, phase);
       if (stixId != null) {
         byStixId.put(stixId, phase);
@@ -117,11 +117,14 @@ public class KillChainPhaseService {
         input.getKillChainName(), input.getShortName(), writeTenant);
   }
 
-  private void apply(KillChainPhase phase, KillChainPhaseCreateInput input, String writeTenant) {
-    boolean isNew = phase.getId() == null;
-    if (isNew) {
-      phase.setTenant(new Tenant(writeTenant));
-    }
+  private KillChainPhase newPhase(KillChainPhaseCreateInput input, String writeTenant) {
+    KillChainPhase phase = new KillChainPhase();
+    phase.setTenant(new Tenant(writeTenant));
+    phase.setOrder(KillChainPhaseUtils.orderFor(input.getKillChainName(), input.getShortName()));
+    return phase;
+  }
+
+  private void apply(KillChainPhase phase, KillChainPhaseCreateInput input) {
     phase.setKillChainName(input.getKillChainName());
     // Never clobber a known STIX id with null: entries without a STIX id can target the same
     // phase as entries with one, and the STIX id is part of the database unique key.
@@ -133,15 +136,9 @@ public class KillChainPhaseService {
     phase.setShortName(input.getShortName());
     phase.setName(input.getName());
     phase.setDescription(input.getDescription());
-    if (isNew) {
-      // Honor an explicit, non-zero order from the input (used by importers that know their own
-      // matrix ordering, e.g. MITRE ATLAS); otherwise resolve the canonical order from the
-      // kill chain name + short name (mitre-attack or mitre-atlas).
-      Long inputOrder = input.getOrder();
-      phase.setOrder(
-          inputOrder != null && inputOrder != 0L
-              ? inputOrder
-              : KillChainPhaseUtils.orderFor(input.getKillChainName(), input.getShortName()));
+    // No order sent: a stored phase keeps its own.
+    if (input.getOrder() != null) {
+      phase.setOrder(input.getOrder());
     }
   }
 }
