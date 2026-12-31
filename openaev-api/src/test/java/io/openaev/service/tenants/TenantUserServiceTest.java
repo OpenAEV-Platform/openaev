@@ -17,6 +17,7 @@ import io.openaev.database.model.Group;
 import io.openaev.database.model.Team;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.raw.RawUser;
 import io.openaev.database.repository.ExerciseRepository;
 import io.openaev.database.repository.ExerciseTeamUserRepository;
@@ -26,6 +27,7 @@ import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.UserService;
+import io.openaev.service.user_events.UserPasswordSetupRequestedEvent;
 import io.openaev.utils.fixtures.ExerciseFixture;
 import io.openaev.utils.fixtures.ExerciseTeamUserFixture;
 import io.openaev.utils.fixtures.PaginationFixture;
@@ -41,6 +43,7 @@ import io.openaev.utils.pagination.SearchPaginationInput;
 import io.openaev.utilstest.DefaultTenantScopeTestListener;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import org.hibernate.Session;
 import org.hibernate.stat.Statistics;
@@ -49,14 +52,21 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
 @TestInstance(TestInstance.Lifecycle.PER_METHOD)
 @WithMockUser
+@RecordApplicationEvents
 class TenantUserServiceTest extends IntegrationTest {
+
+  @Autowired private ApplicationEvents applicationEvents;
 
   /** The write scope of a request addressed to the tenant of the test. */
   private TxCtx ctx() {
@@ -147,6 +157,32 @@ class TenantUserServiceTest extends IntegrationTest {
       // Verify the user is attached to the current tenant
       UserOutput found = tenantUserService.user(ctx(), existingUserId);
       assertThat(found.id()).isEqualTo(existingUserId);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"STANDARD, false, 1", "STANDARD, true, 0", "SERVICE, false, 0"})
+    @DisplayName("Given an existing user should request a password setup only for a person")
+    void given_existingUser_should_requestPasswordSetupOnlyWithoutPassword(
+        UserType type, boolean hasPassword, int expectedRequests) {
+      // -- ARRANGE --
+      String email = "person@test.invalid";
+      User existingUser = getUser("Gideon", "Goddard", email);
+      existingUser.setType(type);
+      if (!hasPassword) {
+        existingUser.setPassword(null);
+      }
+      userComposer.forUser(existingUser).persist();
+      tenantRepository.addUserToTenant(existingUser.getId(), tenant.getId());
+      entityManager.flush();
+
+      // -- ACT --
+      tenantUserService.createOrAttach(
+          ctx(), userService.currentUser(), getUserInput(email, "Gideon", "Goddard"));
+
+      // -- ASSERT --
+      assertThat(applicationEvents.stream(UserPasswordSetupRequestedEvent.class))
+          .extracting(UserPasswordSetupRequestedEvent::email)
+          .containsExactlyElementsOf(Collections.nCopies(expectedRequests, email));
     }
   }
 

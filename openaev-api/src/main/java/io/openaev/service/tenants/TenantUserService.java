@@ -21,6 +21,7 @@ import io.openaev.database.model.CapabilityScope;
 import io.openaev.database.model.Organization;
 import io.openaev.database.model.Tenant;
 import io.openaev.database.model.User;
+import io.openaev.database.model.UserType;
 import io.openaev.database.raw.RawUser;
 import io.openaev.database.repository.TenantRepository;
 import io.openaev.database.repository.UserRepository;
@@ -80,7 +81,7 @@ public class TenantUserService implements DependenciesManager {
 
   /**
    * Creates a user and attaches it to the tenant of the request's write scope, or attaches an
-   * existing user unless asked to reject it.
+   * existing user unless asked to reject it. An existing user with no password is sent the password setup e-mail.
    *
    * @param caller the user who asks for the creation
    * @param rejectExisting whether an existing account is refused instead of attached
@@ -112,6 +113,11 @@ public class TenantUserService implements DependenciesManager {
       userService.assignAutoAssignGroups(userId, List.of(tenantId));
       // Reload user after @Modifying queries cleared the persistence context
       User reloaded = userRepository.findById(userId).orElseThrow();
+      // A person has no password yet. The typed one is never written on an existing account: its
+      // owner chooses it through the e-mail.
+      if (reloaded.getType() == UserType.STANDARD && !StringUtils.hasText(reloaded.getPassword())) {
+        userService.requestPasswordSetup(reloaded.getEmail(), reloaded.getLang());
+      }
       return toOutput(reloaded, tenantId);
     }
     User user = userService.createUser(input, UserCreationScope.TENANT);
