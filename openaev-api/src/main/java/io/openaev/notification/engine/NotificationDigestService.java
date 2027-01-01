@@ -74,20 +74,22 @@ public class NotificationDigestService {
       if (userEvents.isEmpty()) {
         continue;
       }
-      // Background job (no ambient transaction, no v2 scope): the re-check and the dispatch read
-      // tenant-scoped tables (grants, injectors for the email notifier) so they run under an
-      // explicit per-tenant scope, never a raw @Transactional here.
-      tenantTx.execute(
-          TxCtx.forTenant(digest.tenantId()),
-          () -> {
-            List<NotificationContent.Group> groups =
-                groupsFor(digest.tenantId(), userId, userEvents);
-            if (groups.isEmpty()) {
-              return;
-            }
-            dispatchService.dispatch(
-                digest, NotificationTriggerType.DIGEST, List.of(userId), groups);
-          });
+      try {
+        // Background job (no ambient transaction, no v2 scope): the re-check reads tenant-scoped
+        // tables (grants) so it runs under an explicit per-tenant scope, never a raw
+        // @Transactional here. Dispatch runs after it commits and opens its own scope.
+        List<NotificationContent.Group> groups =
+            tenantTx.execute(
+                TxCtx.forTenant(digest.tenantId()),
+                () -> groupsFor(digest.tenantId(), userId, userEvents));
+        if (groups.isEmpty()) {
+          continue;
+        }
+        dispatchService.dispatch(digest, NotificationTriggerType.DIGEST, List.of(userId), groups);
+      } catch (Exception e) {
+        // One recipient's failure must not cost the others their digest
+        log.error("Digest trigger {} failed for user {}", digest.id(), userId, e);
+      }
     }
   }
 

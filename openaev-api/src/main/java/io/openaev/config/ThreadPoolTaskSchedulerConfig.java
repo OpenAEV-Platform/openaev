@@ -1,5 +1,6 @@
 package io.openaev.config;
 
+import io.openaev.exception.NotifierTestCapacityReachedException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadPoolExecutor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,6 +67,25 @@ public class ThreadPoolTaskSchedulerConfig {
     // Under event storms (bulk imports), drop the oldest notification evaluations rather than
     // blocking writers or exhausting memory.
     executor.setRejectedExecutionHandler(new ThreadPoolExecutor.DiscardOldestPolicy());
+    executor.initialize();
+    return executor;
+  }
+
+  /**
+   * Dedicated executor for notifier test sends. Kept apart from the engine, whose full queue drops
+   * its oldest task: a test is rejected to its caller, and never displaces a live notification.
+   */
+  @Bean(name = "notifierTestExecutor")
+  public Executor notifierTestExecutor() {
+    ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+    executor.setCorePoolSize(2);
+    executor.setMaxPoolSize(2);
+    executor.setQueueCapacity(20);
+    executor.setThreadNamePrefix("NotifierTest-");
+    executor.setRejectedExecutionHandler(
+        (task, pool) -> {
+          throw new NotifierTestCapacityReachedException();
+        });
     executor.initialize();
     return executor;
   }

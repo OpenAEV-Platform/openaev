@@ -1,5 +1,7 @@
 package io.openaev.notification.engine;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -10,6 +12,8 @@ import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import io.openaev.config.OpenAEVConfig;
+import io.openaev.context.TenantScopedTransaction;
+import io.openaev.context.TxCtx;
 import io.openaev.database.model.NotificationTriggerType;
 import io.openaev.database.model.NotifierType;
 import io.openaev.database.model.User;
@@ -241,10 +245,29 @@ final class WebhookTestFixture implements AutoCloseable {
     MailingService mailing = mock(MailingService.class);
     ResourceLoader resources = mock(ResourceLoader.class);
     ObjectMapper mapper = new ObjectMapper();
+    // Stand in for the real primitive: run the work on this thread
+    TenantScopedTransaction tenantTx = mock(TenantScopedTransaction.class);
+    doAnswer(invocation -> invocation.getArgument(1, Supplier.class).get())
+        .when(tenantTx)
+        .execute(any(TxCtx.class), any(Supplier.class));
+    doAnswer(
+            invocation -> {
+              invocation.getArgument(1, Runnable.class).run();
+              return null;
+            })
+        .when(tenantTx)
+        .execute(any(TxCtx.class), any(Runnable.class));
     NotificationDispatchService service =
         resolver == null
             ? new NotificationDispatchService(
-                notifications, userRepository, mailing, resources, mapper, config, validator)
+                notifications,
+                userRepository,
+                mailing,
+                resources,
+                mapper,
+                config,
+                validator,
+                tenantTx)
             : new NotificationDispatchService(
                 notifications,
                 userRepository,
@@ -253,6 +276,7 @@ final class WebhookTestFixture implements AutoCloseable {
                 mapper,
                 config,
                 validator,
+                tenantTx,
                 resolver,
                 selector,
                 callDeadline);
