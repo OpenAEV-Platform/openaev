@@ -1,0 +1,9 @@
+[
+  {
+    "method": "POST",
+    "uri": "/graphql",
+    "body": {
+      "query": "mutation {\n  actionCreate(\n    input: {\n      name: \"OpenAEV Action\",\n      package: {\n        id: 42,\n        params: [\"echo \\\"C:\\\\temp\\\"\"]\n      },\n      targets: {\n        actionGroup: { id: 4 },\n        endpoints: [\"endpoint-1\"]\n      }\n    }\n  ) {\n    action { id }\n  }\n}\n"
+    }
+  }
+]

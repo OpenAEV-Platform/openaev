@@ -79,7 +79,6 @@ class ChannelArticleParentTest extends IntegrationTest {
       ArticleComposer.Composer article = newArticle();
       ExerciseComposer.Composer simulation =
           exerciseComposer.forExercise(ExerciseFixture.getExercise()).withArticle(article);
-      article.get().setExercise(simulation.get());
       simulation.persist();
       return article.get();
     }

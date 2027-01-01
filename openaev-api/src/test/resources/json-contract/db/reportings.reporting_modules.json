@@ -1,0 +1,1 @@
+[{"module_type": "CUSTOM_MARKDOWN", "module_title": "reference", "module_config": {"int": 3, "long": 3000000000, "tags": ["one", "two"], "label": "reference", "double": 1.5, "nested": {"key": "value", "empty_map": {}}, "enabled": true, "nothing": null, "negative": -42, "empty_list": [], "small_double": 0.00000010}}]

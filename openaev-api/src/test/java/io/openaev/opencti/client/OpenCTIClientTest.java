@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import io.openaev.IntegrationTest;
+import io.openaev.architecture.JsonReferenceFiles;
+import io.openaev.architecture.SentRequests;
 import io.openaev.authorisation.HttpClientFactory;
 import io.openaev.opencti.client.response.Response;
 import io.openaev.opencti.client.response.fields.Error;
@@ -23,6 +25,7 @@ import org.apache.hc.core5.http.io.HttpClientResponseHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -233,6 +236,45 @@ public class OpenCTIClientTest extends IntegrationTest {
         assertThat(response.getErrors().size()).isEqualTo(0);
         assertThat(response.isError()).isFalse();
       }
+    }
+  }
+
+  @Nested
+  @DisplayName("JSON exchanged with OpenCTI")
+  class JsonExchange {
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_011")
+    @DisplayName("Returns an error response carrying the raw body when the reply is not JSON")
+    void given_malformedReply_should_returnErrorResponseWithRawBody() throws IOException {
+      // Arrange
+      when(mockHttpClient.execute((ClassicHttpRequest) any(), (HttpClientResponseHandler) any()))
+          .thenReturn(getMockResponse(HttpStatus.SC_OK, "not json {"));
+
+      // Act
+      Response response = client.execute(baseUrl, authToken, "fake mutation", null);
+
+      // Assert
+      assertThat(response.getStatus()).isEqualTo(HttpStatus.SC_OK);
+      assertThat(response.isError()).isTrue();
+      assertThat(response.getErrors().size()).isEqualTo(1);
+      assertThatJson(response.getData()).isEqualTo("{\"response_body\":\"not json {\"}");
+    }
+
+    @Test
+    @Tag("rfc_oaev_0002_tst_026")
+    @DisplayName("Sends the reference request body for a mutation")
+    void given_mutation_should_sendReferenceBody() throws IOException {
+      // Arrange
+      when(mockHttpClient.execute((ClassicHttpRequest) any(), (HttpClientResponseHandler) any()))
+          .thenReturn(getMockResponse(HttpStatus.SC_OK, "{\"data\":{}}"));
+
+      // Act
+      client.execute(baseUrl, authToken, MutationFixture.getDefaultMutation());
+
+      // Assert
+      JsonReferenceFiles.assertSameJson(
+          "opencti/execute-mutation.json", SentRequests.capturedFrom(mockHttpClient));
     }
   }
 }

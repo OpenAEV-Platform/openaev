@@ -1,0 +1,1 @@
+{"end": null, "mode": "temporal", "start": null, "title": "reference-widget", "series": [], "stacked": false, "interval": "day", "time_range": "LAST_QUARTER", "date_attribute": "base_created_at", "display_legend": false, "widget_configuration_type": "temporal-histogram"}

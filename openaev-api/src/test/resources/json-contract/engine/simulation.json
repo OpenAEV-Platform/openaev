@@ -1,0 +1,21 @@
+{
+  "base_id": "<uuid>",
+  "base_entity": "simulation",
+  "base_representative": "exercise-<uuid>",
+  "base_created_at": "<instant:frac:Z>",
+  "base_updated_at": "<instant:frac:Z>",
+  "base_restrictions": [
+    "<uuid>"
+  ],
+  "base_dependencies": [],
+  "base_tenant_side": "<uuid>",
+  "name": "exercise-<uuid>",
+  "status": "SCHEDULED",
+  "execution_date": null,
+  "base_tags_side": [],
+  "base_assets_side": [],
+  "base_asset_groups_side": [],
+  "base_teams_side": [],
+  "base_scenario_side": null,
+  "base_platforms_side_denormalized": null
+}

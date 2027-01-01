@@ -1,0 +1,86 @@
+{
+  "ready": true,
+  "inject_id": "<uuid>",
+  "inject_title": "reference-atomic-testing",
+  "inject_description": null,
+  "inject_content": {
+    "expectations": [
+      {
+        "expectation_type": "MANUAL",
+        "expectation_name": "Expectation 1",
+        "expectation_description": "Expectation 1",
+        "expectation_score": 10.0,
+        "expectation_expectation_group": false,
+        "expectation_expiration_time": 3600000,
+        "expectation_is_multi_selectable": false,
+        "expectation_is_predefined": false,
+        "expectation_order": null,
+        "expectation_expected_security_platform_types": []
+      }
+    ]
+  },
+  "inject_type": "openaev_implant",
+  "injects_tags": [],
+  "injects_documents": [],
+  "inject_injector_contract": {
+    "injector_contract_id": "<uuid>",
+    "injector_contract_content": "{\"fields\":[]}",
+    "convertedContent": {
+      "fields": []
+    },
+    "injector_contract_platforms": [],
+    "injector_contract_payload": null,
+    "injector_contract_domains": [],
+    "injector_contract_labels": {}
+  },
+  "inject_status": {
+    "status_id": null,
+    "status_name": "DRAFT",
+    "tracking_sent_date": null,
+    "tracking_end_date": null
+  },
+  "inject_expectations": [
+    {
+      "inject_expectation_id": "<uuid>",
+      "inject_expectation_name": null
+    }
+  ],
+  "inject_kill_chain_phases": [],
+  "inject_tags": [],
+  "inject_ready": true,
+  "inject_updated_at": "<instant:frac:Z>",
+  "inject_recurrence": null,
+  "inject_recurrence_start": null,
+  "inject_recurrence_end": null,
+  "inject_launched_by_user": null,
+  "inject_scheduled_by_user": null,
+  "inject_missing_mandatory_fields": [],
+  "inject_expectation_results": [
+    {
+      "type": "DETECTION",
+      "avgResult": "PENDING",
+      "distribution": [
+        {
+          "id": "SUCCESS",
+          "label": "Detected",
+          "value": 0
+        },
+        {
+          "id": "PENDING",
+          "label": "Pending",
+          "value": 1
+        },
+        {
+          "id": "PARTIAL",
+          "label": "Partially Detected",
+          "value": 0
+        },
+        {
+          "id": "FAILED",
+          "label": "Not Detected",
+          "value": 0
+        }
+      ]
+    }
+  ]
+}

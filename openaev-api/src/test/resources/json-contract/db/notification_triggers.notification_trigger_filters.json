@@ -1,0 +1,1 @@
+{"mode": "and", "filters": [{"id": null, "key": "base_entity", "mode": "or", "values": ["asset", "endpoint"], "operator": "eq"}]}

@@ -113,8 +113,6 @@ class ChannelArticleVirtualPublicationApiTest extends IntegrationTest {
               .withArticle(notPublished)
               .withInject(newPublishInject(published))
               .withInject(newOtherInject());
-      published.get().setExercise(simulation.get());
-      notPublished.get().setExercise(simulation.get());
       Exercise exercise = simulation.persist().get();
 
       // Act

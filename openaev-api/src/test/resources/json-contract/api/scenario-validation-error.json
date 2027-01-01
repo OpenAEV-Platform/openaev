@@ -1,0 +1,21 @@
+{
+  "status": 400,
+  "body": {
+    "code": 400,
+    "message": "scenario_mail_from_name: Display name must not contain control characters; scenario_name: This value should not be blank.",
+    "errors": {
+      "children": {
+        "scenario_name": {
+          "errors": [
+            "This value should not be blank."
+          ]
+        },
+        "scenario_mail_from_name": {
+          "errors": [
+            "Display name must not contain control characters"
+          ]
+        }
+      }
+    }
+  }
+}
