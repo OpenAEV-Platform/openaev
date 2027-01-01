@@ -67,14 +67,25 @@ public class MinioDriver {
     minioClient.setTimeout(CONNECT_TIMEOUT_MS, WRITE_TIMEOUT_MS, READ_TIMEOUT_MS);
     String bucket = minioConfig.getBucket();
 
-    // Make bucket if not exist.
-    BucketExistsArgs bucketExistsArgs = BucketExistsArgs.builder().bucket(bucket).build();
-    boolean found = minioClient.bucketExists(bucketExistsArgs);
-    if (!found) {
-      minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
-    } else {
-      // Migrate existing root-level files to default tenant path
-      moveDefaultTenantFiles(minioClient, bucket);
+    // Spring only closes the clients of the beans it created: a client left open here keeps its
+    // non-daemon HTTP dispatcher threads, delaying the exit of a failed startup
+    try {
+      // Make bucket if not exist.
+      BucketExistsArgs bucketExistsArgs = BucketExistsArgs.builder().bucket(bucket).build();
+      boolean found = minioClient.bucketExists(bucketExistsArgs);
+      if (!found) {
+        minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
+      } else {
+        // Migrate existing root-level files to default tenant path
+        moveDefaultTenantFiles(minioClient, bucket);
+      }
+    } catch (Exception failure) {
+      try {
+        minioClient.close();
+      } catch (Exception closeFailure) {
+        failure.addSuppressed(closeFailure);
+      }
+      throw failure;
     }
     return minioClient;
   }
