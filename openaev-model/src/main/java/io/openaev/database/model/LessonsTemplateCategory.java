@@ -62,7 +62,7 @@ public class LessonsTemplateCategory implements Base {
   private int order;
 
   @Schema(implementation = String[].class)
-  @OneToMany(mappedBy = "category", fetch = FetchType.EAGER)
+  @OneToMany(mappedBy = "category", cascade = CascadeType.REMOVE, fetch = FetchType.EAGER)
   @JsonProperty("lessons_template_category_questions")
   @JsonSerialize(using = MultiIdListSerializer.class)
   private List<LessonsTemplateQuestion> questions = new ArrayList<>();

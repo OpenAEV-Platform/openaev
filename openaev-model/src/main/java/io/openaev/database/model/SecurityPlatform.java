@@ -133,6 +133,17 @@ public class SecurityPlatform extends Asset implements StixDomainObjectConvertib
   @ToString.Exclude
   private List<Injector> injectors = new ArrayList<>();
 
+  /**
+   * Mirrors the {@code ON DELETE SET NULL} of both foreign keys on the collectors and injectors in
+   * the session: the delete event loads them, and a flush refuses one still pointing at the removed
+   * platform.
+   */
+  @PreRemove
+  void releaseManagers() {
+    collectors.forEach(collector -> collector.setSecurityPlatform(null));
+    injectors.forEach(injector -> injector.setSecurityPlatform(null));
+  }
+
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "security_platform_logo_light")
   @JsonSerialize(using = MonoIdSerializer.class)
