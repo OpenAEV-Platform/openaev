@@ -2,7 +2,7 @@ import type { Dispatch } from 'redux';
 
 import { getReferential, simpleCall, simpleDelCall, simplePostCall, simplePutCall } from '../../utils/Action';
 import type {
-  InjectorContractSearchPaginationInput, PayloadCustomizationUpdateInput, PayloadUsageMoveInput, SearchPaginationInput,
+  InjectorContractSearchPaginationInput, PayloadUsageMoveInput, SearchPaginationInput,
   ThreatArsenalActionCreateInput, ThreatArsenalActionIdsInput, ThreatArsenalActionUpdateInput,
 } from '../../utils/api-types';
 import { arrayOfSecurityPlatforms } from '../assets/asset-schema';
@@ -47,8 +47,6 @@ export const searchThreatArsenalHistory = (actionId: string, input: SearchPagina
 export const customizeThreatArsenalAction = (actionId: string) => simplePostCall(`${THREAT_ARSENAL_URI}/${actionId}/customize`);
 
 export const fetchThreatArsenalCustomization = (actionId: string) => simpleCall(`${THREAT_ARSENAL_URI}/${actionId}/customization`);
-
-export const updateThreatArsenalCustomization = (actionId: string, input: PayloadCustomizationUpdateInput) => simplePostCall(`${THREAT_ARSENAL_URI}/${actionId}/customization/update`, input);
 
 export const fetchThreatArsenalOlderVersionsInUse = (input: ThreatArsenalActionIdsInput) => simplePostCall(`${THREAT_ARSENAL_URI}/older-versions-in-use`, input);
 

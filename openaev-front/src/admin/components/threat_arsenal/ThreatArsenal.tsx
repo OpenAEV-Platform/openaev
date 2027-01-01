@@ -214,11 +214,6 @@ const ThreatArsenal = () => {
           threatArsenalAction={openedAction}
           initialTab={openedTab}
           onRunTest={setRunTestAction}
-          onUpdate={(result, replacedId) => {
-            active.replaceAction(result, replacedId);
-            openAction(result);
-          }}
-          onShowSaved={saved => showVersions(saved, 'saved')}
         />
       )}
 

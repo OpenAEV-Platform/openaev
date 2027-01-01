@@ -9,10 +9,8 @@ import { type Payload, type ThreatArsenalAction } from '../../../utils/api-types
 import { useAbility } from '../../../utils/permissions/permissionsContext';
 import { ACTIONS, SUBJECTS } from '../../../utils/permissions/types';
 import CatalogPayloadVersionPreview from './catalog/CatalogPayloadVersionPreview';
-import PayloadUpdateBanner from './customization/PayloadUpdateBanner';
 import PayloadHistoryTab from './history/PayloadHistoryTab';
 import useActionDrawer from './hook/useActionDrawer';
-import useCanUpdateAction from './hook/useCanUpdateAction';
 import { type OpenedTab } from './hook/useOpenedAction';
 import PayloadRevocationBanner from './revocation/PayloadRevocationBanner';
 import ThreatArsenalActionOverview from './ThreatArsenalActionOverview';
@@ -26,9 +24,6 @@ interface Props {
   onClose: () => void;
   threatArsenalAction: ThreatArsenalAction | null;
   initialTab?: OpenedTab;
-  onUpdate?: (action: ThreatArsenalAction, replacedId?: string) => void;
-  // After a save that added a version with injects left on older ones: its Versions tab opens.
-  onShowSaved?: (action: ThreatArsenalAction) => void;
   onRunTest?: (action: ThreatArsenalAction) => void;
 }
 
@@ -37,8 +32,6 @@ const ThreatArsenalInformationDrawer: FunctionComponent<Props> = ({
   onClose,
   threatArsenalAction,
   initialTab,
-  onUpdate,
-  onShowSaved,
   onRunTest,
 }) => {
   const { t } = useFormatter();
@@ -46,7 +39,6 @@ const ThreatArsenalInformationDrawer: FunctionComponent<Props> = ({
   const ability = useAbility();
   const canRunTest = ability.can(ACTIONS.MANAGE, SUBJECTS.ASSESSMENT);
   const canInstall = ability.can(ACTIONS.MANAGE, SUBJECTS.THREAT_ARSENALS);
-  const canUpdate = useCanUpdateAction({ action_grant_resource_id: threatArsenalAction?.action_grant_resource_id ?? '' });
   const {
     tab,
     setTab,
@@ -56,12 +48,10 @@ const ThreatArsenalInformationDrawer: FunctionComponent<Props> = ({
     usages,
     openVersion,
     reloadUsages,
-    customization,
     shownId,
     show,
     installed,
     shownAction,
-    otherVersion,
     details,
     loading,
     notInstalled,
@@ -70,8 +60,7 @@ const ThreatArsenalInformationDrawer: FunctionComponent<Props> = ({
     toMove,
     installing,
     install,
-    afterSave,
-  } = useActionDrawer(open, threatArsenalAction, initialTab, onUpdate, onShowSaved);
+  } = useActionDrawer(open, threatArsenalAction, initialTab);
   const shownRevoked = isShownRevoked(shownAction);
   const payloadTabs: Record<string, () => ReactNode> = {
     versions: () => (
@@ -116,9 +105,6 @@ const ThreatArsenalInformationDrawer: FunctionComponent<Props> = ({
     }
     return shownAction && (
       <>
-        {!otherVersion && (
-          <PayloadUpdateBanner actionId={shownAction.injector_contract_id} customization={customization} canUpdate={canUpdate} onUpdated={afterSave} />
-        )}
         {installed?.payload_revoked && (
           <div style={{ marginBottom: theme.spacing(2) }}>
             <PayloadRevocationBanner version={installed} />
@@ -138,7 +124,6 @@ const ThreatArsenalInformationDrawer: FunctionComponent<Props> = ({
           providing={details?.action_providing}
           loading={loading}
           toMove={toMove}
-          newBase={otherVersion ? undefined : customization?.customization_update?.update_version}
         />
       </>
     );

@@ -3,13 +3,10 @@ package io.openaev.api.threat_arsenal;
 import static io.openaev.api.catalog.CatalogRoutes.TENANT_CATALOG_URI;
 import static io.openaev.api.threat_arsenal.ThreatArsenalApi.TENANT_THREAT_ARSENAL_URL;
 import static io.openaev.database.model.Tenant.DEFAULT_TENANT_UUID;
-import static io.openaev.service.catalog.merge.MergeChoice.MISSING;
 import static io.openaev.service.payload.CustomizableField.LOCKED_ON_CUSTOMIZED_COPY;
 import static io.openaev.service.payload.PayloadCustomizationService.NOT_CUSTOMIZED;
 import static io.openaev.service.payload.PayloadCustomizationService.NOT_FILIGRAN;
-import static io.openaev.service.payload.PayloadCustomizationService.NOT_LATEST;
 import static io.openaev.service.payload.PayloadCustomizationService.REVOKED;
-import static io.openaev.service.payload.PayloadCustomizationService.UPDATE_CHANGED;
 import static io.openaev.utils.StringUtils.CUSTOMIZED_SUFFIX;
 import static io.openaev.utils.fixtures.CatalogReleaseFixture.PAYLOAD_ID;
 import static io.openaev.utils.fixtures.CatalogReleaseFixture.manifest;
@@ -69,9 +66,6 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
   private static final String FIRST = "1.0.0";
   private static final String NEWER = "1.1.0";
   private static final String MY_COMMAND = "sc create Crowdoor start= demand";
-  private static final String FILIGRAN_COMMAND = "sc create Crowdoor start= delayed-auto";
-  private static final String FILIGRAN_CLEANUP = "sc.exe stop Crowdoor && sc.exe delete Crowdoor";
-  private static final String NEWER_CHANGELOG = "The service now starts after boot.";
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper mapper;
@@ -95,7 +89,7 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
                             List.of(),
                             List.of(
                                 payloadVersion(FIRST, "VERIFIED", RELEASED),
-                                withChangelog(payloadVersion(NEWER, "VERIFIED", RELEASED))))),
+                                payloadVersion(NEWER, "VERIFIED", RELEASED)))),
                     Map.of(
                         payloadFileName(FIRST), RELEASED.file(),
                         payloadFileName(NEWER), RELEASED.file()),
@@ -106,11 +100,6 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
   }
 
   // -- HELPERS --
-
-  private static Map<String, Object> withChangelog(Map<String, Object> version) {
-    version.put("changelog", NEWER_CHANGELOG);
-    return version;
-  }
 
   /** Installs a released version: its payload id. */
   private String install(String version) throws Exception {
@@ -127,22 +116,6 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
     return body(install).path("installed_id").asText();
   }
 
-  /** The newer Filigran version, with the commands Filigran changed in it. */
-  private String installNewerWithFiligranChanges() throws Exception {
-    String newer = install(NEWER);
-    // A released version is read-only: its content is set as another release would bring it.
-    entityManager
-        .createNativeQuery(
-            "UPDATE payloads SET command_content = :content, payload_cleanup_command = :cleanup"
-                + " WHERE payload_id = :id")
-        .setParameter("content", FILIGRAN_COMMAND)
-        .setParameter("cleanup", FILIGRAN_CLEANUP)
-        .setParameter("id", newer)
-        .executeUpdate();
-    entityManager.clear();
-    return newer;
-  }
-
   private JsonNode customize(String payloadId) throws Exception {
     return body(
         mvc.perform(
@@ -154,35 +127,12 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
             .andExpect(status().isCreated()));
   }
 
-  /** The copy's command changed as the user would, without a new version. */
-  private void changeCommand(String copyId, String content) {
-    Command copy = (Command) Hibernate.unproxy(payload(copyId));
-    copy.setContent(content);
-    payloadRepository.save(copy);
-    entityManager.flush();
-    entityManager.clear();
-  }
-
   private ResultActions customization(String actionId) throws Exception {
     return mvc.perform(
         get(
             TENANT_THREAT_ARSENAL_URL + "/{actionId}/customization",
             DEFAULT_TENANT_UUID,
             actionId));
-  }
-
-  private ResultActions update(String actionId, String targetId, Map<String, String> choices)
-      throws Exception {
-    return mvc.perform(
-        post(
-                TENANT_THREAT_ARSENAL_URL + "/{actionId}/customization/update",
-                DEFAULT_TENANT_UUID,
-                actionId)
-            .with(csrf())
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(
-                mapper.writeValueAsString(
-                    Map.of("update_payload_id", targetId, "update_choices", choices))));
   }
 
   /** What the action form sends for the copy, with the command and description given. */
@@ -361,8 +311,8 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
   class Customization {
 
     @Test
-    @DisplayName("names the Filigran version and no update while none is newer")
-    void given_noNewerVersion_should_offerNoUpdate() throws Exception {
+    @DisplayName("names the Filigran version the copy is built from")
+    void given_customizedCopy_should_nameItsFiligranVersion() throws Exception {
       // Arrange
       String base = install(FIRST);
       JsonNode copy = customize(base);
@@ -372,39 +322,7 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
       customization(copy.path("injector_contract_id").asText())
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.customization_base_action_id").value(contractOf(base).getId()))
-          .andExpect(jsonPath("$.customization_base_version").value(FIRST))
-          .andExpect(jsonPath("$.customization_update").doesNotExist());
-    }
-
-    @Test
-    @DisplayName("lists what the newer version changes, the block both changed as one conflict")
-    void given_newerVersion_should_listItsChangesAndConflicts() throws Exception {
-      // Arrange
-      JsonNode copy = customize(install(FIRST));
-      changeCommand(copy.path("action_payload").path("payload_id").asText(), MY_COMMAND);
-      String newer = installNewerWithFiligranChanges();
-
-      // Act
-      JsonNode update =
-          body(customization(copy.path("injector_contract_id").asText()).andExpect(status().isOk()))
-              .path("customization_update");
-
-      // Assert
-      assertThat(update.path("update_payload_id").asText()).isEqualTo(newer);
-      assertThat(update.path("update_version").asText()).isEqualTo(NEWER);
-      assertThat(update.path("update_fields").findValuesAsText("field_name"))
-          .containsExactlyInAnyOrder("COMMAND_CONTENT", "CLEANUP_COMMAND");
-      JsonNode command = fieldOf(update, "COMMAND_CONTENT");
-      assertThat(command.path("field_block").asText()).isEqualTo("EXECUTION");
-      assertThat(command.path("field_status").asText()).isEqualTo("CONFLICT");
-      assertThat(command.path("field_applied").asText()).isEqualTo(FILIGRAN_COMMAND);
-      assertThat(command.path("field_local").asText()).isEqualTo(MY_COMMAND);
-      JsonNode cleanup = fieldOf(update, "CLEANUP_COMMAND");
-      assertThat(cleanup.path("field_block").asText()).isEqualTo("EXECUTION");
-      assertThat(cleanup.path("field_status").asText()).isEqualTo("CONFLICT");
-      JsonNode releaseNote = update.path("update_release_notes").path(0);
-      assertThat(releaseNote.path("release_version").asText()).isEqualTo(NEWER);
-      assertThat(releaseNote.path("release_changelog").asText()).isEqualTo(NEWER_CHANGELOG);
+          .andExpect(jsonPath("$.customization_base_version").value(FIRST));
     }
 
     @Test
@@ -414,148 +332,6 @@ class ThreatArsenalCustomizationApiTest extends IntegrationTest {
       customization(contractOf(install(FIRST)).getId())
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.message").value(NOT_CUSTOMIZED));
-    }
-
-    private JsonNode fieldOf(JsonNode update, String name) {
-      for (JsonNode field : update.path("update_fields")) {
-        if (name.equals(field.path("field_name").asText())) {
-          return field;
-        }
-      }
-      throw new AssertionError("No field " + name);
-    }
-  }
-
-  @Nested
-  @DisplayName("Update")
-  class Update {
-
-    @Test
-    @DisplayName("keeps my whole execution block on the newer version when I keep mine")
-    void given_keepMine_should_keepMyExecutionBlock() throws Exception {
-      // Arrange
-      JsonNode copy = customize(install(FIRST));
-      String copyId = copy.path("action_payload").path("payload_id").asText();
-      String myCleanup = ((Command) Hibernate.unproxy(payload(copyId))).getCleanupCommand();
-      changeCommand(copyId, MY_COMMAND);
-      String newer = installNewerWithFiligranChanges();
-
-      // Act
-      JsonNode saved =
-          body(
-              update(
-                      copy.path("injector_contract_id").asText(),
-                      newer,
-                      Map.of("EXECUTION", "KEEP_MINE"))
-                  .andExpect(status().isOk()));
-
-      // Assert
-      Command version =
-          (Command)
-              Hibernate.unproxy(payload(saved.path("action_payload").path("payload_id").asText()));
-      assertThat(version.getContent()).isEqualTo(MY_COMMAND);
-      assertThat(version.getCleanupCommand()).isEqualTo(myCleanup);
-      assertThat(version.getBase().getId()).isEqualTo(newer);
-      assertThat(version.getVersion()).isEqualTo("1.0.1");
-      assertThat(saved.path("action_payload_customized").asBoolean()).isTrue();
-    }
-
-    @Test
-    @DisplayName("takes Filigran's whole execution block when I choose Filigran's")
-    void given_takeFiligran_should_takeFiligranExecutionBlock() throws Exception {
-      // Arrange
-      JsonNode copy = customize(install(FIRST));
-      changeCommand(copy.path("action_payload").path("payload_id").asText(), MY_COMMAND);
-      String newer = installNewerWithFiligranChanges();
-
-      // Act
-      JsonNode saved =
-          body(
-              update(
-                      copy.path("injector_contract_id").asText(),
-                      newer,
-                      Map.of("EXECUTION", "TAKE_APPLIED"))
-                  .andExpect(status().isOk()));
-
-      // Assert
-      Command version =
-          (Command)
-              Hibernate.unproxy(payload(saved.path("action_payload").path("payload_id").asText()));
-      assertThat(version.getContent()).isEqualTo(FILIGRAN_COMMAND);
-      assertThat(version.getCleanupCommand()).isEqualTo(FILIGRAN_CLEANUP);
-    }
-
-    @Test
-    @DisplayName("takes Filigran's changes without a choice when I changed nothing")
-    void given_unchangedCopy_should_takeFiligranChangesWithoutChoice() throws Exception {
-      // Arrange
-      JsonNode copy = customize(install(FIRST));
-      entityManager.flush();
-      String newer = installNewerWithFiligranChanges();
-
-      // Act
-      JsonNode saved =
-          body(
-              update(copy.path("injector_contract_id").asText(), newer, Map.of())
-                  .andExpect(status().isOk()));
-
-      // Assert
-      Command version =
-          (Command)
-              Hibernate.unproxy(payload(saved.path("action_payload").path("payload_id").asText()));
-      assertThat(version.getContent()).isEqualTo(FILIGRAN_COMMAND);
-      assertThat(version.getCleanupCommand()).isEqualTo(FILIGRAN_CLEANUP);
-    }
-
-    @Test
-    @DisplayName("refuses a conflict left without a choice")
-    void given_conflictWithoutChoice_should_refuseIt() throws Exception {
-      // Arrange
-      JsonNode copy = customize(install(FIRST));
-      changeCommand(copy.path("action_payload").path("payload_id").asText(), MY_COMMAND);
-      String newer = installNewerWithFiligranChanges();
-
-      // Act & Assert
-      update(copy.path("injector_contract_id").asText(), newer, Map.of())
-          .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value(MISSING));
-    }
-
-    @Test
-    @DisplayName("refuses a version that is not the update to take")
-    void given_otherVersion_should_refuseIt() throws Exception {
-      // Arrange
-      String base = install(FIRST);
-      JsonNode copy = customize(base);
-      installNewerWithFiligranChanges();
-
-      // Act & Assert
-      update(copy.path("injector_contract_id").asText(), base, Map.of())
-          .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value(UPDATE_CHANGED));
-    }
-
-    @Test
-    @DisplayName("refuses an older version of the copy")
-    void given_olderVersionOfTheCopy_should_refuseIt() throws Exception {
-      // Arrange
-      JsonNode copy = customize(install(FIRST));
-      String copyId = copy.path("action_payload").path("payload_id").asText();
-      String copyActionId = copy.path("injector_contract_id").asText();
-      entityManager.flush();
-      entityManager.clear();
-      mvc.perform(
-              put(TENANT_THREAT_ARSENAL_URL + "/{actionId}", DEFAULT_TENANT_UUID, copyActionId)
-                  .with(csrf())
-                  .contentType(MediaType.APPLICATION_JSON)
-                  .content(mapper.writeValueAsString(edit(copyId, MY_COMMAND, ""))))
-          .andExpect(status().isOk());
-      String newer = installNewerWithFiligranChanges();
-
-      // Act & Assert
-      update(copyActionId, newer, Map.of())
-          .andExpect(status().isBadRequest())
-          .andExpect(jsonPath("$.message").value(NOT_LATEST));
     }
   }
 

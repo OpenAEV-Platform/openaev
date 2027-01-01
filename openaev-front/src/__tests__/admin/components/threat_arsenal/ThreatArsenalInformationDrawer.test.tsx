@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   versions: vi.fn(),
   counts: vi.fn(),
   usages: vi.fn(),
-  customization: vi.fn(),
   catalogue: vi.fn(),
   details: vi.fn(),
   install: vi.fn(),
@@ -24,11 +23,9 @@ vi.mock('../../../../utils/permissions/permissionsContext', () => ({ useAbility:
 vi.mock('../../../../admin/components/threat_arsenal/versions/usePayloadVersions', () => ({ default: mocks.versions }));
 vi.mock('../../../../admin/components/threat_arsenal/versions/usages/useUsageCounts', () => ({ default: mocks.counts }));
 vi.mock('../../../../admin/components/threat_arsenal/versions/usages/useUsagesByVersion', () => ({ default: mocks.usages }));
-vi.mock('../../../../admin/components/threat_arsenal/customization/useCustomization', () => ({ default: mocks.customization }));
 vi.mock('../../../../admin/components/threat_arsenal/catalog/useCatalogPayloadVersions', () => ({ default: mocks.catalogue }));
 vi.mock('../../../../admin/components/threat_arsenal/hook/useActionDetails', () => ({ default: mocks.details }));
 vi.mock('../../../../actions/catalog/payload-catalog-actions', () => ({ installCatalogPayload: mocks.install }));
-vi.mock('../../../../admin/components/threat_arsenal/customization/PayloadUpdateBanner', () => ({ default: () => null }));
 vi.mock('../../../../admin/components/threat_arsenal/catalog/CatalogPayloadVersionPreview', () => ({ default: () => null }));
 vi.mock('../../../../components/common/Drawer', () => ({
   default: ({ children, headerActions }: {
@@ -42,11 +39,10 @@ vi.mock('../../../../components/common/Drawer', () => ({
   ),
 }));
 vi.mock('../../../../admin/components/threat_arsenal/ThreatArsenalActionOverview', () => ({
-  default: ({ action, toMove, newBase }: {
+  default: ({ action, toMove }: {
     action: { injector_contract_id: string };
     toMove?: number;
-    newBase?: string;
-  }) => <div data-testid="overview">{`${action.injector_contract_id} ${toMove} ${newBase}`}</div>,
+  }) => <div data-testid="overview">{`${action.injector_contract_id} ${toMove}`}</div>,
 }));
 
 const latest = aVersion({
@@ -66,7 +62,6 @@ const loaded = (versions: PayloadVersionOutput[], counts: Record<string, number>
 describe('ThreatArsenalInformationDrawer', () => {
   beforeEach(() => {
     mocks.can.mockReturnValue(true);
-    mocks.customization.mockReturnValue(null);
     mocks.catalogue.mockReturnValue([]);
     mocks.details.mockReturnValue({
       details: null,
@@ -113,21 +108,6 @@ describe('ThreatArsenalInformationDrawer', () => {
   });
 
   describe('Overview', () => {
-    it('given usages on older versions and a newer Filigran base should pass both to the trust line', () => {
-      // Arrange
-      mocks.customization.mockReturnValue({
-        customization_base_action_id: 'base-v1',
-        customization_base_version: '1',
-        customization_update: { update_version: '3' },
-      });
-
-      // Act
-      renderInApp(<ThreatArsenalInformationDrawer open onClose={vi.fn()} threatArsenalAction={anAction({ action_payload_customized: true })} />);
-
-      // Assert
-      expect(screen.getByTestId('overview').textContent).toBe('action-v2 3 3');
-    });
-
     it('given the versions loaded should offer them next to the tabs, the opened one picked', () => {
       // Act
       renderInApp(<ThreatArsenalInformationDrawer open onClose={vi.fn()} threatArsenalAction={anAction()} />);
@@ -145,7 +125,7 @@ describe('ThreatArsenalInformationDrawer', () => {
 
       // Assert
       expect(screen.queryByRole('combobox', { name: 'Version' })).toBeNull();
-      expect(screen.getByTestId('overview').textContent).toBe('action-v2 0 undefined');
+      expect(screen.getByTestId('overview').textContent).toBe('action-v2 0');
     });
   });
 
