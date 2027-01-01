@@ -122,3 +122,4 @@ asset_groups | bounded | authored simulation content: scenarios, lessons, channe
 workflow_scope_rules | bounded | authored simulation content: scenarios, lessons, channels, articles, objectives, variables, documents, bounded by what people write
 tmp_sc_duplicates | bounded | temporary table of the duplicates a migration removes, no more rows than the duplicates
 tmp_kcp_duplicates | bounded | temporary table of the duplicates a migration removes, no more rows than the duplicates
+content_changes | growing | one row per catalogue change: a payload or scenario install, update or edit, so it gains rows with every catalogue sync and with every edit made on the catalogue

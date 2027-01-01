@@ -103,10 +103,18 @@ public class Payload
     MANUAL
   }
 
+  /**
+   * The catalogue values (UNVERIFIED, VERIFIED, DEPRECATED) and the approval lifecycle. Only DRAFT,
+   * PENDING_APPROVAL and NOT_APPROVED are not approved.
+   */
   public enum PAYLOAD_STATUS {
     UNVERIFIED,
     VERIFIED,
-    DEPRECATED
+    DEPRECATED,
+    DRAFT,
+    PENDING_APPROVAL,
+    APPROVED,
+    NOT_APPROVED
   }
 
   public enum PAYLOAD_EXECUTION_ARCH {
@@ -217,6 +225,41 @@ public class Payload
   @Enumerated(EnumType.STRING)
   @NotNull
   private PAYLOAD_EXECUTION_ARCH executionArch = Payload.PAYLOAD_EXECUTION_ARCH.ALL_ARCHITECTURES;
+
+  // -- APPROVAL --
+
+  @NotHashed
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "payload_approved_by")
+  @JsonIgnore
+  @ToString.Exclude
+  @EqualsAndHashCode.Exclude
+  private User approvedBy;
+
+  @NotHashed
+  @Column(name = "payload_approved_at")
+  @JsonIgnore
+  private Instant approvedAt;
+
+  @NotHashed
+  @Column(name = "payload_rejection_reason")
+  @JsonIgnore
+  private String rejectionReason;
+
+  // True once a user without APPROVE saved the draft; read at publish.
+  @NotHashed
+  @Column(name = "payload_needs_review", nullable = false)
+  @JsonIgnore
+  private boolean needsReview;
+
+  // The exact version this draft or redraft was created from.
+  @NotHashed
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "payload_based_on")
+  @JsonIgnore
+  @ToString.Exclude
+  @EqualsAndHashCode.Exclude
+  private Payload basedOn;
 
   @NotHashed
   @ManyToOne

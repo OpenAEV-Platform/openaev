@@ -251,7 +251,14 @@ export interface AiAttack {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_type?: string;
   /** @format date-time */
   payload_updated_at: string;
@@ -2397,7 +2404,14 @@ interface BasePayload {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_type?: string;
   /** @format date-time */
   payload_updated_at: string;
@@ -2473,7 +2487,14 @@ interface BasePayloadCreateInput {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_tags?: string[];
   /** @minLength 1 */
   payload_type: string;
@@ -3161,7 +3182,14 @@ export interface Command {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_type?: string;
   /** @format date-time */
   payload_updated_at: string;
@@ -4424,7 +4452,14 @@ export interface DnsResolution {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_type?: string;
   /** @format date-time */
   payload_updated_at: string;
@@ -6110,7 +6145,14 @@ export interface Executable {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_type?: string;
   /** @format date-time */
   payload_updated_at: string;
@@ -6650,7 +6692,14 @@ export interface FileDrop {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_type?: string;
   /** @format date-time */
   payload_updated_at: string;
@@ -8480,7 +8529,14 @@ export interface InjectorContract {
   injector_contract_payload_author?: string;
   injector_contract_payload_author_organization?: Organization;
   injector_contract_payload_author_user?: User;
-  injector_contract_payload_status?: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  injector_contract_payload_status?:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   injector_contract_platforms?: (
     | "Linux"
     | "Windows"
@@ -9768,7 +9824,14 @@ export interface NetworkTraffic {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_type?: string;
   /** @format date-time */
   payload_updated_at: string;
@@ -11538,7 +11601,14 @@ export interface PayloadOutput {
   /** Payload source origin */
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   /** Current payload lifecycle status */
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   /** Tags attached to the payload */
   payload_tags?: string[];
   /** Payload implementation type */
@@ -11574,7 +11644,14 @@ export interface PayloadRevocationInput {
 export interface PayloadSimple {
   payload_collector_type?: string;
   payload_id?: string;
-  payload_status?: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status?:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_type?: string;
 }
 
@@ -11710,7 +11787,14 @@ export interface PayloadUpsertInput {
   )[];
   payload_prerequisites?: PayloadPrerequisite[];
   payload_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  payload_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  payload_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   payload_tags?: string[];
   /** @minLength 1 */
   payload_type: string;
@@ -14986,7 +15070,14 @@ export interface ThreatArsenalActionCreateInput {
   /** Remediation of the action (Enterprise Edition) */
   action_remediation?: ThreatArsenalRemediationInput;
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
-  action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  action_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   action_tags?: string[];
   /** @minLength 1 */
   action_type: string;
@@ -15111,7 +15202,14 @@ export interface ThreatArsenalActionFullOutput {
   /** Action source origin */
   action_source: "COMMUNITY" | "FILIGRAN" | "MANUAL";
   /** Current action lifecycle status */
-  action_status: "UNVERIFIED" | "VERIFIED" | "DEPRECATED";
+  action_status:
+    | "UNVERIFIED"
+    | "VERIFIED"
+    | "DEPRECATED"
+    | "DRAFT"
+    | "PENDING_APPROVAL"
+    | "APPROVED"
+    | "NOT_APPROVED";
   /** Tags attached to the action */
   action_tags?: string[];
   /** Action implementation type */

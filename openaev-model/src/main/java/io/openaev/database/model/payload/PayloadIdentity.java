@@ -77,6 +77,12 @@ public class PayloadIdentity implements CatalogIdentity, Auditable {
     return isManaged() && latestVersion == null;
   }
 
+  /** The newest approved version: what the pickers show. Null while no version is approved. */
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "payload_identity_latest_approved_payload_id")
+  @JsonIgnore
+  private Payload latestApprovedPayload;
+
   // -- OLDER VERSIONS --
 
   /** The version shown when the injects on older versions were kept there; a newer one ends it. */
