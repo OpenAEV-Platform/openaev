@@ -63,14 +63,25 @@ public class QueueChainingService {
             openAEVConfig.getQueueConfig().get("workflows-ready"),
             DEFAULT_TENANT_UUID);
 
-    // Initializing the queue to manage update event from external sources
-    updateQueueService =
-        rabbitmqService.createBatchQueueService(
-            ExternalUpdateEvent.class,
-            null,
-            objectMapper,
-            openAEVConfig.getQueueConfig().get("workflows-update"),
-            DEFAULT_TENANT_UUID);
+    // Initializing the queue to manage update event from external sources. Spring does not call
+    // destroy() when init() fails, so the ready queue is stopped here: its threads would otherwise
+    // keep the JVM alive after a failed startup
+    try {
+      updateQueueService =
+          rabbitmqService.createBatchQueueService(
+              ExternalUpdateEvent.class,
+              null,
+              objectMapper,
+              openAEVConfig.getQueueConfig().get("workflows-update"),
+              DEFAULT_TENANT_UUID);
+    } catch (IOException | TimeoutException | RuntimeException failure) {
+      try {
+        readyQueueService.stop();
+      } catch (IOException | TimeoutException | RuntimeException stopFailure) {
+        failure.addSuppressed(stopFailure);
+      }
+      throw failure;
+    }
   }
 
   @PreDestroy
