@@ -3,6 +3,7 @@ import { useTheme } from '@mui/material/styles';
 
 import { useFormatter } from '../../../components/i18n';
 import { type GuidanceStep } from '../../../utils/api-types';
+import GuidanceCode from './GuidanceCode';
 
 interface Props { steps: GuidanceStep[] }
 
@@ -63,14 +64,7 @@ const RemediationSteps = ({ steps }: Props) => {
             )}
             {step.step_description && <Text variant="content-base">{step.step_description}</Text>}
             {step.step_command && (
-              <pre style={{
-                margin: 0,
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-              }}
-              >
-                <Text variant="content-code">{step.step_command}</Text>
-              </pre>
+              <GuidanceCode>{step.step_command}</GuidanceCode>
             )}
           </div>
         </li>

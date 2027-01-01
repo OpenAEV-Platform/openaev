@@ -6,7 +6,7 @@ import { useFormatter } from '../../../../../components/i18n';
 import type { Exercise as ExerciseType, InjectResultOverviewOutput } from '../../../../../utils/api-types';
 import useEnterpriseEdition from '../../../../../utils/hooks/useEnterpriseEdition';
 import { useIsFeatureEnabled } from '../../../../../utils/utils';
-import { hasTechnicalAction } from '../../../atomic_testings/atomic_testing/atomicTestingTabUtils';
+import { hasMitigationTab, hasTechnicalAction } from '../../../atomic_testings/atomic_testing/atomicTestingTabUtils';
 import useEnterpriseTabClick from '../../../atomic_testings/atomic_testing/useEnterpriseTabClick';
 import EEChip from '../../../common/entreprise_edition/EEChip';
 
@@ -27,7 +27,8 @@ const InjectIndexTabs = ({ injectResultOverview, exercise, backlabel, backuri }:
   const isRemediationEnabled = useIsFeatureEnabled('MITIGATION_REMEDIATION');
   // The detection rules are mitigations: with the remediation in its own tab, their tab is the Mitigation one.
   const detectionRulesLabel = isRemediationEnabled ? t('Mitigation') : t('Remediations');
-  const detectionRulesFeature = isRemediationEnabled ? t('Mitigation') : t('Remediation');
+  // Mitigations are for what got through; their generic part works without a license, so the tab is not locked.
+  const showsDetectionRules = isRemediationEnabled ? hasMitigationTab(injectResultOverview) : hasPayload;
 
   const computePath = (path: string) => {
     if (backlabel && backuri) {
@@ -71,15 +72,15 @@ const InjectIndexTabs = ({ injectResultOverview, exercise, backlabel, backuri }:
             </Link>
           </TabsTrigger>
         )}
-        {hasPayload && (
+        {showsDetectionRules && (
           <TabsTrigger value={`${base}/remediations`} asChild>
             <Link
               to={computePath(`${base}/remediations`)}
-              onClick={onEnterpriseTabClick(detectionRulesFeature)}
+              onClick={isRemediationEnabled ? undefined : onEnterpriseTabClick(t('Remediation'))}
               aria-current={current(`${base}/remediations`)}
             >
               {detectionRulesLabel}
-              {!isValidatedEnterpriseEdition && <EEChip />}
+              {!isRemediationEnabled && !isValidatedEnterpriseEdition && <EEChip />}
             </Link>
           </TabsTrigger>
         )}

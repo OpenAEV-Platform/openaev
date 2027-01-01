@@ -2,16 +2,15 @@ import { RichTextEditor, type RichTextEditorAdapter } from '@filigran/rich-text-
 import { useRef } from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
 
-import { postDetectionRemediationAIRulesByPayload } from '../../../../actions/detection-remediation/detectionremediation-action';
-import { type PayloadInput, type SecurityPlatform } from '../../../../utils/api-types';
+import { type SecurityPlatform } from '../../../../utils/api-types';
 import { isNotEmptyField } from '../../../../utils/utils';
 import {
   type DetectionRemediationForm,
   hasSpecificDirtyFieldAI,
-  payloadFormToPayloadInputForAI,
   trackedFields,
 } from '../../payloads/utils/payloadFormToPayloadInput';
 import typeChar from '../../payloads/utils/typeChar';
+import useDetectionRuleGeneration from '../hook/useDetectionRuleGeneration';
 import { type SnapshotEditionRemediationType } from '../utils/SnapshotRemediationContext';
 import { useSnapshotRemediation } from '../utils/useSnapshotRemediation';
 import DetectionRemediationInfo from './DetectionRemediationInfo';
@@ -22,21 +21,10 @@ interface RemediationFormTabProps { activeTab: SecurityPlatform }
 const RemediationFormTab = ({ activeTab }: RemediationFormTabProps) => {
   const { control, watch, setValue, getValues, formState: { isValid, defaultValues } } = useFormContext();
   const { snapshot, setSnapshot } = useSnapshotRemediation();
+  const { generate, setLoading } = useDetectionRuleGeneration();
   const editorRef = useRef<RichTextEditorAdapter | null>(null);
   const platformId = activeTab.asset_id;
   const fieldName = 'remediations.' + platformId;
-
-  const setLoadingSnapshot = (securityPlatformId: string, isLoading: boolean) => {
-    setSnapshot((prev) => {
-      const map = new Map(prev || []);
-      map.set(securityPlatformId, {
-        ...map.get(securityPlatformId) || {},
-        isLoading,
-        AIRules: getValues(fieldName).content,
-      } as SnapshotEditionRemediationType);
-      return map;
-    });
-  };
 
   const applyRulesToEditor = (rules: string) => {
     const editor = editorRef.current;
@@ -48,7 +36,7 @@ const RemediationFormTab = ({ activeTab }: RemediationFormTabProps) => {
     setValue(fieldName, updated);
 
     if (!editor) {
-      setLoadingSnapshot(platformId, false);
+      setLoading(platformId, false);
       return;
     }
 
@@ -67,30 +55,11 @@ const RemediationFormTab = ({ activeTab }: RemediationFormTabProps) => {
     )
       .catch(() => undefined)
       .finally(() => {
-        setTimeout(() => setLoadingSnapshot(platformId, false), 10);
+        setTimeout(() => setLoading(platformId, false), 10);
       });
   };
 
-  const onClickUseAriane = async (agentSlug?: string) => {
-    const payloadInput: Partial<PayloadInput> = payloadFormToPayloadInputForAI(getValues());
-
-    setSnapshot((prev) => {
-      const next = new Map(prev ?? []);
-      const snapshot: SnapshotEditionRemediationType = {
-        ...next.get(platformId) ?? {},
-        trackedFields: structuredClone(getValues(trackedFields)),
-        isLoading: true,
-      };
-      next.set(platformId, snapshot as SnapshotEditionRemediationType);
-      return next;
-    });
-
-    return postDetectionRemediationAIRulesByPayload(platformId, payloadInput, agentSlug).then((value) => {
-      applyRulesToEditor(value.data.rules);
-    }).finally(() => {
-      setLoadingSnapshot(platformId, false);
-    });
-  };
+  const onClickUseAriane = (agentSlug?: string) => generate(platformId, agentSlug).then(applyRulesToEditor);
 
   function initSnap() {
     const formValues: DetectionRemediationForm = getValues(fieldName);

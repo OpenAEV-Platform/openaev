@@ -6,7 +6,7 @@ import type { InjectResultOverviewOutput } from '../../../../utils/api-types';
 import useEnterpriseEdition from '../../../../utils/hooks/useEnterpriseEdition';
 import { useIsFeatureEnabled } from '../../../../utils/utils';
 import EEChip from '../../common/entreprise_edition/EEChip';
-import { hasTechnicalAction } from './atomicTestingTabUtils';
+import { hasMitigationTab, hasTechnicalAction } from './atomicTestingTabUtils';
 import useEnterpriseTabClick from './useEnterpriseTabClick';
 
 interface Props { injectResultOverview: InjectResultOverviewOutput }
@@ -24,7 +24,8 @@ const AtomicTestingTabs = ({ injectResultOverview }: Props) => {
   const hasPayload = !!injectResultOverview.inject_injector_contract?.injector_contract_payload;
   // The detection rules are mitigations: with the remediation in its own tab, their tab is the Mitigation one.
   const detectionRulesLabel = isRemediationEnabled ? t('Mitigation') : t('Remediations');
-  const detectionRulesFeature = isRemediationEnabled ? t('Mitigation') : t('Remediation');
+  // Mitigations are for what got through; their generic part works without a license, so the tab is not locked.
+  const showsDetectionRules = isRemediationEnabled ? hasMitigationTab(injectResultOverview) : hasPayload;
 
   // Route-based tabs: the panels are the routed pages, so every tab is a real link.
   return (
@@ -58,15 +59,15 @@ const AtomicTestingTabs = ({ injectResultOverview }: Props) => {
             </Link>
           </TabsTrigger>
         )}
-        {hasPayload && (
+        {showsDetectionRules && (
           <TabsTrigger value={`${base}/remediations`} asChild>
             <Link
               to={`${base}/remediations`}
-              onClick={onEnterpriseTabClick(detectionRulesFeature)}
+              onClick={isRemediationEnabled ? undefined : onEnterpriseTabClick(t('Remediation'))}
               aria-current={current(`${base}/remediations`)}
             >
               {detectionRulesLabel}
-              {!isValidatedEnterpriseEdition && <EEChip />}
+              {!isRemediationEnabled && !isValidatedEnterpriseEdition && <EEChip />}
             </Link>
           </TabsTrigger>
         )}

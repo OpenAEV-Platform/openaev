@@ -18,6 +18,7 @@ import { CONTRACT_OUTPUT_ELEMENT_TYPE_KEYS } from '../findings/ContractOutputEle
 import { hasSpecificDirtyFieldAI, trackedFields } from '../payloads/utils/payloadFormToPayloadInput';
 import FiligranValuesContext from './customization/FiligranValuesContext';
 import LockedFields from './customization/LockedFields';
+import ActionMitigationFormTab from './form/ActionMitigationFormTab';
 import ActionRemediationFormTab from './form/ActionRemediationFormTab';
 import CommandsFormTab from './form/CommandsFormTab';
 import GeneralFormTab from './form/GeneralFormTab';
@@ -209,7 +210,8 @@ const ThreatArsenalActionForm = ({
   const {
     handleSubmit,
     control,
-    formState: { isDirty, isSubmitting, defaultValues, dirtyFields },
+    // Read here and not in a tab: a tab opened later would see an untouched form as invalid.
+    formState: { isDirty, isSubmitting, isValid: isFormValid, defaultValues, dirtyFields },
   } = methods;
 
   const getTabForField = (fieldName: string): string | undefined => {
@@ -341,7 +343,11 @@ const ThreatArsenalActionForm = ({
             )}
 
             {currentTab === 'DetectionRules' && (
-              <LockedFields><RemediationFormTabs actionId={initialValues?.action_id} /></LockedFields>
+              <LockedFields>
+                {isRemediationEnabled
+                  ? <ActionMitigationFormTab actionId={initialValues?.action_id || undefined} isValidForm={isFormValid} />
+                  : <RemediationFormTabs actionId={initialValues?.action_id} />}
+              </LockedFields>
             )}
 
             {currentTab === REMEDIATION_TAB && isRemediationEnabled && (
