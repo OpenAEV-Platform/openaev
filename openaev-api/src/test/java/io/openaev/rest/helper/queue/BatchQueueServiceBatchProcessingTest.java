@@ -53,7 +53,7 @@ class BatchQueueServiceBatchProcessingTest {
 
     mapper = new ObjectMapper();
 
-    when(rabbitmqDriver.createBatchConnectionFactory(anyInt())).thenReturn(connectionFactory);
+    when(rabbitmqDriver.createBatchConnectionFactory()).thenReturn(connectionFactory);
     when(connectionFactory.newConnection()).thenReturn(connection);
     when(connection.createChannel()).thenReturn(publisherChannel, consumerChannel);
 
@@ -105,7 +105,7 @@ class BatchQueueServiceBatchProcessingTest {
 
     Channel pub = mock(Channel.class);
     Channel cons = mock(Channel.class);
-    when(rabbitmqDriver.createBatchConnectionFactory(anyInt())).thenReturn(connectionFactory);
+    when(rabbitmqDriver.createBatchConnectionFactory()).thenReturn(connectionFactory);
     when(connectionFactory.newConnection()).thenReturn(connection);
     when(connection.createChannel()).thenReturn(pub, cons);
 
@@ -683,7 +683,7 @@ class BatchQueueServiceBatchProcessingTest {
       Channel pub1 = mock(Channel.class);
       Channel pub2 = mock(Channel.class);
       Channel cons = mock(Channel.class);
-      when(rabbitmqDriver.createBatchConnectionFactory(anyInt())).thenReturn(connectionFactory);
+      when(rabbitmqDriver.createBatchConnectionFactory()).thenReturn(connectionFactory);
       when(connectionFactory.newConnection()).thenReturn(connection);
       when(connection.createChannel()).thenReturn(pub1, pub2, cons);
 
