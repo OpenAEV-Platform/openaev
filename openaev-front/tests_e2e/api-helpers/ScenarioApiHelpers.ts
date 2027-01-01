@@ -1,6 +1,6 @@
 import { type APIRequestContext } from '@playwright/test';
 
-import { type InjectInput, type InjectOutput } from '../../src/utils/api-types';
+import { type InjectInput, type InjectOutput, type ScenarioLaunchOutput } from '../../src/utils/api-types';
 import { tenantApiPath } from '../utils/url';
 
 class ScenarioApiHelpers {
@@ -37,8 +37,18 @@ class ScenarioApiHelpers {
     return response.json();
   }
 
+  /** Launches the scenario: its injects are copied into a new running simulation, and so are its grants. */
+  async launch(scenarioId: string): Promise<ScenarioLaunchOutput> {
+    const uri = `${this.scenarioUri}/${scenarioId}/exercise/running`;
+    const response = await this.request.post(uri);
+    if (!response.ok()) {
+      throw new Error(`Failed to launch scenario (POST ${uri}): ${response.status()} ${response.statusText()} - ${await response.text()}`);
+    }
+    return response.json();
+  }
+
   async deleteScenario(id: string) {
-    await this.request.delete(`${this.scenarioUri}/${id}`);
+    return this.request.delete(`${this.scenarioUri}/${id}`);
   }
 }
 

@@ -31,3 +31,4 @@ i18n.log
 /blob-report/
 /playwright/.cache/
 tests_e2e/.auth/
+tests_e2e/.fixtures/

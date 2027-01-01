@@ -1,0 +1,16 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Seed marking test data" type="js.build_tools.npm">
+    <package-json value="$PROJECT_DIR$/openaev-front/package.json" />
+    <command value="run" />
+    <scripts>
+      <script value="test:e2e" />
+    </scripts>
+    <arguments value="tests_e2e/tests/dashboards/dashboard-matrix.seed.spec.ts" />
+    <node-interpreter value="project" />
+    <package-manager value="yarn" />
+    <envs>
+      <env name="SEED_DASHBOARD_MATRIX" value="1" />
+    </envs>
+    <method v="2" />
+  </configuration>
+</component>
