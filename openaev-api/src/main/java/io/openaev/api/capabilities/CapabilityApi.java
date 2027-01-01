@@ -6,12 +6,10 @@ import io.openaev.database.model.CapabilityScope;
 import io.openaev.rest.settings.PreviewFeature;
 import io.openaev.service.PreviewFeatureService;
 import io.swagger.v3.oas.annotations.Operation;
-import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +40,6 @@ public class CapabilityApi {
             .filter(previewFeatureService::isFeatureEnabled)
             .collect(Collectors.toUnmodifiableSet());
     List<CapabilityOutput> tree = CapabilityTreeBuilder.buildTree(scope, enabledFeatures);
-    return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofDays(1))).body(tree);
+    return ResponseEntity.ok().body(tree);
   }
 }

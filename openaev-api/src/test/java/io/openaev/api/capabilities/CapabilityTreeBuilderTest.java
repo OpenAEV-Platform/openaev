@@ -12,10 +12,12 @@ import io.openaev.database.model.CapabilityGroup;
 import io.openaev.database.model.CapabilityScope;
 import io.openaev.rest.settings.PreviewFeature;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class CapabilityTreeBuilderTest {
@@ -269,6 +271,59 @@ class CapabilityTreeBuilderTest {
 
     // -- ASSERT --
     assertThat(flattenValues(tree)).doesNotContain(ACCESS_SNAPSHOT_OBSERVATION.name());
+  }
+
+  @Nested
+  @DisplayName("Partial tree cache (a preview feature is off)")
+  class PartialTreeCache {
+
+    private final Set<PreviewFeature> withoutSnapshot =
+        CapabilityTreeBuilder.featureGates().stream()
+            .filter(f -> f != PreviewFeature.BULK_SNAPSHOT_EXPORT)
+            .collect(Collectors.toUnmodifiableSet());
+
+    @Test
+    @DisplayName("Given the same scope and features in another set should return the cached tree")
+    void given_same_scope_and_features_should_return_cached_tree() {
+      // -- ARRANGE --
+      Set<PreviewFeature> sameFeaturesInAnotherSet = new HashSet<>(withoutSnapshot);
+
+      // -- ACT --
+      List<CapabilityOutput> first = CapabilityTreeBuilder.buildTree(TENANT, withoutSnapshot);
+      List<CapabilityOutput> second =
+          CapabilityTreeBuilder.buildTree(TENANT, sameFeaturesInAnotherSet);
+
+      // -- ASSERT --
+      assertThat(second).isSameAs(first);
+    }
+
+    @Test
+    @DisplayName("Given the same features in two scopes should return one tree per scope")
+    void given_same_features_in_two_scopes_should_return_one_tree_per_scope() {
+      // -- ACT --
+      List<CapabilityOutput> platform = CapabilityTreeBuilder.buildTree(PLATFORM, withoutSnapshot);
+      List<CapabilityOutput> tenant = CapabilityTreeBuilder.buildTree(TENANT, withoutSnapshot);
+
+      // -- ASSERT --
+      assertThat(platform).isNotSameAs(tenant);
+      assertThat(flattenValues(platform)).doesNotContain(ACCESS_TENANT_SETTINGS.name());
+      assertThat(flattenValues(tenant)).contains(ACCESS_TENANT_SETTINGS.name());
+    }
+
+    @Test
+    @DisplayName(
+        "Given a partial tree was cached should not leak its hidden capability to a full tree")
+    void given_partial_tree_cached_should_not_leak_hidden_capability_to_full_tree() {
+      // -- ACT --
+      List<CapabilityOutput> partial = CapabilityTreeBuilder.buildTree(TENANT, withoutSnapshot);
+      List<CapabilityOutput> full =
+          CapabilityTreeBuilder.buildTree(TENANT, CapabilityTreeBuilder.featureGates());
+
+      // -- ASSERT --
+      assertThat(flattenValues(partial)).doesNotContain(ACCESS_SNAPSHOT_OBSERVATION.name());
+      assertThat(flattenValues(full)).contains(ACCESS_SNAPSHOT_OBSERVATION.name());
+      assertThat(full).isSameAs(CapabilityTreeBuilder.buildTree(TENANT));
+    }
   }
 
   /** Recursively collect all capability values from the tree. */
