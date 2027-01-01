@@ -32,7 +32,7 @@ import io.openaev.rest.inject.service.InjectService;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChannelService;
 import io.openaev.service.FileService;
-import io.openaev.service.PlayerAccessService;
+import io.openaev.service.PlayerDocumentService;
 import io.openaev.service.scenario.ScenarioService;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import io.swagger.v3.oas.annotations.Operation;
@@ -93,7 +93,7 @@ public class DocumentApi extends RestBehavior {
   private final FileService fileService;
   private final InjectService injectService;
   private final ChannelService channelService;
-  private final PlayerAccessService playerAccessService;
+  private final PlayerDocumentService playerDocumentService;
   private final TenantWriteScopeResolver writeScopeResolver;
 
   @PostMapping({DOCUMENT_API, TENANT_DOCUMENT_API})
@@ -497,18 +497,6 @@ public class DocumentApi extends RestBehavior {
         .orElse(null);
   }
 
-  private List<Document> getExercisePlayerDocuments(Exercise exercise) {
-    List<Article> articles = exercise.getArticles();
-    List<Inject> injects = exercise.getInjects();
-    return documentService.getPlayerDocuments(articles, injects);
-  }
-
-  private List<Document> getScenarioPlayerDocuments(Scenario scenario) {
-    List<Article> articles = scenario.getArticles();
-    List<Inject> injects = scenario.getInjects();
-    return documentService.getPlayerDocuments(articles, injects);
-  }
-
   @LogExecutionTime
   @Operation(summary = "Fetch the entities related to this document id")
   @Transactional
@@ -549,11 +537,9 @@ public class DocumentApi extends RestBehavior {
     final User user = impersonateUser(userRepository, userId);
 
     if (exerciseOpt.isPresent()) {
-      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
-      return getExercisePlayerDocuments(exerciseOpt.get());
+      return playerDocumentService.getSimulationDocuments(ctx, exerciseOpt.get(), user);
     } else if (scenarioOpt.isPresent()) {
-      playerAccessService.requireAccess(ctx, scenarioOpt.get(), user);
-      return getScenarioPlayerDocuments(scenarioOpt.get());
+      return playerDocumentService.getScenarioDocuments(ctx, scenarioOpt.get(), user);
     } else {
       throw new ElementNotFoundException("Exercise or scenario not found");
     }
@@ -579,15 +565,13 @@ public class DocumentApi extends RestBehavior {
 
     Optional<Document> document = Optional.empty();
     if (exerciseOpt.isPresent()) {
-      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
       document =
-          getExercisePlayerDocuments(exerciseOpt.get()).stream()
+          playerDocumentService.getSimulationDocuments(ctx, exerciseOpt.get(), user).stream()
               .filter(doc -> doc.getId().equals(documentId))
               .findFirst();
     } else if (scenarioOpt.isPresent()) {
-      playerAccessService.requireAccess(ctx, scenarioOpt.get(), user);
       document =
-          getScenarioPlayerDocuments(scenarioOpt.get()).stream()
+          playerDocumentService.getScenarioDocuments(ctx, scenarioOpt.get(), user).stream()
               .filter(doc -> doc.getId().equals(documentId))
               .findFirst();
     }

@@ -27,6 +27,7 @@ import io.openaev.rest.helper.RestBehavior;
 import io.openaev.security.error.AuthenticationError;
 import io.openaev.service.ChallengeService;
 import io.openaev.service.PlayerAccessService;
+import io.openaev.service.PlayerDocumentService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
@@ -46,6 +47,7 @@ public class SimulationChallengeApi extends RestBehavior {
   private final ChallengeService challengeService;
   private final ExerciseService exerciseService;
   private final PlayerAccessService playerAccessService;
+  private final PlayerDocumentService playerDocumentService;
 
   @GetMapping({
     EXERCISE_URI + "/{exerciseId}/challenges",
@@ -104,8 +106,7 @@ public class SimulationChallengeApi extends RestBehavior {
     Optional<Exercise> exerciseOpt = exerciseService.findInScope(ctx, simulationId);
     final User user = impersonateUser(userRepository, userId);
     if (exerciseOpt.isPresent()) {
-      playerAccessService.requireAccess(ctx, exerciseOpt.get(), user);
-      return exerciseService.getExercisePlayerDocuments(exerciseOpt.get());
+      return playerDocumentService.getSimulationDocuments(ctx, exerciseOpt.get(), user);
     } else {
       throw new IllegalArgumentException("Simulation ID not found");
     }

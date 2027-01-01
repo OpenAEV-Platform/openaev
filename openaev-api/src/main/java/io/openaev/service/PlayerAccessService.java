@@ -68,6 +68,12 @@ public class PlayerAccessService {
         ctx, exercise.getId(), ResourceType.SIMULATION, exercise.getTenant().getId(), user);
   }
 
+  /** Whether the caller may read the scenario as the observer routes decide it. */
+  public boolean canRead(TxCtx ctx, Scenario scenario, User user) {
+    return canRead(
+        ctx, scenario.getId(), ResourceType.SCENARIO, scenario.getTenant().getId(), user);
+  }
+
   /** Checks the caller against the simulation. */
   public void requireAccess(TxCtx ctx, Exercise exercise, User user) throws AuthenticationError {
     String id = exercise.getId();
@@ -118,15 +124,18 @@ public class PlayerAccessService {
 
   /**
    * The READ decision of the observer routes, taken in the tenant of the resource, on the request's
-   * own scope.
+   * own scope. The observer routes accept a logged-in caller only, so a caller on a url access
+   * token reads as a player, whatever the rights of the user the token names.
    */
   private boolean canRead(
       TxCtx ctx, String resourceId, ResourceType type, String tenantId, User user) {
-    return permissionService.holdsInTenant(
-        tenantId,
-        user,
-        pinned ->
-            permissionService.hasPermissionInTenant(ctx, pinned, resourceId, type, Action.READ));
+    return !isAnonymous()
+        && permissionService.holdsInTenant(
+            tenantId,
+            user,
+            pinned ->
+                permissionService.hasPermissionInTenant(
+                    ctx, pinned, resourceId, type, Action.READ));
   }
 
   private static boolean isAnonymous() {

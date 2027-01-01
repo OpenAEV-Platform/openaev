@@ -2,22 +2,17 @@ package io.openaev.rest.document;
 
 import static io.openaev.helper.StreamHelper.fromIterable;
 import static io.openaev.helper.StreamHelper.iterableToSet;
-import static io.openaev.injectors.challenge.ChallengeContract.CHALLENGE_PUBLISH;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.*;
 import io.openaev.database.model.hash.FileFingerprint;
 import io.openaev.database.raw.RawDocument;
 import io.openaev.database.repository.*;
-import io.openaev.injectors.challenge.model.ChallengeContent;
 import io.openaev.rest.document.form.DocumentCreateInput;
 import io.openaev.rest.exception.BadRequestException;
 import io.openaev.rest.exception.ElementNotFoundException;
 import io.openaev.service.FileService;
 import io.openaev.utils.TxCtxScopeUtils;
-import jakarta.annotation.Resource;
 import jakarta.validation.constraints.NotBlank;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -43,10 +38,7 @@ public class DocumentService {
 
   public static final String DEFAULT_DOWNLOAD_FILE_NAME = "file";
 
-  @Resource private ObjectMapper mapper;
-
   private final DocumentRepository documentRepository;
-  private final ChallengeRepository challengeRepository;
   private final ExerciseRepository exerciseRepository;
   private final ScenarioRepository scenarioRepository;
   private final TagRepository tagRepository;
@@ -202,34 +194,18 @@ public class DocumentService {
     }
   }
 
-  public List<Document> getPlayerDocuments(List<Article> articles, List<Inject> injects) {
+  /**
+   * The documents of a player page: the logos of the channels and the documents of the articles and
+   * the challenges it is given, each once, with the links they serialize loaded.
+   */
+  public List<Document> getPlayerDocuments(
+      List<Channel> channels, List<Article> articles, Iterable<Challenge> challenges) {
     Stream<Document> channelsDocs =
-        articles.stream().map(Article::getChannel).flatMap(channel -> channel.getLogos().stream());
+        channels.stream().flatMap(channel -> channel.getLogos().stream());
     Stream<Document> articlesDocs =
         articles.stream().flatMap(article -> article.getDocuments().stream());
-    List<String> challenges =
-        injects.stream()
-            .filter(
-                inject ->
-                    inject
-                        .getInjectorContract()
-                        .map(contract -> contract.getId().equals(CHALLENGE_PUBLISH))
-                        .orElse(false))
-            .filter(inject -> inject.getContent() != null)
-            .flatMap(
-                inject -> {
-                  try {
-                    ChallengeContent content =
-                        mapper.treeToValue(inject.getContent(), ChallengeContent.class);
-                    return content.getChallenges().stream();
-                  } catch (JsonProcessingException e) {
-                    return Stream.empty();
-                  }
-                })
-            .toList();
     Stream<Document> challengesDocs =
-        fromIterable(challengeRepository.findAllById(challenges)).stream()
-            .flatMap(challenge -> challenge.getDocuments().stream());
+        fromIterable(challenges).stream().flatMap(challenge -> challenge.getDocuments().stream());
     return withSerializedLinks(
         Stream.of(channelsDocs, articlesDocs, challengesDocs)
             .flatMap(documentStream -> documentStream)

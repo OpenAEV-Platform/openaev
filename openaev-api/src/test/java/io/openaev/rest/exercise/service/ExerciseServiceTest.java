@@ -11,7 +11,6 @@ import io.openaev.database.model.Exercise;
 import io.openaev.database.repository.*;
 import io.openaev.database.repository.autonomous.AutonomousRunRepository;
 import io.openaev.ee.EnterpriseEditionService;
-import io.openaev.rest.document.DocumentService;
 import io.openaev.rest.inject.service.InjectDuplicateService;
 import io.openaev.rest.inject.service.InjectService;
 import io.openaev.service.*;
@@ -71,7 +70,6 @@ class ExerciseServiceTest extends IntegrationTest {
   @Mock private TeamService teamService;
   @Mock private VariableService variableService;
   @Mock private TagRuleService tagRuleService;
-  @Mock private DocumentService documentService;
   @Mock private InjectService injectService;
   @Mock private UserService userService;
   @Mock private ScopeService scopeService;
@@ -118,7 +116,6 @@ class ExerciseServiceTest extends IntegrationTest {
         teamService,
         variableService,
         tagRuleService,
-        documentService,
         injectService,
         userService,
         grantService,

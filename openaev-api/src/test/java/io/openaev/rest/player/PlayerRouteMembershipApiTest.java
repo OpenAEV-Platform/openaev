@@ -7,11 +7,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import io.openaev.IntegrationTest;
 import io.openaev.database.model.Capability;
+import io.openaev.database.model.Channel;
 import io.openaev.database.model.Grant.GRANT_RESOURCE_TYPE;
 import io.openaev.database.model.Grant.GRANT_TYPE;
 import io.openaev.database.model.Tenant;
+import io.openaev.database.repository.ChannelRepository;
+import io.openaev.database.repository.DocumentRepository;
 import io.openaev.utils.TenantIsolationTestHelper;
 import io.openaev.utils.mockUser.WithMockUser;
+import io.openaev.utilstest.RowTenantScope;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +44,9 @@ class PlayerRouteMembershipApiTest extends IntegrationTest {
 
   @Autowired private MockMvc mvc;
   @Autowired private TenantIsolationTestHelper tenantHelper;
+  @Autowired private RowTenantScope rowTenantScope;
+  @Autowired private ChannelRepository channelRepository;
+  @Autowired private DocumentRepository documentRepository;
 
   private String simulation;
   private String scenario;
@@ -124,6 +131,7 @@ class PlayerRouteMembershipApiTest extends IntegrationTest {
     challenge = insert("challenges", "challenge_id", "challenge_name");
     team = insert("teams", "team_id", "team_name");
     document = seedDocumentOfBothParents();
+    useTheDocumentAsTheChannelLogo(Tenant.DEFAULT_TENANT_UUID, channel, document);
     otherUser = seedOtherUserWithAnExpectation();
   }
 
@@ -454,5 +462,20 @@ class PlayerRouteMembershipApiTest extends IntegrationTest {
     query.executeUpdate();
     entityManager.flush();
     entityManager.clear();
+  }
+
+  /**
+   * Makes the document the logo of the channel of its articles too. A player page carries the logos
+   * of those channels, whether an article is published or not, so it carries the document.
+   */
+  private void useTheDocumentAsTheChannelLogo(String tenantId, String channelId, String docId) {
+    rowTenantScope.write(
+        tenantId,
+        () -> {
+          Channel logoChannel = channelRepository.findById(channelId).orElseThrow();
+          logoChannel.setLogoDark(documentRepository.findById(docId).orElseThrow());
+          channelRepository.save(logoChannel);
+          entityManager.flush();
+        });
   }
 }

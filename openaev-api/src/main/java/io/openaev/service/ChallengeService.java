@@ -171,23 +171,9 @@ public class ChallengeService {
    * Builds the challenges a player sees in a simulation the caller resolved in its tenant scope.
    */
   public SimulationChallengesReader playerChallenges(Exercise exercise, User user) {
-    String exerciseId = exercise.getId();
     SimulationChallengesReader reader = new SimulationChallengesReader(exercise);
-    List<ChallengeInjectExpectation> challengeExpectations =
-        injectExpectationRepository.findChallengeExpectationsByExerciseAndUser(
-            exerciseId, user.getId());
-
-    // Filter expectations by unique challenge
-    Set<String> seenChallenges = new HashSet<>();
-    List<ChallengeInjectExpectation> distinctExpectations = new ArrayList<>();
-
-    for (ChallengeInjectExpectation expectation : challengeExpectations) {
-      String challengeId = expectation.getChallenge().getId();
-      if (!seenChallenges.contains(challengeId)) {
-        seenChallenges.add(challengeId);
-        distinctExpectations.add(expectation);
-      }
-    }
+    List<ChallengeInjectExpectation> distinctExpectations =
+        getPlayerChallengeExpectations(exercise, user);
 
     List<ChallengeInformation> challenges =
         distinctExpectations.stream()
@@ -214,6 +200,40 @@ public class ChallengeService {
             .toList();
     reader.setExerciseChallenges(challenges);
     return reader;
+  }
+
+  /**
+   * The challenges published to the player in a simulation the caller resolved in its tenant scope:
+   * the challenges the challenge view of the player shows.
+   */
+  public List<Challenge> getPublishedChallenges(Exercise exercise, User user) {
+    return getPlayerChallengeExpectations(exercise, user).stream()
+        .map(ChallengeInjectExpectation::getChallenge)
+        .toList();
+  }
+
+  /**
+   * The challenge expectations of the player in the simulation, one per challenge: a challenge
+   * inject creates them when it runs, for the players it targets.
+   */
+  private List<ChallengeInjectExpectation> getPlayerChallengeExpectations(
+      Exercise exercise, User user) {
+    List<ChallengeInjectExpectation> challengeExpectations =
+        injectExpectationRepository.findChallengeExpectationsByExerciseAndUser(
+            exercise.getId(), user.getId());
+
+    // Filter expectations by unique challenge
+    Set<String> seenChallenges = new HashSet<>();
+    List<ChallengeInjectExpectation> distinctExpectations = new ArrayList<>();
+
+    for (ChallengeInjectExpectation expectation : challengeExpectations) {
+      String challengeId = expectation.getChallenge().getId();
+      if (!seenChallenges.contains(challengeId)) {
+        seenChallenges.add(challengeId);
+        distinctExpectations.add(expectation);
+      }
+    }
+    return distinctExpectations;
   }
 
   /** Validates a challenge answer inside a simulation the caller resolved in its tenant scope. */
