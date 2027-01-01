@@ -256,7 +256,13 @@ test.describe('Exploration graph interactions', () => {
 
     const zoomed = await viewport();
     await page.keyboard.press('Escape');
-    await page.locator(`.react-flow__node[data-id="ASSET:${seeded.assetIds[1]}"]`).click();
+    const second = page.locator(`.react-flow__node[data-id="ASSET:${seeded.assetIds[1]}"]`);
+    // Clicked until the node is ringed: Shift+F frames the selection only, so a click that selected
+    // nothing would leave the viewport unchanged for the whole poll below.
+    await expect(async () => {
+      await clickNode(page, second);
+      await expect(second.locator('[data-selected="true"]')).toHaveCount(1, { timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
     await page.keyboard.press('Shift+F');
     await expect.poll(viewport, { message: 'Shift+F frames the selected node' }).not.toBe(zoomed);
 
