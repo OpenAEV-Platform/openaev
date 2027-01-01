@@ -25,6 +25,7 @@ import io.openaev.database.repository.SecurityPlatformRepository;
 import io.openaev.execution.ExecutableInject;
 import io.openaev.expectation.ExpectationSignature;
 import io.openaev.injectors.common.model.BaseInjectContent;
+import io.openaev.injectors.phishing.PhishingContract;
 import io.openaev.model.inject.form.Expectation;
 import io.openaev.output_processor.CVEOutputProcessor;
 import io.openaev.rest.atomic_testing.form.InjectExpectationAgentOutput;
@@ -346,6 +347,31 @@ public class InjectExpectationService {
         .forEach(concluded::add);
     concluded.forEach(expectation -> logAutomaticExpectationResult(expectation, collector));
     return concluded.size();
+  }
+
+  /** Saved here so that a click or submission notifies the chaining. */
+  @WorkflowUpdateEvent(expectationIds = "#expectations.![id]")
+  public void savePhishingAnswers(@NotNull final List<BaseInjectExpectation> expectations) {
+    injectExpectationRepository.saveAll(expectations);
+  }
+
+  /**
+   * Closes the phishing expectations still unanswered when a chained run ends before their expiry:
+   * the recipient did not fall for the lure in the allotted time.
+   */
+  public void concludePendingPhishingExpectations(@NotNull final List<Inject> injects) {
+    List<BaseInjectExpectation> pending =
+        injects.stream()
+            .filter(inject -> PhishingContract.TYPE.equals(inject.getType()))
+            .flatMap(
+                inject -> injectExpectationRepository.findAllByInjectId(inject.getId()).stream())
+            .filter(e -> expectationBehaviorResolver.resolveFor(e).isLeaf(e))
+            .filter(e -> e.getScore() == null)
+            .toList();
+    if (!pending.isEmpty()) {
+      expireExpectations(
+          pending, collectorService.collector(ExpectationsExpirationManagerConfig.COLLECTOR_ID));
+    }
   }
 
   /**

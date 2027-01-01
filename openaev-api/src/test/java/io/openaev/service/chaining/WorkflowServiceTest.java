@@ -77,6 +77,7 @@ class WorkflowServiceTest {
   @Mock private InjectStatusService injectStatusService;
   @Mock private AttackPathExecutionIngestionService attackPathExecutionIngestionService;
   @Mock private io.openaev.service.NotificationEventService notificationEventService;
+  @Mock private io.openaev.service.InjectExpectationService injectExpectationService;
 
   private WorkflowService workflowService;
   private WorkflowEndService workflowEndService;
@@ -96,7 +97,8 @@ class WorkflowServiceTest {
             assetAgentJobRepository,
             workflowStateStore,
             attackPathExecutionIngestionService,
-            notificationEventService);
+            notificationEventService,
+            injectExpectationService);
 
     workflowService =
         new WorkflowService(

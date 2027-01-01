@@ -7,6 +7,8 @@ import static java.time.Instant.now;
 import io.openaev.context.TxCtx;
 import io.openaev.database.model.BaseInjectExpectation;
 import io.openaev.database.model.ContractOutputType;
+import io.openaev.database.model.Exercise;
+import io.openaev.database.model.ExerciseStatus;
 import io.openaev.database.model.Finding;
 import io.openaev.database.model.Inject;
 import io.openaev.database.model.InjectExpectationResult;
@@ -25,6 +27,7 @@ import io.openaev.finding.identity.DetectedFinding;
 import io.openaev.finding.identity.LocationIdentity.UnknownLocation;
 import io.openaev.finding.identity.LocationIdentity.UserLocation;
 import io.openaev.rest.finding.FindingService;
+import io.openaev.service.InjectExpectationService;
 import io.openaev.service.InjectExpectationUtils;
 import io.openaev.service.attackpath.ingestion.AttackPathFindingIngestionService;
 import io.openaev.service.chaining.StepService;
@@ -273,6 +276,7 @@ public class PhishingTrackingService {
   private final FindingOccurrenceService findingOccurrenceService;
   private final PhishingTrackingPublicLookupService publicLookupService;
   private final AttackPathFindingIngestionService attackPathFindingIngestion;
+  private final InjectExpectationService injectExpectationService;
 
   /** Generates a URL-safe, unguessable per-recipient tracking token. */
   public static String generateToken() {
@@ -797,7 +801,7 @@ public class PhishingTrackingService {
       return;
     }
     Inject inject = result.getInject();
-    if (inject == null || fields == null || fields.isEmpty()) {
+    if (inject == null || fields == null || fields.isEmpty() || isAnswerTimeOver(result)) {
       return;
     }
     String value = buildCredentialValue(fields, landingPage.isCapturePasswords());
@@ -918,7 +922,7 @@ public class PhishingTrackingService {
       final String userAgent) {
     User user = result.getUser();
     Inject inject = result.getInject();
-    if (user == null || inject == null) {
+    if (user == null || inject == null || isAnswerTimeOver(result)) {
       return;
     }
     // Forensic origin of THIS request (open / click / submit), stamped on the step it flips so the
@@ -935,7 +939,10 @@ public class PhishingTrackingService {
             .filter(expectation -> isPlayerRowForUser(expectation, user.getId()))
             .filter(expectation -> matchesSteps(expectation, stepNames))
             .toList();
-    playerSteps.forEach(expectation -> markCompromised(expectation, message, sourceMetadata));
+    List<BaseInjectExpectation> answered =
+        playerSteps.stream().filter(expectation -> expectation.getScore() == null).toList();
+    answered.forEach(expectation -> markCompromised(expectation, message, sourceMetadata));
+    injectExpectationService.savePhishingAnswers(answered);
     // Only the recipient's own team(s) can have changed: recomputing every team of the inject
     // would rewrite unrelated team rows (result text / updatedAt churn) on each click.
     Set<String> affectedTeamIds =
@@ -958,13 +965,44 @@ public class PhishingTrackingService {
         .forEach(teamRow -> recomputeTeamStepFromPlayers(teamRow, injectExpectations));
   }
 
+  /**
+   * A recipient only plays within the allotted time: once the expectations have expired, or the
+   * chained run that sent the lure is over, a click or submission no longer scores, records
+   * findings or feeds the chaining. A time-based simulation finishes right after sending, so its
+   * status says nothing there.
+   */
+  private boolean isAnswerTimeOver(final PhishingResult result) {
+    Inject inject = result.getInject();
+    User user = result.getUser();
+    if (inject == null || user == null) {
+      return false;
+    }
+    Exercise exercise = inject.getExercise();
+    if (result.getStep() != null
+        && exercise != null
+        && (exercise.getStatus() == ExerciseStatus.FINISHED
+            || exercise.getStatus() == ExerciseStatus.CANCELED)) {
+      return true;
+    }
+    List<BaseInjectExpectation> playerRows =
+        injectExpectationRepository.findAllByInjectId(inject.getId()).stream()
+            .filter(expectation -> isPlayerRowForUser(expectation, user.getId()))
+            .toList();
+    Instant answeredAt = now();
+    return !playerRows.isEmpty()
+        && playerRows.stream()
+            .allMatch(
+                expectation ->
+                    expectation
+                        .getCreatedAt()
+                        .plusSeconds(expectation.getExpirationTime())
+                        .isBefore(answeredAt));
+  }
+
   private void markCompromised(
       final BaseInjectExpectation expectation,
       final String message,
       final Map<String, String> sourceMetadata) {
-    if (expectation.getScore() != null && expectation.getScore() <= COMPROMISED_SCORE) {
-      return;
-    }
     InjectExpectationResult result = buildForPlayerManualValidation(message, COMPROMISED_SCORE);
     if (sourceMetadata != null && !sourceMetadata.isEmpty()) {
       result.setMetadata(sourceMetadata);
@@ -972,7 +1010,6 @@ public class PhishingTrackingService {
     expectation.setResults(List.of(result));
     expectation.setScore(COMPROMISED_SCORE);
     expectation.setUpdatedAt(now());
-    injectExpectationRepository.save(expectation);
   }
 
   /**
