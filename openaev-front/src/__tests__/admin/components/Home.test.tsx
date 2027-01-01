@@ -111,10 +111,18 @@ describe('Home access', () => {
       allowed: true,
     },
     {
-      label: 'a custom home dashboard and only the dashboards capability',
+      label: 'the built-in fallback when the custom dashboard is inaccessible',
       tenantSettings: { platform_home_dashboard: 'dashboard-id' },
       me: undefined,
       capabilities: ['ACCESS_DASHBOARDS'],
+      dashboardTestId: 'default-home-dashboard',
+      allowed: true,
+    },
+    {
+      label: 'a configured custom dashboard and neither capability',
+      tenantSettings: { platform_home_dashboard: 'dashboard-id' },
+      me: undefined,
+      capabilities: [],
       dashboardTestId: 'custom-home-dashboard',
       allowed: false,
     },
@@ -146,6 +154,8 @@ describe('Home access', () => {
 
       // Assert
       expect(screen.queryByTestId(dashboardTestId) !== null).toBe(allowed);
+      const otherDashboardTestId = dashboardTestId === 'default-home-dashboard' ? 'custom-home-dashboard' : 'default-home-dashboard';
+      expect(screen.queryByTestId(otherDashboardTestId)).toBeNull();
       expect(screen.queryByText('You dont have the right access. Please contact your administrator.') !== null).toBe(!allowed);
     });
   });
