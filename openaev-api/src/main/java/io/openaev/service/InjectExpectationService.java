@@ -265,6 +265,12 @@ public class InjectExpectationService {
         injectId, tenantId);
   }
 
+  /** Unlike {@link #findAllByInjectId}, also returns the team and player expectations. */
+  @Transactional(readOnly = true)
+  public List<BaseInjectExpectation> findAllOfAnyTypeByInjectId(@NotBlank final String injectId) {
+    return injectExpectationRepository.findAllByInjectId(injectId);
+  }
+
   // -- UPDATE FROM UI --
 
   /**
