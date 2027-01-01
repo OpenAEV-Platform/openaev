@@ -1,5 +1,6 @@
 package io.openaev.config;
 
+import io.openaev.database.repository.SpringSessionRepository;
 import jakarta.servlet.DispatcherType;
 import java.time.Duration;
 import java.util.Locale;
@@ -13,6 +14,8 @@ import org.springframework.core.convert.ConversionService;
 import org.springframework.core.convert.support.GenericConversionService;
 import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.core.serializer.support.SerializingConverter;
+import org.springframework.session.config.SessionRepositoryCustomizer;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.springframework.session.web.http.CookieSerializer;
 import org.springframework.session.web.http.DefaultCookieSerializer;
 import org.springframework.session.web.http.SessionRepositoryFilter;
@@ -81,6 +84,18 @@ public class SpringSessionConfig {
     }
     // Default max-age (-1) = browser-session cookie: dies when the browser closes.
     return serializer;
+  }
+
+  /**
+   * When parallel requests of one session add the same attribute, the first stored value stays and
+   * none of them fails on the duplicate row.
+   */
+  @Bean
+  public SessionRepositoryCustomizer<JdbcIndexedSessionRepository>
+      sessionAttributeInsertIfAbsent() {
+    return repository ->
+        repository.setCreateSessionAttributeQuery(
+            SpringSessionRepository.CREATE_SESSION_ATTRIBUTE_IF_ABSENT_QUERY);
   }
 
   /**

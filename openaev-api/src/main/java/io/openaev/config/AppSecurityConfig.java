@@ -67,10 +67,12 @@ import org.springframework.security.web.context.HttpRequestResponseHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
 
 @Configuration
 @EnableWebSecurity
@@ -100,15 +102,16 @@ public class AppSecurityConfig {
   @Resource protected ObjectMapper mapper;
 
   @Bean
-  public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+  public SecurityFilterChain filterChain(
+      HttpSecurity http, SessionRepository<? extends Session> sessionStore) throws Exception {
     http.addFilterBefore(tokenAuthenticationFilter(), UsernamePasswordAuthenticationFilter.class)
         .addFilterAfter(rateLimitFilter(), TokenAuthenticationFilter.class)
         .requestCache(Customizer.withDefaults())
         .requestCache(cache -> cache.requestCache(new HttpSessionRequestCache()))
         .csrf(
             csrf ->
-                csrf.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                    .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                csrf.csrfTokenRepository(new SessionBackedCsrfTokenRepository(sessionStore))
+                    .csrfTokenRequestHandler(csrfTokenRequestHandler())
                     .ignoringRequestMatchers("/api/health", "/api/login")
                     // Public phishing tracking is hit by an unauthenticated victim browser (token
                     // authenticated), so it cannot carry a CSRF token.
@@ -385,6 +388,20 @@ public class AppSecurityConfig {
     return request -> {
       boolean hasCookies = request.getCookies() != null && request.getCookies().length > 0;
       return hasBearerToken(request) && !hasCookies;
+    };
+  }
+
+  /**
+   * Loads the token of a request that holds a session at once, so a session without a token gets
+   * one, and its cookie, on its first request.
+   */
+  private static CsrfTokenRequestHandler csrfTokenRequestHandler() {
+    CsrfTokenRequestAttributeHandler attributeHandler = new CsrfTokenRequestAttributeHandler();
+    return (request, response, csrfToken) -> {
+      attributeHandler.handle(request, response, csrfToken);
+      if (request.getSession(false) != null) {
+        csrfToken.get();
+      }
     };
   }
 

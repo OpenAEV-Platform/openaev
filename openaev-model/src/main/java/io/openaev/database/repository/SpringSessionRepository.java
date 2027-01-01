@@ -13,9 +13,18 @@ import org.springframework.data.repository.query.Param;
  * The reads of the table Spring Session writes for each HTTP session, and the delete of its expired
  * rows and of its rows older than a given creation time. A session is live while its expiry time
  * lies in the future, as for the session repository. The rules on who may read which session live
- * in {@code SessionService}.
+ * in {@code SessionService}. The attribute insert of the session store is here too, set through its
+ * customizer in {@code SpringSessionConfig}.
  */
 public interface SpringSessionRepository extends Repository<SpringSession, String> {
+
+  // Atomic insert-if-absent (ON CONFLICT); attribute rows are not indexed, audited or streamed.
+  String CREATE_SESSION_ATTRIBUTE_IF_ABSENT_QUERY =
+      """
+      INSERT INTO %TABLE_NAME%_ATTRIBUTES (SESSION_PRIMARY_ID, ATTRIBUTE_NAME, ATTRIBUTE_BYTES)
+      VALUES (?, ?, ?)
+      ON CONFLICT (SESSION_PRIMARY_ID, ATTRIBUTE_NAME) DO NOTHING
+      """;
 
   /** An expired session with the stored bytes of the requested attribute, when present. */
   interface ExpiredSession {
