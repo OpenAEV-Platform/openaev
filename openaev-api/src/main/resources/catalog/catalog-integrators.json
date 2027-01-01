@@ -5303,6 +5303,143 @@
                 ],
                 "additionalProperties": true
             }
+        },
+        {
+            "title": "Google SecOps",
+            "slug": "openaev_google_secops",
+            "description": "Validate OpenAEV detection expectations against Google SecOps by collecting the detections and alerts your SIEM raises in response to simulated attacks.",
+            "short_description": "Collect detections from Google SecOps",
+            "use_cases": [
+                "Security response"
+            ],
+            "verified": false,
+            "last_verified_date": "",
+            "playbook_supported": false,
+            "max_confidence_level": 80,
+            "support_version": "",
+            "subscription_link": "https://cloud.google.com/security/products/security-operations",
+            "source_code": "https://github.com/OpenAEV-Platform/collectors/tree/main/google-secops",
+            "manager_supported": true,
+            "container_version": "rolling",
+            "container_image": "openaev/collector-google-secops",
+            "container_type": "COLLECTOR",
+            "logo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAAEsCAMAAABOo35HAAAAkFBMVEVHcExChfRChfRChfRChfQ0qFM0qFNChfQ0qFNChfTrQzR1jJjqQzXqQzXqQzX7vAT7vARChfQ0qFXqQzU7mKU8lbI0qFM0qFPwbSfqQzX7vARChfQ0qFP7uwTqQzX7ugX7vATqQzX7vARChfQ0qFPqQzX7vARChfb7vgM6mZnzgRz3mRI3oHftVC7waiU1pWAqZyAqAAAAI3RSTlMAgEb+8TCZofMunwgu9EVEiM5hgRAd2bgUwrhh+iTj9t1gYK4e8xIAAAm2SURBVHja7Z1tW+JIE4UbwnsDCia8CCKYgLrP7LP//99tgjsOmurqakiHBM+Zr3Mpc3vq1OmOA0pBEARBEARBEARBEARBEARBEARBEARBEARBEARBEARBEORTutmopaadzvTPn3ZYBqt+txXENdTre7JO/qg3b/tn1ZzENdV78kXrmXda/dqyev0GK0m802rE8Y04K/VWxy+rqLbGIpyVzCK/U9i6JWf12oAldhZgyZ0FWHAWnAVnwVlwFpwFWHAWnPUTnRXURVWANWnWRPOrwwqCbl2eHXQq4CzAksOCs+AswAIswAIswAIswAIswAIswAIswAIswAIswAIswAIswAIswAIswAIswCoS1tPL/ePJn4Ev7Ra1h6Xvts+HE739tfel5a7usF6+oPIKa7/Z1RvW3fZQHqz9ZlxnWPrxUCas/UDXF5Z+2pYLazOssbPuDuXC2o8BC7AAC7AAC7AAC7AAC7AAC7AAqw6wRoXp5mEd7oeFaXD7sIp7MQ+ABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViABViAdQJLF/Va9O3/R6fHa8HSlYCl3WAtinotCzdY4fU/hS4OJiED69knrGWO1ajisOIuAyv/llCH56eiXstw4/SWUJV3FgXrrqjXMs7/v9/NouLOmkTMpDx67A5Ec1gysKJZ6bAmTrDUo7+EJyJrP1BOsGaRV1hRHlarz/z9+zysbUFzOM5H1v6B+fvt0mGFBKymclqHRc0hMYXcMtTtdQ7W3DOsbv6jkVfKKeELmkNqCrl8V9MkDyv0CksRsBpcyyZC6/BSxAvZjdzeeVMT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",
+            "config_schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$id": "config.schema.json",
+                "type": "object",
+                "properties": {
+                    "OPENAEV_URL": {
+                        "description": "The OpenAEV platform URL.",
+                        "format": "uri",
+                        "maxLength": 2083,
+                        "minLength": 1,
+                        "type": "string"
+                    },
+                    "OPENAEV_TOKEN": {
+                        "description": "The token for the OpenAEV platform.",
+                        "type": "string"
+                    },
+                    "OPENAEV_TENANT_ID": {
+                        "default": null,
+                        "description": "Identifier of the tenant within the OpenAEV platform. Used in multi-tenant environments to scope API requests and ensure data isolation between different tenants.",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "COLLECTOR_ID": {
+                        "description": "ID of the collector.",
+                        "type": "string"
+                    },
+                    "COLLECTOR_NAME": {
+                        "default": "Google SecOps",
+                        "description": "Name of the collector",
+                        "type": "string"
+                    },
+                    "COLLECTOR_PLATFORM": {
+                        "default": "SIEM",
+                        "description": "Security platform type registered for this collector.",
+                        "type": "string"
+                    },
+                    "COLLECTOR_LOG_LEVEL": {
+                        "default": "error",
+                        "description": "Determines the verbosity of the logs.",
+                        "enum": [
+                            "debug",
+                            "info",
+                            "warning",
+                            "error",
+                            "critical"
+                        ],
+                        "type": "string"
+                    },
+                    "COLLECTOR_PERIOD": {
+                        "default": "PT2M",
+                        "description": "Duration between two scheduled runs of the collector (ISO 8601 format).",
+                        "format": "duration",
+                        "type": "string"
+                    },
+                    "GOOGLE_SECOPS_PROJECT_ID": {
+                        "description": "Google Cloud project (number or id) that holds the Google SecOps instance.",
+                        "type": "string"
+                    },
+                    "GOOGLE_SECOPS_CUSTOMER_ID": {
+                        "description": "Google SecOps instance id (customer id).",
+                        "type": "string"
+                    },
+                    "GOOGLE_SECOPS_REGION": {
+                        "default": "us",
+                        "description": "Google SecOps region of the instance, e.g. us, europe, asia-southeast1.",
+                        "type": "string"
+                    },
+                    "GOOGLE_SECOPS_CONSOLE_URL": {
+                        "description": "Base URL of the Google SecOps console, used for the links back to detections.",
+                        "format": "uri",
+                        "type": "string"
+                    },
+                    "GOOGLE_SECOPS_SERVICE_ACCOUNT_KEY": {
+                        "description": "Service account key (JSON). Never logged. Leave empty to use impersonation.",
+                        "format": "password",
+                        "type": "string",
+                        "writeOnly": true
+                    },
+                    "GOOGLE_SECOPS_IMPERSONATE_SERVICE_ACCOUNT": {
+                        "description": "Service account to impersonate with the ambient Google credentials, instead of a key.",
+                        "type": "string"
+                    },
+                    "GOOGLE_SECOPS_TIME_WINDOW": {
+                        "default": "PT1H",
+                        "description": "Margin around an attack's start and end dates when matching on IP address or host (ISO 8601 format).",
+                        "format": "duration",
+                        "type": "string"
+                    },
+                    "GOOGLE_SECOPS_DETECTION_WAIT": {
+                        "default": "PT2H",
+                        "description": "Wait after an attack before an expectation with no matching detection is marked Not Detected (ISO 8601 format).",
+                        "format": "duration",
+                        "type": "string"
+                    },
+                    "GOOGLE_SECOPS_EXPECTATION_BATCH_SIZE": {
+                        "default": 50,
+                        "description": "Number of expectations searched together in one Google SecOps search.",
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "GOOGLE_SECOPS_MAX_SEARCHES_PER_CYCLE": {
+                        "default": 20,
+                        "description": "Maximum number of Google SecOps searches in one collector cycle.",
+                        "minimum": 1,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "OPENAEV_URL",
+                    "OPENAEV_TOKEN",
+                    "GOOGLE_SECOPS_PROJECT_ID",
+                    "GOOGLE_SECOPS_CUSTOMER_ID",
+                    "GOOGLE_SECOPS_CONSOLE_URL"
+                ],
+                "additionalProperties": true
+            }
         }
     ]
 }
