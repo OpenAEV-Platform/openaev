@@ -11,7 +11,7 @@ import {
   type User,
   type UserInput,
 } from '../../utils/api-types';
-import { getCurrentTenantId } from '../../utils/url-helper';
+import { extractTenantFromUrl, getCurrentTenantId } from '../../utils/url-helper';
 import * as schema from '../Schema';
 
 // region players
@@ -77,6 +77,16 @@ export const updateMePassword = (currentPassword: string, newPassword: string) =
   user_current_password: currentPassword,
   user_plain_password: newPassword,
 })(dispatch);
+
+// The change asked at login may come before any tenant is in the URL.
+export const updateMeRequiredPassword = (currentPassword: string, newPassword: string) => (dispatch: Dispatch) => putReferential(
+  schema.user,
+  extractTenantFromUrl() ? tenantMeUri('password') : `${ME_URI}/password`,
+  {
+    user_current_password: currentPassword,
+    user_plain_password: newPassword,
+  },
+)(dispatch);
 
 export const updateMeEmail = (currentPassword: string, newEmail: string) => (dispatch: Dispatch) => putReferential(schema.user, tenantMeUri('email'), {
   user_current_password: currentPassword,

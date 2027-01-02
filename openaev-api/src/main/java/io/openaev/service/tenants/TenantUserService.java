@@ -114,6 +114,7 @@ public class TenantUserService implements DependenciesManager {
       User reloaded = userRepository.findById(userId).orElseThrow();
       return toOutput(reloaded, tenantId);
     }
+    userService.assertMaySetInitialPassword(caller, input);
     User user = userService.createUser(input, UserCreationScope.TENANT);
     applyOrganization(user, input.organizationId(), tenantId);
     attachToTenant(user.getId(), tenantId);

@@ -103,7 +103,8 @@ import reactor.core.Disposable;
  *   <li>{@code user_organization}: left out when the write was made in another tenant;
  *   <li>{@code user_communications}, {@code team_exercises_users}: never sent, their ids carry no
  *       tenant and no screen reads them from the stream;
- *   <li>{@code user_grants}, {@code user_home_dashboard}: sent to the user they belong to only;
+ *   <li>{@code user_grants}, {@code user_home_dashboard}, {@code user_password_change_required}:
+ *       sent to the user they belong to only;
  *   <li>{@code user_groups}, {@code user_capabilities}, {@code user_is_*} but {@code
  *       user_is_player}: derived from the groups of tenant T and the platform groups;
  *   <li>{@code user_groups}, {@code user_capabilities} and every {@code user_is_*}: left out when
@@ -721,6 +722,9 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
           "user_is_external",
           "user_is_only_player",
           "user_is_admin_or_bypass",
+          "user_is_platform_administrator",
+          "user_sso_managed",
+          "user_password_change_required",
           "user_capabilities",
           "user_grants",
           "listened");
@@ -825,7 +829,8 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
           "user_is_player",
           "user_is_external",
           "user_is_only_player",
-          "user_is_admin_or_bypass");
+          "user_is_admin_or_bypass",
+          "user_is_platform_administrator");
 
   private void assertGroupDerivedFieldsLeftOut(Consumer consumer) {
     GROUP_DERIVED_FIELDS.forEach(field -> assertLeftOut(consumer, field));
@@ -1143,6 +1148,34 @@ public class UserStreamEventConsumerTenantTest extends IntegrationTest {
       assertFlags(other, true, true);
       assertGroupDerivedFieldsLeftOut(ofB);
       assertGroupDerivedFieldsLeftOut(ofDefault);
+    }
+
+    @Test
+    @DisplayName(
+        "The required password change reaches the player only, the SSO flag every consumer")
+    void given_updateInA_should_sendTheRequiredPasswordChangeToThePlayerOnly() throws Exception {
+      // -- PREPARE --
+      Consumer other = consumerOfA();
+      Consumer self = playerInA();
+      Consumer selfInB = playerInB();
+      Consumer ofB = consumerOfB();
+      Consumer ofDefault = consumerOfDefault();
+
+      // -- EXECUTE --
+      List<BaseEvent> events = updatePlayerIn(tenantA, NEW_NAME, List.of(tagA));
+
+      // -- ASSERT --
+      for (Consumer consumer : List.of(other, self, selfInB, ofB, ofDefault)) {
+        assertDelivered(consumer, events, "user_firstname", NEW_NAME);
+        assertPresent(consumer, "user_sso_managed");
+      }
+      for (Consumer consumer : List.of(self, selfInB)) {
+        assertPresent(consumer, "user_password_change_required");
+      }
+      for (Consumer consumer : List.of(other, ofB, ofDefault)) {
+        assertLeftOut(consumer, "user_password_change_required");
+      }
+      assertPresent(other, "user_is_platform_administrator");
     }
 
     @Test

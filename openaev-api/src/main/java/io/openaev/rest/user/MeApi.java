@@ -138,15 +138,22 @@ public class MeApi extends RestBehavior {
   public User updatePassword(
       TxCtx ctx, @Valid @RequestBody UpdateMePasswordInput input, HttpServletRequest httpRequest)
       throws InputValidationException {
+    if (userService.user(currentUser().getId()).isPasswordChangeRequired()
+        && input.getPassword().equals(input.getCurrentPassword())) {
+      throw new InputValidationException(
+          "user_plain_password", "The new password must be different from the current one");
+    }
     User savedUser =
         doSecuritySensitiveUpdate(
             currentUser().getId(),
             input.getCurrentPassword(),
             user -> {
               user.setPassword(userService.encodeUserPassword(input.getPassword()));
+              user.setPasswordChangeRequired(false);
               return user;
             },
             httpRequest.getSession().getId());
+    SessionManager.allowWithoutPasswordChange(httpRequest);
     return hydrateUserForResponse(describedIn(savedUser, ctx, httpRequest));
   }
 

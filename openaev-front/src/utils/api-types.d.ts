@@ -59,6 +59,21 @@ export interface AdHocWidgetToEntitiesInput {
     | "resilience-gauge";
 }
 
+export interface AdminPasswordInput {
+  /**
+   * The new password
+   * @minLength 1
+   */
+  password: string;
+  /** Whether the user must change this password at the next login, true when absent */
+  password_change_required?: boolean;
+  /**
+   * The new password again, to check it was typed well
+   * @minLength 1
+   */
+  password_validation: string;
+}
+
 export interface Agent {
   agent_active?: boolean;
   agent_asset: string;
@@ -15588,6 +15603,8 @@ export interface User {
   user_is_only_player?: boolean;
   /** True if the user is planner */
   user_is_planner?: boolean;
+  /** True if the user is admin or has the bypass capability of a platform group */
+  user_is_platform_administrator?: boolean;
   /** True if the user is player */
   user_is_player?: boolean;
   /** Language of the user */
@@ -15596,10 +15613,14 @@ export interface User {
   user_lastname?: string;
   /** Organization ID of the user */
   user_organization?: string;
+  /** True if the user must change its password at its next login */
+  user_password_change_required?: boolean;
   /** PGP key of the user */
   user_pgp_key?: string;
   /** Phone number of the user */
   user_phone?: string;
+  /** True if the user signs in through an identity provider: its password is not managed here */
+  user_sso_managed?: boolean;
   /**
    * Status of the user
    * @format int32
@@ -15643,6 +15664,8 @@ export interface UserInput {
   user_firstname?: string;
   user_lastname?: string;
   user_organization?: string;
+  /** Whether the initial password must be changed at the first login, true when absent. Read at creation only, with an initial password */
+  user_password_change_required?: boolean;
   user_pgp_key?: string;
   /** @pattern ^$|^\+[\d\s\-.()]+$ */
   user_phone?: string;
@@ -15668,6 +15691,7 @@ export interface UserOutput {
   user_organization_name?: string;
   user_pgp_key?: string;
   user_phone?: string;
+  user_sso_managed?: boolean;
   /** @uniqueItems true */
   user_tags?: string[];
   user_tenants?: UserTenantOutput[];

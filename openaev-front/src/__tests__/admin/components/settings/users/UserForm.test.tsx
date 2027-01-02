@@ -6,7 +6,11 @@ import UserForm from '../../../../../admin/components/settings/users/tenant_user
 vi.mock('../../../../../components/i18n', () => ({ useFormatter: () => ({ t: (value: string) => value }) }));
 vi.mock('../../../../../components/fields/OrganizationFieldController', () => ({ default: () => null }));
 vi.mock('../../../../../components/fields/PhoneFieldController', () => ({ default: () => null }));
+vi.mock('../../../../../components/fields/TenantFieldController', () => ({ default: () => null }));
 vi.mock('../../../../../components/fields/TagFieldController', () => ({ default: () => null }));
+
+const { me } = vi.hoisted(() => ({ me: { user_is_platform_administrator: false } }));
+vi.mock('../../../../../utils/hooks/useAuth', () => ({ default: () => ({ me }) }));
 
 const MESSAGE = 'A user with this email already exists.';
 const form = (errorMessage: string | null) => (
@@ -14,7 +18,10 @@ const form = (errorMessage: string | null) => (
 );
 
 describe('UserForm', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    me.user_is_platform_administrator = false;
+  });
 
   it('RFC-OAEV-0025/TST-007 shows a refusal as the error of the email field', async () => {
     const { rerender } = render(form(null));
@@ -53,5 +60,49 @@ describe('UserForm', () => {
     fireEvent.change(email, { target: { value: 'alice@example.com' } });
 
     await waitFor(() => expect(screen.queryByText(MESSAGE)).toBeNull());
+  });
+
+  it('offers an initial password to a platform administrator only', () => {
+    const { unmount } = render(form(null));
+    expect(screen.queryByRole('switch', { name: 'Set an initial password' })).toBeNull();
+    unmount();
+
+    me.user_is_platform_administrator = true;
+    render(form(null));
+
+    expect(screen.getByRole('switch', { name: 'Set an initial password' })).toBeDefined();
+  });
+
+  it('sends the initial password with its change required by default', async () => {
+    me.user_is_platform_administrator = true;
+    const onSubmit = vi.fn();
+    render(<UserForm editing={false} scope="PLATFORM" onSubmit={onSubmit} handleClose={() => {}} />);
+    fireEvent.change(screen.getByRole('textbox', { name: /Email address/ }), { target: { value: 'bob@example.com' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Set an initial password' }));
+    fireEvent.change(await screen.findByLabelText(/^Password/), { target: { value: 'first' } });
+    fireEvent.change(screen.getByLabelText(/^Confirmation/), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('Passwords do no match')).toBeDefined();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/^Confirmation/), { target: { value: 'first' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      user_plain_password: 'first',
+      user_password_change_required: true,
+    })));
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('password_confirmation');
+  });
+
+  it('sends no password when the emailed code is kept', async () => {
+    me.user_is_platform_administrator = true;
+    const onSubmit = vi.fn();
+    render(<UserForm editing={false} scope="PLATFORM" onSubmit={onSubmit} handleClose={() => {}} />);
+    fireEvent.change(screen.getByRole('textbox', { name: /Email address/ }), { target: { value: 'bob@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('user_plain_password');
   });
 });

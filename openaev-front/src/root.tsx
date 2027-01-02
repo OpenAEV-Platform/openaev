@@ -16,6 +16,7 @@ import Loader from './components/Loader';
 import Message from './components/Message';
 import NoTenantAlert from './components/NoTenantAlert';
 import NotFound from './components/NotFound';
+import PasswordChangeRequired from './components/PasswordChangeRequired';
 import TenantAccessDeniedAlert from './components/TenantAccessDeniedAlert';
 import TimeoutLock from './components/TimeoutLock';
 import { REPORTING_RENDER_ROUTE } from './constants/BaseUrls';
@@ -70,6 +71,8 @@ const Root = () => {
   // Fetch full settings once authenticated, re-fetch public settings on logout
   useEffect(() => {
     if (logged && me) {
+      // Refused until the password is changed.
+      if (me.user_password_change_required) return;
       dispatch(fetchPlatformParameters());
       dispatch(fetchTenantSettings());
     } else if (logged === null) {
@@ -116,6 +119,26 @@ const Root = () => {
       <Suspense fallback={<Loader />}>
         <RootPublic />
       </Suspense>
+    );
+  }
+
+  // The server refuses every other call of this session until the password is changed.
+  if (me.user_password_change_required) {
+    return (
+      <UserContext.Provider value={userContextValue}>
+        <StyledEngineProvider injectFirst>
+          <ConnectedIntlProvider>
+            <ConnectedThemeProvider>
+              <EnterpriseEditionProvider>
+                <CssBaseline />
+                <Message />
+                <ErrorHandler />
+                <PasswordChangeRequired />
+              </EnterpriseEditionProvider>
+            </ConnectedThemeProvider>
+          </ConnectedIntlProvider>
+        </StyledEngineProvider>
+      </UserContext.Provider>
     );
   }
 

@@ -157,7 +157,7 @@ class PlatformUserApiTest extends IntegrationTest {
               "api-create-membership-" + UUID.randomUUID() + "@filigran.io",
               "Create",
               "Membership",
-              "secureP@ss1",
+              null,
               List.of(tenant.getId()));
 
       // -- ACT --

@@ -10,6 +10,7 @@ import io.openaev.aop.audit_log.AuditEvent;
 import io.openaev.aop.audit_log.AuditEventOrigin;
 import io.openaev.aop.audit_log.AuditEventScope;
 import io.openaev.aop.audit_log.AuditLogger;
+import io.openaev.api.users.dto.AdminPasswordInput;
 import io.openaev.api.users.dto.UserInput;
 import io.openaev.api.users.dto.UserOutput;
 import io.openaev.config.*;
@@ -31,6 +32,7 @@ import io.openaev.rest.user.form.user.ChangePasswordInput;
 import io.openaev.service.account.PrivilegeEscalationValidator;
 import io.openaev.service.account.ReservedKeyValidator;
 import io.openaev.service.platform.groups.PlatformGroupService;
+import io.openaev.service.user_events.UserEventService;
 import io.openaev.service.user_events.UserPasswordSetupRequestedEvent;
 import io.openaev.utils.RandomUtils;
 import io.openaev.utils.ReferenceResolver;
@@ -132,6 +134,7 @@ public class UserService {
   // Resolved on use: PlatformGroupService depends on this service.
   private final ObjectProvider<PlatformGroupService> platformGroupServiceProvider;
   private final OpenAEVConfig openAEVConfig;
+  private final UserEventService userEventService;
 
   /** Cache for admin users to improve lookup performance. */
   private Cache adminCache;
@@ -232,6 +235,8 @@ public class UserService {
     User user = new User();
     user.setUpdateAttributes(input);
     user.setType(input.type());
+    user.setPasswordChangeRequired(
+        StringUtils.hasLength(input.plainPassword()) && input.passwordChangeRequired());
     user.setTags(referenceResolver.resolve(input.tagIds(), Tag.class, tagRepository::countByIdIn));
     user.setTenants(
         new ArrayList<>(
@@ -508,6 +513,72 @@ public class UserService {
     // Against new links: the insert of a membership row waits for this lock, not for lockRow.
     userRepository.lockRowsAgainstNewLinks(userIds);
     return platformGroupServiceProvider.getObject().lockPlatformGroupsOfMembers(userIds);
+  }
+
+  /**
+   * Refuses an initial password given by a caller who is not a platform administrator: knowing the
+   * password of an account is signing in as it, and the groups granted at creation may hold more
+   * rights than the caller.
+   *
+   * @throws ForbiddenException when the input carries a password the caller may not set
+   */
+  public void assertMaySetInitialPassword(@NotNull final User caller, UserInput input) {
+    if (StringUtils.hasLength(input.plainPassword())) {
+      assertPlatformAdministrator(caller);
+    }
+  }
+
+  private void assertPlatformAdministrator(User caller) {
+    if (!permissionServiceProvider.getObject().isPlatformAdministrator(caller)) {
+      throw new ForbiddenException("Only a platform administrator can set the password of a user");
+    }
+  }
+
+  /**
+   * Sets the password of another local user. The bypass of a tenant group is not enough: a tenant
+   * administrator who could set the password of a platform administrator would reach every tenant.
+   * Every live session of the user is killed.
+   *
+   * @param caller the user who asks for the change
+   * @throws ForbiddenException when the caller is not a platform administrator
+   * @throws BadRequestException when the account has no password managed here, or is the caller's
+   */
+  @Transactional(rollbackFor = Exception.class)
+  public User setPasswordAsAdministrator(
+      TxCtx ctx, User caller, String userId, AdminPasswordInput input)
+      throws InputValidationException {
+    assertPlatformAdministrator(caller);
+    if (!input.password().equals(input.passwordValidation())) {
+      throw new InputValidationException("password_validation", "Bad password validation");
+    }
+    if (caller.getId().equals(userId)) {
+      throw new BadRequestException("Your own password is changed from your profile");
+    }
+    BaseEvent.attributeRequestEventsToOneOf(TxCtxScopeUtils.tenantIdsFromHTTPCtx(ctx), User.class);
+    User existing = user(userId);
+    assertPasswordManagedHere(existing);
+    existing.setPassword(encodeUserPassword(input.password()));
+    existing.setPasswordChangeRequired(input.passwordChangeRequired());
+    loadStreamedAssociations(existing);
+    User savedUser = userRepository.save(existing);
+    userEventService.recordPasswordSetByAdministrator(savedUser, caller);
+    sessionManager.invalidateUserSession(userId);
+    return savedUser;
+  }
+
+  private static void assertPasswordManagedHere(User user) {
+    ReservedKeyValidator.validateUserEmailPattern(user.getEmail());
+    if (user.getType() == UserType.SERVICE) {
+      throw new BadRequestException("A service account cannot have a password");
+    }
+    if (user.isSsoManaged()) {
+      throw new BadRequestException(
+          "This account signs in with SSO: its password is managed by the identity provider");
+    }
+    if (User.ADMIN_UUID.equals(user.getId())) {
+      throw new BadRequestException(
+          "The password of the built-in administrator is set in the platform configuration");
+    }
   }
 
   public void applyProfile(User user, UserInput input) {
@@ -993,6 +1064,7 @@ public class UserService {
         hydrateInMembershipScope(
             userRepository.findById(userId).orElseThrow(ElementNotFoundException::new));
     changeUser.setPassword(encodeUserPassword(password));
+    changeUser.setPasswordChangeRequired(false);
     User savedUser = userRepository.save(changeUser);
     synchronized (resetTokenMap) {
       resetTokenMap.remove(userId);

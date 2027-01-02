@@ -313,6 +313,20 @@ public class User implements Base {
   private UserType type = UserType.STANDARD;
 
   @Setter
+  @Column(name = "user_sso_managed")
+  @JsonProperty("user_sso_managed")
+  @Schema(
+      description =
+          "True if the user signs in through an identity provider: its password is not managed here")
+  private boolean ssoManaged = false;
+
+  @Setter
+  @Column(name = "user_password_change_required")
+  @JsonProperty("user_password_change_required")
+  @Schema(description = "True if the user must change its password at its next login")
+  private boolean passwordChangeRequired = false;
+
+  @Setter
   @Column(name = "user_country")
   @JsonProperty("user_country")
   @Schema(description = "Country of the user")
@@ -531,6 +545,13 @@ public class User implements Base {
   @Schema(description = "True if the user is admin or has bypass capa")
   public boolean isAdminOrBypass() {
     return isAdmin() || hasPlatformBypass() || hasTenantBypass();
+  }
+
+  @JsonProperty("user_is_platform_administrator")
+  @Schema(
+      description = "True if the user is admin or has the bypass capability of a platform group")
+  public boolean isPlatformAdministrator() {
+    return isAdmin() || hasPlatformBypass();
   }
 
   /**

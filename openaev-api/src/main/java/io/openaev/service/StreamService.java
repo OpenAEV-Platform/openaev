@@ -343,6 +343,7 @@ public class StreamService {
   private static final String USER_IS_PLAYER_FIELD = "user_is_player";
   private static final String USER_GRANTS_FIELD = "user_grants";
   private static final String USER_HOME_DASHBOARD_FIELD = "user_home_dashboard";
+  private static final String USER_PASSWORD_CHANGE_REQUIRED_FIELD = "user_password_change_required";
   // Derived from the user's groups and the roles loaded with them, in the scope of the write.
   private static final List<String> USER_GROUP_DERIVED_FIELDS =
       List.of(
@@ -354,7 +355,8 @@ public class StreamService {
           USER_IS_PLAYER_FIELD,
           "user_is_external",
           "user_is_only_player",
-          "user_is_admin_or_bypass");
+          "user_is_admin_or_bypass",
+          "user_is_platform_administrator");
 
   /**
    * The user as the stream serializes it: the fields that read a lazy collection are not
@@ -530,6 +532,8 @@ public class StreamService {
    *       never sent.
    *   <li>{@code user_grants} and {@code user_home_dashboard} hold ids of the tenant that set them,
    *       and only the user reads them: they go to the consumer of that user.
+   *   <li>{@code user_password_change_required} goes to the consumer of that user only: it would
+   *       tell the others which accounts hold a temporary password.
    * </ul>
    *
    * When the write was made in the consumer's tenant, the groups, capabilities and flags are
@@ -561,6 +565,7 @@ public class StreamService {
     if (!consumer.principal().getId().equals(user.getId())) {
       data.remove(USER_GRANTS_FIELD);
       data.remove(USER_HOME_DASHBOARD_FIELD);
+      data.remove(USER_PASSWORD_CHANGE_REQUIRED_FIELD);
     }
     return data;
   }

@@ -83,6 +83,7 @@ class SecurityServiceTest extends IntegrationTest {
       assertThat(result.getEmail()).isEqualTo(SSO_EMAIL);
       assertThat(result.getFirstname()).isEqualTo("John");
       assertThat(result.getLastname()).isEqualTo("Doe");
+      assertThat(result.isSsoManaged()).isTrue();
 
       Optional<User> persisted = userRepository.findByEmailIgnoreCase(SSO_EMAIL);
       assertThat(persisted).isPresent();
@@ -96,6 +97,7 @@ class SecurityServiceTest extends IntegrationTest {
     void given_existingUser_should_updateName() {
       // -- ARRANGE --
       User user = UserFixture.getUser("Old", "Name", SSO_EMAIL);
+      user.setPasswordChangeRequired(true);
       userComposer.forUser(user).persist();
 
       // -- ACT --
@@ -106,6 +108,9 @@ class SecurityServiceTest extends IntegrationTest {
       // -- ASSERT --
       assertThat(result.getFirstname()).isEqualTo("New");
       assertThat(result.getLastname()).isEqualTo("Name");
+      // The identity provider owns the sign-in from now on.
+      assertThat(result.isSsoManaged()).isTrue();
+      assertThat(result.isPasswordChangeRequired()).isFalse();
     }
 
     @Test
