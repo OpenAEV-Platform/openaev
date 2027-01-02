@@ -916,6 +916,21 @@ public class RestBehavior {
     return new ResponseEntity<>(new ErrorMessage(errorMessage), HttpStatus.UNAUTHORIZED);
   }
 
+  // -- 503 SERVICE_UNAVAILABLE --
+
+  @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+  @ExceptionHandler(ServiceUnavailableException.class)
+  @ApiResponses(
+      value = {
+        @ApiResponse(
+            responseCode = "503",
+            description = "Service Unavailable",
+            content = @Content(schema = @Schema(implementation = ResponseEntity.class)))
+      })
+  ResponseEntity<ErrorMessage> handleServiceUnavailable(ServiceUnavailableException ex) {
+    return new ResponseEntity<>(new ErrorMessage(ex.getMessage()), HttpStatus.SERVICE_UNAVAILABLE);
+  }
+
   // --- Open channel access
   public User impersonateUser(UserRepository userRepository, Optional<String> userId)
       throws AuthenticationError {

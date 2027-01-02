@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class StixService {
   private final Parser stixParser;
-  private final SecurityCoverageService securityCoverageService;
+  private final SecurityCoverageImportService securityCoverageImportService;
   private final SecurityCoverageUtils securityCoverageUtils;
 
   /**
@@ -45,7 +45,7 @@ public class StixService {
     String securityCoverageStixId =
         securityCoverageObj.getRequiredProperty(CommonProperties.ID.toString());
 
-    return securityCoverageService.handleSecurityCoverageProcessing(
+    return securityCoverageImportService.importSecurityCoverage(
         ctx, securityCoverageStixId, securityCoverageObj, bundle, caller);
   }
 

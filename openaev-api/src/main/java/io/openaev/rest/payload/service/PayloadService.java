@@ -63,6 +63,7 @@ import io.openaev.utils.mapper.PayloadMapper;
 import io.openaev.utils.pagination.SearchPaginationInput;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.Resource;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.*;
@@ -91,6 +92,8 @@ public class PayloadService {
   private static final String INSTALLED_VERSION_CHECK_UUID = "5b7c3f0e-2a6d-4e7b-9a51-0c8e1f4d2b63";
 
   @Resource protected ObjectMapper mapper;
+
+  private final EntityManager entityManager;
 
   private final PayloadRepository payloadRepository;
   private final PayloadContentHashService payloadContentHashService;
@@ -123,6 +126,16 @@ public class PayloadService {
 
   public InjectorContract synchroniseInjectorContractBasedOnPayload(
       Payload payload, List<AttackPattern> attackPatterns, Set<Domain> domains, Set<Tag> tags) {
+    return synchroniseInjectorContractBasedOnPayload(payload, attackPatterns, domains, tags, false);
+  }
+
+  /** With {@code keepContext}, the entities loaded by the caller stay attached. */
+  private InjectorContract synchroniseInjectorContractBasedOnPayload(
+      Payload payload,
+      List<AttackPattern> attackPatterns,
+      Set<Domain> domains,
+      Set<Tag> tags,
+      boolean keepContext) {
     // Every payload write passes here.
     payload.setContentHash(payloadContentHashService.hash(payload, attackPatterns).orElse(null));
     // A contract lives in its payload's tenant. findAllByPayloads is scoped only by the ambient
@@ -159,8 +172,14 @@ public class PayloadService {
 
     // Link contract to all payload-supporting injectors via the owning side
     Set<String> injectorIds = injectors.stream().map(Injector::getId).collect(Collectors.toSet());
-    injectorContractRepository.addContractToPayloadsInjectors(
-        injectorIds, injectorContractSaved.getCompositeId().getId());
+    String contractId = injectorContractSaved.getCompositeId().getId();
+    if (keepContext) {
+      injectorContractRepository.addContractToPayloadsInjectorsKeepingContext(
+          injectorIds, contractId);
+      entityManager.refresh(injectorContractSaved);
+    } else {
+      injectorContractRepository.addContractToPayloadsInjectors(injectorIds, contractId);
+    }
 
     return injectorContractSaved;
   }
@@ -181,6 +200,10 @@ public class PayloadService {
    * the contract. Empty when the payload has no contract, or no payload injector to rebuild it.
    */
   public Optional<InjectorContract> saveAndRebuildContract(Payload payload) {
+    return saveAndRebuildContract(payload, false);
+  }
+
+  private Optional<InjectorContract> saveAndRebuildContract(Payload payload, boolean keepContext) {
     Payload saved = payloadRepository.save(payload);
     return injectorContractRepository
         .findInjectorContractByPayload(saved)
@@ -190,7 +213,8 @@ public class PayloadService {
                     saved,
                     contract.getAttackPatterns(),
                     contract.getDomains(),
-                    contract.getTags()));
+                    contract.getTags(),
+                    keepContext));
   }
 
   private void setInjectorContractPropertyBasedOnPayload(
@@ -713,7 +737,8 @@ public class PayloadService {
         List.of(),
         domainService.upserts(
             Set.of(InjectorContractDomainDTO.fromDomain(PresetDomain.getEndpoint())), writeTenant),
-        tagService.findOrCreateTagsFromNames(ctx, new HashSet<>(Set.of(OPENCTI_TAG_NAME))));
+        tagService.findOrCreateTagsFromNames(ctx, new HashSet<>(Set.of(OPENCTI_TAG_NAME))),
+        true);
     return saved;
   }
 
@@ -796,7 +821,8 @@ public class PayloadService {
                 PresetDomain.getNetwork(),
                 PresetDomain.getUrlFiltering()),
             tenantId),
-        tagService.findOrCreateTagsFromNames(ctx, new HashSet<>(Set.of(OPENCTI_TAG_NAME))));
+        tagService.findOrCreateTagsFromNames(ctx, new HashSet<>(Set.of(OPENCTI_TAG_NAME))),
+        true);
     return saved;
   }
 
@@ -824,7 +850,7 @@ public class PayloadService {
       // of this version before any inject uses it.
       command.setExecutor(InstalledVersionCheckScripts.executorFor(platform));
       command.setContent(InstalledVersionCheckScripts.scriptFor(platform));
-      Optional<InjectorContract> rebuilt = saveAndRebuildContract(command);
+      Optional<InjectorContract> rebuilt = saveAndRebuildContract(command, true);
       if (rebuilt.isPresent()) {
         return rebuilt;
       }
@@ -841,7 +867,8 @@ public class PayloadService {
                         List.of(),
                         domainService.upsertDomainEntities(
                             Set.of(PresetDomain.getEndpoint()), tenantId),
-                        Set.of())));
+                        Set.of(),
+                        true)));
   }
 
   /**

@@ -288,7 +288,7 @@ class StixApiTest extends IntegrationTest {
               .getResponse()
               .getContentAsString();
 
-      verify(securityCoverageService).pushSecurityCoverageBundleWithExternalURI(any());
+      verify(securityCoverageService).buildBundleWithExternalURI(any());
       assertThat(response).isNotBlank();
       String scenarioId = JsonPath.read(response, "$.scenarioId");
       Scenario createdScenario = scenarioRepository.findById(scenarioId).orElseThrow();

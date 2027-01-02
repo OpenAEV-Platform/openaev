@@ -11,8 +11,6 @@ import static org.apache.commons.lang3.StringUtils.stripEnd;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.openaev.aop.lock.Lock;
-import io.openaev.aop.lock.LockResourceType;
 import io.openaev.config.OpenAEVConfig;
 import io.openaev.context.TxCtx;
 import io.openaev.database.audit.BaseEvent;
@@ -94,8 +92,17 @@ public class SecurityCoverageService {
   private final ResultsMetricCollector resultsMetricCollector;
 
   /**
-   * Creates or updates a security coverage and the associated scenario, and updates the
-   * corresponding connector.
+   * What a processed coverage leaves for after its transaction.
+   *
+   * @param linkBundle the coverage with the link to its scenario, to push to OpenCTI; empty when
+   *     the tenant has no registered connector
+   */
+  public record ProcessedCoverage(Scenario scenario, Optional<Bundle> linkBundle) {}
+
+  /**
+   * Creates or updates a security coverage and the associated scenario, all or nothing.
+   *
+   * <p>Entry point: {@link SecurityCoverageImportService}, which holds the lock around it.
    *
    * @param securityCoverageStixId the STIX ID of the security-coverage object in the bundle
    * @param securityCoverageObj the SDO representing the security coverage
@@ -107,12 +114,12 @@ public class SecurityCoverageService {
    *     a background worker lacks
    * @throws ParsingException if the STIX bundle is malformed
    * @throws BundleValidationError if the STIX bundle is obsolete or already stored
-   * @throws ConnectorError there was an issue communicating with the connector
+   * @throws ConnectorError the tenant has no active connector
    * @throws IOException there is an issue with serialisation
    */
-  @Lock(type = LockResourceType.SECURITY_COVERAGE, key = "#securityCoverageStixId")
-  @Transactional
-  public Scenario handleSecurityCoverageProcessing(
+  // A refused bundle is thrown before any write: there is nothing to roll back.
+  @Transactional(rollbackFor = Exception.class, noRollbackFor = BundleValidationError.class)
+  public ProcessedCoverage handleSecurityCoverageProcessing(
       TxCtx ctx,
       String securityCoverageStixId,
       ObjectBase securityCoverageObj,
@@ -155,9 +162,7 @@ public class SecurityCoverageService {
     // Telemetry: a scenario was created or updated from the coverage.
     resultsMetricCollector.recordCoverageScenarioGenerated();
 
-    // FIXME: extract this behaviour into an async worker
-    pushSecurityCoverageBundleWithExternalURI(scenario);
-    return scenario;
+    return new ProcessedCoverage(scenario, buildBundleWithExternalURI(scenario));
   }
 
   /**
@@ -416,28 +421,28 @@ public class SecurityCoverageService {
   }
 
   /**
-   * Enrich and push the security coverage to OpenCTI. This injects the OpenAEV scenario external
-   * URL into the STIX object.
+   * Builds the bundle that gives OpenCTI the link to the scenario of a security coverage: the STIX
+   * object of the coverage with the scenario's external URL.
    *
    * @param scenario The scenario containing the security coverage.
+   * @return the bundle to push, empty when the tenant has no registered connector
    * @throws ParsingException If STIX parsing fails.
-   * @throws ConnectorError If the OpenCTI push fails.
    */
-  public void pushSecurityCoverageBundleWithExternalURI(Scenario scenario)
-      throws ParsingException, ConnectorError, IOException {
+  public Optional<Bundle> buildBundleWithExternalURI(Scenario scenario)
+      throws ParsingException, IOException {
     Tenant tenant = scenario.getTenant();
     if (tenant == null) {
       throw new IllegalStateException("Scenario tenant ID cannot be null");
     }
     Optional<ConnectorBase> connector = openCTIConnectorService.getConnectorBase(tenant.getId());
     if (connector.isEmpty()) {
-      return;
+      return Optional.empty();
     }
     if (!connector.get().isRegistered()) {
       log.warn(
           "OpenCTI connector for tenant {} is not registered yet, skipping push of security coverage bundle",
           tenant.getId());
-      return;
+      return Optional.empty();
     }
 
     SecurityCoverage coverage = scenario.getSecurityCoverage();
@@ -452,10 +457,8 @@ public class SecurityCoverageService {
       sdo.setProperty(CommonProperties.TENANT_NAME.toString(), new StixString(tenant.getName()));
     }
 
-    Bundle bundle =
-        new Bundle(new Identifier("bundle", UUID.randomUUID().toString()), List.of(sdo));
-
-    openCTIConnectorService.pushSecurityCoverageStixBundle(bundle, tenant.getId());
+    return Optional.of(
+        new Bundle(new Identifier("bundle", UUID.randomUUID().toString()), List.of(sdo)));
   }
 
   /**

@@ -329,6 +329,21 @@ public interface InjectorContractRepository
           + "AND ic.injectorLinks IS EMPTY")
   List<InjectorContract> findContractsWithoutPayloadAndInjector(@Param("tenantId") String tenantId);
 
+  String LINK_CONTRACT_TO_INJECTORS_SQL =
+      """
+      INSERT INTO injectors_injector_contracts (injector_id, injector_contract_id, tenant_id)
+      SELECT i.injector_id, :contractId, ic_ref.tenant_id
+      FROM injectors i
+      JOIN injectors_contracts ic_ref ON ic_ref.injector_contract_id = :contractId AND ic_ref.tenant_id = i.tenant_id
+      WHERE i.injector_id IN (:injectorIds)
+      AND NOT EXISTS (
+        SELECT 1 FROM injectors_injector_contracts ic
+        WHERE ic.injector_id = i.injector_id
+        AND ic.injector_contract_id = :contractId
+        AND ic.tenant_id = i.tenant_id
+      )
+      """;
+
   /**
    * Associates an injector contract to all injectors matching the given criteria, skipping those
    * that already have the contract assigned.
@@ -343,23 +358,15 @@ public interface InjectorContractRepository
    *     injectors.
    */
   @Modifying(clearAutomatically = true, flushAutomatically = true)
-  @Query(
-      value =
-          """
-          INSERT INTO injectors_injector_contracts (injector_id, injector_contract_id, tenant_id)
-          SELECT i.injector_id, :contractId, ic_ref.tenant_id
-          FROM injectors i
-          JOIN injectors_contracts ic_ref ON ic_ref.injector_contract_id = :contractId AND ic_ref.tenant_id = i.tenant_id
-          WHERE i.injector_id IN (:injectorIds)
-          AND NOT EXISTS (
-            SELECT 1 FROM injectors_injector_contracts ic
-            WHERE ic.injector_id = i.injector_id
-            AND ic.injector_contract_id = :contractId
-            AND ic.tenant_id = i.tenant_id
-          )
-        """,
-      nativeQuery = true)
+  @Query(value = LINK_CONTRACT_TO_INJECTORS_SQL, nativeQuery = true)
   void addContractToPayloadsInjectors(
+      @Param("injectorIds") Set<String> injectorIds, @Param("contractId") String contractId);
+
+  /** Keeps the persistence context: refresh the contract to read its injector links. */
+  // Native: set-based INSERT ... SELECT; the join rows are not indexed, audited or streamed.
+  @Modifying(flushAutomatically = true)
+  @Query(value = LINK_CONTRACT_TO_INJECTORS_SQL, nativeQuery = true)
+  void addContractToPayloadsInjectorsKeepingContext(
       @Param("injectorIds") Set<String> injectorIds, @Param("contractId") String contractId);
 
   // -- SIMULATION --

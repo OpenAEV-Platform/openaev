@@ -12,6 +12,7 @@ import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import io.openaev.aop.lock.LockAcquisitionException;
 import io.openaev.config.TenantFilteringException;
 import io.openaev.database.model.Filters.FilterOperator;
 import io.openaev.helper.ObjectMapperHelper;
@@ -19,6 +20,7 @@ import io.openaev.rest.exception.ChainingException;
 import io.openaev.rest.exception.ChainingOperationNotSupportedException;
 import io.openaev.rest.exception.CredentialResolutionException;
 import io.openaev.rest.exception.CredentialResolutionException.ErrorCode;
+import io.openaev.rest.exception.ServiceUnavailableException;
 import io.openaev.rest.payload.output_parser.OutputParserInput;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -97,6 +99,24 @@ class RestBehaviorTest {
                     "wrapped by the persistence layer", new TenantFilteringException("refused")));
 
     assertEquals("handleTenantFilteringException", resolved.getName());
+  }
+
+  @Test
+  @DisplayName("a passing failure returns 503, whatever the handler of its cause")
+  void given_passingFailure_should_return503() {
+    // GIVEN
+    ServiceUnavailableException failure =
+        new ServiceUnavailableException("send it again", new LockAcquisitionException("locked"));
+
+    // WHEN
+    Method resolved =
+        new ExceptionHandlerMethodResolver(RestBehavior.class).resolveMethodByThrowable(failure);
+    ResponseEntity<ErrorMessage> response = new RestBehavior().handleServiceUnavailable(failure);
+
+    // THEN
+    assertEquals("handleServiceUnavailable", resolved.getName());
+    assertEquals(HttpStatus.SERVICE_UNAVAILABLE, response.getStatusCode());
+    assertEquals("send it again", response.getBody().getMessage());
   }
 
   static Stream<Exception> timeouts() {

@@ -11,22 +11,22 @@ import io.openaev.database.model.Scenario;
 import io.openaev.database.model.User;
 import io.openaev.opencti.connectors.service.OpenCTIConnectorService;
 import io.openaev.opencti.dto.CTIEvent;
-import io.openaev.opencti.errors.ConnectorError;
+import io.openaev.rest.exception.ServiceUnavailableException;
 import io.openaev.rest.helper.RestBehavior;
 import io.openaev.service.UserService;
 import io.openaev.service.stix.StixService;
 import io.openaev.service.stix.error.BundleValidationError;
-import io.openaev.stix.parsing.ParsingException;
+import io.openaev.utils.TransientFailures;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -42,6 +42,7 @@ public class StixApi extends RestBehavior {
   public static final String TENANT_STIX_URI = TENANT_PREFIX + "/stix";
   public static final String DRAFT_SKIPPED_MESSAGE =
       "Coverage is in an OpenCTI draft: OpenAEV builds its scenario when the draft is validated";
+  static final String RETRY_MESSAGE = "Bundle not processed for now, send it again";
   private final StixService stixService;
   private final OpenCTIConnectorService openCTIService;
   private final TenantWriteScopeResolver writeScopeResolver;
@@ -51,21 +52,27 @@ public class StixApi extends RestBehavior {
       value = "/process-bundle",
       consumes = MediaType.APPLICATION_JSON_VALUE,
       produces = MediaType.APPLICATION_JSON_VALUE)
-  @Transactional(rollbackFor = Exception.class)
+  // No transaction here: it would hold a connection during the lock wait and the OpenCTI calls.
+  @Transactional(propagation = Propagation.SUPPORTS)
   @Operation(
       summary = "Process a STIX bundle",
       description =
           "Processes a STIX bundle and generates related entities such as Scenarios and Injects.")
   @ApiResponses({
-    @ApiResponse(responseCode = "200", description = "STIX bundle processed successfully"),
     @ApiResponse(
-        responseCode = "400",
-        description = "Invalid STIX bundle (e.g., too many security coverages)"),
-    @ApiResponse(responseCode = "500", description = "Unexpected server error")
+        responseCode = "200",
+        description =
+            "STIX bundle processed, or refused for good: the refusal is reported on the OpenCTI"
+                + " work"),
+    @ApiResponse(responseCode = "400", description = "The request is not an OpenCTI event"),
+    @ApiResponse(
+        responseCode = "503",
+        description =
+            "Nothing was written (coverage already being processed, database unavailable): send the"
+                + " bundle again")
   })
   @AccessControl(actionPerformed = Action.PROCESS, resourceType = ResourceType.STIX_BUNDLE)
-  public ResponseEntity<?> processBundle(TxCtx ctx, @RequestBody @Validated CTIEvent ctiEvent)
-      throws ParsingException, ConnectorError, IOException {
+  public ResponseEntity<?> processBundle(TxCtx ctx, @RequestBody @Validated CTIEvent ctiEvent) {
     String tenantId = writeScopeResolver.tenantForWrite(ctx, null);
     String workId = ctiEvent.getInternal().getWorkId();
     String stixBundle = ctiEvent.getEvent().getStixObjects();
@@ -123,6 +130,15 @@ public class StixApi extends RestBehavior {
       // it's a silent error
       return ResponseEntity.status(HttpStatus.OK).build();
     } catch (Exception e) {
+      if (TransientFailures.isTransient(e)) {
+        // The work stays open: the OpenCTI worker resends the bundle on any status but 200 and 202.
+        log.warn(
+            "STIX bundle not processed for now, OpenCTI will send it again (workId={}): {}",
+            workId,
+            e.getMessage());
+        throw new ServiceUnavailableException(RETRY_MESSAGE, e);
+      }
+      // Permanent failure: 200 with an error on the work, so that OpenCTI does not resend forever.
       log.error(
           "An error occurred while processing STIX bundle (workId={}). bundle={}",
           workId,
@@ -133,7 +149,7 @@ public class StixApi extends RestBehavior {
           "An error occurred while processing STIX bundle: %s".formatted(e.getMessage()),
           true,
           tenantId);
-      throw e;
+      return ResponseEntity.status(HttpStatus.OK).build();
     }
   }
 
