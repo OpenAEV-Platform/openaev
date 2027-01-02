@@ -3,11 +3,8 @@ import { useEffect } from 'react';
 import { markAllMyNewsFeedItemsRead, type NewsFeedCategory } from '../../../../actions/news_feed/news-feed-actions';
 import { MESSAGING$ } from '../../../../utils/Environment';
 
-/** Every item, whatever its category, in a single request. */
-export const ALL_NEWS_FEED_ITEMS = 'ALL';
-
-/** The categories whose items are marked read, each on its own, or every item at once. */
-export type NewsFeedItemsToMark = readonly NewsFeedCategory[] | typeof ALL_NEWS_FEED_ITEMS;
+/** The categories whose items are marked read, each on its own. */
+export type NewsFeedItemsToMark = readonly NewsFeedCategory[];
 
 /**
  * Marks the news feed items of the user as read once they are displayed, those of `itemsToMark`, then tells the top
@@ -19,15 +16,13 @@ export type NewsFeedItemsToMark = readonly NewsFeedCategory[] | typeof ALL_NEWS_
  */
 const useMarkNewsFeedItemsRead = (displayed: boolean, visitKey: string | undefined, itemsToMark: NewsFeedItemsToMark) => {
   // A value, not the list itself: a list built at each render must not mark the items again.
-  const itemsToMarkKey = itemsToMark === ALL_NEWS_FEED_ITEMS ? ALL_NEWS_FEED_ITEMS : itemsToMark.join(',');
+  const itemsToMarkKey = itemsToMark.join(',');
 
   useEffect(() => {
     if (!displayed) {
       return;
     }
-    const requests = itemsToMark === ALL_NEWS_FEED_ITEMS
-      ? [markAllMyNewsFeedItemsRead()]
-      : itemsToMark.map(category => markAllMyNewsFeedItemsRead(category));
+    const requests = itemsToMark.map(category => markAllMyNewsFeedItemsRead(category));
     // Each category on its own: the one that succeeded changed the counter, even when another failed.
     Promise.allSettled(requests).then((results) => {
       if (results.some(result => result.status === 'fulfilled')) {

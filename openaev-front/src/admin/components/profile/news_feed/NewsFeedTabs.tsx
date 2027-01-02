@@ -1,10 +1,10 @@
 import { Badge, Tabs, TabsList, TabsTrigger } from '@filigran/design-system';
-import { ArticleOutlined, CellTowerOutlined, SettingsOutlined } from '@mui/icons-material';
+import { ArticleOutlined, CellTowerOutlined, RouteOutlined, SettingsOutlined } from '@mui/icons-material';
 import { Link } from 'react-router';
 
 import { useFormatter } from '../../../../components/i18n';
 
-export type NewsFeedTab = 'blog_posts' | 'github_releases' | 'settings';
+export type NewsFeedTab = 'blog_posts' | 'scenarios' | 'github_releases' | 'settings';
 
 interface Props {
   /** The tab shown, none while the page does not know yet whether the blogposts are available. */
@@ -12,17 +12,29 @@ interface Props {
   /** The blogposts tab only exists when XTM Hub provisions blogposts. */
   blogPostsAvailable: boolean;
   unreadBlogPostsCount: number;
+  /** The scenarios tab only exists when XTM Hub provisions scenarios. */
+  scenariosAvailable: boolean;
+  unreadScenariosCount: number;
   /** The Last releases tab only exists when XTM Hub provisions GitHub or product releases. */
   githubReleasesAvailable: boolean;
   unreadGithubReleasesCount: number;
 }
 
 export const NEWS_FEED_PATH = '/admin/profile/news-feed';
+export const NEWS_FEED_SCENARIOS_PATH = `${NEWS_FEED_PATH}/scenarios`;
 export const NEWS_FEED_GITHUB_RELEASES_PATH = `${NEWS_FEED_PATH}/github-releases`;
 export const NEWS_FEED_SETTINGS_PATH = `${NEWS_FEED_PATH}/settings`;
 
 /** Route-based tabs: the panels are the routed pages, so every tab is a real link. */
-const NewsFeedTabs = ({ current, blogPostsAvailable, unreadBlogPostsCount, githubReleasesAvailable, unreadGithubReleasesCount }: Props) => {
+const NewsFeedTabs = ({
+  current,
+  blogPostsAvailable,
+  unreadBlogPostsCount,
+  scenariosAvailable,
+  unreadScenariosCount,
+  githubReleasesAvailable,
+  unreadGithubReleasesCount,
+}: Props) => {
   const { t } = useFormatter();
 
   return (
@@ -39,6 +51,20 @@ const NewsFeedTabs = ({ current, blogPostsAvailable, unreadBlogPostsCount, githu
                 max={99}
                 invisible={unreadBlogPostsCount === 0}
                 accessibleText={t('Unread blogposts: {count}', { count: String(unreadBlogPostsCount) })}
+              />
+            </Link>
+          </TabsTrigger>
+        )}
+        {scenariosAvailable && (
+          <TabsTrigger value="scenarios" asChild>
+            <Link to={NEWS_FEED_SCENARIOS_PATH} aria-current={current === 'scenarios' ? 'page' : undefined}>
+              <RouteOutlined fontSize="small" />
+              {t('Scenarios')}
+              <Badge
+                content={unreadScenariosCount}
+                max={99}
+                invisible={unreadScenariosCount === 0}
+                accessibleText={t('Unread scenarios: {count}', { count: String(unreadScenariosCount) })}
               />
             </Link>
           </TabsTrigger>
