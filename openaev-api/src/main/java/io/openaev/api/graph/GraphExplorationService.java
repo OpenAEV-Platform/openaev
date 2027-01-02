@@ -8,6 +8,8 @@ import io.openaev.api.graph.dto.GraphOutput;
 import io.openaev.api.graph.dto.GraphResult;
 import io.openaev.database.model.Asset;
 import io.openaev.database.model.AssetGroup;
+import io.openaev.database.model.AssetLink;
+import io.openaev.database.model.AssetOwnerRole;
 import io.openaev.expectation.ExpectationType;
 import io.openaev.service.AssetGroupService;
 import jakarta.persistence.EntityManager;
@@ -210,7 +212,7 @@ public class GraphExplorationService {
   }
 
   /** A person's label: full name, else email, else id. */
-  static String personLabel(Object id, Object firstname, Object lastname, Object email) {
+  public static String personLabel(Object id, Object firstname, Object lastname, Object email) {
     String name =
         ((firstname == null ? "" : firstname.toString())
                 + " "
@@ -514,6 +516,9 @@ public class GraphExplorationService {
     if (want.test(GraphEdgeType.LINKED_TO)) {
       linkedAssets(slice, tenantIds, id, here, cap);
     }
+    if (want.test(GraphEdgeType.OWNED_BY) || want.test(GraphEdgeType.MANAGED_BY)) {
+      owners(slice, tenantIds, id, here, want, cap);
+    }
     if (want.test(GraphEdgeType.ATTACK_STEP)) {
       steps(slice, tenantIds, STEPS_OF_ASSET, id, cap);
     }
@@ -792,7 +797,39 @@ public class GraphExplorationService {
             slice.edge(GraphEdgeType.IN_TEAM, here, t, null);
           });
     }
+    ownedAssets(slice, tenantIds, id, here, want, cap);
     return focus;
+  }
+
+  /**
+   * The assets a person or a team owns or manages ({@code assets_owners}), drawn from the asset to
+   * the owner as on the asset side. Person and team ids are UUIDs, so one id matches one column.
+   */
+  private void ownedAssets(
+      Slice slice,
+      Collection<String> tenantIds,
+      String ownerId,
+      String here,
+      Predicate<GraphEdgeType> want,
+      int cap) {
+    if (!want.test(GraphEdgeType.OWNED_BY) && !want.test(GraphEdgeType.MANAGED_BY)) {
+      return;
+    }
+    rows(
+        slice,
+        "SELECT a.id, a.name, a.type, o.role FROM AssetOwner o, Asset a"
+            + " WHERE (o.userId = :id OR o.teamId = :id) AND a.id = o.assetId"
+            + " AND a.tenant.id IN :tenantIds ORDER BY a.name",
+        tenantIds,
+        ownerId,
+        cap,
+        r -> {
+          GraphEdgeType type = GraphEdgeType.of((AssetOwnerRole) r[3]);
+          if (want.test(type)) {
+            String a = slice.node(GraphNodeType.ASSET, (String) r[0], (String) r[1], (String) r[2]);
+            slice.edge(type, a, here, null);
+          }
+        });
   }
 
   /** An organization, its people and its teams. */
@@ -895,6 +932,7 @@ public class GraphExplorationService {
             slice.edge(GraphEdgeType.TEAM_OF, here, o, null);
           });
     }
+    ownedAssets(slice, tenantIds, id, here, want, cap);
     return focus;
   }
 
@@ -1076,6 +1114,8 @@ public class GraphExplorationService {
             + " FROM AssetLink l, Asset b"
             + " WHERE ((l.assetId = :id AND b.id = l.linkedAssetId)"
             + " OR (l.linkedAssetId = :id AND b.id = l.assetId))"
+            + " AND "
+            + AssetLink.VISIBLE
             + " AND b.tenant.id IN :tenantIds ORDER BY b.name",
         tenantIds,
         assetId,
@@ -1085,6 +1125,45 @@ public class GraphExplorationService {
           boolean outgoing = ((Number) r[3]).intValue() == 1;
           slice.edge(
               GraphEdgeType.LINKED_TO, outgoing ? here : other, outgoing ? other : here, null);
+        });
+  }
+
+  /**
+   * The people and teams that own or manage an asset ({@code assets_owners}), drawn from the asset
+   * to its owner with the owner's role as the edge type.
+   */
+  private void owners(
+      Slice slice,
+      Collection<String> tenantIds,
+      String assetId,
+      String here,
+      Predicate<GraphEdgeType> want,
+      int cap) {
+    // One row per owner: a person (u) or a team of the asset's tenant (t), people first.
+    rows(
+        slice,
+        "SELECT u.id, u.firstname, u.lastname, u.email, t.id, t.name, o.role"
+            + " FROM AssetOwner o JOIN Asset a ON a.id = o.assetId"
+            + " LEFT JOIN User u ON u.id = o.userId LEFT JOIN Team t ON t.id = o.teamId"
+            + " WHERE a.id = :id AND a.tenant.id IN :tenantIds"
+            + " AND (u.id IS NOT NULL OR t.tenant.id = a.tenant.id)"
+            + " ORDER BY CASE WHEN u.id IS NULL THEN 1 ELSE 0 END, u.lastname, u.firstname, t.name",
+        tenantIds,
+        assetId,
+        cap,
+        r -> {
+          GraphEdgeType type = GraphEdgeType.of((AssetOwnerRole) r[6]);
+          if (want.test(type)) {
+            String owner =
+                r[0] != null
+                    ? slice.node(
+                        GraphNodeType.PERSON,
+                        (String) r[0],
+                        personLabel(r[0], r[1], r[2], r[3]),
+                        null)
+                    : slice.node(GraphNodeType.TEAM, (String) r[4], (String) r[5], null);
+            slice.edge(type, here, owner, null);
+          }
         });
   }
 
@@ -1181,8 +1260,8 @@ public class GraphExplorationService {
   }
 
   /**
-   * A person is part of the scope when one of its identity assets, organizations or teams is: users
-   * are platform-wide, so the tenant comes from what links them to the estate.
+   * A person is part of the scope when one of its identity assets, organizations, teams or owned
+   * assets is: users are platform-wide, so the tenant comes from what links them to the estate.
    */
   private String personNode(Slice slice, Collection<String> tenantIds, String id) {
     return single(
@@ -1193,7 +1272,9 @@ public class GraphExplorationService {
             + " OR EXISTS (SELECT 1 FROM Organization o JOIN o.users ou WHERE ou.id = u.id"
             + " AND o.tenant.id IN :tenantIds)"
             + " OR EXISTS (SELECT 1 FROM Team t JOIN t.users tu WHERE tu.id = u.id"
-            + " AND t.tenant.id IN :tenantIds))",
+            + " AND t.tenant.id IN :tenantIds)"
+            + " OR EXISTS (SELECT 1 FROM AssetOwner ao, Asset oa WHERE ao.userId = u.id"
+            + " AND oa.id = ao.assetId AND oa.tenant.id IN :tenantIds))",
         tenantIds,
         id,
         r ->

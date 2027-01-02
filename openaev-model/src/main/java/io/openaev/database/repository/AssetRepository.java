@@ -1,6 +1,7 @@
 package io.openaev.database.repository;
 
 import io.openaev.database.model.Asset;
+import io.openaev.database.model.AssetCategory;
 import io.openaev.database.model.AssetType;
 import io.openaev.database.raw.RawIndexedAsset;
 import jakarta.validation.constraints.NotNull;
@@ -221,4 +222,15 @@ public interface AssetRepository
           // non-deterministic order would return unstable option subsets
           + "ORDER BY a.name, a.id")
   List<Object[]> findAllOptionsByName(@Param("name") String name, Pageable pageable);
+
+  /** Ids of the assets of a category and a tenant named {@code name} (lower case), one excluded. */
+  @Query(
+      "SELECT a.id FROM Asset a WHERE a.category = :category AND a.tenant.id = :tenantId"
+          + " AND lower(a.name) = :name AND a.id <> :excluded ORDER BY a.id")
+  List<String> findIdsByCategoryAndLowerName(
+      @Param("category") AssetCategory category,
+      @Param("tenantId") String tenantId,
+      @Param("excluded") String excluded,
+      @Param("name") String name,
+      Pageable pageable);
 }
