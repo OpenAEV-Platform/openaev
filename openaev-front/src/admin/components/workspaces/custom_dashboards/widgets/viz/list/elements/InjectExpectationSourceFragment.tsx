@@ -6,7 +6,7 @@ import { type ComponentType } from 'react';
 import { useFormatter } from '../../../../../../../../components/i18n';
 import { type EsBase, type EsInjectExpectation } from '../../../../../../../../utils/api-types';
 import getTargetTypeFromInjectExpectation from './injectExpectationTarget';
-import useInjectExpectationTargetLabel from './useInjectExpectationTargetLabel';
+import { useInjectExpectationTargetLookup } from './useInjectExpectationTargetLabel';
 
 // Icon + accent per expectation target kind, so the source reads at a glance.
 const SOURCE_VISUALS: Record<string, {
@@ -40,13 +40,16 @@ const SOURCE_VISUALS: Record<string, {
  * look duplicated. The ES document only carries the target id, so the name is
  * resolved through the shared batched options cache; while loading (or when
  * the target is deleted / not readable) the generic kind label is shown.
- * Expectations without a resolvable target render a dash instead of crashing
- * formatjs with an empty translation.
+ * The chip keeps aria-busy on its DOM node until that lookup settles with a
+ * name, a miss, or an error, and again when the target changes, so a
+ * dashboard export waits instead of capturing the fallback. Expectations
+ * without a resolvable target render a dash instead of crashing formatjs
+ * with an empty translation.
  */
 const InjectExpectationSourceFragment = ({ element }: { element: EsBase }) => {
   const { t } = useFormatter();
   const target = getTargetTypeFromInjectExpectation(element as EsInjectExpectation);
-  const targetName = useInjectExpectationTargetLabel(target.type, target.id);
+  const { label: targetName, pending } = useInjectExpectationTargetLookup(target.type, target.id);
   if (!target.label) {
     return <span>-</span>;
   }
@@ -60,6 +63,9 @@ const InjectExpectationSourceFragment = ({ element }: { element: EsBase }) => {
     <Tooltip>
       <TooltipTrigger asChild>
         <Chip
+          // The chip span is the real DOM node export polls. Omit the attribute
+          // once the lookup has settled so aria-busy="false" does not linger.
+          aria-busy={pending ? true : undefined}
           // The chip tints its own leading icon with the resolved tone, so the
           // glyph carries no colour of its own.
           startIcon={<Icon style={{ fontSize: 14 }} />}

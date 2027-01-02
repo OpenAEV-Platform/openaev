@@ -5,7 +5,7 @@ import { type ComponentProps, lazy, Suspense } from 'react';
 const ApexChart = lazy(() => import('react-apexcharts'));
 
 const Chart = (props: ComponentProps<typeof ApexChart>) => (
-  <Suspense fallback={null}>
+  <Suspense fallback={<span hidden aria-busy="true" />}>
     <ApexChart {...props} />
   </Suspense>
 );

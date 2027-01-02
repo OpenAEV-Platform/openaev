@@ -31,27 +31,40 @@ const cacheKey = (kind: TargetKind, id: string) => `${kind}:${id}`;
 const labelCache = new Map<string, string | null>();
 const pendingBatches = new Map<TargetKind, Map<string, ((label: string | null) => void)[]>>();
 
+const remember = (
+  kind: TargetKind,
+  batch: Map<string, ((label: string | null) => void)[]>,
+  labelFor: (id: string) => string | null,
+) => {
+  batch.forEach((callbacks, id) => {
+    const label = labelFor(id);
+    labelCache.set(cacheKey(kind, id), label);
+    callbacks.forEach(callback => callback(label));
+  });
+};
+
 const flushBatch = (kind: TargetKind) => {
   const batch = pendingBatches.get(kind);
   if (!batch || batch.size === 0) return;
   pendingBatches.delete(kind);
   const ids = [...batch.keys()];
-  FETCHERS[kind](ids)
+  // A thrown fetcher must settle too, or the chip stays aria-busy forever.
+  let request: Promise<OptionsResponse>;
+  try {
+    request = Promise.resolve(FETCHERS[kind](ids));
+  } catch {
+    remember(kind, batch, () => null);
+    return;
+  }
+  request
     .then((response) => {
       const byId = new Map(response.data.map(option => [option.id, option.label]));
-      batch.forEach((callbacks, id) => {
-        const label = byId.get(id) ?? null;
-        labelCache.set(cacheKey(kind, id), label);
-        callbacks.forEach(callback => callback(label));
-      });
+      remember(kind, batch, id => byId.get(id) ?? null);
     })
     .catch(() => {
       // Cache the miss (e.g. restricted inventory) so the API isn't hammered;
       // callers fall back to the generic kind label.
-      batch.forEach((callbacks, id) => {
-        labelCache.set(cacheKey(kind, id), null);
-        callbacks.forEach(callback => callback(null));
-      });
+      remember(kind, batch, () => null);
     });
 };
 
@@ -75,23 +88,82 @@ const resolveTargetLabel = (kind: TargetKind, id: string): Promise<string | null
   });
 };
 
-/** Resolves the display name of an inject expectation target, or null while loading / unresolvable. */
-const useInjectExpectationTargetLabel = (kind?: string, id?: string): string | null => {
+type Lookup = {
+  key: string;
+  label: string | null;
+  pending: boolean;
+};
+
+// A cached hit or a cached miss is already settled. Only an id we have not
+// looked up yet is pending, so a recycled row can go busy before paint.
+const storedLookup = (key: string): Lookup => {
+  if (key && labelCache.has(key)) {
+    return {
+      key,
+      label: labelCache.get(key) ?? null,
+      pending: false,
+    };
+  }
+  return {
+    key,
+    label: null,
+    pending: key !== '',
+  };
+};
+
+export type InjectExpectationTargetLookup = {
+  label: string | null;
+  pending: boolean;
+};
+
+/** Label plus whether the shared batched lookup is still in flight. */
+export const useInjectExpectationTargetLookup = (kind?: string, id?: string): InjectExpectationTargetLookup => {
   const validKind = (kind && kind in FETCHERS ? kind : undefined) as TargetKind | undefined;
-  const [label, setLabel] = useState<string | null>(
-    () => (validKind && id ? labelCache.get(cacheKey(validKind, id)) ?? null : null),
-  );
+  const requestKey = validKind && id ? cacheKey(validKind, id) : '';
+  const [lookup, setLookup] = useState(() => storedLookup(requestKey));
+  // Virtualized rows reuse one instance. Drop the previous target's label as
+  // soon as the id changes, and don't report the new id as settled until its
+  // own lookup finishes.
+  if (lookup.key !== requestKey) {
+    setLookup(storedLookup(requestKey));
+  }
   useEffect(() => {
     if (!validKind || !id) return undefined;
-    let mounted = true;
+    const key = cacheKey(validKind, id);
+    let active = true;
+    const publish = (resolved: string | null) => {
+      if (!active) return;
+      setLookup((current) => {
+        if (current.key !== key) return current;
+        if (current.label === resolved && !current.pending) return current;
+        return {
+          key,
+          label: resolved,
+          pending: false,
+        };
+      });
+    };
+    if (labelCache.has(key)) {
+      publish(labelCache.get(key) ?? null);
+      return undefined;
+    }
     resolveTargetLabel(validKind, id).then((resolved) => {
-      if (mounted) setLabel(resolved);
+      publish(resolved);
     });
     return () => {
-      mounted = false;
+      active = false;
     };
   }, [validKind, id]);
-  return label;
+  const current = lookup.key === requestKey ? lookup : storedLookup(requestKey);
+  return {
+    label: current.label,
+    pending: current.pending,
+  };
+};
+
+/** Resolves the display name of an inject expectation target, or null while loading / unresolvable. */
+const useInjectExpectationTargetLabel = (kind?: string, id?: string): string | null => {
+  return useInjectExpectationTargetLookup(kind, id).label;
 };
 
 export default useInjectExpectationTargetLabel;

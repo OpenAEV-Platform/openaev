@@ -83,7 +83,7 @@ const Loader: FunctionComponent<LoaderProps> = ({
     : {};
 
   return (
-    <div className={getContainer()} style={containerStyle}>
+    <div aria-busy="true" className={getContainer()} style={containerStyle}>
       <div
         className={variant === 'inElement' ? classes.loaderInElement : classes.loader}
         style={loaderStyle}
